@@ -180,6 +180,7 @@ class Kinetic:
         self.bar = Bar(sw)
         self.strips = None                      # strips.py: the compositor moves the page (window.Page)
         self.held = False                       # a finger is on it
+        self.given = False                      # ... and pulls the sheet, no longer the page
         drag = self.drag = Gtk.GestureDrag.new(sw)
         drag.set_touch_only(True)
         drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
@@ -230,7 +231,7 @@ class Kinetic:
 
     # -- the finger
     def _begin(self, gesture, _x, _y):
-        self.axis, self.held = None, True
+        self.axis, self.held, self.given = None, True, False
         self.speed = curves.Speed()
         moving = self.motion is not None
         self.carried = 0.0
@@ -260,6 +261,8 @@ class Kinetic:
         return size.height if self.axis == VERTICAL else size.width
 
     def _update(self, gesture, dx, dy):
+        if self.given:
+            return
         if self.axis is None:
             if max(abs(dx), abs(dy)) < metrics.SLOP:
                 return
@@ -269,8 +272,11 @@ class Kinetic:
                 self._not_mine(gesture)
                 return
             if axis == VERTICAL and along > 0 and self.sheet and not _can_move(self._adj(axis), -along):
-                self._not_mine(gesture)
-                self.sheet()
+                # Not denied: a gesture that is hears nothing more of its finger, and the sheet follows by it
+                self.given, self.held = True, False
+                self._claim(gesture)
+                self._stopped()
+                self.sheet(along)
                 return
             self.axis = axis
             self._grab(along)

@@ -1,0 +1,199 @@
+name: Release
+# The files of a release for phones: KiteOS's packages for all of them, one phone's own, its kernel
+# (docs/UPDATES.md). Started by hand, on main. IT PUBLISHES NOTHING: at its end there is a signed DRAFT,
+# which only the owner sees and publishes. A push to the branch it is worked on builds the files, signs
+# them with a key that is thrown away, and makes no draft.
+on:
+  push:
+    branches: ['wip/updates*']
+    paths: ['.github/workflows/release.yml', 'tools/release/**']
+  workflow_dispatch:
+    inputs:
+      version: {description: 'Tag: v<year>.<month>.<number>, higher than the last one', required: true}
+      device: {description: Device folder, default: samsung-jackpotlte}
+      second: {description: The kernel of the last release beside the new one, type: boolean, default: true}
+      draft: {description: Make a draft of it (else only build), type: boolean, default: false}
+concurrency: {group: release}
+permissions: {contents: read}
+env:
+  DEVICE: ${{ inputs.device || 'samsung-jackpotlte' }}
+  TAG: ${{ inputs.version || 'v2099.1.1' }}
+jobs:
+  before:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {contents: read, actions: read}
+    env: {GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}"}
+    steps:
+      - uses: actions/checkout@v4
+      - name: May this commit become a release?
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::A release is made of main"; exit 1; }
+          [ -s "docs/release-notes/${TAG#v}.md" ] || { echo "::error::docs/release-notes/${TAG#v}.md is missing"; exit 1; }
+          # The whole system has started in QEMU with exactly this
+          [ -n "$(gh run list --workflow image.yml --commit "$GITHUB_SHA" --status success --json displayTitle -q '.[] | select(.displayTitle | startswith("Image, ") | not) | .displayTitle')" ] ||
+            { echo "::error::There is no green Image run of this commit, with all its tests. Start one, and wait for it"; exit 1; }
+      - name: The last release
+        run: |
+          mkdir -p last
+          tag=$(gh release list --exclude-drafts --exclude-pre-releases --json tagName -q '.[].tagName' | grep -E '^v[0-9.]+$' | sort -V | tail -n 1 || true)
+          if [ -z "$tag" ]; then echo "none: this is the first"; exit 0; fi
+          [ "$(printf '%s\n%s\n' "$tag" "$TAG" | sort -V | tail -n 1)" = "$TAG" ] && [ "$tag" != "$TAG" ] ||
+            { echo "::error::$TAG is not higher than $tag"; exit 1; }
+          gh release download "$tag" -D last
+          # parts of it go into this one unchanged, and are signed with it
+          tools/release/sign.sh verify last "$tag"
+          echo "$tag" | tee last/tag
+      - uses: actions/cache/save@v4
+        with: {path: last, key: "release-last-${{ github.run_id }}-${{ github.run_attempt }}"}
+  files:
+    needs: before
+    runs-on: ubuntu-24.04-arm
+    container: {image: 'debian:trixie'}
+    timeout-minutes: 75
+    outputs: {list: "${{ steps.files.outputs.list }}"}
+    steps:
+      - name: Tools
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates curl dpkg-dev e2fsprogs \
+            busybox-static cpio zstd xz-utils kmod python3 python3-lz4 gcc make bc libc6-dev libssl-dev libpam0g-dev mkbootimg device-tree-compiler patch
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with: {path: last, key: "release-last-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "release-last-${{ github.run_id }}-", fail-on-cache-miss: true}
+      # What the Image and Kernel runs of this commit have built. GitHub throws the oldest away when there is
+      # more than 10 GB of all branches together: KiteOS's packages are then made here, by the same script. Without
+      # the modem's or the kernel this stops: run Image or Kernel again.
+      - uses: actions/cache/restore@v4
+        id: native
+        with:
+          path: out/kiteos-native
+          key: kiteos-native-arm64-${{ hashFiles('kiteos/build.sh', 'kiteos/src/scripts/**', 'kiteos/src/compositor/**', 'kiteos/src/qt/**', 'kiteos/src/patches/**') }}
+      - name: What is compiled, for arm64
+        if: steps.native.outputs.cache-hit != 'true'
+        run: bash kiteos/build.sh native out/kiteos-native
+      - uses: actions/cache/restore@v4
+        id: apps
+        with:
+          path: out/kiteos
+          key: kiteos-apps-arm64-${{ hashFiles('kiteos/build.sh', 'kiteos/version.conf', 'kiteos/src/scripts/**', 'kiteos/src/packages/**', 'kiteos/src/artwork/**') }}
+      - name: The programs
+        if: steps.apps.outputs.cache-hit != 'true'
+        run: bash kiteos/build.sh apps out/kiteos
+      - uses: actions/cache/restore@v4
+        with:
+          path: modem/out/*.deb
+          key: modem-deb-${{ hashFiles('modem/**', 'docs/MODEM.md') }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: out/${{ env.DEVICE }}
+          key: kernel-out-${{ env.DEVICE }}-newest
+          restore-keys: kernel-out-${{ env.DEVICE }}-
+          fail-on-cache-miss: true
+      # the encryption of the owner's home: nothing mended in it reaches a phone but by a release
+      - name: kite-crypt
+        run: crypt/build-deb.sh
+      - name: The files
+        id: files
+        env: {SECOND: "${{ inputs.second == false && github.event_name == 'workflow_dispatch' && '0' || '1' }}"}
+        run: |
+          tools/release/build.sh "$DEVICE" "$TAG" last out/release
+          echo "list=$(sha256sum < out/release/kite-packages.sha256 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          # the keys that phones with the last release know
+          mkdir -p out/last-keys
+          for p in last/kite-device-phone_*.deb; do
+            [ ! -f "$p" ] || { dpkg-deb -x "$p" out/last && cp out/last/usr/share/kite/keys/releases/*.pem out/last-keys/ || true; }
+          done
+          ls out/last-keys | tee out/last-keys/list
+      - name: Do they install together?
+        run: |
+          apt-get install -s -q --no-install-recommends ./out/release/*.deb > /tmp/simulated
+          ! grep '^Remv' /tmp/simulated
+          grep -c '^Inst' /tmp/simulated
+      # The next release of the same commit: everything is the same, down to the bytes
+      - name: And once more, as if this one had been published
+        run: |
+          tools/release/build.sh "$DEVICE" v2099.12.31 out/release out/again | tail -n 40
+          for f in out/release/*.deb out/release/*.bin; do cmp "$f" "out/again/${f##*/}"; done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: {name: release-files, path: out/release, if-no-files-found: error, retention-days: 1, compression-level: 0}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: {name: release-last-keys, path: out/last-keys, retention-days: 1}
+
+  # The same as "sign", with a key that nobody keeps: on branches, and on main when no draft is wanted
+  trial:
+    needs: files
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.draft && github.ref == 'refs/heads/main') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    env: {LIST: "${{ needs.files.outputs.list }}"}
+    steps:
+      - name: This commit
+        run: git init -q . && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: {name: release-files, path: files}
+      - name: Signed for a trial
+        run: |
+          [ "$(sha256sum < files/kite-packages.sha256 | cut -d' ' -f1)" = "$LIST" ]
+          mkdir known
+          key=$(openssl genpkey -algorithm ed25519)
+          openssl pkey -pubout -out known/trial.pem <<< "$key"
+          KITE_RELEASE_KEY=$key KEYS=$PWD/known tools/release/sign.sh sign files "$TAG"
+          KEYS=$PWD/known tools/release/sign.sh verify files "$TAG"
+          # and phones, which do not know that key, would refuse it
+          ! tools/release/sign.sh verify files "$TAG"
+
+  # The only job that sees the key. GitHub gives the environment "release" to main alone. No code of anybody
+  # else runs here but two actions of GitHub's own, pinned; it may do nothing with the repository.
+  sign:
+    needs: files
+    if: github.event_name == 'workflow_dispatch' && inputs.draft && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release
+    permissions: {}
+    env: {LIST: "${{ needs.files.outputs.list }}"}
+    steps:
+      - name: This commit
+        run: git init -q . && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: {name: release-files, path: files}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: {name: release-last-keys, path: last-keys}
+      - name: Are these the files that were built a moment ago?
+        run: |
+          [ "$(sha256sum < files/kite-packages.sha256 | cut -d' ' -f1)" = "$LIST" ]
+          tools/release/sign.sh check files "$TAG"
+      - name: Sign, and look at it with the public half that phones have
+        env:
+          KITE_RELEASE_KEY: ${{ secrets.KITE_RELEASE_KEY }}
+          KITE_RELEASE_KEY_2: ${{ secrets.KITE_RELEASE_KEY_2 }}
+          LAST_KEYS: last-keys
+        run: tools/release/sign.sh sign files "$TAG"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: {name: release-signature, path: files/kite-packages.sha256.sig, if-no-files-found: error, retention-days: 1}
+
+  draft:
+    needs: [files, sign]
+    if: github.event_name == 'workflow_dispatch' && inputs.draft && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {contents: write}
+    env: {GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: {name: release-files, path: out/release}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: {name: release-signature, path: out/release}
+      - name: A signed draft, for the owner to look at and publish
+        run: |
+          tools/release/sign.sh verify out/release "$TAG"
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "KiteOS for phones ${TAG#v}" \
+            --notes-file "docs/release-notes/${TAG#v}.md" out/release/*
+          [ "$(gh release view "$TAG" --json isDraft -q .isDraft)" = true ]
+          echo "A signed draft of $TAG is ready. Nothing is published." >> "$GITHUB_STEP_SUMMARY"

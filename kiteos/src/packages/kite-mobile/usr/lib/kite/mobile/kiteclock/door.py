@@ -15,6 +15,7 @@ import pwd
 import re
 import socket
 import struct
+import sys
 import time
 
 from gi.repository import Gio, GLib
@@ -126,9 +127,11 @@ class Visitor:
     def look(self, folder):
         """Now, and whenever something comes."""
         if folder not in self.watches:
-            monitor = Gio.File.new_for_path(folder).monitor_directory(Gio.FileMonitorFlags.NONE, None)
-            monitor.connect("changed", self.moved)
-            self.watches[folder] = monitor
+            try:
+                monitor = self.watches[folder] = Gio.File.new_for_path(folder).monitor_directory(Gio.FileMonitorFlags.NONE, None)
+                monitor.connect("changed", self.moved)
+            except GLib.Error as e:             # none left for this account: calls still show
+                print("kite-clock: %s: %s" % (folder, e.message), file=sys.stderr, flush=True)
         try:
             for name in os.listdir(folder):
                 self.found(os.path.join(folder, name))

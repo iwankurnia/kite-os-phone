@@ -154,11 +154,12 @@ class finger_t
         return true;
     }
 
-    /** A finger taken from the middle of the screen (follow_finger): claimed. */
-    void take(int id, uint32_t ms, point_t p, edge_t as)
+    /** A finger taken from the middle of the screen (follow_finger): claimed, and its way counted from FROM. */
+    void take(int id, uint32_t ms, point_t p, edge_t as, point_t from)
     {
         this->id = id;
-        start = now = p;
+        start = from;
+        now   = p;
         began = ms;
         edge_ = as;
         speed.clear();

@@ -4,6 +4,8 @@ name: Image
 # when asked for (upload), as they are large; the boot image needs a finished
 # build of the Kernel workflow. Everything here can be seen by anyone: no key
 # goes into a development image here (kite-dev-key adds one on the phone).
+# (a part of the tests, or the development image, does not make a commit fit for a release: release.yml looks at this name)
+run-name: ${{ inputs.only && format('Image, only {0}', inputs.only) || inputs.dev && 'Image, development' || '' }}
 on:
   push:
     # Not on the branches of the shell and the apps: they have workflows of their own
@@ -16,6 +18,8 @@ on:
       device: {description: Device folder, default: samsung-jackpotlte}
       dev: {description: 'Development image (ssh over the USB cable)', type: boolean, default: false}
       upload: {description: Keep the images for a day, type: boolean, default: false}
+      touches: {description: 'Repeat the three touches so many times (tests/vm/phonevm.py; a minute each)', default: ''}
+      only: {description: 'Only this part of the test in QEMU, e.g. kernel_update (blank: all)', default: ''}
 concurrency:
   group: image-${{ github.ref }}-${{ github.event_name }}  # a push does not cancel a build asked for
   cancel-in-progress: true
@@ -45,6 +49,7 @@ jobs:
           tests/test-flash.sh
           sudo apt-get install -y -q --no-install-recommends busybox-static > /dev/null
           tests/test-charging.sh
+          tests/test-put-back.sh
 
   packages:
     needs: scripts
@@ -92,7 +97,7 @@ jobs:
     needs: [packages, modem]
     runs-on: ubuntu-24.04-arm
     container: {image: 'debian:trixie', options: --privileged}
-    timeout-minutes: 110
+    timeout-minutes: ${{ inputs.touches && 170 || 110 }}
     steps:
       - name: Tools
         run: |
@@ -100,7 +105,7 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates curl \
             mmdebstrap apt-utils gpg gpg-agent dpkg-dev e2fsprogs busybox-static cpio zstd xz-utils openssh-client kmod fdisk mount \
             python3 procps qemu-system-arm qemu-system-gui- \
-            python3-pil gcc make bc libc6-dev libssl-dev libpam0g-dev mkbootimg device-tree-compiler patch
+            python3-pil gcc make bc libc6-dev libssl-dev libpam0g-dev mkbootimg device-tree-compiler patch python3-lz4
       - uses: actions/checkout@v4
         with: {fetch-depth: 50}
       - uses: actions/cache/restore@v4
@@ -136,8 +141,22 @@ jobs:
           # An image that somebody will download holds the kernel of its commit
           [ -z "$problem" ] || [ "$UPLOAD" != true ]
         env: {UPLOAD: "${{ inputs.upload }}"}
+      - name: Boot image
+        env: {KITE_DEV: "${{ inputs.dev && '1' || '' }}"}
+        run: |
+          image/build-initramfs.sh out/image/initramfs
+          if [ -f "out/$DEVICE/Image" ]; then
+            mkdir -p "out/image/$DEVICE${KITE_DEV:+-dev}"
+            kernel/make-boot.sh "$DEVICE" out/image/initramfs "out/image/$DEVICE${KITE_DEV:+-dev}/boot.img" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      # with the boot image as a file: what the phone holds in BOOT is the one its package brought
       - name: The phone's packages
-        run: crypt/build-deb.sh && image/build-packages.sh "$DEVICE"
+        env: {KITE_DEV: "${{ inputs.dev && '1' || '' }}"}
+        run: |
+          boot=out/image/$DEVICE${KITE_DEV:+-dev}/boot.img
+          [ ! -f "$boot" ] || export KITE_BOOT_IMAGE=$PWD/$boot
+          crypt/build-deb.sh
+          image/build-packages.sh "$DEVICE"
       - name: Root file system
         env:
           KITE_DEV: ${{ inputs.dev && '1' || '' }}
@@ -145,20 +164,14 @@ jobs:
           kiteos/source.sh work/kite-os
           image/build-rootfs.sh "$DEVICE"
           cat out/image/*/report.txt | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Boot image
-        env: {KITE_DEV: "${{ inputs.dev && '1' || '' }}"}
-        run: |
-          image/build-initramfs.sh out/image/initramfs
-          if [ -f "out/$DEVICE/Image" ]; then
-            kernel/make-boot.sh "$DEVICE" out/image/initramfs "$(echo out/image/"$DEVICE"*)/boot.img" | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
       - name: Test in QEMU
         id: vm
-        timeout-minutes: 65   # 30 to 45 are usual
+        timeout-minutes: ${{ inputs.touches && 110 || 65 }}   # 30 to 45 are usual
+        env: {TOUCHES: '${{ inputs.touches }}'}
         run: |
           df -h /var/tmp .
           tests/vm/prepare.sh out/image/"$DEVICE"*/rootfs.img work/vm
-          python3 tests/vm/phonevm.py work/vm out/vm
+          python3 tests/vm/phonevm.py work/vm out/vm ${{ inputs.only }}
       - name: Report
         if: always()
         run: cat out/vm/report.md >> "$GITHUB_STEP_SUMMARY" || true

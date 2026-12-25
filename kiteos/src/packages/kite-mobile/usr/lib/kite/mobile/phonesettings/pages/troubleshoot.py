@@ -9,7 +9,7 @@ from .. import desktop, parts
 
 desk = desktop.module("pages.troubleshoot")
 desktop.module("problems")
-BEFORE = "/var/cache/kite-update/previous"      # what kite-update can go back to; a phone has no such packages yet
+BEFORE = "/var/cache/kite-update/previous"      # what kite-update can go back to: after its first update
 
 
 class Page(desk.Page):

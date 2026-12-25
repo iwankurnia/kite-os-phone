@@ -29,6 +29,7 @@ from phoneshell.statusbar import BarRow  # noqa: E402
 from . import tries  # noqa: E402
 
 NOTE_ROWS = 4
+DIM_MS = 400                    # a check that takes longer than this shows
 # "Lock down" in the power menu: no face and no finger until the PIN was typed
 DOWN = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid(), "kite", "lock-down")
 _loaded = []
@@ -302,14 +303,33 @@ class Card(Gtk.Box):
             self.show_wait()
         return False
 
+    _dim = 0
+
     def set_busy(self, busy):
+        """The keys go pale when the answer takes its time: a right PIN has it at once, and the screen is
+        not to flicker before it goes."""
         self.busy = busy
-        self.pad.set_opacity(.5 if busy else 1.0)
         self.go.set_sensitive(not busy)
+        if busy and not self._dim:
+            self._dim = GLib.timeout_add(DIM_MS, self._pale)
+        elif not busy:
+            if self._dim:
+                GLib.source_remove(self._dim)
+                self._dim = 0
+            self.pad.set_opacity(1.0)
+            self.dots.set_filled(len(self.digits))
+
+    def _pale(self):
+        self._dim = 0
+        self.pad.set_opacity(.5)
+        return False
 
     def clear(self):
+        """The digits are forgotten; the dots of a PIN that is being checked stay until the answer is there,
+        or it would look as if it had been wrong."""
         self.digits = ""
-        self.dots.set_filled(0)
+        if not (self.sent and self.length):
+            self.dots.set_filled(0)
         self.entry.set_text("")
 
     def ask(self, hint="Password", secret=True):
@@ -894,6 +914,8 @@ class Screen(Gtk.Overlay):
         if yes and not self.calls.get_visible():
             self.typing = self.keyboard_on
         self.calls.set_visible(yes)
+        for part in (self.front, self.sign):    # nothing of the page is under it for a finger or a screen reader
+            part.set_child_visible(not yes)
         if yes and self.dark is not None:
             self.dark.light()
         if self.keyboard is not None:           # it comes back if it was there when the call came

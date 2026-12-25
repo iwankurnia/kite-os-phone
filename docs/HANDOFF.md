@@ -8,15 +8,11 @@ Paused at midday for a move to another app, then started again with new agents, 
 **25 December, 18:10.** On main: kernel with four reviews, every app with its audit, background, kit, **the shell**. **The owner's decisions, 25 December 2026, 19:55:** (1) Brave: "no, just use our browser". (2) Updates are signed, the key is GitHub's: "no put the key on the github
 build env": secret `KITE_RELEASE_KEY` in the environment `release` (main only); it exists nowhere else and cannot be read back; public half `2026-1.pem`. (3) Wi-Fi passwords
 stay outside the encrypted home. (4) No separate long password after a restart.
-**State 22:10, the limit has reset.** On main: audit-kit, KiteOS 2026.12.18, the browser alone (without Brave), the sheets' fix. Main's round at c55ad7b9: green but Motion
-(sanitiser, `x_menu`), Phone screens (one jump on a sheet, with the plug-ins) and Image (71 of 74: the lock and its PIN, `plymouth-start.service`). Running: `wip/mobile-shell`
-(the lost touches, the lock, then merged first), `wip/audit-kit` (the two above, the lock's texture; the graphics memory does not grow with the phone's own plug-ins),
-`wip/audit-updates` (instead of `wip/updates`, with signing in GitHub's build), `wip/encryption` (independent third round), `wip/audit-browser` (independent). Then the two final
-audits on the full image, then the step for the laptops.
-**First of all open: Wayfire keeps about 20 MB of graphics memory for each redrawn frame of apps that draw in memory (`browser.md`, `GPU=1 tools/local browser OUT textures`): only the
-Intel driver's cache, or real on the phone too?** Running: `wip/audit-kit` (gestures, kit,
-keyboard; open: a lock picture that stayed, one frame of an app over the lock), `wip/encryption`, `wip/updates`. Tests are divided between
-the laptop and GitHub (`CLAUDE.md`).
+**State 23:58.** On main: the updates of KiteOS and the kernel, audited, signed in GitHub's build (the real key has signed nothing yet); the shell in the real image with its three
+touch faults mended; the gestures' audit in full (pulls, X11 windows, the lock's memory). **Being mended first, high: a slide works only once in each program** (`kitemobile/touch.py`,
+`claim()`: a second alarm on the sign-in screen, a second call to answer), by the encryption's auditor, as a commit of its own. Then `wip/encryption` (independent third round),
+`wip/mobile-shell` (small points), `wip/audit-browser`; then the two final audits on the full image, then the step for the laptops. Tests are divided between the laptop, first
+choice, and GitHub (`CLAUDE.md`).
 
 | Branch, last commit | Hand-over | State and next step |
 |---|---|---|

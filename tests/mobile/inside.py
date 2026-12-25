@@ -36,6 +36,7 @@ VARIANTS = {                    # name -> (theme, text size, keyboard, wallpaper
     "light": ("light", 1.0, False, SILK),
     "dark": ("dark", 1.0, False, SILK),
     "end": ("light", 1.0, False, SILK),         # scrolled to the page's end
+    "end160": ("light", 1.6, False, SILK),      # the same with large text
     "text160": ("light", 1.6, False, SILK),
     "keyboard": ("dark", 1.0, True, SILK),
     # the hard ones: light mode on a dark picture, dark mode on a bright one, a busy one
@@ -150,9 +151,12 @@ class Session:
                         XDG_CURRENT_DESKTOP="KiteOS", XDG_SESSION_TYPE="wayland", GDK_BACKEND="wayland",
                         KITE_PROBE_TOUCH="1", KITE_MOBILE="1", KITE_KIT_STRICT="1", KITE_APPHOST="0", NO_AT_BRIDGE="1", LANG="C.UTF-8", TZ="Asia/Jakarta",
                         _WAYFIRE_SOCKET=run + "/wayfire.sock", WAYFIRE_SOCKET=run + "/wayfire.sock")
-        if os.environ.get("KITE_TEST_GPU"):     # tools/local with GPU=1: a real graphics chip, for real times
+        if os.environ.get("KITE_TEST_GPU"):     # tools/local: a real graphics chip, for real times
             for name in ("LIBGL_ALWAYS_SOFTWARE", "WLR_RENDERER_ALLOW_SOFTWARE", "LP_NUM_THREADS"):
                 self.env.pop(name, None)
+        if not self.motion and os.environ.get("KITE_TEST_GPU"):     # without kite-damage: tests/browser/wayfire.py says why. With it
+            # scan-out stays on; and where the processor draws, each frame would cost what the app needs
+            self.env["WAYFIRE_DISABLE_DIRECT_SCANOUT"] = "1"
         self.env.update(env or {})
         self.env.pop("DISPLAY", None)
         self.env.pop("WAYLAND_DISPLAY", None)
@@ -520,7 +524,7 @@ def shoot(screen, out):
                 app.quiet(int(screen.get("settle", 0)))
                 for line in screen["steps"]:
                     step(session, app, line)
-                if variant == "end":
+                if variant in ("end", "end160"):
                     for _again in range(4):         # a list that builds its rows as they come near grows with them
                         app.ask("bring")
                         app.quiet()

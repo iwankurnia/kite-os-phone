@@ -64,6 +64,16 @@ fi
 for p in kite-git-credentials kite-phone kite-wifi-channels kite-howdy kite-chromebook seatd grub-common systemd-coredump; do
 	has "$p" && fault "$p is installed"
 done
+# The kernel of the boot image, as a file, and its modules: what a phone compares BOOT with (kite-kernel started)
+if has "kite-boot-$DEVICE"; then
+	release=$(sed -n 's/^KERNEL=//p' "$R/usr/lib/kite/boot/boot.conf")
+	[ -f "$R/usr/lib/modules/$release/modules.dep" ] || fault "no modules for the kernel $release"
+	[ "$(sha256sum < "$R/usr/lib/kite/boot/boot.img" | cut -d' ' -f1)" = "$(sed -n 's/^SHA256=//p' "$R/usr/lib/kite/boot/boot.conf")" ] ||
+		fault "boot.img is not that of boot.conf"
+fi
+# With one, a phone takes no update that is not signed (docs/UPDATES.md): from the first image on
+compgen -G "$R/usr/share/kite/keys/releases/*.pem" > /dev/null || fault "no public key for updates"
+[ ! -e "$R/var/lib/kite/boot" ] || fault "a record about one phone's BOOT is in the image"
 foreign=$(chroot "$R" dpkg-query -W -f='${Architecture} ${Package}\n' | grep -Ev '^(all|arm64) ')
 [ -z "$foreign" ] || fault "packages for another processor: $foreign"
 broken=$(chroot "$R" dpkg --audit)

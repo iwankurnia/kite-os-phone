@@ -18,6 +18,7 @@ A test never runs: `tests/shell/test_phone_client.py` defines `test_start_app` t
 | 2 | An installation breaks off in the middle when App Centre crashes or is ended | S | `system.md` 1 |
 | 3 | An alarm stays silent when the disk is full, when the shell is not well, or in the hour summer time skips | S | `calls.md` 1, 3, 4 |
 | 4 | Accessibility, Power and Keyboard on the login screen lie under the on-screen keyboard | S, patch ready | `image.md` 1, `kite-os-patches/0007` |
+| 4a | An X11 program that draws only once (a message, a splash screen, a page at rest) can stay invisible until something in it changes, above all the first one after signing in | S, patch ready | `audit-kit.md` 1 |
 | 5 | A long copy on battery stops because the computer falls asleep | S | `background.md` 2 |
 | 6 | A power cut costs what was typed in Notes and Text Editor; a copy it cut off is never mentioned again | M | `apps.md` 1, 3, 4 |
 

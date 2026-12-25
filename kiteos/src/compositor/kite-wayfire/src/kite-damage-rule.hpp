@@ -15,4 +15,12 @@ constexpr size_t ignored_locks(size_t n_locks)
 {
     return n_locks == 2 ? 1 : 0;
 }
+
+// Whether the driver is given what was copied so far, before the COMMITSth
+// commit of any window: so at most eight copies wait for a frame that may not
+// come.
+constexpr bool flush_now(unsigned commits)
+{
+    return commits % 8 == 0;
+}
 }

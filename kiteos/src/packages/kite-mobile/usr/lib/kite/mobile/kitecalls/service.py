@@ -289,6 +289,8 @@ class Phone:
             except sqlite3.Error as e:              # no room: the phone rings all the same
                 log("tidying up: %s" % type(e).__name__)
         session.signal_subscribe(LIFE[0], LIFE[2], "WakeDue", LIFE[1], None, Gio.DBusSignalFlags.NONE, lambda *_: self.reminders())
+        # before the first sign-in there was no desktop to show it on
+        Gio.bus_watch_name_on_connection(session, "org.kiteos.Shell", Gio.BusNameWatcherFlags.NONE, lambda *_: self.desktop_came(), None)
         # started anew it has forgotten when it shall wake the phone for us
         Gio.bus_watch_name_on_connection(session, LIFE[0], Gio.BusNameWatcherFlags.NONE,
                                          lambda *_: (setattr(self, "wake", None), self.reminders()), None)
@@ -1085,6 +1087,11 @@ class Phone:
 
     def do_Touched(self, *_):
         self.screen.used()
+
+    def desktop_came(self):
+        if self.alarm or any(t.state != "ended" for t in self.talks):
+            self.host_tries = 0
+            self.need_screen()
 
     def need_screen(self):
         if not self.hosts and not self.host_timer and self.host_tries < 4:

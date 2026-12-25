@@ -5,6 +5,8 @@
     watch = wf.Watch(callback, ["plugin-activation-state-changed"])
     peek = wf.Watch(callback, method="kite-peek/watch")     # another plug-in's events
     wf.methods()                            # what the compositor offers
+    line = wf.Line()
+    line.order("scale/toggle")              # done as soon as the compositor gets to it; nobody waits
     watch.close()
 
 `Watch` keeps one connection open and calls `callback(event_dict)` from the
@@ -82,6 +84,114 @@ def call(method, data=None, timeout=2.0):
     if isinstance(answer, dict) and "error" in answer:
         raise Error("%s: %s" % (method, answer["error"]))
     return answer
+
+
+class Line:
+    """One connection that stays, for orders. `call` hangs up when no answer has come in time, and
+    then the compositor never reads what was asked: a phone that was busy for a second lost "Home"
+    (seen in the emulator, 25 December 2026). Here an order waits its turn. Answers are read from the
+    GLib main loop; LOG(text) hears of refusals."""
+    FULL = 1.0                  # s to wait for room in the socket
+
+    def __init__(self, log=lambda _text: None):
+        self.log = log
+        self.sock = self.source = None
+        self.rest, self.waits = b"", []
+
+    def _open(self):
+        if self.sock is not None:
+            return True
+        path = socket_path()
+        if not path:
+            return False
+        from gi.repository import GLib
+        self.rest, self.waits = b"", []
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            self.sock.settimeout(self.FULL)
+            self.sock.connect(path)
+        except OSError:
+            self.close()
+            return False
+        self.source = GLib.io_add_watch(self.sock.fileno(), GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR,
+                                        lambda *_a: self._take())
+        return True
+
+    def order(self, method, data=None, then=None):
+        """THEN(answer) when it is done. -> False when there is no compositor to tell."""
+        for _again in range(2):                 # the compositor may be another one by now
+            if not self._open():
+                return False
+            try:
+                self.sock.settimeout(self.FULL)
+                _send(self.sock, method, data)
+            except OSError as e:
+                self.log("%s: %s" % (method, e))
+                self.close()                    # half a message may be in it
+                continue
+            self.waits.append((method, then))
+            return True
+        return False
+
+    def ask(self, method, data=None, timeout=0.7):
+        """The answer, or None when it takes longer; the order is done all the same."""
+        import select
+        import time
+        found = []
+        if not self.order(method, data, found.append):
+            return None
+        end = time.monotonic() + timeout
+        while not found and self.sock is not None:
+            left = end - time.monotonic()
+            if left <= 0 or not select.select([self.sock], [], [], left)[0]:
+                self.log("%s: no answer yet" % method)
+                break
+            self._take()
+        return found[0] if found else None
+
+    def _take(self):
+        """What has come. For GLib: whether to go on listening."""
+        if self.sock is None:
+            return False
+        try:
+            self.sock.setblocking(False)
+            part = self.sock.recv(1 << 16)
+        except BlockingIOError:
+            return True
+        except OSError:
+            part = b""
+        if not part:
+            self.close()
+            return False
+        self.rest += part
+        while len(self.rest) >= 4:
+            (size,) = struct.unpack("<I", self.rest[:4])
+            if size > MOST:
+                self.close()
+                return False
+            if len(self.rest) < 4 + size:
+                break
+            text, self.rest = self.rest[4:4 + size], self.rest[4 + size:]
+            method, then = self.waits.pop(0) if self.waits else ("", None)
+            try:
+                answer = json.loads(text.decode())
+            except ValueError:
+                answer = None
+            if isinstance(answer, dict) and "error" in answer:
+                self.log("%s: %s" % (method, answer["error"]))
+                answer = None
+            if then is not None:
+                then(answer)
+        return True
+
+    def close(self):
+        if self.source is not None:
+            from gi.repository import GLib
+            source, self.source = self.source, None
+            GLib.source_remove(source)
+        if self.sock is not None:
+            self.sock.close()
+            self.sock = None
 
 
 def order_views(views):

@@ -178,8 +178,10 @@ echo "==> file system"
 size=$((used * 108 / 100 + 384))
 rm -f "$OUT/rootfs.img"
 truncate -s "${size}M" "$OUT/rootfs.img"
-# encrypt: the owner's home (docs/ENCRYPTION.md); the first start does it
-mke2fs -q -t ext4 -O encrypt -L KiteOS -m 1 -E lazy_itable_init=1 -d "$ROOT" "$OUT/rootfs.img"
+# Without the two features of ext4 that are younger than TWRP's kernel (4.4): after a crash "orphan_file" leaves a mark
+# with which that one refuses to write, and TWRP is the way back when a kernel does not start (docs/UPDATES.md)
+# encrypt: the owner's home (docs/ENCRYPTION.md); the first start does it. 4.4 knows it (ext4.h, INCOMPAT_SUPP)
+mke2fs -q -t ext4 -O encrypt,^orphan_file,^metadata_csum_seed -L KiteOS -m 1 -E lazy_itable_init=1 -d "$ROOT" "$OUT/rootfs.img"
 e2fsck -f -n "$OUT/rootfs.img" >/dev/null
 dumpe2fs -h "$OUT/rootfs.img" 2>/dev/null | grep -q "^Filesystem features:.* encrypt" || { echo "build-rootfs: the file system cannot encrypt" >&2; exit 1; }
 echo "rootfs.img: $size MiB" | tee -a "$OUT/report.txt"
