@@ -3,10 +3,11 @@
 # however the daemon ends: a crash, the out-of-memory killer, a kill -9.
 # systemd starts it again, so kite-powerd's own guard process is not needed.
 # kite-autostart starts it with each session (on laptops: kite-powerd itself).
+# However often it fails it is started again: without it nothing locks and the
+# phone never sleeps.
 [Unit]
 Description=KiteOS power and app life cycle
-StartLimitIntervalSec=3600
-StartLimitBurst=10
+StartLimitIntervalSec=0
 
 [Service]
 ExecStart=/usr/lib/kite/shell/kite-powerd --no-guard
@@ -14,10 +15,14 @@ ExecStopPost=/usr/bin/kite-life thaw-all
 Restart=on-failure
 RestartSec=1
 RestartSteps=5
-RestartMaxDelaySec=60
+RestartMaxDelaySec=30
 # 3: a newer one took over
 SuccessExitStatus=3
 Slice=session.slice
 OOMScoreAdjust=100
 MemoryLow=32M
 TimeoutStopSec=5
+# One that hangs is ended and started anew, too: it says every five minutes (of
+# the phone being awake) that it lives.
+NotifyAccess=main
+WatchdogSec=600
