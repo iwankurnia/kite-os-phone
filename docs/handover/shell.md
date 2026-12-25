@@ -1,12 +1,25 @@
 # Hand-over: the phone's shell (branch `wip/mobile-shell`, 25 December 2026)
 
-Read `docs/MOBILE-SHELL.md` first (what there is, how it is built, "Proven, and not"), then this page. Main is merged up to the divided tests (tools/local with two places).
+Read `docs/MOBILE-SHELL.md` first (what there is, how it is built, "Proven, and not"), then this page. The branch at 96abf4d7 is on main; what follows is after it.
 
 ## State
 The shell, lock screen, sign-in and first start work together with the gestures plug-in, the phone's keyboard, calls and media in the CI's compositor.
 **On the image** (QEMU, run 51768489490 at 427e428e) every check of the shell passes: the first start by touch from "Welcome" to Home, sign-in with the PIN and not with a wrong one,
 the Welcome picture, Home, Start by a swipe and its search, both shades, Phone, Messages, Settings, Task view, shell and keyboard back after a crash, lock and unlock, a password
 question that takes the PIN. No unit has failed. The one red check of that run is the charging test's own question, corrected on main in da6e588d.
+
+## After the merge: seven points of the second look
+| Point | What it is now |
+|---|---|
+| "Sound Recor…" in Start | two lines for a long name in Start, `X-KiteOS-Short-Name` for its short form (the recorder has one) |
+| "Enter your password" over the number pad | "PIN" where it is one, "this phone" for "this computer"; "run the program “id” as an administrator" (`PhoneDialog.said`, `polkitagent.Prompt.said`) |
+| Camera alone on the lock screen | Phone at the left where there is no torch |
+| Task view's empty place at the bottom left | meant so, the newest is always top right; written in MOBILE-SHELL.md |
+| Plain colour between "Welcome" and Home | the picture stays for up to a minute on a phone (`KITE_COVER_LIMIT`, kite-splash `--limit 60`); 12 and 15 s on a laptop as before |
+| Alarm on the sign-in screen | `kiteclock/door.py`: snooze and stop, no name; one way with and without an encrypted home (agreed with `wip/encryption`) |
+| Lock and unlock frame by frame | `tests/mobile/together/film_lock.py` with the camera `kite-reel` |
+
+Found on the way: the sign-in screen never went dark, a phone that restarts in the night was bright until the morning: `phonelock/dark.py`.
 
 ## Found and mended on this day, by running it for the first time
 | Fault | What it did |
@@ -44,6 +57,4 @@ question that takes the PIN. No unit has failed. The one red check of that run i
 ## Open
 - Double tap to wake: left out, the reason is in `MOBILE-SHELL.md`, "Not there". Nobody writes the weather and event lines on Home yet.
 - `indexer`, `backup` and the battery percentage's switch (Settings, on `wip/audit-system`) have not been seen together on a screen.
-- In the emulator the sign-in's picture gives up before Home stands (12 s, and Home needs 49 there): a plain colour shows then. How long a phone takes is not known.
-- An alarm cannot be stopped on the sign-in screen before the first sign-in; a call can.
 - Never tried: the real phone, 60 pictures a second, power key, torch, vibration, a SIM card's words, the camera's shutter by a real volume key.
