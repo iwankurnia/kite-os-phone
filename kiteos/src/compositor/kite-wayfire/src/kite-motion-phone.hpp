@@ -96,7 +96,6 @@ class phone_t
 {
     wf::output_t *output;
     motion_protocol_t& protocol;
-    sandbox_t& sandbox;
     painter_t painter;
     std::shared_ptr<stage_t> stage;
     std::shared_ptr<page_node_t> backing;
@@ -180,9 +179,9 @@ class phone_t
     wf::option_wrapper_t<wf::color_t> bubble_ink{"kite-mobile-motion/bubble_ink"};
 
   public:
-    phone_t(wf::output_t *output, motion_protocol_t& protocol, sandbox_t& sandbox,
+    phone_t(wf::output_t *output, motion_protocol_t& protocol,
         std::function<void(const json_t&)> tell) :
-        output(output), protocol(protocol), sandbox(sandbox), tell(std::move(tell))
+        output(output), protocol(protocol), tell(std::move(tell))
     {
         // KITE_MOTION_PLAIN=1: nothing is drawn by the plug-in, as with a
         // graphics driver that refuses its shaders. Every gesture still works.
@@ -5562,7 +5561,7 @@ class phone_t
         }
 
         const pid_t pid = kite::pid_of(v);
-        const bool app  = !kite::freeze_file(kite::cgroup_of(pid)).empty() || sandbox.holds(v->get_client());
+        const bool app  = !kite::freeze_file(kite::cgroup_of(pid)).empty() || kite::in_a_sandbox(pid);
         return app && !kite::descends(pid, kite::pid_of(w));
     }
 

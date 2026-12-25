@@ -105,7 +105,7 @@ drag and drop.
 ## What an app cannot do
 | | |
 |---|---|
-| Lie over the shell, copy the screen, read the clipboard from behind, type for others, be the keyboard, lock the phone | A program in a sandbox (Flatpak) is not shown those protocols (`kite-sandbox.hpp`). One that was installed as a package runs with all of the person's rights and could change the shell's files as well: there is no wall there |
+| Lie over the shell, copy the screen, read the clipboard from behind, type for others, be the keyboard, lock the phone | A program in a sandbox (Flatpak) is not shown those protocols (KiteOS's Wayfire, `patches/wayfire/22`: a display has one filter, X11 programs' scaling needs it too). One that was installed as a package runs with all of the person's rights and could change the shell's files as well: there is no wall there |
 | A pop-up over others | Only the app in front and in use, and the shell; it goes when a shade, a question or another app comes. X11 programs' menus are hidden, not closed: Wayfire would end the program |
 | Have a question answered unseen | With a sheet up a touch is for that sheet or what lies over it, never for what is under it |
 | Take the letters from who is typing | A window of another app that comes within a second of the last key waits in Task view. Calls and alarms are services, and come |

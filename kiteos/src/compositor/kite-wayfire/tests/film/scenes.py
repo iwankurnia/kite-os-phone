@@ -1482,7 +1482,9 @@ class Stranger:
 
 
 def sandboxed(s):
-    """What a Flatpak is not shown: whatever would let it leave its sandbox."""
+    """What a Flatpak is not shown: whatever would let it leave its sandbox (patches/wayfire/22)."""
+    if not OWN:
+        return
     for sandbox in (False, True):
         o = Stranger(s, sandbox)
         try:
