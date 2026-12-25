@@ -108,35 +108,97 @@ def units(base=None):
     return out
 
 
+def scope_pid(key):
+    """The process a scope was made for: the number at the end of its name."""
+    m = re.search(r"-(\d+)\.scope$", key)
+    return int(m.group(1)) if m else None
+
+
+def parent(pid):
+    m = re.search(r"^PPid:\t(\d+)", read("%s/%d/status" % (PROC, pid)), re.M)
+    return int(m.group(1)) if m else 0
+
+
+SHELLS = ("sh", "dash", "bash")
+
+
+def same_app(key, others):
+    """Which of OTHERS is the same app as the scope KEY, or None. Programs made
+    from Chromium (Brave, every Electron app) move their first process to a
+    scope of their own, app-org.chromium.Chromium-PID.scope: the desktop's keeps
+    those it had started before, or only the shell script that started it.
+    Neither half can do without the other."""
+    pid = scope_pid(key)
+    if pid is None:
+        return None
+    for other in others:
+        if other != key and scope_pid(other) == pid:
+            return other
+    above = parent(pid)
+    if above > 1 and re.match(r"Name:\t(%s)\n" % "|".join(SHELLS), read("%s/%d/status" % (PROC, above))):
+        return next((o for o in others if o != key and scope_pid(o) == above), None)
+    return None
+
+
+def terminal_scopes(pids, base=None):
+    """The scopes that VTE makes for the shells of a terminal whose processes are
+    PIDS: beside the terminal's own, so they are never paused, but what runs in
+    them stands still once nobody reads what it prints."""
+    base, out = base or app_slice(), []
+    try:
+        names = [n for n in os.listdir(base) if n.startswith("vte-spawn-") and n.endswith(".scope")]
+    except OSError:
+        return out
+    for name in names:
+        group = Group(name, base)
+        if any(parent(p) in pids for p in group.pids()):
+            out.append(group)
+    return out
+
+
 class Group:
-    """One unit's control group."""
+    """One app's control groups: mostly a single unit's (same_app says when not)."""
 
     def __init__(self, key, base=None):
-        self.key = key
-        self.path = os.path.join(base or app_slice(), key)
+        self.base = base or app_slice()
+        self.keys = [key]
+
+    @property
+    def paths(self):
+        return [os.path.join(self.base, k) for k in self.keys]
 
     def there(self):
-        return os.path.isdir(self.path)
+        return any(map(os.path.isdir, self.paths))
 
     def events(self):
+        """populated: any of it; frozen: all of it."""
         out = {}
-        for line in read(self.path + "/cgroup.events").splitlines():
-            name, _, value = line.partition(" ")
-            out[name] = value == "1"
-        return out
+        for path in self.paths:
+            for line in read(path + "/cgroup.events").splitlines():
+                name, _, value = line.partition(" ")
+                out.setdefault(name, []).append(value == "1")
+        return {name: all(v) if name == "frozen" else any(v) for name, v in out.items()}
 
     def asked_to_freeze(self):
-        return read(self.path + "/cgroup.freeze").strip() == "1"
+        """All of it: an app of which a part was let go is to go on."""
+        states = [read(path + "/cgroup.freeze").strip() for path in self.paths]
+        return "1" in states and "0" not in states
 
     def freeze(self):
-        return write(self.path + "/cgroup.freeze", "1")
+        done = [write(path + "/cgroup.freeze", "1") for path in self.paths if os.path.isdir(path)]
+        if done and all(done):
+            return True
+        self.thaw()
+        return False
 
     def thaw(self):
-        return write(self.path + "/cgroup.freeze", "0")
+        done = [write(path + "/cgroup.freeze", "0") for path in self.paths
+                if read(path + "/cgroup.freeze").strip() == "1"]
+        return bool(done) and all(done)
 
     def kill(self):
         """SIGKILL to every process, frozen or not, with no race against new ones."""
-        return write(self.path + "/cgroup.kill", "1")
+        return any([write(path + "/cgroup.kill", "1") for path in self.paths])
 
     def signal(self, number):
         for pid in self.pids():
@@ -147,26 +209,32 @@ class Group:
 
     def pids(self):
         out = []
-        for folder, _dirs, _files in os.walk(self.path):
-            out += [int(p) for p in read(folder + "/cgroup.procs").split()]
+        for path in self.paths:
+            for folder, _dirs, _files in os.walk(path):
+                out += [int(p) for p in read(folder + "/cgroup.procs").split()]
         return out
 
     def cpu_seconds(self):
-        m = re.search(r"^usage_usec (\d+)", read(self.path + "/cpu.stat"), re.M)
-        return int(m.group(1)) / 1e6 if m else 0.0
+        return sum(_number(r"^usage_usec (\d+)", path + "/cpu.stat") for path in self.paths) / 1e6
 
     def memory(self):
         """Bytes the app holds that nobody else does: its own pages in memory
         and what of them lies in the compressed swap. File pages are left out:
         the kernel drops them when it needs room."""
-        stat = dict(line.split(" ", 1) for line in read(self.path + "/memory.stat").splitlines() if " " in line)
-        own = sum(int(stat.get(name, 0)) for name in ("anon", "shmem", "kernel"))
-        swap = read(self.path + "/memory.swap.current").strip()
-        return own + (int(swap) if swap.isdigit() else 0)
+        own = 0
+        for path in self.paths:
+            stat = dict(line.split(" ", 1) for line in read(path + "/memory.stat").splitlines() if " " in line)
+            swap = read(path + "/memory.swap.current").strip()
+            own += sum(int(stat.get(name, 0)) for name in ("anon", "shmem", "kernel")) + (int(swap) if swap.isdigit() else 0)
+        return own
 
     def oom_kills(self):
-        m = re.search(r"^oom_kill (\d+)", read(self.path + "/memory.events"), re.M)
-        return int(m.group(1)) if m else 0
+        return sum(_number(r"^oom_kill (\d+)", path + "/memory.events") for path in self.paths)
+
+
+def _number(pattern, path):
+    m = re.search(pattern, read(path), re.M)
+    return int(m.group(1)) if m else 0
 
 
 def thaw_all(base=None):
@@ -190,7 +258,7 @@ def meminfo():
 
 
 # ------------------------------------------------------------------ watching --
-IN_MODIFY, IN_CREATE, IN_DELETE, IN_ISDIR, IN_IGNORED = 0x2, 0x100, 0x200, 0x40000000, 0x8000
+IN_MODIFY, IN_CREATE, IN_DELETE, IN_ISDIR, IN_Q_OVERFLOW = 0x2, 0x100, 0x200, 0x40000000, 0x4000
 
 
 class Watcher:
@@ -238,7 +306,9 @@ class Watcher:
         while at + 16 <= len(data):
             wd, mask, _cookie, size = struct.unpack_from("iIII", data, at)
             at += 16 + size
-            if wd in self.folders and mask & IN_ISDIR:
+            if mask & IN_Q_OVERFLOW:            # too much at once, some of it was dropped: look at all
+                changed, keys = True, list(self.wanted)
+            elif wd in self.folders and mask & IN_ISDIR:
                 changed = True
             elif wd in self.files and mask & IN_MODIFY and self.files[wd] not in keys:
                 keys.append(self.files[wd])

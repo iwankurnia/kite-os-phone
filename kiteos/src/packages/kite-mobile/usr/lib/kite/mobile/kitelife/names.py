@@ -18,7 +18,7 @@ class Names:
     def __init__(self, where=None):
         self.where = where or folders
         self.stamp = None
-        self.ids, self.classes, self.known = {}, {}, {}
+        self.ids, self.classes, self.known, self.icons = {}, {}, {}, {}
 
     def _stamp(self):
         out = []
@@ -30,7 +30,7 @@ class Names:
         return out
 
     def _read(self, stamp):
-        self.stamp, self.ids, self.classes, self.known = stamp, {}, {}, {}
+        self.stamp, self.ids, self.classes, self.known, self.icons = stamp, {}, {}, {}, {}
         for folder, _time in stamp:
             for name in sorted(os.listdir(folder)):
                 if not name.endswith(".desktop"):
@@ -47,6 +47,9 @@ class Names:
                 m = re.search(r"^StartupWMClass=(.+)$", text, re.M)
                 if m:
                     self.classes.setdefault(m.group(1).strip().lower(), app)
+                m = re.search(r"^Icon=(.+)$", text, re.M)
+                if m:
+                    self.icons[app] = m.group(1).strip()
 
     def find(self, said):
         said = (said or "").strip()
@@ -63,3 +66,7 @@ class Names:
                 return said
             self.known[low] = found
         return self.known[low]
+
+    def icon(self, app):
+        """The icon's name or file for an id that find() gave, or ""."""
+        return self.icons.get(app, "")

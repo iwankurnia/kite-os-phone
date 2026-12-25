@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Starts the virtual machine that prepare.sh made (in FOLDER) and shows what the
-test inside prints. The test may ask for two things only the outside can do:
+test inside prints. What it writes as a tar to its second disk ends up in FOLDER. The test may ask for two things only the outside can do:
 "@host power-button" and, after a shutdown it asked for itself, how long it took."""
 import json
 import os
@@ -13,6 +13,11 @@ import threading
 import time
 
 folder = sys.argv[1]
+phone = "life=phone" in sys.argv
+pictures = os.path.join(folder, "pictures.tar")
+with open(pictures, "wb") as empty:
+    empty.truncate(64 << 20)
+screen = ["-vga", "none", "-device", "VGA,edid=on,xres=1080,yres=2220,vgamem_mb=64"] if phone else ["-vga", "std"]
 monitor = os.path.join(folder, "qmp")
 if os.path.exists(monitor):
     os.unlink(monitor)
@@ -21,7 +26,7 @@ vm = subprocess.Popen(
      "-kernel", folder + "/vmlinuz", "-initrd", folder + "/initrd",
      "-append", "root=/dev/vda rw console=ttyS0 loglevel=4 psi=1 mem_sleep_default=deep "
                 "systemd.show_status=0 " + " ".join(sys.argv[2:]),
-     "-snapshot", "-drive", "file=%s/disk.img,format=raw,if=virtio,cache=unsafe" % folder, "-vga", "std",
+     "-snapshot", "-drive", "file=%s/disk.img,format=raw,if=virtio,cache=unsafe" % folder, "-drive", "file=%s,format=raw,if=virtio,snapshot=off" % pictures, *screen,
      "-display", "none", "-nic", "user,model=virtio-net-pci", "-device", "virtio-keyboard-pci",
      "-audiodev", "none,id=a", "-device", "intel-hda", "-device", "hda-output,audiodev=a",
      "-serial", "stdio", "-qmp", "unix:%s,server=on,wait=off" % monitor],
@@ -81,6 +86,8 @@ try:
 finally:
     vm.wait(5) if off_since else None
     vm.kill()
+subprocess.run(["tar", "-xf", pictures, "-C", folder], stderr=subprocess.DEVNULL)      # nothing in it: no matter
+os.unlink(pictures)
 if off_since:
     took = time.time() - off_since
     print("shutdown with paused apps: %.1f s" % took)
