@@ -68,6 +68,11 @@ player's bars. A letter in Start's search built the page three times.
 **Low.** The calculator's 0 went out with the focus; GTK's drop under a text cursor stayed behind when the keyboard went, and took touches; the keyboard went after each text that was sent; the status bar's
 signs came back late; full-screen cards grew with a bright edge; a sheet of the first start darkened the page before it came.
 
+## Tests that would catch it again
+Films by number in `tests/film/scenes.py`: `shell_sheet`, `note_in_hand`, `pages_in_a_shade`, `start_typing`, `head_stays`, `many_tasks`; the springs' last step in `motion-spring.cpp`; a list between two
+pixels and a fling's end in `test_strips.py`, `test_curves.py`; the lowest field under the keyboard in `typing_toolkits.py`; and `LIMITS` in `tests/mobile/fluid/ways.py`, which found one of this
+audit's own faults (a field that was led under the keyboard). **Without a test:** the direction of the turn's picture, the lock screen's page in the hand but for "ends where it began".
+
 ## Left, and why
 - An app that comes by itself (a call over another app) grows from 92 % and shows the app below around it for a quarter of a second.
 - **Notes** paints its whole window in each frame of a scroll: 14 ms of processor time on the laptop (41 before), so perhaps 25 frames a second on the phone. The pages would have to
