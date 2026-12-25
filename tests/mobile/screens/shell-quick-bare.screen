@@ -1,0 +1,4 @@
+run = /repo/tests/mobile/shell/demo.py bare
+window = kite-quick-settings
+settle = 900
+variants = light

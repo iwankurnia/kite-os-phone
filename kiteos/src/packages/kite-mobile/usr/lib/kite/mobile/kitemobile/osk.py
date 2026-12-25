@@ -7,7 +7,7 @@ What it hears
     fields      the compositor's input method (kiteshell/oskwl.py): a field has
                 the focus, what it is for, the text before the cursor
     taps        kite-keyboard/taps of KiteOS's plug-in kite-keyboard: a finger's
-                tap ended in a window. A page that merely puts the focus into a
+                tap ended in a window or on a surface of the shell. A page that merely puts the focus into a
                 field does not bring the keyboard up; a tap does, again and again
     windows     the window with the focus, to bring the keyboard back where it was up
     apps        org.kiteos.Keyboard on the session bus: Show, Hide, Toggle,
@@ -41,6 +41,7 @@ INTERFACE = """<node><interface name="%s">
 </interface></node>""" % NAME
 TAP_LASTS = 0.6                 # a field may take the focus when the finger comes down; the tap ends when it lifts
 FIELD_GONE_MS = 120             # from field to field the focus is nowhere for a moment
+FIELD_SOON_MS = 700             # asked for before the field has the focus: its keys come with it, not the last field's
 
 
 TELL = bool(os.environ.get("KITE_KEYBOARD_LOG"))        # what it hears, for tests; never what is typed
@@ -76,6 +77,7 @@ class Keyboard:
         self.relay = Relay()
         self.up = False
         self.gone = 0
+        self.soon = 0
         self.entered = 0.0
         self.deaf = False
         self.action = ""
@@ -141,6 +143,9 @@ class Keyboard:
             self.changed("Deaf", deaf)
 
     def put_away(self):
+        if self.soon:
+            GLib.source_remove(self.soon)
+            self.soon = 0
         self.show_or_hide(self.wish.put_away())
 
     def dismissed(self):
@@ -163,7 +168,12 @@ class Keyboard:
             self.action = ""
         self.keys.set_field(purpose, hints, self.action, fresh)
         self.entered = time.monotonic()
-        self.show_or_hide(self.wish.enter(self.entered))
+        up = self.wish.enter(self.entered)
+        if self.soon:
+            GLib.source_remove(self.soon)
+            self.soon = 0
+            up = self.wish.ask(True)
+        self.show_or_hide(up)
 
     def _stay(self):
         if self.gone:
@@ -180,13 +190,26 @@ class Keyboard:
         self.show_or_hide(self.wish.leave())
         return False
 
-    def tapped(self, x11=False, when=None):
+    def asked(self):
+        """Show, from a page whose one purpose is typing. Its field may be on the way."""
+        if self.wish.field or self.up:
+            self.show_or_hide(self.wish.ask(True))
+        elif not self.soon:
+            self.soon = GLib.timeout_add(FIELD_SOON_MS, self._without_field)
+
+    def _without_field(self):
+        self.soon = 0
+        self.show_or_hide(self.wish.ask(True))
+        return False
+
+    def tapped(self, x11=False, when=None, layer=False):
         """A tap ended at WHEN (the compositor's clock, monotonic seconds: this
         program may have been drawing and hear of it late)."""
         now = time.monotonic()
         when = when if when is not None and 0 <= now - when < 5 else now
         tell("tap, %d ms ago", (now - when) * 1000)
-        self.set_deaf(x11)
+        if not layer:                                   # a tap on the bars tells nothing about the app
+            self.set_deaf(x11)
         self.wish.tap(now)
         if self.wish.field and when - self.entered < TAP_LASTS:     # the field was quicker than the news of the tap
             self.show_or_hide(self.wish.enter(now))
@@ -203,7 +226,7 @@ class Keyboard:
     def serve(self):
         def call(_connection, _sender, _path, _interface, method, parameters, invocation):
             if method == "Show":
-                self.show_or_hide(self.wish.ask(True))
+                self.asked()
             elif method == "Hide":
                 self.put_away()
             elif method == "Toggle":
@@ -221,6 +244,18 @@ class Keyboard:
                                        lambda _c, _s, _p, _i, name: GLib.Variant("b", self.up if name == "Shown" else self.deaf), None)
         Gio.bus_own_name(Gio.BusType.SESSION, NAME, Gio.BusNameOwnerFlags.NONE, got_bus, None,
                          lambda *_: log("no name on the bus"))
+
+
+def of_field():
+    """(purpose, hints) of the field that just took the focus: the input method hears of them only with its next change.
+    None: the compositor did not answer in time."""
+    from kiteshell import wf
+    try:
+        # a compositor that is busy draws no keyboard either: better a little later than with the wrong keys
+        said = wf.call("kite-keyboard/field")
+        return said["purpose"], said["hint"]
+    except (wf.Error, KeyError, TypeError):
+        return None
 
 
 def make_client(oskwl, board):
@@ -247,12 +282,30 @@ def make_client(oskwl, board):
         def _state(self, data, ctx, serial):
             self.on_commit_state(data, ctx, serial)
 
+    def ask_again(ctx, times):
+        """It was busy drawing: the right keys as soon as it says them, unless the field did meanwhile."""
+        if client.ctx != ctx or client.purpose or client.hint:
+            return False
+        found = of_field()
+        if found is None and times > 1:
+            GLib.timeout_add(500, ask_again, ctx, times - 1)
+        elif found and any(found):
+            client.purpose, client.hint = found
+            board.keys.set_field(*found, board.action, False)
+        return False
+
     fresh = [False]
 
     def settle():
         """What came with the focus, together: the focus, then what the field is for."""
         first, fresh[0] = fresh[0], False
         if client.ctx:
+            if first and not client.purpose and not client.hint:
+                found = of_field()
+                if found:
+                    client.purpose, client.hint = found
+                else:
+                    GLib.timeout_add(500, ask_again, client.ctx, 6)
             board.field(client.purpose, client.hint, first)
         return False
 
@@ -279,9 +332,12 @@ def listen(board):
 
         def heard(event):
             if event.get("event") == "kite-keyboard/tap":
-                board.tapped(event.get("x11", False), event["time"] / 1000.0 if "time" in event else None)
+                tell("a tap on %s", event.get("app-id"))
+                board.tapped(event.get("x11", False), event["time"] / 1000.0 if "time" in event else None, event.get("layer", False))
             elif event.get("event") == "kite-keyboard/field-tap":
                 board.field_tapped()
+            else:
+                tell("no tap: %s", event.get("why"))
         keep.append(wf.Watch(heard, method="kite-keyboard/taps"))
         board.wish.taps = True
     except Exception as e:                              # a compositor without it: every field opens the keyboard
@@ -289,9 +345,10 @@ def listen(board):
 
     def focused(event):
         view = event.get("view") if isinstance(event, dict) else None
-        if view and view.get("type") == "toplevel":
+        if view:                                        # an app, or a surface of the shell: what was up there is up there again
             board.wish.look_at(view.get("id"))
-            board.set_deaf(False)                       # until a tap says otherwise
+            if view.get("type") == "toplevel":
+                board.set_deaf(False)                   # until a tap says otherwise
     try:
         keep.append(wf.Watch(focused, ["view-focused"]))
     except Exception as e:
@@ -299,8 +356,21 @@ def listen(board):
     return keep
 
 
+def end_with_parent():
+    """A shell that crashed starts a keyboard of its own again, and the compositor takes one input method only."""
+    import ctypes
+    parent = os.getppid()
+    try:
+        ctypes.CDLL(None).prctl(1, signal.SIGTERM, 0, 0, 0)     # PR_SET_PDEATHSIG
+    except (OSError, AttributeError):
+        return
+    if os.getppid() != parent:
+        sys.exit(0)                             # it was quicker
+
+
 def main():
     GLib.set_prgname("kite-mobile-keyboard")
+    end_with_parent()
     kiteui.init()
     look.load()
     glass._watch()
@@ -331,6 +401,12 @@ def main():
     for number in (signal.SIGTERM, signal.SIGINT):
         GLib.unix_signal_add(GLib.PRIORITY_HIGH, number, lambda: loop.quit() or False)
     board.watches = listen(board)
+    from kiteshell import osk, shellconf
+
+    def chosen(_keys=None):
+        board.wish.auto = osk.auto_chosen(shellconf.values())
+    chosen()
+    shellconf.watch(chosen)
     board.serve()
     log("ready, %s, %s" % ("moved by the compositor" if board.motion.available else "on its own",
                            "opens for taps" if board.wish.taps else "opens for every field"))

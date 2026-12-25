@@ -1,0 +1,11 @@
+#!/bin/sh
+# kite-share FILE...: the phone's share sheet for these files (the shell shows it).
+case "${1:-}" in ""|-h|--help) sed -n '2s/^# //p' "$0"; exit 2 ;; esac
+list=""
+for file in "$@"; do
+    path=$(realpath -- "$file") || exit 1
+    quoted=$(printf '%s' "$path" | sed "s/\\\\/\\\\\\\\/g; s/'/\\\\'/g")
+    list="$list${list:+, }'$quoted'"
+done
+exec gdbus call --session --dest org.kiteos.Shell --object-path /org/kiteos/Shell \
+    --method org.gtk.Actions.Activate share "[<[$list]>]" "{}" >/dev/null

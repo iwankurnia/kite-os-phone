@@ -1,0 +1,3 @@
+run = /repo/tests/mobile/shell/demo.py levels
+window = kite-volume
+settle = 300

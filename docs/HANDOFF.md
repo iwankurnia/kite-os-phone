@@ -5,9 +5,9 @@
 Paused at midday for a move to another app, then started again with new agents, one for each branch below. What the former ones knew is in
 `docs/handover/<track>.md` on the branches. Work folders on the owner's Linux laptop: `~/Project/Personal/kite-os-phone-wt/<track>`.
 
-**14:45, limit nearly used (resets 17:00).** main: everything green at 4dfa1d73 but the Image run 51747330445, still going then. Pushed since without a test run:
-Files' write-out for FAT and NTFS, the audit of the system apps, Balanced as a phone's usual mode: start `image.yml`, `mobile.yml`, `media.yml` and `kiteos-tests.yml`
-on main by hand. The kit (scrolling), the shell, the browser and the calls audit go on by their agents.
+**25 December, 18:10.** On main: kernel with four reviews, every app with its audit, background, kit, **the shell**. Running: `wip/mobile-browser`, `wip/audit-kit` (gestures, kit,
+keyboard; open: a lock picture that stayed, one frame of an app over the lock), `wip/kiteos-18` (KiteOS 2026.12.18), `wip/encryption`, `wip/updates`. Tests are divided between
+the laptop and GitHub (`CLAUDE.md`).
 
 | Branch, last commit | Hand-over | State and next step |
 |---|---|---|
@@ -16,7 +16,7 @@ on main by hand. The kit (scrolling), the shell, the browser and the calls audit
 | merged | `calls.md`, `audit-calls.md` | independent audit merged (13 high, about 18 medium, all fixed); hold, second call, PUK built. For the shell: an answer button on the sign-in screen after a restart; its emergency pad shows `Line.emergency_note` |
 | merged | `background.md` | second audit done and read by the main session; on the phone start with a link from Messages while Brave is paused |
 | `wip/mobile-browser` 89aa452d | `browser.md` | works in CI. **The owner decides whether Brave leaves the image** (the branch takes it out): numbers and what would be lost are in the note. Read Browser 51730077262 and Image 51730087753; then an independent audit |
-| `wip/mobile-shell` 2738a261 | `shell.md` | the last day's work has not run in CI. Wanted: Image 51730367128 green, which goes through first start, sign-in, home, shades, Task view and lock by touch. Merge last |
+| merged | `shell.md` | the phone's own shell runs in the image: 71 of 72 checks (run 51768489490). Goes on on the same branch: seven small points from the pictures |
 | merged | `kit.md` | scrolling solved: a glide paints 2.5 % of the window a frame. On the phone compare `kite-mobile/frames` with and without `KITE_STRIPS=0` (the way back) |
 | merged | `audit-system.md` | both rounds; nothing open |
 
@@ -58,7 +58,7 @@ rules and sources in `PHONE-UX.md`, drawings in `design/`, our copy of KiteOS in
 | Gestures and animation in the compositor | `wip/mobile-motion` | merged; `MOTION.md`, `MOTION-CONTRACT.md`. Frame times only the phone can tell |
 | Pausing apps, check-ins, sleep, memory | `wip/mobile-background` | merged; `BACKGROUND.md`; next: together with the motion plug-in |
 | Browser: little memory, Brave's features (owner, 25 December) | `wip/mobile-browser` | paused, see the top |
-| Shell: home, Start, shades, lock, Task view, volume, power menu, share, first start | `wip/mobile-shell` | paused, see the top |
+| Shell: home, Start, shades, lock, Task view, volume, power menu, share, first start | `wip/mobile-shell` | merged; `MOBILE-SHELL.md` |
 | Phone, Messages, Contacts, Clock, calls | `wip/mobile-calls` | merged; `MOBILE-CALLS.md` |
 | Settings, App Centre, Task Manager, Firewall, Drivers | `wip/mobile-system` | merged; `MOBILE-SYSTEM.md` |
 | Files, Camera, Music, Video, Preview, Notes, Text, Terminal, Calculator, Screenshot, Recorder, Paint, Fonts | `wip/mobile-media` | merged; `MOBILE-APPS.md` |

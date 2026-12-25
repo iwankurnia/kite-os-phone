@@ -255,6 +255,7 @@ struct back_t
     {
         MENU,
         KEYBOARD,
+        CARD, // a question of the shell's, the power menu
         PANEL,
         TASKS,
         SHEET,

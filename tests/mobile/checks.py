@@ -37,17 +37,25 @@ def inside(widgets, index, kinds):
     return None
 
 
-def look(tree, picture, scale, size, variant, allow, lines=None):
-    from PIL import Image
+def look(tree, picture, scale, size, variant, allow, lines=None, front=None):
+    from PIL import Image, ImageStat
     findings, notes = [], []
     image = Image.open(picture).convert("RGB")
     normal = variant != "text160"
+    small = ImageStat.Stat(image.crop((0, 40 * scale, image.width, image.height)).resize((90, 185)).convert("L"))
+    if small.stddev[0] < 1.5:
+        findings.append("the picture is empty")
     phones = [w for w in tree["windows"] if w["type"] == "toplevel"]
+    if front:                   # the shell has many surfaces at once: this one is judged
+        phones = [w for w in phones if w["title"] == front]
     if not phones:
         return ["no window"], notes
     top = next((w for w in phones if w["active"]), phones[-1])
     if top["at"][1] <= 1 and top["height"] >= 0.95 * max(w["height"] for w in phones):
         phones = [top]                                      # a page over the app's window: that is what is seen
+    if not any(w.get("text") and w.get("opacity", 1) > .05 and visible(w) or w["type"] == "Cell" and visible(w)
+               for w in top["widgets"]):
+        findings.append("nothing to read on it")
     for window in phones:
         widgets, (ox, oy) = window["widgets"], window["at"]
         if window["width"] > size[0]:
@@ -516,6 +524,11 @@ def colours(w, origin, image, scale, size, findings, notes):
     bins = {}
     for n, c in counted:
         bins.setdefault(tuple(v >> 4 for v in c[:3]), []).append((n, c))
+    # large words can cover more than the picture behind them: they are not their own ground
+    own = tuple(round(v * 255) for v in w["colour"][:3])
+    behind = {k: g for k, g in bins.items() if sum(abs(p - q) for p, q in zip(g[0][1], own)) > 90}
+    if sum(n for g in behind.values() for n, _c in g) > part.width * part.height * 0.25:
+        bins = behind
     most = max(bins.values(), key=lambda group: sum(n for n, _c in group))
     total = sum(n for n, _c in most)
     ground = tuple(round(sum(n * c[i] for n, c in most) / total) for i in range(3))

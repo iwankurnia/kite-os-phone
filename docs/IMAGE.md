@@ -132,7 +132,8 @@ In QEMU, on every push (`tests/vm`: arm64, emulated, a made-up phone's storage, 
 | Start-up image finds KiteOS, fills the partition once, survives a second start | file system 9.8 GB from an image of 2.7 GB |
 | Firmware and addresses are copied from SYSTEM, RECOVERY and EFS | made-up files, with a decoy beside the kernel's |
 | The Android partitions are the same byte for byte after two starts; root cannot write to them; a memory card can be written | checksum over all of them |
-| Setup, account, login page, desktop, app list, quick settings, Settings at 1080 x 2220, scale 2.5, tablet layout, on-screen keyboard | screenshots, looked at |
+| The first start page by page, sign-in with the PIN, Home, Start and its search, both shades, Phone, Messages, Settings, Task view, lock screen, a password question: the phone's own shell at 1080 x 2220, scale 3 | a finger and the keyboard on the screen; screenshots, looked at |
+| Who wakes up while Home is in front, and what each program needs | the report, "At rest" |
 | Power cut while the partition is filled; damaged files, noticed and repaired; the offer after three failed starts | the VM is killed in the middle, damage made with `debugfs` |
 | "KiteOS was not found" and the rescue screen, with the volume buttons | screenshots |
 | No port open to the network, no account and no password before the setup | `ss`, `/etc/shadow` |

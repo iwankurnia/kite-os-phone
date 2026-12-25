@@ -52,7 +52,7 @@ import os
 WORK_HEIGHT = 120           # rows the blur is worked out at
 SIGMA = 0.03                # the blur's sigma, of the screen height
 SATURATION = 1.2            # a touch more colour, as acrylic and the compositor's blur
-VERSION = 1                 # part of the cache key
+VERSION = 2                 # part of the cache key
 PREFIX = "mica-"
 BACKDROP = (0.11, 0.16, 0.23)   # round a picture that does not fill the screen
 DRAG_WATCH = "kite-place/drag-watch"     # where a dragged window is drawn (KiteOS plug-ins 0.5.25)
@@ -74,8 +74,24 @@ def picture_for(output_name):
     fallback = wallpaper.wallpaper_path()
     if not os.path.isfile(fallback):
         fallback = wallpaper.DEFAULT
-    return (wallpaper.screen_picture(choices, output_name, fallback),
+    return (dark_twin(wallpaper.screen_picture(choices, output_name, fallback)),
             wallpaper.fit_mode(choices, output_name))
+
+
+def dark_twin(path):
+    """On a phone KiteOS's own pictures follow the mode: bloom.jpg is shown as
+    bloom-dark.jpg where this program is dark. On a laptop PATH as it is."""
+    import sys
+    phone, theme = sys.modules.get("kitemobile"), sys.modules.get("kitetheme")
+    base, ext = os.path.splitext(path)
+    if phone is None or theme is None or os.path.dirname(path) != "/usr/share/backgrounds/kite" or not phone.active():
+        return path
+    light = base[:-5] if base.endswith("-dark") else base
+    try:
+        found = light + ("-dark" if theme.is_dark() else "") + ext
+    except Exception:
+        return path
+    return found if os.path.isfile(found) else path
 
 
 def picture_key(path, mode):
@@ -151,6 +167,10 @@ def make(path, mode, width, height):
     except Exception:            # GLib.Error, or a file that is no picture
         return None
     Gdk.cairo_set_source_pixbuf(cr, pixbuf, x * k, y * k)
+    if mode in ("fill", "tile", "stretch"):
+        # rounding may leave a part of the last row or column free: a dark
+        # line that the blur would spread over the foot of the screen
+        cr.get_source().set_extend(cairo.EXTEND_PAD)
     cr.paint()
     canvas.flush()
     stride = canvas.get_stride()

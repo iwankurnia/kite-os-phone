@@ -41,10 +41,29 @@ def crash_log():
         faulthandler.enable()
 
 
+def phone_shell():
+    """On a phone the phone's own shell runs in this place (package
+    kite-mobile, docs/MOBILE-SHELL.md); its path, or None on a computer."""
+    path = os.environ.get("KITE_MOBILE_SHELL", "/usr/lib/kite/mobile/kite-mobile-shell")
+    if not os.access(path, os.X_OK):
+        return None
+    sys.path.insert(0, os.path.dirname(path))
+    try:
+        import kitemobile
+        return path if kitemobile.active() else None
+    except ImportError:
+        return None
+    finally:
+        sys.path.remove(os.path.dirname(path))
+
+
 def main(argv):
     if any(a in ("-h", "--help") for a in argv[1:]):
         print(__doc__.strip())
         return 0
+    phone = phone_shell()
+    if phone:
+        os.execv(sys.executable, [sys.executable, phone] + argv[1:])
     crash_log()
     # The installed modules, and the ones beside this file first when it is
     # run from a checkout.

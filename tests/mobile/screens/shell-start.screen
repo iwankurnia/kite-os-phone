@@ -1,0 +1,3 @@
+run = /repo/tests/mobile/shell/demo.py start
+window = kite-start
+settle = 600
