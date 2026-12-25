@@ -1,75 +1,222 @@
-import sys, os, gc, time, types
-R=os.path.expanduser("~0") if 0 else os.environ["REPO"]
-sys.path[:0]=[R+"/kiteos/src/packages/kite-mobile/usr/lib/kite/mobile", R+"/kiteos/src/packages/kite-shell/usr/lib/kite/ui", R+"/kiteos/src/packages/kite-shell/usr/lib/kite/shell"]
-import gi; gi.require_version("Gtk","3.0")
-from gi.repository import Gtk, GLib
-import kiteui
-import kitemobile as km
-def spin(ms):
-    end=time.monotonic()+ms/1000
-    GLib.timeout_add(ms, lambda: False)
-    while time.monotonic()<end: Gtk.main_iteration()
-class P(km.Page):
-    def __init__(self, make):
-        super().__init__("x", **({"foot": km.BigButton("a", self.go)} if make=="foot" else {}))
-        self.on_shown=self.arrived
-        if make in CASES: self.keep=CASES[make](self); self.add(self.keep)
-    def arrived(self): pass
-    def go(self,*a): pass
-def card(*r): return km.Card(*r)
-def kept_switch(s):
-    s.sw=km.SwitchRow("a", on_change=lambda on: s.go()); return card(s.sw)
+#!/usr/bin/python3
+"""Does the kit let go of what it showed? leak.py [CASE,CASE...] [-v]
 
-def noheader(s):
-    c=km.Card(km.Row("a", on_activate=lambda: s.go())); c.set_header_func(None); return c
-def lone(s):
-    r=km.Row("a", on_activate=lambda: s.go()); b=Gtk.ListBox(); b.add(r); return b
-def desk(s):
-    from kitemobile.widgets import _DesktopCard
-    c=_DesktopCard(); c.kite_s=s; return c
-def cardonly(s):
-    c=km.Card(); c.kite_s=s; return c
-def cardnh(s):
-    c=km.Card(); c.kite_s=s; c.set_header_func(None); return c
-def btn(s):
-    b=Gtk.Button(label="x"); b.kite_s=s; return b
-def big(s):
-    b=km.BigButton("x", lambda: s.go()); return b
-def field2(s):
-    b=km.Field("x"); b.kite_s=s; return b
-def seg2(s):
-    b=km.Segmented([("a","A"),("b","B")], None, "a", name="x"); b.kite_s=s; return b
-def lab(s):
-    b=km.Label("x", lines=3); b.kite_s=s; return b
-def sw(s):
-    b=km.Switch(True, "x"); b.kite_s=s; return b
-def ico(s):
-    b=km.IconButton("list-add-symbolic","x", lambda: s.go()); b.kite_s=s; return b
-def sl(s):
-    b=km.Slider(1,0,5,1,None,"x"); b.kite_s=s; return b
-def chips(s):
-    b=km.Chips([("a","A"),("b","B")], None, "a", name="x"); b.kite_s=s; return b
-def search(s):
-    b=km.SearchField("x"); b.kite_s=s; return b
-CASES={f.__name__:f for f in (noheader,lone,desk,cardonly,cardnh,btn,big,field2,seg2,lab,sw,ico,sl,chips,search)}
-def main():
-    w=km.PhoneWindow(title="t"); root=km.Page("root"); w.push(root); w.show_all(); spin(400)
-    for name in (sys.argv[1].split(",") if len(sys.argv)>1 and not sys.argv[1].startswith("-") else ["bare","foot"]+list(CASES)):
-        for i in range(8):
-            w.push(P(name)); spin(120); w.pop(); spin(30)
-        gc.collect(); gc.collect()
-        left=[o for o in gc.get_objects() if type(o) is P]
-        print(name, len(left), flush=True)
-        if left and "-v" in sys.argv:
-            print("  refcount", left[0].__grefcount__, getattr(left[0].keep,"__grefcount__",None), sys.getrefcount(left[0]), sys.getrefcount(left[0].keep))
-            seen=set()
-            def show(o,d=0):
-                if d>4: return
-                for r in gc.get_referrers(o):
-                    if id(r) in seen or isinstance(r,(types.FrameType,)) or r is left: continue
-                    seen.add(id(r)); print("   "*d, type(r).__name__, getattr(r,"__grefcount__",""), (list(k for k,v in r.items() if v is o)[:2] if isinstance(r,dict) else repr(r)[:90]))
-                    show(r,d+1)
-            show(left[0])
+Every part of kitemobile is put on a page, tied to it the way apps do (an attribute, a callback), and the
+page is opened and left ROUNDS times; the sheets are opened and closed. Afterwards none of their widgets may
+be left. Needs a Wayland session, and nothing of KiteOS installed when REPO is set to a copy of the
+repository. -v says who holds the first one that is left. Exit 1 when something stays.
+
+What to look for: GTK's references are invisible to Python's collector. A widget that was not destroyed keeps
+its children, they their callbacks, and those the page. So: destroy what is left, and give GTK no bound
+method where it keeps the function for the widget's life (set_header_func, set_sort_func, set_filter_func)."""
+import gc
+import os
+import sys
+import time
+import types
+
+if os.environ.get("REPO"):
+    P = os.environ["REPO"] + "/kiteos/src/packages/"
+    sys.path[:0] = [P + "kite-mobile/usr/lib/kite/mobile", P + "kite-shell/usr/lib/kite/ui", P + "kite-shell/usr/lib/kite/shell"]
+    os.environ.setdefault("KITE_MOBILE_SHARE", P + "kite-mobile/usr/share/kite/mobile")
+    os.environ.setdefault("KITE_UI_DIR", P + "kite-shell/usr/lib/kite/ui")
+else:
+    sys.path[:0] = ["/usr/lib/kite/mobile", "/usr/lib/kite/ui", "/usr/lib/kite/shell"]
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import GLib, Gtk  # noqa: E402
+import kitemobile as km  # noqa: E402
+
+WARM, ROUNDS = 3, 6
+PAIR = [("a", "One"), ("b", "Two")]
+
+
+class Shown(km.Page):
+    """A page as apps write them: it keeps its parts, and they call it."""
+
+    def __init__(self, make=None, **how):
+        super().__init__("A page", **how)
+        self.on_shown = self.go
+        self.keep = make(self) if make else None
+        if self.keep is not None:
+            self.add(self.keep)
+            self.keep.kite_page = self
+
+    def go(self, *_):
+        """What a button does."""
+
+
+def swipe(p):
+    return km.Card(km.SwipeRow(km.Row("A row", on_activate=p.go), left=("user-trash-symbolic", "Delete", p.go)))
+
+
+def pressed_long(p):
+    return km.on_long_press(km.Card(km.Row("A row", on_activate=p.go)), p.go)
+
+
+def list_box(p):
+    box = Gtk.ListBox()
+    box.add(km.Row("A row", on_activate=p.go))
+    return box
+
+
+def in_scroller(p):
+    entry = Gtk.TextView()
+    entry.get_buffer().connect("changed", p.go)
+    scroller = km.Scroller(entry)
+    scroller.kite_page = p
+    return scroller
+
+
+PAGES = {
+    "nothing": None,
+    "button": lambda p: km.BigButton("Go", p.go),
+    "words button": lambda p: km.TextButton("Go", p.go),
+    "icon button": lambda p: km.IconButton("list-add-symbolic", "Add", p.go),
+    "label": lambda p: km.Label("Words", lines=3),
+    "row": lambda p: km.Card(km.Row("A row", "Below", icon="list-add-symbolic", on_activate=p.go), km.Row("Another")),
+    "switch": lambda p: km.Card(km.SwitchRow("A switch", on_change=p.go)),
+    "slider": lambda p: km.Card(km.SliderRow("A slider", 1, 0, 5, 1, p.go)),
+    "swipe row": swipe,
+    "long press": pressed_long,
+    "list": list_box,
+    "chips": lambda p: km.Chips(PAIR, p.go, "a", name="Which"),
+    "segmented": lambda p: km.Segmented(PAIR, p.go, "a", name="Which"),
+    "field": lambda p: km.Field("Name", "", on_change=p.go, on_done=p.go),
+    "password": lambda p: km.Field("Password", purpose="password", on_change=p.go),
+    "search": lambda p: km.SearchField("Search", p.go),
+    "tiles": lambda p: km.Tiles(km.Tile("folder", "A tile", p.go)),
+    "meter": lambda p: km.Panel(km.Meter(0.4, "Used")),
+    "person": lambda p: km.Avatar("Alex Morgan"),
+    "scroller": in_scroller,
+    "foot": lambda p: None,
+    "top": lambda p: None,
+    "refresh": lambda p: None,
+    "state": lambda p: None,
+}
+
+
+def make_page(name):
+    make = PAGES[name]
+    if name == "foot":
+        page = Shown(make, foot=km.BigButton("Go", lambda: page.go()))
+    elif name == "top":
+        page = Shown(make, top=km.SearchField("Search", lambda _t: page.go()),
+                     actions=[km.IconButton("view-more-symbolic", "More", lambda: page.go())])
+    elif name == "refresh":
+        page = Shown(make, on_refresh=lambda: page.go())
+    else:
+        page = Shown(make)
+    if name == "state":
+        page.set_state("failed", button=("Again", page.go))
+    return page
+
+
+def soon(sheet_of, value=None):
+    """Answer a question that waits, as a tap would."""
+    def answer():
+        if not sheet_of.kite_phone.sheets:
+            return True
+        sheet_of.kite_phone.sheets[-1].close(value)
+        return False
+    GLib.timeout_add(80, answer)
+
+
+def ask(window):
+    soon(window, "words")
+    assert km.ask_text(window, "A name", value="Old") == "words"
+
+
+def ask_long(window):
+    soon(window, "words")
+    assert km.ask_text(window, "A note", multiline=True) == "words"
+
+
+def confirm(window):
+    soon(window, True)
+    assert km.confirm(window, "Delete it?", "It cannot be put back.", ok="Delete", danger=True)
+
+
+SHEETS = {
+    "sheet": lambda w: km.Sheet(w, "A sheet", km.Card(km.Row("A row", on_activate=w.present))).open(),
+    "actions": lambda w: km.ActionSheet(w, "One thing", [("user-trash-symbolic", "Delete", w.present), None,
+                                                        ("list-add-symbolic", "Add", w.present)]).open(),
+    "choice": lambda w: km.choose(w, "Which", PAIR, "a", w.present),
+    "question": confirm,
+    "words asked for": ask,
+    "a note asked for": ask_long,
+    "snackbar": lambda w: w.snack("Deleted", undo=w.present),
+}
+
+
+def spin(ms):
+    end = time.monotonic() + ms / 1000
+    GLib.timeout_add(ms, lambda: False)
+    while time.monotonic() < end:
+        Gtk.main_iteration()
+
+
+def there():
+    gc.collect()
+    gc.collect()
+    return [o for o in gc.get_objects() if isinstance(o, (Gtk.Widget, km.Sheet))]
+
+
+def holders(thing, depth=0, seen=None):
+    seen = seen if seen is not None else {id(thing)}
+    for by in gc.get_referrers(thing) if depth < 5 else ():
+        if id(by) in seen or isinstance(by, (types.FrameType, list)):
+            continue
+        seen.add(id(by))
+        what = [k for k, v in by.items() if v is thing][:2] if isinstance(by, dict) else repr(by)[:100]
+        print("     " + "  " * depth, type(by).__name__, "refs=%d" % by.__grefcount__ if hasattr(by, "__grefcount__") else "", what)
+        holders(by, depth + 1, seen)
+
+
+def main(window, wanted):
+    bad = 0
+    for name in [*PAGES, *SHEETS]:
+        if wanted and name not in wanted:
+            continue
+
+        def once():
+            if name in PAGES:
+                window.push(make_page(name))
+                spin(90)
+                window.pop()
+            else:
+                SHEETS[name](window)
+                spin(60)
+                if window.kite_phone.sheets:
+                    window.kite_phone.sheets[-1].dismissed("back")
+                if window.kite_phone.snackbar:
+                    window.kite_phone.snackbar.gone()
+            spin(40)
+        for _ in range(WARM):
+            once()
+        spin(500)
+        before = {id(o) for o in there()}
+        for _ in range(ROUNDS):
+            once()
+        spin(500)
+        left = [o for o in there() if id(o) not in before]
+        # one more or less of something is GTK's own coming and going; each round leaving something is not
+        fault = len(left) >= ROUNDS
+        bad += fault
+        kinds = sorted({type(o).__name__ for o in left})
+        print("%-4s %-18s %3d left %s" % ("FAIL" if fault else "ok", name, len(left), " ".join(kinds[:8])), flush=True)
+        if fault and "-v" in sys.argv:
+            holders(next((o for o in left if isinstance(o, (Shown, km.Sheet))), left[0]))
         del left
-    os._exit(0)
-GLib.timeout_add(300, main); Gtk.main()
+    sys.stdout.flush()
+    os._exit(1 if bad else 0)           # nothing of a widget's end may hold it up
+
+
+if __name__ == "__main__":
+    names = [n for a in sys.argv[1:] if a != "-v" for n in a.split(",")]
+    WINDOW = km.PhoneWindow(title="Leaks")
+    WINDOW.push(km.Page("First"))
+    WINDOW.show_all()
+    GLib.timeout_add(400, main, WINDOW, names)
+    Gtk.main()
