@@ -30,7 +30,10 @@ Then, in this order:
 3. The first flash together with the owner, by `PREPARE-PHONE.md` (steps 1 to 4, unlocking and backup, need no image). OEM unlocking is not
    switched on yet; a SIM without a PIN is still wanted for the modem's tests. The development image shows the kernel's messages.
 4. The ranked list for laptops is `desktop-lessons/RANKED.md`; bring it up to date with the shell's and the browser's lessons.
-5. Later: encrypted storage, updates on the phone, GPS (question below), the clean-up of the laptop (`~/a8-tools/CLEAN-UP.md`; never the phone's backup).
+5. **The very last step** (owner, 25 December 2026, 19:45: "after everything is done, ask kite os desktop audit to implement all desktop-lesson that you already
+   collect during your implementation unattended"): when all above is done, bring `desktop-lessons/RANKED.md` up to date with every file beside it, push it, and send the
+   session "Kite OS desktop audit and fixes" a message with the list, the owner's words, and where the mended versions are. Not before.
+6. Later: encrypted storage, updates on the phone, GPS (question below), the clean-up of the laptop (`~/a8-tools/CLEAN-UP.md`; never the phone's backup).
 
 State of main: Kernel and Kernel boot green on 3571178d, Motion on b05db1f0; the image from our own KiteOS passed 38 of 38 checks (run 51673914305). "KiteOS
 tests" was red because its made-up packages are for laptops and the runner is ARM; mended in 61a463d8, **not yet seen green**.
@@ -132,4 +135,4 @@ As a copy in `kiteos/src` (git subtree of release 2026.12.16), changed here for 
 5. The best desktop lessons as one list for the owner.
 6. Switching off with a charger in, and the charging screen: built on `wip/review4` (0507, `uniLoader-start-mode.patch`,
    `charging()` in the start-up image; `IMAGE.md`). To see on the phone: what S-Boot hands over (`kite.start=` on the command line).
-7. Open question to the owner: Samsung's closed GNSS program in its own folder, and may it fetch assistance data?
+8. Open question to the owner: Samsung's closed GNSS program in its own folder, and may it fetch assistance data?
