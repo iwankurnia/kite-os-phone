@@ -72,7 +72,14 @@ CONF = "/etc/kite/update.conf"
 DEFAULT_REPO = "iwankurnia/kite-os"
 # This computer's packages only: a release also has the ones built for other processors.
 ARCH = {"x86_64": "amd64", "aarch64": "arm64"}.get(os.uname().machine, "amd64")
-DEB = re.compile(r"^(kite-[a-z0-9-]+)_([^_]+)_(all|%s)\.deb$" % ARCH)
+
+
+def deb_names(arch):
+    """The names of KiteOS's packages for a processor."""
+    return re.compile(r"^(kite-[a-z0-9-]+)_([^_]+)_(all|%s)\.deb$" % re.escape(arch))
+
+
+DEB = deb_names(ARCH)
 # KiteOS packages that take the place of a Debian one (scripts/build-patched.sh
 # builds them patched under a kite-* name): offered when the Debian one is
 # installed, so a system installed before the switch gets them too.
