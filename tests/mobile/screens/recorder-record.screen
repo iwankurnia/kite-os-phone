@@ -1,0 +1,7 @@
+run = /repo/tests/mobile/data/with.py patch=mic kite-recorder
+setup = python3 /repo/tests/mobile/data/media.py folders
+settle = 600
+variants = light dark text160
+step = tap Record
+step = wait 1500
+group = tools

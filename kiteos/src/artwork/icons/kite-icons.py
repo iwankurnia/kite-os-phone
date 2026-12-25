@@ -2569,6 +2569,8 @@ app2("kite-meeting", "blue", [behind(_vl, (62, 38, 80, 70), pale=0.3), gap(_vb, 
                               white(circle(46.5, 49, 5) + "M37 64C37.5 58.5 41 56 46.5 56S55.5 58.5 56 64Z")])
 TONE_OF["kite-calls"] = "green"
 app("kite-calls", [sign("call", 52, tone="green")], "48")
+_mb = bubble(28, 31, 52, 38, 10, 40)
+app2("kite-messages", "blue", [front(_mb, (28, 31, 80, 79)), white("".join(circle(x, 50, 3.4) for x in (42, 54, 66)))])
 app2("kite-find-device", "teal", [
     front(circle(54, 54, 26)), white(ring(54, 54, 18, 2.6), 0.55), white(ring(54, 54, 10.6, 2.6), 0.8), white(circle(54, 54, 4.6))])
 app2("kite-family", "coral", [

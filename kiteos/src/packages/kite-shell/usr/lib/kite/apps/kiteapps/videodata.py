@@ -135,7 +135,7 @@ def controls_narrow(card_width):
 
 
 # ---------------------------------------------------------------- drawing --
-GPU_DRIVERS = ("i915", "xe", "amdgpu", "radeon", "nouveau", "nvidia")
+GPU_DRIVERS = ("i915", "xe", "amdgpu", "radeon", "nouveau", "nvidia", "panfrost", "panthor", "lima", "msm", "v3d", "etnaviv")
 
 
 def gpu_drawing(drm="/sys/class/drm", environ=None):

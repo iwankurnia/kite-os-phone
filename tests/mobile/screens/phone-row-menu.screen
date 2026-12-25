@@ -1,0 +1,4 @@
+run = kite-calls
+setup = python3 /repo/kiteos/src/tests/calls/scene.py
+settle = 300
+step = long Rina, Mobile

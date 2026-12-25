@@ -1,0 +1,7 @@
+run = kite-terminal -e sh /repo/tests/mobile/data/terminal.sh
+settle = 800
+variants = light
+size = 740x360
+group = tools
+# unseen: it takes the letter that Ctrl or Alt is held for
+allow = 'The next letter'

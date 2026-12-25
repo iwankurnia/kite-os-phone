@@ -73,6 +73,9 @@ def main(argv):
         def open(self):
             if self.window is None:
                 from kitenotes.window import NotesWindow
+                phone = common.phone("notes")
+                if phone:                       # a phone's screens over the same notebooks
+                    NotesWindow = phone.window(NotesWindow)
                 self.window = NotesWindow(self)
                 self.window.connect("destroy", lambda *_: setattr(self, "window", None))
             self.window.present()

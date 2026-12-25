@@ -1,0 +1,4 @@
+run = kite-fonts --family Inter
+settle = 1500
+variants = light dark text160
+group = tools

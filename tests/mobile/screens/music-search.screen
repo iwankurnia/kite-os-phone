@@ -1,0 +1,9 @@
+run = kite-music
+setup = python3 /repo/tests/mobile/data/media.py folders music
+settle = 2500
+variants = light keyboard
+step = tap Search
+step = wait 600
+step = type kite
+step = wait 400
+group = media

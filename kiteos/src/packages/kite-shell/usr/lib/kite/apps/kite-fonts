@@ -147,7 +147,12 @@ def make_app():
             self.known = []
             self.file_fonts = {}            # file -> fontmap.FileFonts
             self.busy = False
+            self._build()
+            self.connect("key-press-event", self.on_key)
+            self.load()
 
+        def _build(self):
+            """What is on the screen (a phone builds its own: kitemedia/fonts.py)."""
             self.choice = Gtk.ComboBoxText()
             self.choice.connect("changed", lambda *_: self.show_face())
 
@@ -192,8 +197,6 @@ def make_app():
             kiteui.add_class(scroller, "kite-font-page")
             scroller.add(column)
             self.add(scroller)
-            self.connect("key-press-event", self.on_key)
-            self.load()
 
         # ---- what is shown ----
         def load(self):
@@ -371,6 +374,10 @@ def make_app():
                 return True
             return False
 
+    phone = common.phone("fonts")           # a phone's screens over the same fonts
+    if phone:
+        FontWindow = phone.window(FontWindow, Sample, fonts)
+
     def choose_files(parent=None):
         dialog = Gtk.FileChooserNative(title="Open fonts", transient_for=parent, action=Gtk.FileChooserAction.OPEN,
                                        accept_label="Open")
@@ -394,7 +401,7 @@ def make_app():
         def do_command_line(self, cl):
             files, family = parse_args(cl.get_arguments()[1:])
             files = [cl.create_file_for_arg(f).get_path() or f for f in files]
-            if not files and not family:
+            if not files and not family and not phone:
                 self.hold()
                 try:
                     files = choose_files()

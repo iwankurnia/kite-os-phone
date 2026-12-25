@@ -1,0 +1,2 @@
+run = /usr/lib/kite/apps/kite-clock --tab world
+setup = sh /repo/tests/mobile/data/phone-clock.sh

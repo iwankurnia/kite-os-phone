@@ -1,0 +1,5 @@
+run = /repo/tests/mobile/data/with.py KITE_CAMERA_TEST=1,busy kite-camera
+settle = 500
+group = media
+# as wide as its two words, in the middle over the shutter, as drawn
+allow = Segmented 'Photo or video'

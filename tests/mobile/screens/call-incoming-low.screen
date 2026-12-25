@@ -1,0 +1,4 @@
+run = /usr/lib/kite/mobile/kite-call-screen
+setup = python3 /repo/kiteos/src/tests/calls/scene.py unknown
+settle = 600
+size = 360x640

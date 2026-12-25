@@ -23,6 +23,13 @@ usermod -c 'Alex Morgan' kite          # a made-up person
 echo v2026.12.16 > /var/lib/kite/release
 program=inside.py
 if [ "${1:-}" = --together ]; then echo kite:204118 | chpasswd; echo "kite 6" > /var/lib/kite/pins; fi
-case ${1:-} in --together) program=together/together.py; shift ;; --perf) program=perf.py; shift ;; --touch) program=behave.py; shift ;; --typing) program=typing_toolkits.py; shift ;; esac
+case ${1:-} in
+--together) program=together/together.py; shift ;;
+--perf) program=perf.py; shift ;;
+--touch) program=behave.py; shift ;;
+--typing) program=typing_toolkits.py; shift ;;
+--apps) program=apps.py; shift ;;
+--lock) program=lock/try.py; shift ;;
+esac
 exec setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite PYTHONDONTWRITEBYTECODE=1 \
     python3 /repo/tests/mobile/$program /out "$@"

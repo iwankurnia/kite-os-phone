@@ -1,0 +1,4 @@
+run = kite-calc (1250+340)×12
+settle = 300
+variants = light dark text160 on-dark on-bright on-busy
+group = tools

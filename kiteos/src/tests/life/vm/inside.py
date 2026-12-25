@@ -756,6 +756,24 @@ def test_woken_early():
     check("somebody wakes it before anything is due", ok, line)
 
 
+def test_calls():
+    """A call, a text and an alarm with every app paused and the memory short (tests/calls/vm.py)."""
+    window("life-c1")
+    window("life-b")
+    check("(another app is paused)", paused_now("life-c1"))
+    seen = user("python3", "-B", "/test/calls/vm.py", timeout=420)
+    for line in seen.stdout.splitlines():
+        say(line)
+        if line.startswith("FAIL "):
+            failed.append(line[5:])
+    check("the test of calls came to its end", seen.returncode in (0, 1) and " a text is told" in seen.stdout, seen.returncode)
+    end("life-c1")
+    if not scope("life-a"):
+        end("life-a")               # it has ended to make room
+        window("life-a")
+    focus("life-b")
+
+
 def test_accounts():
     usage = ask(LIFE, "Usage", "u", 24)
     apps = {a["app"]: a for a in usage["apps"]}
@@ -798,7 +816,7 @@ def main():
     tests = [test_pause, test_show, test_without_the_plugin, test_dbus, test_clipboard, test_messages_pile_up, test_close,
              test_second_start, test_locks, test_commands_and_transfers,
              test_asked_to_go_on, test_sound, test_shared_check_in,
-             test_idle_cost, test_ended_by_the_kernel, test_memory, test_crash, test_hang, test_event_while_asking,
+             test_idle_cost, test_ended_by_the_kernel, test_memory, test_crash, test_hang, test_calls, test_event_while_asking,
              test_sleep, test_check_in_asleep, test_clock_rings, test_woken_early, test_accounts, test_sign_out, shutdown]
     try:
         session()

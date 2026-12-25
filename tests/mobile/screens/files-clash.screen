@@ -1,0 +1,20 @@
+run = kite-files
+setup = python3 /repo/tests/mobile/data/media.py folders; cp "$HOME/Documents/Budget 2027.ods" "$HOME/Downloads/"; echo more >> "$HOME/Downloads/Budget 2027.ods"
+settle = 400
+variants = light dark
+step = tap Browse
+step = tap Documents
+step = wait 300
+step = tap More for Budget 2027.ods
+step = tap Move
+step = key KEY_BACK
+step = tap Downloads
+step = wait 300
+step = tap Put them here
+step = wait 300
+group = files
+# a button inside the bar that carries files
+allow = BigButton 'Put them here'
+allow = 'Do not'
+# the ring of the focus, there because a key was pressed before
+allow = IconButton 'Close'

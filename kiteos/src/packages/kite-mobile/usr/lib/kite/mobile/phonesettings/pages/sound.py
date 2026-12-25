@@ -14,8 +14,7 @@ desk = desktop.module("pages.sound")
 widgets = desktop.module("widgets")
 
 # The calls service (docs/MOBILE-CALLS.md): its settings as one property, Set(name, value), Try(sound).
-# Asked under both names it has had.
-CALLS = (("org.kiteos.Calls1", "/org/kiteos/Calls1"), ("org.kiteos.Phone1", "/org/kiteos/Phone1"))
+CALLS = (("org.kiteos.Calls1", "/org/kiteos/Calls1"),)
 RING_MODES = (("ring", "Ring"), ("vibrate", "Vibrate"), ("silent", "Silent"))
 RINGTONES = (("breeze", "Breeze"), ("marimba", "Marimba"), ("classic", "Classic"), ("dawn", "Dawn"))
 

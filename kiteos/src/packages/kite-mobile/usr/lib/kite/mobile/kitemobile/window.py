@@ -174,7 +174,8 @@ class Page(Gtk.Overlay):
             add_class(holder, "km-foot")
             holder.pack_start(foot, True, True, 0)
             self.add_overlay(holder)
-            holder.connect("size-allocate", lambda *_: self._room())
+            # (on the next turn: GTK forgets a new margin that is set while it lays out)
+            holder.connect("size-allocate", lambda *_: GLib.idle_add(self._room) and None)
         self._insets = (metrics.STATUS_BAR, metrics.GESTURE_BAR)
         self._under = 0
         self.connect("draw", self._draw_mica)

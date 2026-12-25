@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Contacts
+GenericName=Address book
+Comment=People, their numbers and addresses
+Exec=kite-contacts %u
+Icon=kite-contacts
+Terminal=false
+StartupNotify=true
+StartupWMClass=kite-contacts
+Categories=Office;ContactManagement;
+Keywords=people;address;number;vcard;
+MimeType=text/vcard;text/x-vcard;x-scheme-handler/kite-contact;
