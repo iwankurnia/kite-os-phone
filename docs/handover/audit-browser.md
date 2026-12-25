@@ -30,6 +30,9 @@ By an agent that had not written it: two rounds, the second over its own changes
 - A long chat stays a quarter slower than in Brave: not our rules (measured with and without), the engine.
 - A tab's 105 MB: 8 to 10 are the things to hide, see `BROWSER.md`.
 
+- **Tests on the laptop:** `engine`, `film`, `hiding`, `flash` and single pictures run there. `fields` and all pictures at once do not always: pictures the compositor of the test container keeps on the laptop's graphics chip fill the
+  memory a test may have (90 to 2000 MB within seconds while a page loads, then it is killed). Main's browser before this audit does the same, side by side. On GitHub, where no chip is, all is green: Browser 51813913009.
+
 ## What only the phone can tell
 - Whether drawings (shaders) that each page's process now makes for itself cost time: before, they were kept in `~/.cache/mesa_shader_cache` by the same fault. Compare the first scroll of a new page with the second.
 - Scrolling, films with the phone's decoder, what a tab costs with Panfrost (`tools/browser-bench/phone.py`), the handles under a real finger, the microphone.
