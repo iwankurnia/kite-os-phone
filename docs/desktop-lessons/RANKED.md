@@ -46,6 +46,7 @@ All of these are expected, not measured on a laptop. Measure 11 to 13 together, 
 |---|---|---|---|
 | 16 | The first picture of the lock screen can be missing until something else moves | S | `motion.md` 5 |
 | 17 | A colour asked for in the wrong state restyles a whole window at each drawing | S | `mobile-kit.md` 6 |
+| 17a | A laptop left at its login screen on battery never dims or sleeps | S | `signin-sleep.md` |
 | 18 | Pages of Settings and Files' Properties stay in the memory after they are closed | S | `system.md` 6, 16 |
 | 19 | 0.6 s less until the login with the Firewall installed | S | `image.md` 4 |
 | 20 | Task view without a full-size copy of every window | M | `motion.md` 2 |
