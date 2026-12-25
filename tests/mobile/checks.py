@@ -64,7 +64,8 @@ def look(tree, picture, scale, size, variant, allow, lines=None):
                                                                           widest(widgets, i)))
             if w.get("target"):
                 target(w, i, widgets, window, size, findings, notes)
-                if y + oy + height > size[1] + 1 and height > 1 and w["on"] and not scrolls(widgets, i):
+                uppermost = not layers or w["layer"] in layers or any(w["layer"].startswith(n) for n in layers)
+                if uppermost and y + oy + height > size[1] + 1 and height > 1 and w["on"] and not scrolls(widgets, i):
                     findings.append("%s ends at %d of %d and nothing scrolls there" % (say(w), y + oy + height, size[1]))
             if w.get("text") and w.get("words"):
                 text(w, i, widgets, window, normal, findings, notes)
