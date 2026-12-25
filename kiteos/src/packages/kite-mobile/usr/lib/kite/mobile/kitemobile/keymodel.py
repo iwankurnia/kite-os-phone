@@ -107,12 +107,20 @@ STRIP = 48                      # over the keys: paste, the arrows, away with it
 FOOT = 24                       # the gesture bar
 
 
-def height(key=KEY):
-    return STRIP + 4 * (key + ROW_GAP) + FOOT
+# A screen that lies on its side is 360 high: 280 of keys would leave 44 for the app. There the
+# rows are lower (a key is 70 wide, a finger finds it), and the strip's four stand in a column at the right.
+LOW_TOP, LOW_KEY, LOW_GAP, SIDE = 8, 34, 6, 48 + GAP
+LOW_SCREEN = 480                # a screen less high than that
 
 
-def places(rows, width, key=KEY):
+def height(low=False):
+    return LOW_TOP + 4 * (LOW_KEY + LOW_GAP) + FOOT if low else STRIP + 4 * (KEY + ROW_GAP) + FOOT
+
+
+def places(rows, width, low=False):
     """[[(key, x, y, w, h)]]: where each key of ROWS is drawn on a board WIDTH wide."""
+    top, key, row_gap = (LOW_TOP, LOW_KEY, LOW_GAP) if low else (STRIP, KEY, ROW_GAP)
+    width -= SIDE if low else 0
     units = max(sum(k.width for k in row) for row in rows)
     pitch = (width - GAP) / units                           # one key and the gap after it
     out = []
@@ -120,7 +128,7 @@ def places(rows, width, key=KEY):
         x = GAP + (units - sum(k.width for k in row)) * pitch / 2.0
         line = []
         for k in row:
-            line.append((k, x, STRIP + r * (key + ROW_GAP), k.width * pitch - GAP, key))
+            line.append((k, x, top + r * (key + row_gap), k.width * pitch - GAP, key))
             x += k.width * pitch
         out.append(line)
     return out
@@ -135,11 +143,31 @@ LOWER_BY = 4                    # px a finger lands under where it was aimed
 BETWEEN = 0.20                  # of a key's width on either side of a border: there the likelier letter counts
 
 
+def tool_places(count, width, low=False):
+    """[(x, y, w, h)]: the strip's COUNT tools, the last one at the right end; lying down one under the other."""
+    if low:
+        return [(width - SIDE, LOW_TOP + i * (LOW_KEY + LOW_GAP), SIDE - GAP, LOW_KEY) for i in range(count)]
+    side, high = 48, STRIP - ROW_GAP / 2.0
+    return [(GAP + i * side, 0, side, high) for i in range(count - 1)] + [(width - side - GAP, 0, side, high)]
+
+
+def tool_at(boxes, x, y):
+    """Which of the BOXES a touch means, or None."""
+    for i, (bx, by, w, h) in enumerate(boxes):
+        if bx - GAP / 2.0 <= x <= bx + w + GAP / 2.0 and by - ROW_GAP / 2.0 <= y - LOWER_BY / 2.0 <= by + h + ROW_GAP / 2.0:
+            return i
+    return None
+
+
 def key_at(board, x, y, last=""):
-    """(row, column) of the key a touch at X, Y means, or None for the strip.
-    LAST is the letter typed before."""
+    """(row, column) of the key a touch at X, Y means, or None beside the keys:
+    the strip over them or, lying down, the column at their right. LAST is the
+    letter typed before."""
     y -= LOWER_BY
-    if y < STRIP - ROW_GAP:
+    if board[0][0][2] >= STRIP:
+        if y < board[0][0][2] - ROW_GAP:
+            return None
+    elif x > max(row[-1][1] + row[-1][3] for row in board) + GAP / 2.0:
         return None
     r = min(range(len(board)), key=lambda i: abs(board[i][0][2] + board[i][0][4] / 2.0 - y))
     row = board[r]

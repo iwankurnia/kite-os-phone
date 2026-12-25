@@ -99,7 +99,7 @@ def write_home(home, theme, wallpaper):
             f.write(text)
 
 
-def settings_of_wayfire(motion, xwayland, size):
+def settings_of_wayfire(motion, xwayland, size, without=()):
     """wayfire.ini: with MOTION the phone's own (phone.ini) and stipc, which is
     the finger; without, Wayfire's plug-ins that make windows fill the screen,
     for what the kit does by itself."""
@@ -110,6 +110,8 @@ def settings_of_wayfire(motion, xwayland, size):
         plugins = re.search(r"(?m)^plugins = (.*)", text).group(1) + " stipc"
         plugins += "\n" + re.search(r"(?m)^transaction_timeout.*", text).group()
         extra = text[text.index("[workarounds]"):]
+        for word in without:                    # to find out what something costs
+            plugins, extra = plugins.replace(word + " ", ""), extra.replace(word + " = true", word + " = false")
     return ("[core]\nplugins = %s\nxwayland = %s\npreferred_decoration_mode = %s\n"
             "[input]\ncursor_theme = none\n[place]\nmode = maximize\n"
             "[output:HEADLESS-1]\nmode = %dx%d@60000\nscale = %d\n%s" % (
@@ -133,8 +135,9 @@ def make_look(look):
 class Session:
     """One headless Wayfire with a home and a runtime folder of its own."""
 
-    def __init__(self, width=WIDTH, height=HEIGHT, env=None, xwayland=False, motion=True):
+    def __init__(self, width=WIDTH, height=HEIGHT, env=None, xwayland=False, motion=True, without=()):
         self.motion = motion and os.path.exists(PHONE_INI)
+        self.high = height // SCALE
         self.dir = tempfile.mkdtemp(prefix="kite-")
         self.home, run = os.path.join(self.dir, "home"), os.path.join(self.dir, "run")
         os.makedirs(self.home)
@@ -152,13 +155,13 @@ class Session:
         self.children, self.stalled = [], 0
         config = os.path.join(self.dir, "wayfire.ini")
         with open(config, "w", encoding="utf-8") as f:
-            f.write(settings_of_wayfire(self.motion, xwayland, (width, height)))
+            f.write(settings_of_wayfire(self.motion, xwayland, (width, height), without))
         self.log = open(os.path.join(self.dir, "log"), "w+", encoding="utf-8", errors="replace")
         bus = subprocess.run(["dbus-daemon", "--session", "--fork", "--print-address=1", "--print-pid=1"], env=self.env,
                              stdout=subprocess.PIPE, text=True, check=True).stdout.split()
         self.env["DBUS_SESSION_BUS_ADDRESS"], self.bus = bus[0], int(bus[1])
         self.env["DBUS_SYSTEM_BUS_ADDRESS"] = bus[0]    # made-up services (data/fakebus.py), else nobody answers
-        self.start(["wayfire", "-c", config])
+        self.wayfire = self.start(["wayfire", "-c", config])
         self.wait(lambda: os.path.exists(run + "/wayland-1") and os.path.exists(run + "/wayfire.sock"), 15,
                   "Wayfire did not start")
         self.env["WAYLAND_DISPLAY"] = "wayland-1"
@@ -221,6 +224,12 @@ class Session:
         if app is not None and app.child.poll() is None:
             heard = app.ask("touches")
             print("     touches: %s\n     the app was busy (until, ms): %s" % (heard["touches"], heard["busy"]), flush=True)
+
+    def used(self):
+        """ms of processor time the compositor has used so far."""
+        with open("/proc/%d/stat" % self.wayfire.pid, encoding="ascii") as f:
+            fields = f.read().rsplit(")", 1)[1].split()
+        return (int(fields[11]) + int(fields[12])) * 1000 // os.sysconf("SC_CLK_TCK")
 
     def still(self, most=3.0):
         """Wait until the compositor moves nothing any more."""
@@ -310,12 +319,12 @@ class Session:
         if self.motion:                         # it is mapped always; the compositor knows whether it is up
             if not self.call("kite-mobile/state").get("keyboard"):
                 return None
-            return HEIGHT // SCALE - next(v["geometry"]["height"] for v in self.call("window-rules/list-views")
+            return self.high - next(v["geometry"]["height"] for v in self.call("window-rules/list-views")
                                           if v.get("app-id") == "kite-osk")
         for view in self.call("window-rules/list-views"):
             if view.get("app-id") == "kite-osk" and view.get("mapped"):
                 y = view["geometry"]["y"]
-                return y if y < HEIGHT // SCALE - 8 else None
+                return y if y < self.high - 8 else None
         return None
 
     def app(self, command, env=None):

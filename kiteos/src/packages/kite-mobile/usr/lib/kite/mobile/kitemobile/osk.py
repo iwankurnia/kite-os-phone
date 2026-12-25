@@ -98,6 +98,7 @@ class Keyboard:
             L.set_anchor(window, edge, True)
         L.set_keyboard_mode(window, L.KeyboardMode.NONE)
         self.keys = keyboard.Keys(self.relay, self.put_away, self.pulled)
+        self.keys.on_height = self.as_high
         window.add(self.keys)
         self.keys.show()
         self.motion = motion.Motion(window)
@@ -109,6 +110,12 @@ class Keyboard:
         else:
             L.set_exclusive_zone(window, K.height())
             window.realize()
+
+    def as_high(self, height):
+        """The screen was turned: another height of the board."""
+        self.window.resize(max(1, self.window.get_allocated_width()), height)
+        if not self.motion.available:
+            self.L.set_exclusive_zone(self.window, height)
 
     # -- up, down
     def show_or_hide(self, up):

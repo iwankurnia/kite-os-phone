@@ -44,15 +44,15 @@ EVENTS = (("page_done", "u"), ("back", "u"), ("dismissed", "u"), ("visibility", 
 OPCODE = {name: i for i, (name, _s) in enumerate(REQUESTS)}
 
 
-class _Message(ctypes.Structure):
+class Message(ctypes.Structure):
     _fields_ = [("name", ctypes.c_char_p), ("signature", ctypes.c_char_p),
                 ("types", ctypes.POINTER(ctypes.c_void_p))]
 
 
-class _Interface(ctypes.Structure):
+class Interface(ctypes.Structure):
     _fields_ = [("name", ctypes.c_char_p), ("version", ctypes.c_int),
-                ("method_count", ctypes.c_int), ("methods", ctypes.POINTER(_Message)),
-                ("event_count", ctypes.c_int), ("events", ctypes.POINTER(_Message))]
+                ("method_count", ctypes.c_int), ("methods", ctypes.POINTER(Message)),
+                ("event_count", ctypes.c_int), ("events", ctypes.POINTER(Message))]
 
 
 _GLOBAL = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32)
@@ -69,12 +69,11 @@ class _SurfaceListener(ctypes.Structure):
     _fields_ = [("page_done", _ONE), ("back", _ONE), ("dismissed", _ONE), ("visibility", _ONE), ("insets", _FOUR)]
 
 
-class Client:
-    """The protocol on one Wayland connection (a wl_display address)."""
+class Library:
+    """libwayland-client on the Wayland connection DISPLAY (a wl_display address)."""
 
     def __init__(self, display):
         self.display = display
-        self.manager = None
         wl = self.wl = ctypes.CDLL("libwayland-client.so.0")
         for name, res, args in (
                 ("wl_proxy_get_version", ctypes.c_uint32, [ctypes.c_void_p]),
@@ -91,29 +90,23 @@ class Client:
             function.restype, function.argtypes = res, args
         self.marshal = wl.wl_proxy_marshal_flags            # variadic: every argument is given its type
         self.marshal.restype = ctypes.c_void_p
-
-        def messages(table):
-            array = (_Message * len(table))()
-            self._keep.append(array)
-            for i, (name, signature) in enumerate(table):
-                none = (ctypes.c_void_p * max(1, len(signature)))()
-                self._keep.append(none)
-                array[i] = _Message(name.encode(), signature.encode(), ctypes.cast(none, ctypes.POINTER(ctypes.c_void_p)))
-            return len(table), array
         self._keep = []
-        self.surface_iface = _Interface(b"kite_motion_surface_v1", 1, *messages(REQUESTS), *messages(EVENTS))
-        types = (ctypes.c_void_p * 2)(ctypes.addressof(self.surface_iface),
-                                      ctypes.addressof(ctypes.c_void_p.in_dll(wl, "wl_surface_interface")))
-        methods = (_Message * 2)(_Message(b"destroy", b"", None),
-                                 _Message(b"get_surface", b"no", ctypes.cast(types, ctypes.POINTER(ctypes.c_void_p))))
-        self._keep += [types, methods]
-        self.manager_iface = _Interface(MANAGER, 1, 2, methods, 0, None)
-        self._find()
 
-    def _find(self):
-        """Look through the registry on an event queue of our own, so that
+    def messages(self, table):
+        """(count, array) for an Interface, from ((name, signature), ...) without objects in them."""
+        array = (Message * len(table))()
+        self._keep.append(array)
+        for i, (name, signature) in enumerate(table):
+            none = (ctypes.c_void_p * max(1, len(signature)))()
+            self._keep.append(none)
+            array[i] = Message(name.encode(), signature.encode(), ctypes.cast(none, ctypes.POINTER(ctypes.c_void_p)))
+        return len(table), array
+
+    def bind(self, wanted):
+        """{name: proxy} for the globals WANTED {name: (interface, version)} that the compositor has.
+        The registry is looked through on an event queue of our own, so that
         nothing of GTK's is handled in the middle of it."""
-        wl = self.wl
+        wl, found = self.wl, {}
         queue = wl.wl_display_create_queue(self.display)
         wrapper = wl.wl_proxy_create_wrapper(self.display)
         wl.wl_proxy_set_queue(wrapper, queue)
@@ -122,19 +115,37 @@ class Client:
                                 ctypes.c_uint32(wl.wl_proxy_get_version(wrapper)), ctypes.c_uint32(0),
                                 ctypes.c_void_p(None))
 
-        def added(_data, reg, name, interface, _version):
-            if interface == MANAGER and not self.manager:
-                self.manager = self.marshal(ctypes.c_void_p(reg), ctypes.c_uint32(0), ctypes.byref(self.manager_iface),
-                                            ctypes.c_uint32(1), ctypes.c_uint32(0), ctypes.c_uint32(name),
-                                            ctypes.c_char_p(MANAGER), ctypes.c_uint32(1), ctypes.c_void_p(None))
+        def added(_data, reg, name, interface, version):
+            if interface in wanted and interface not in found:
+                kind, most = wanted[interface]
+                version = min(version, most)
+                found[interface] = self.marshal(ctypes.c_void_p(reg), ctypes.c_uint32(0), ctypes.byref(kind),
+                                                ctypes.c_uint32(version), ctypes.c_uint32(0), ctypes.c_uint32(name),
+                                                ctypes.c_char_p(interface), ctypes.c_uint32(version), ctypes.c_void_p(None))
         listener = _RegistryListener(_GLOBAL(added), _REMOVE(lambda *_a: None))
         wl.wl_proxy_add_listener(registry, ctypes.byref(listener), None)
         wl.wl_display_roundtrip_queue(self.display, queue)
         wl.wl_proxy_destroy(registry)
         wl.wl_proxy_wrapper_destroy(wrapper)
-        if self.manager:
-            wl.wl_proxy_set_queue(self.manager, None)       # what comes from it is GTK's to hand out
+        for proxy in found.values():
+            wl.wl_proxy_set_queue(proxy, None)      # what comes from it is GTK's to hand out
         wl.wl_event_queue_destroy(queue)
+        return found
+
+
+class Client(Library):
+    """The motion protocol on one Wayland connection."""
+
+    def __init__(self, display):
+        super().__init__(display)
+        self.surface_iface = Interface(b"kite_motion_surface_v1", 1, *self.messages(REQUESTS), *self.messages(EVENTS))
+        types = (ctypes.c_void_p * 2)(ctypes.addressof(self.surface_iface),
+                                      ctypes.addressof(ctypes.c_void_p.in_dll(self.wl, "wl_surface_interface")))
+        methods = (Message * 2)(Message(b"destroy", b"", None),
+                                Message(b"get_surface", b"no", ctypes.cast(types, ctypes.POINTER(ctypes.c_void_p))))
+        self._keep += [types, methods]
+        self.manager_iface = Interface(MANAGER, 1, 2, methods, 0, None)
+        self.manager = self.bind({MANAGER: (self.manager_iface, 1)}).get(MANAGER)
 
     def surface(self, wl_surface, listener):
         proxy = self.marshal(ctypes.c_void_p(self.manager), ctypes.c_uint32(1), ctypes.byref(self.surface_iface),
@@ -158,6 +169,19 @@ def _gdk():
             function.restype, function.argtypes = ctypes.c_void_p, [ctypes.c_void_p]
         _client["gdk"] = gdk
     return _client["gdk"]
+
+
+def wl_display():
+    """The wl_display GTK is connected to, or None."""
+    display = Gdk.Display.get_default()
+    if display is None or type(display).__name__ != "GdkWaylandDisplay":
+        return None
+    return _gdk().gdk_wayland_display_get_wl_display(hash(display))
+
+
+def wl_surface(window):
+    """The wl_surface of a Gdk.Window that is a window of its own, or None."""
+    return _gdk().gdk_wayland_window_get_wl_surface(hash(window)) if window is not None else None
 
 
 def client():

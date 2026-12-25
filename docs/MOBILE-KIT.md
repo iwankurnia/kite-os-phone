@@ -75,6 +75,9 @@ field is for:
 - What Enter says: `Field(on_done=...)` "Done", else "Next" and it goes on; `enter="Send"` for another word.
 - A page whose one purpose is typing sets `page.typing = True`: the keyboard comes with it. No other page may bring it up.
 - The window gets shorter; the page scrolls its field into sight and `Page(foot=...)` stays above the keys.
+- **On a screen that lies on its side** (360 high) the keyboard is 192 high instead of 280, its four tools in a column at the right. What is
+  left is for the field: the title row, a page's foot and a question's buttons go while the keyboard is up, unless the words are written there.
+  So Enter has to do what the main button does (`Field(on_done=...)`).
 - Something of your own that a tap anywhere means writing in (a terminal, a page of Notes) calls `kiteui.tap_types(widget)` once.
 - Where there is no input method (lock screen, first start): `board = km.EntryKeyboard(entry)`, an overlay child with the calls of
   `kitelock.keyboard.Panel` (`set_reveal_child`, `keys_height`), and `board.type_into(other_entry)`.
@@ -124,18 +127,43 @@ names, **never a number of its own**:
 Measured by `tests/mobile/perf.py` in every run (artifact, `perf/perf.json`) on GitHub's arm64 machine, one core drawing in software. The
 phone's cores are three to five times slower: good for comparing, no promise for the phone.
 
-| 25 December 2026, run 51677772257, with the phone's plug-ins | |
+| 25 December 2026, run 51738454794 | |
 |---|---|
 | `import` until the widgets are there | 149 ms; GTK alone 117, kiteui on a laptop 129, `kitemobile.active()` nothing measurable |
 | Gallery: start to first frame, memory | 159 ms; 76 MB counted fairly (PSS), 38 MB of it its own |
 | A page with 200 rows | 552 ms, 84 MB: build long lists in pieces (`chooser.py` shows how) |
-| A frame while a list glides, 360 x 740 at scale 3 | **17.7 ms** in the middle, 24 at 95 %, 26 the worst. Without the plug-ins it was 3.3, 7.1 and 11 (run 51655779532). **Not explained yet**, see below |
 | A page change, a sheet | one frame, 14 and 15 ms; then the compositor's |
 | The keyboard | up 94 to 148 ms after the lift; 54 to 64 MB; its board drawn in 12 ms, the very first time in 58 |
 
-**Open: the frame of a gliding list.** Between the two runs the plug-ins came, and with them a compositor that paints with the same four
-cores in software. So it may be the crowded machine; or GTK copies the whole window for each frame because the compositor holds the last one
-longer. Measure `perf.py` with `Session(motion=False)` on the same commit first, then on the phone.
+A flick through that list, 360 x 740 at scale 3, about 1,200 px in 1.7 s:
+
+| | moved by the compositor (`kitemobile/strips.py`) | moved by GTK (`KITE_STRIPS=0`, any other scroller) |
+|---|---|---|
+| Part of the window GTK paints in a frame | 2.5 % | 100 % |
+| Pixels sent to the compositor in a frame | 0.22 of the screen, new rows included | the whole screen, 9.6 MB |
+| The app's processor time, a frame | 1.0 ms, 3.1 with a new strip in it | 3.7 to 4.0 ms |
+| ... for the whole flick | 115 ms | 460 to 500 ms |
+
+**How a page glides.** Its content is painted once, in strips of 96 px. While the page moves they are subsurfaces under the window, which is
+clear there, and a step is a message with a few numbers. At rest the page is in the window again, painted from the same strips. It works for
+the content of a `Page` that scrolls; a list with a scroller of its own is moved by GTK. Nothing has to be done for it, but:
+- What an app asks for while the page moves (`translate_coordinates` of something in it) is where it was when the finger took hold.
+- `adj.connect("value-changed")` hears every step as always. Loading more rows there is fine.
+
+What the graphics chip has to do for it, three layers instead of one, no test here can tell: GitHub's machines paint in software, 75 ms of
+processor time for such a frame. On the phone: `kite-mobile/frames`, and `KITE_STRIPS=0` to compare.
+
+**Limits.** `perf.py` fails when a gliding list costs more than `LIMITS`: parts painted and sent, new layouts, wake-ups after it, and
+processor time in copies of the screen, so that a slower machine does not count. `gh workflow run mobile.yml --ref BRANCH -f only=why` shows
+where the time goes, with a profile that knows GTK's, Cairo's and Pixman's functions.
+
+What made it dear so far, each found with that profile:
+- **Ask a style context for a colour, font or padding only in the state it is in:** `context.get_color(context.get_state())`, never
+  `Gtk.StateFlags.NORMAL`. For another state GTK changes the widget's state and back, and works out the look of everything in it anew: 73 ms a
+  frame for a list of 200 rows, from one call in a `draw`.
+- **GTK's own scroll bars** lay the window out again for each step, and keep a timer of half a second while they are seen, for ever when the window is
+  hidden meanwhile. The kit draws its own (`scroll.Bar`) in every scroller.
+- The tests: a walk through all widgets at each layout was 12 of the 16 to 18 ms that stood here before.
 
 - Do not draw a large area for each frame; `Glass` and `Mica` are pictures that are kept, one for each size and place.
 - Heavy imports (`gi.repository` modules beside GTK, `json` of large files) belong into `on_shown`.
