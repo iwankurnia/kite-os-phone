@@ -339,7 +339,7 @@ class Session:
         """Start COMMAND (a Python program is given the probe) -> App."""
         ready = self.log_text().count("demo: ready")
         app = App(self, command, {k: v.replace("$HOME", self.home) for k, v in (env or {}).items()})
-        if "shell/demo.py" in command:          # its parts come one after the other: a settle time is a guess
+        if "shell/demo.py" in command and not re.search(r"demo\.py (lock|login|setup)", command):         # its parts come one after the other: a settle time is a guess
             self.wait(lambda: self.log_text().count("demo: ready") > ready or app.child.poll() is not None, 40, "the shell did not come up")
         return app
 
@@ -416,7 +416,7 @@ class App:
             time.sleep(0.5)
             raise RuntimeError("the program did not answer %r in 25 s" % word) from None
         if not line:
-            raise RuntimeError("the program ended while it was asked for %s" % word)
+            raise RuntimeError("the program ended (%s) while it was asked for %s" % (self.child.wait(5), word))
         answer = json.loads(line)
         if "error" in answer:
             raise RuntimeError("%s: %s" % (word, answer["error"]))
