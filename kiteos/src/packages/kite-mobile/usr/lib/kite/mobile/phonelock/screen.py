@@ -391,6 +391,8 @@ class Screen(Gtk.Overlay):
     def ink(self):
         """Dark words on a bright picture, light ones on a dark: the glass and
         the words follow the wallpaper, as KiteOS's lock card does."""
+        if self.themed:
+            return                              # it comes back in ink with the lock's own pages
         bright = look.backdrop().light(0, 0, *look.output()[1:]) > .30
         if bright != self.bright:
             self.bright = bright
@@ -401,6 +403,24 @@ class Screen(Gtk.Overlay):
             self.media.kind = "lock-bright" if bright else "lock"
             self.queue_draw()
 
+    themed = False
+
+    def _theme(self, on):
+        """A page of Phone's has the theme's colours; the lock's own pages follow the wallpaper."""
+        if on == self.themed:
+            return
+        self.themed = on
+        context = self.get_style_context()
+        for name in ("ms-night", "ms-lock"):
+            (context.remove_class if on else context.add_class)(name)
+        self.bright = None
+        if on:
+            context.remove_class("bright")
+            self.bar.set_ink(not look.dark())
+        else:
+            self.ink()
+        self.ground.queue_draw()
+
     # -- the ground
     def _draw_ground(self, _area, cr):
         import cairo
@@ -408,6 +428,9 @@ class Screen(Gtk.Overlay):
             cr.set_source_surface(look.backdrop().sharp(self.get_scale_factor()), 0, 0)
             cr.get_source().set_filter(cairo.FILTER_NEAREST)
             cr.paint()
+        elif self.themed:
+            look.backdrop().paint(cr, 0, 0)
+            look.tint(cr, "start")
         else:
             look.backdrop().paint(cr, 0, 0)
             cr.set_source_rgba(*((1, 1, 1, .30) if self.bright else (.04, .05, .12, .42)))
@@ -567,6 +590,7 @@ class Screen(Gtk.Overlay):
         if self.other is not None and stage != "other":
             self.other.destroy()
             self.other = None
+            self._theme(False)
         self.bar.big_clock(stage == "front")
         self.ground.queue_draw()
         if stage == "card":
@@ -819,7 +843,10 @@ class Screen(Gtk.Overlay):
 
     # -- emergency call, power
     def _cover(self, widget):
+        if self.other is not None:              # the power menu, whose Emergency call this is
+            self.other.destroy()
         self.other = widget
+        self._theme(getattr(widget, "themed", False))
         self.add_overlay(widget)
         widget.show_all()
         self.stage = "other"

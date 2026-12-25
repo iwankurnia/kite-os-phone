@@ -1,3 +1,4 @@
 run = /repo/tests/mobile/shell/demo.py lock-emergency
+setup = python3 /repo/kiteos/src/tests/calls/scene.py
 window = kite-lock
 settle = 600

@@ -126,14 +126,52 @@ class Pad(Gtk.Box):
                                "112 works in most countries.")
 
 
+class PhonePage(Gtk.Box):
+    """Phone's list, pad and question (kitecalls.emergencyui) with a title and Back, for a window of the shell's. It has the
+    theme's own colours, so what it stands on has to be the theme's, too (THEMED)."""
+    themed = True
+
+    def __init__(self, done):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        from kitecalls import emergencyui, ui
+        from kitemobile import look as kit
+        from . import look
+        kit.load()
+        kit.app_css(ui.CSS)
+        self.done = done
+        head = Gtk.Box()
+        head.pack_start(km.IconButton("go-previous-symbolic", "Back", self.step_back, side="start"), False, False, 0)
+        head.pack_start(km.Label("Emergency call", "ms-page-title"), True, True, 0)
+        self.pack_start(head, False, False, 0)
+        self.view = emergencyui.EmergencyView(done)
+        self.view.on_step = self._step
+        for side in ("start", "end"):
+            getattr(self.view, "set_margin_" + side)(16)
+        self.pack_start(look.scroller(self.view), True, True, 0)
+
+    def _step(self, asking):
+        """The question stands in the middle of what is free, the list at the top."""
+        from . import look
+        self.view.set_size_request(-1, max(0, look.output()[2] - 40 - 48 - 16 - 40) if asking else -1)
+
+    def back(self):
+        return self.view.back()
+
+    def step_back(self):
+        if not self.back():
+            self.done()
+
+
 def view(done, own=False):
     """What asks for the number: Phone's own page, which knows this country's
     numbers and the service that calls; the plain pad above where there is no
     such service (OWN: the login screen, before anybody's session)."""
     if not own:
         try:
-            from kitecalls.emergencyui import EmergencyView
-            return EmergencyView(done)
+            page = PhonePage(done)
+            page.set_margin_top(40)
+            page.set_margin_bottom(40)
+            return page
         except Exception as e:
             log("emergency call without Phone: %s" % e)
     pad = Pad(done)
@@ -154,8 +192,10 @@ def open_dialler(shell):
 
         def __init__(self):
             super().__init__(shell, "kite-emergency", "card", layer=Layer.OVERLAY, keys=True, frame=False)
-            self.get_style_context().add_class("ms-night")
             pad = self.pad = view(self.put_away)
+            self.themed = getattr(pad, "themed", False)
+            if not self.themed:
+                self.get_style_context().add_class("ms-night")
             self.add(pad)
             pad.show_all()
 
@@ -164,7 +204,7 @@ def open_dialler(shell):
 
         def ground(self, cr):
             look.backdrop().paint(cr, 0, 0)
-            look.tint(cr, "night")
+            look.tint(cr, "start" if self.themed else "night")
 
         def parked(self):
             GLib.idle_add(lambda: (self.destroy(), _open.clear()) and False)
