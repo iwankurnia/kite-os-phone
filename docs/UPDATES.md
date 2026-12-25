@@ -106,13 +106,13 @@ Each release has a list of checksums, and the list is signed. A phone has the pu
 and installs nothing of KiteOS that is not on a list signed with it. The first line of the list names the release: an old list is not good for a new one.
 Debian's, Flathub's and Brave's packages have signatures of their own and nothing to do with this.
 
-**The key is in GitHub** (the owner's decision, 25 December 2026): secret `KITE_RELEASE_KEY` of the environment `release`, which GitHub gives to workflows on main only. Nobody can read
-it there, and there is no other copy. One small job of the *Release* workflow has it, after the green Image run and after every file was compared with the list; no pull request
+**The key is in GitHub** (the owner's decision, 25 December 2026): secret `KITE_RELEASE_KEY` of the environment `release`, which GitHub gives to workflows on main only. GitHub shows
+it to nobody, the owner included, and there is no other copy. One small job of the *Release* workflow has it, after the green Image run and after every file was compared with the list; no pull request
 starts it, and it checks its own signature with the public half.
 
 | This protects against | This does not |
 |---|---|
-| files that were damaged or exchanged on the way, by a network, a proxy or a mirror | **somebody who is in the GitHub account, or may push to main: they can have the workflow sign what they like**, and every phone installs it as root |
+| files that were damaged or exchanged on the way, by a network, a proxy or a mirror | **somebody who is in the GitHub account, or may push to main: they can have the workflow sign what they like, or take the key out and sign with it for ever**, and every phone installs it as root |
 | somebody who can change the files of a release and nothing else | a fault or a trap in the source itself: GitHub builds and signs what is on main |
 | an old release put up as a new one | somebody who keeps new releases from a phone: it is not told that there is one |
 
@@ -127,6 +127,7 @@ update can mend that. Somebody has to put a new public half on each phone by han
 2. Commit the public half that it leaves in `packages/kite-device-phone/usr/share/kite/keys/releases/`, and raise `PHONE_REVISION`.
 3. The next release is signed with both keys. Phones take it because of the first one, and know the second one from then on. Each later release has both signatures, so a phone
    that was in a drawer for a year finds its way, too.
+   That helps when one secret is deleted or overwritten. Both are in the same place: against the loss of the repository or the account only a copy outside GitHub would.
 4. Either key alone is enough from then on. Take the public half of a lost one away only when no phone is left that knows nothing else.
 
 The workflow refuses to sign with a key whose public half is not committed, and with none that the last release's phones know.
