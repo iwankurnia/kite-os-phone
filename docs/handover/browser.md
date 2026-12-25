@@ -6,9 +6,9 @@ Nothing of it has run on the phone.
 ## Where it stands
 | Goal | State |
 |---|---|
-| Battery in the background | reached: **13 wake-ups in 60 s** for the browser and everything it has started, 10 ms of processor time (Browser 51732043344). It was 58 a second |
-| Image with kite-browser as the default and Brave beside it | IMAGE_STATE |
-| Numbers again | BENCH_STATE |
+| Battery in the background | reached: **0.5 wake-ups a second** with ten tabs open (Brave 18), 4 ms of processor time a minute (Brave 282); with four tabs 13 in 60 s. It was 58 a second. Browser 51745018838, measurements 51745859693 |
+| Image with kite-browser as the default and Brave beside it | builds, the page opens in kite-browser, its tab in a sandbox (Image 51738953104, checks passed, picture was dark as the screen had switched off). **Image 51747076899 (b69812e, the last code) was in the QEMU test when this was written:** read it, look at `06-browser.png`, put the image's size into `IMAGE.md`. "charging" and "volume up" may be red there, on main too |
+| Numbers again | done, 51745859693, all in `BROWSER.md`: 597 MB against 1153 with ten tabs; slower than Brave with films and with pages of many elements |
 | Audit of security by somebody new | done, `BROWSER.md`, Audits, round 3; each finding with a test where the engine can be asked |
 
 ## What ticked
@@ -39,6 +39,7 @@ asks apt whether App Centre could install Brave either way.
 - WebKit writes `user.xdg.origin.url` onto a download from its network process, perhaps after it has said "finished": `downloads.py` clears it at once and 1.5 s later.
 
 ## Next steps
+0. Image 51747076899, see above. Then the branch can be merged: Browser, KiteOS tests and Browser probe are green on b69812e; what came after it are documents only.
 1. The owner decides about Brave (what he loses without it: Netflix, Disney+, Spotify; video calls; extensions; sync; saved passwords; frames of other sites in their own process; adverts inside YouTube's videos; sites made for Chromium only).
 2. On the phone: `python3 tools/browser-bench/phone.py`. What a tab costs with the real graphics chip decides whether the memory numbers hold.
 3. A second look by somebody else at what audit round 3 changed (`docs/AUDITS.md`).
