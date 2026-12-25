@@ -465,7 +465,7 @@ class App:
 
 def step(session, app, line):
     """One step of a screen: tap NAME | long NAME | see NAME | drag X0 Y0 X1 Y1 | key NAME | type TEXT | wait MS
-    | turn (the phone on its side, or upright again; taps are only for upright)"""
+    | until KEY VALUE (of the compositor's state: "until base tasks") | turn (the phone on its side, or upright again; taps are only for upright)"""
     word, _, rest = line.partition(" ")
     if word in ("tap", "long", "see"):
         app.ask("bring", words=rest)
@@ -487,7 +487,10 @@ def step(session, app, line):
         app.ask("type", text=rest)
     elif word == "wait":
         time.sleep(int(rest) / 1000.0)
-    elif word == "turn":
+    elif word == "until":                       # not a guess in ms: a slow machine takes three times as long
+        key, value = rest.split()
+        session.wait(lambda: str(session.call("kite-mobile/state").get(key)) == value, 60, "waited in vain for %s" % rest)
+        session.still()
         session.turned = not getattr(session, "turned", False)
         names = subprocess.run(["wlr-randr", "--json"], env=session.env, capture_output=True, text=True, timeout=10).stdout
         subprocess.run(["wlr-randr", "--output", json.loads(names)[0]["name"], "--transform", "90" if session.turned else "normal"],
