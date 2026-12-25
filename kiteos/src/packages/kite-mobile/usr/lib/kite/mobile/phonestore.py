@@ -636,8 +636,10 @@ class Store(km.PhoneWindow):
 
         def make(app):
             where = " On the memory card." if app["moved"] else ""
-            row = km.Row(app["name"], (app.get("summary") or app["pkg"]) + where, icon=self.picture(app.get("icon"), km.APP),
-                         value=self.data.size_text(app["size"]), on_activate=lambda: self.push(AppPage(self, app)))
+            size, words = self.data.size_text(app["size"]), (app.get("summary") or app["pkg"]) + where
+            large = km.text_scale() > 1.3                       # beside large words is no room for it
+            row = km.Row(app["name"], "%s. %s" % (size, words) if large and size else words,
+                         icon=self.picture(app.get("icon"), km.APP), value=None if large else size, on_activate=lambda: self.push(AppPage(self, app)))
             return row
         self.fill_list(self.inst_list, rows, make)
 
@@ -760,7 +762,7 @@ class Store(km.PhoneWindow):
                 actions.insert(0, ("object-select-symbolic", "Use it as it is", lambda: ready([])))
             km.ActionSheet(self, "%s, %s" % (named(part), card_size(part["size"])), actions,
                            text="Your files on it stay when you use it as it is." if linux else
-                           "To hold apps it must be erased: EVERYTHING on it goes, also photos.").open()
+                           "To hold apps it must be erased: everything on it goes, photos too.").open()
 
             def ready(how):
                 self.jobs.add(Job("card", "Setting up the card", "The card is ready", "The card was not set up",
@@ -923,7 +925,7 @@ class Store(km.PhoneWindow):
                 if found["extra"]:
                     words.append("It also installs %s." % ", ".join(found["extra"][:6]))
                 if found["removes"]:
-                    words.append("It REMOVES %s." % ", ".join(found["removes"][:6]))
+                    words.append("It removes %s." % ", ".join(found["removes"][:6]))
                 if action == "downgrade":
                     words.append("It is older than the one installed.")
                 flags = {"reinstall": ["--reinstall"], "downgrade": ["--allow-downgrades"]}.get(action, [])
