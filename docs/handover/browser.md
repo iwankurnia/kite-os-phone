@@ -7,7 +7,7 @@ Nothing of it has run on the phone.
 | Goal | State |
 |---|---|
 | Battery in the background | reached: **0.5 wake-ups a second** with ten tabs open (Brave 20), 6 ms of processor time a minute (Brave 286); with four tabs 13 in 60 s. It was 58 a second. Browser 51769149229, measurements 51769149391 |
-| Image with kite-browser as the default and Brave beside it | builds; a page opens in kite-browser, seen in the picture, its tab in a sandbox (Image 51767454885, 2033bc9; red only by main's "charging" check, mended on main since). IMAGE_FINAL |
+| Image with kite-browser as the default and Brave beside it | builds; a page opens in kite-browser, seen in the picture, its tab in a sandbox (Image **51771379069, cbaba86, green**: 51 checks) |
 | Numbers again | done, 51769149391, all in `BROWSER.md`: 596 MB against 1152 with ten tabs; slower than Brave with films and with pages of many elements |
 | Audit of security by somebody new | done, `BROWSER.md`, Audits, round 3; each finding with a test where the engine can be asked |
 
