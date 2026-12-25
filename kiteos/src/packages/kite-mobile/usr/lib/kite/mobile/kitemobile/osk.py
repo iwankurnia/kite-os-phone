@@ -41,7 +41,7 @@ INTERFACE = """<node><interface name="%s">
 </interface></node>""" % NAME
 TAP_LASTS = 0.6                 # a field may take the focus when the finger comes down; the tap ends when it lifts
 FIELD_GONE_MS = 120             # from field to field the focus is nowhere for a moment
-FIELD_SOON_MS = 250             # asked for before the field has the focus: its keys come with it, not the last field's
+FIELD_SOON_MS = 700             # asked for before the field has the focus: its keys come with it, not the last field's
 
 
 TELL = bool(os.environ.get("KITE_KEYBOARD_LOG"))        # what it hears, for tests; never what is typed
@@ -243,7 +243,8 @@ def of_field():
     """(purpose, hints) of the field that just took the focus: the input method hears of them only with its next change."""
     from kiteshell import wf
     try:
-        said = wf.call("kite-keyboard/field", timeout=0.2)
+        # a compositor that is busy draws no keyboard either: better a little later than with the wrong keys
+        said = wf.call("kite-keyboard/field")
         return said["purpose"], said["hint"]
     except (wf.Error, KeyError, TypeError):             # an older plug-in, another compositor
         return 0, 0

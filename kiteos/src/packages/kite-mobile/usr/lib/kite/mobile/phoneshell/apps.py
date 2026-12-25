@@ -23,7 +23,7 @@ RECENT = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/
 
 
 # they come along with GTK's libraries and are for programmers
-TOOLS = {"gtk3-icon-browser.desktop", "gtk3-demo.desktop", "gtk3-widget-factory.desktop", "org.gtk.IconBrowser4.desktop"}
+TOOLS = ("gtk3-", "gtk4-")
 
 
 class App:
@@ -145,7 +145,7 @@ class Apps:
     def read(self):
         found = {}
         for info in Gio.AppInfo.get_all():
-            if not isinstance(info, Gio.DesktopAppInfo) or not info.should_show() or info.get_id() in TOOLS:
+            if not isinstance(info, Gio.DesktopAppInfo) or not info.should_show() or os.path.basename(info.get_executable() or "").startswith(TOOLS):
                 continue
             app = App(info)
             if laptop.classify(app.data) != "hidden":
