@@ -30,9 +30,10 @@ Then, in this order:
 3. The first flash together with the owner, by `PREPARE-PHONE.md` (steps 1 to 4, unlocking and backup, need no image). OEM unlocking is not
    switched on yet; a SIM without a PIN is still wanted for the modem's tests. The development image shows the kernel's messages.
 4. The ranked list for laptops is `desktop-lessons/RANKED.md`; bring it up to date with the shell's and the browser's lessons.
-5. **The very last step** (owner, 25 December 2026, 19:45: "after everything is done, ask kite os desktop audit to implement all desktop-lesson that you already
-   collect during your implementation unattended"): when all above is done, bring `desktop-lessons/RANKED.md` up to date with every file beside it, push it, and send the
-   session "Kite OS desktop audit and fixes" a message with the list, the owner's words, and where the mended versions are. Not before.
+5. **The very last step.** The owner, 25 December 2026, 19:50: "continue until all done, after everything is done, ask kite os desktop audit to implement all
+   desktop-lesson that you already collect during your implementation unattended until release". So, when all above is done and not before: bring
+   `desktop-lessons/RANKED.md` up to date with every file beside it, push it, and send the session "Kite OS desktop audit and fixes" the list, these words, and where
+   the mended versions are. Unattended, and a KiteOS release for laptops at the end is included; nothing for the phone is released or flashed by it.
 6. Later: encrypted storage, updates on the phone, GPS (question below), the clean-up of the laptop (`~/a8-tools/CLEAN-UP.md`; never the phone's backup).
 
 State of main: Kernel and Kernel boot green on 3571178d, Motion on b05db1f0; the image from our own KiteOS passed 38 of 38 checks (run 51673914305). "KiteOS
