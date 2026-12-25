@@ -109,7 +109,7 @@ drag and drop.
 | Have a question answered unseen | With a sheet up a touch is for that sheet or what lies over it, never for what is under it |
 | Take the letters from who is typing | A window of another app that comes within a second of the last key waits in Task view. Calls and alarms are services, and come |
 | Stay after it was put away, unseen, in the way of a finger | A dialog that has not closed after 1.5 s stands there again |
-| Fill the memory, or stop the phone | A least width counts up to 3,000, a copy has at most 1.5 screens of pixels, Back is remembered 64 deep; an app's name is never taken for a file |
+| Fill the memory, or stop the phone | A least width counts up to 3,000, a copy has at most 1.5 screens of pixels, Back is remembered 64 deep, five closed windows at most are still seen going; an app's name is never taken for a file |
 
 **Without shaders** (a graphics driver that refuses them, or `KITE_MOTION_PLAIN=1` in the session) nothing is drawn by the plug-in: windows, shades and sheets
 are there at once, every gesture works, and Task view is Home. Before, no gesture did anything then, and there was no way out of an app.

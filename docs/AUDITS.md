@@ -57,6 +57,7 @@ Looked for: a jump, a flash, an empty or stretched picture, a frame that stands 
 ending that snaps. Counted: work and repainted area of each frame, late frames, time from the touch to the first change (goal 50 ms) and to a screen that can be used. Compared with
 PHONE-UX.md, movement by movement. Passed: no such fault left in the films, and every count within its limit. How it feels at 60 Hz only the phone can say: its counter of late
 frames (`kite-mobile/frames`) is read on the first day.
+| 25 Dec 2026 | Compositor's plug-ins for the phone, the kit, the keyboard | independent, two | first: 5 high (an X11 program ended with its open menu on the way Home; no way out of an app if the graphics driver refuses a shader; a Flatpak could draw over everything, copy the screen and be the keyboard; a dialog that does not close lay unseen in the finger's way; a question under a sheet with a hole could be answered), about 12 medium. Second, over what changed: 3 medium (pop-ups from under the lock, X11 menus over the wrong program, pictures of closed windows without a limit), and titles on the edge in right-to-left | fixed, [handover/audit-kit.md](handover/audit-kit.md) with what is left and what only the phone can tell |
 
 ## What runs by itself
 | Workflow | Shows |
@@ -64,8 +65,14 @@ frames (`kite-mobile/frames`) is read on the first day.
 | Kernel, Sensor hub, Modem | it compiles, every option asked for is there, the drivers with a hub and a modem in software |
 | Kernel, last steps | what uniLoader makes of S-Boot's device tree, good and damaged (`tests/boot`) |
 | Kernel boot | Debian 13 starts on the phone's own configuration (QEMU): systemd, sandboxes, firewall, encrypted disks, every module |
+| Motion | every gesture on film; the same with the address sanitiser and random hands (windows, pop-ups, strips, clipboard, lock), on KiteOS's own Wayfire, and without shaders |
 | Image | the whole system, on Debian's kernel: first start, desktop, power cut, failed starts, charging screen |
 
 ## Open, with the reason
 - Samsung's radio firmware gets no more updates: faults in it cannot be mended here.
 - The storage is not encrypted yet (`IMAGE.md`).
+- A program installed as a package can use every protocol of the compositor and write to the shell's files: only a sandbox (Flatpak) is a wall. X11 programs
+  see each other's windows and keys, also from a Flatpak that is given X11.
+- The keyboard's keys are one picture to a screen reader. Nothing on the phone reads the screen aloud yet; when it does, each key needs a name of its own.
+- KiteOS has no translation written from right to left. The kit is ready for one (picture variant `rtl`), telephone numbers in rows are not: they would
+  need a mark that keeps their order.
