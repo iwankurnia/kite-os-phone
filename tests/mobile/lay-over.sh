@@ -10,7 +10,7 @@ for name in kite-system kite-shell kite-mobile kite-storage kite-notes kite-fire
     done
 done
 find /usr/lib/kite /usr/bin -name '*.py' -newer /etc/debian_version -exec chmod a+r {} +
-for deb in /repo/plugins/*.deb; do                          # KiteOS's own Wayfire plug-ins, built from the checkout
+for deb in /repo/plugins/*.deb /plugins/*.deb; do                          # KiteOS's own Wayfire plug-ins, built from the checkout
     if [ -f "$deb" ]; then dpkg-deb -x "$deb" /; fi
 done
 glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || true

@@ -14,6 +14,7 @@ set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 CACHE=$HOME/.cache/kite-os-phone/local
 IMAGE=localhost/kite-mobile-local
+MINE=$CACHE/plugins-$(basename "$REPO")          # each checkout its own; else those of main's
 mkdir -p "$CACHE"
 
 free_mb() { awk '/^MemAvailable/ { print int($2 / 1024) }' /proc/meminfo; }
@@ -41,17 +42,21 @@ case $what in
 		;;
 	plugins)
 		turn
-		rm -rf "$CACHE/plugins"; mkdir -p "$CACHE/plugins"
-		box -v "$REPO/kiteos/src:/src:ro" -v "$CACHE/plugins:/out" docker.io/library/debian:trixie \
+		mkdir -p "$MINE.new"; rm -f "$MINE.new"/*.deb
+		box -v "$REPO/kiteos/src:/src:ro" -v "$MINE.new:/out" docker.io/library/debian:trixie \
 			bash -c 'cp -r /src /work && printf "#!/bin/sh\nexec /usr/bin/ninja -j1 \"\$@\"\n" > /usr/local/bin/ninja &&
 				chmod 755 /usr/local/bin/ninja && bash /work/scripts/build-compositor.sh /out'
-		ls -l "$CACHE/plugins"
+		mkdir -p "$MINE"; rm -f "$MINE"/*.deb; mv "$MINE.new"/*.deb "$MINE/"; rmdir "$MINE.new"
+		ls -l "$MINE"
 		;;
 	screens|run)
 		out=$(mkdir -p "${1:?where to?}" && cd "$1" && pwd); shift
 		turn
 		more=()
-		[ ! -d "$CACHE/plugins" ] || more+=(-v "$CACHE/plugins:/repo/plugins:ro")
+		for p in "$MINE" "$CACHE/plugins-kite-os-phone"; do
+			compgen -G "$p/*.deb" > /dev/null || continue
+			more+=(-v "$p:/plugins:ro"); echo "tools/local: plug-ins from $p" >&2; break
+		done
 		# The person in the container is the owner's own account outside: it may use the graphics chip as the
 		# desktop does, and nothing on the laptop has to be opened for it
 		box --userns=keep-id:uid=1001,gid=1001 --user 0 --shm-size=1g --device /dev/dri/renderD128 \
