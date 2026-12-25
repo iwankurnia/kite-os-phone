@@ -32,7 +32,7 @@ the test machine of `.github/workflows/life.yml` (Debian 13, systemd 257, Wayfir
 - **What would be worth it: Brave in Battery saver only.** Minimised, or covered for five minutes, silent, no transfer.
   It is the app that wakes the processor most (timers of every tab); its own throttling already takes part of that.
   **Measure before building:** `powertop` with the usual tabs, minimised, against the same with `cgroup.freeze` written by hand
-  (`echo 1 > /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/app-kite-brave*/cgroup.freeze`). Under 0.3 W
+  (`echo 1` into `cgroup.freeze` of `app.slice/app-org.chromium.Chromium-*.scope`: Brave moves itself there, `app-kite-brave…` holds only the script that started it). Under 0.3 W
   of difference it is not worth the risk: no.
 - **Change if so.** kitelife as it is, with another rule in `policy.py`; kite-rest and the line in kite-hang. Medium. Web apps
   (WhatsApp) share Brave's process and would fall silent with it: must be excluded while one is open.
@@ -48,6 +48,22 @@ the test machine of `.github/workflows/life.yml` (Debian 13, systemd 257, Wayfir
   of sight (`policy.oom_scores`), so that earlyoom and the kernel choose better. Second, medium: the pressure report in place of earlyoom's
   timer. One trap: `SIGTERM` does nothing to a frozen process; use `cgroup.kill`.
 - **How to check it.** On the Chromebook: fill memory with tabs, time a click in Files, with and without.
+
+## 5. A connection to the compositor that was cut off stays cut off
+- **What.** Wayfire waits for no reader of its IPC socket: when the socket is full (some 200 kB, a few hundred events), the rest is thrown
+  away in the middle of a message. `wf.Watch` then closes, without a word, and nobody opens it again: Task view, the taskbar's covering, sticky
+  keys or the "Not responding" watch hear nothing until the next sign-in.
+- **Evidence.** Read in Wayfire 0.9 (`plugins/ipc/ipc.cpp`, `send_json`); made to happen in the test machine by stopping a reader (`test_cut_off`).
+  On a laptop it needs a program that stands still for seconds: swapping, a sleep.
+- **In kite-os today.** `kiteshell/wf.py`, `Watch._ready`: closes and returns.
+- **Change.** Small: `on_close` as here, and each user opens a new one after a second and looks at the state anew. And `_receive` must not believe any length it
+  reads: after a cut the four bytes are text (here: at most 32 MB, or the watch ends).
+
+## 6. A minimised video keeps the screen on
+- **What.** The protocol says that who keeps the screen on counts while its window can be seen. Wayfire counts them all, also minimised or on another desktop.
+- **Evidence.** Read in Wayfire 0.9 (`src/core/core.cpp`, `wlr_idle_inhibitor_t`); the phone's test machine shows the difference (`phone_keeps_screen_on`).
+- **Change.** Medium: `kite-rest` here takes the entries over (`take_over`); on a laptop "seen" means not minimised and on a desktop that is shown. A film that was minimised to listen on
+  still plays sound, which holds off sleep by itself. Worth it on battery: a forgotten tab otherwise keeps a screen on for good.
 
 ## Looked at and left out
 - systemd's `FreezeUnit`: works for the user's own scopes, but costs a call to the manager; the file does the same in one write.
