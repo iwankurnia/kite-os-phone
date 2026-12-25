@@ -230,8 +230,10 @@ class Kinetic:
         return False
 
     # -- the finger
+    led = False         # the page goes somewhere by itself while a finger is down that has not moved it (a tap into a field)
+
     def _begin(self, gesture, _x, _y):
-        self.axis, self.held, self.given = None, True, False
+        self.axis, self.held, self.given, self.led = None, True, False, False
         self.speed, self.began = curves.Speed(), when(gesture)
         moving = self.motion is not None
         self.carried = 0.0
@@ -265,6 +267,11 @@ class Kinetic:
     def _update(self, gesture, dx, dy):
         if self.given:
             return
+        if self.led:
+            if max(abs(dx), abs(dy)) < metrics.SLOP:
+                return
+            self.stop()                         # the finger wants something else
+            self.axis, self.led = None, False
         if self.axis is None:
             if max(abs(dx), abs(dy)) < metrics.SLOP:
                 return
@@ -352,7 +359,8 @@ class Kinetic:
         self._stopped()
 
     def _let_go(self, gesture):
-        if self.axis is None:
+        if self.axis is None or self.led:       # (what it was led to it still goes to)
+            self.led = False
             return
         if gesture.get_sequence_state(gesture.get_last_updated_sequence()) == Gtk.EventSequenceState.DENIED:
             self.axis = None
@@ -377,7 +385,7 @@ class Kinetic:
 
     def _cancelled(self, _gesture, _sequence):
         self.held = False
-        if self.axis is not None:
+        if self.axis is not None and not self.led:
             self.target = None
             if self.over:
                 self._go("spring", curves.Spring(self.over))
@@ -387,6 +395,7 @@ class Kinetic:
 
     def go_to(self, value):
         """The page glides to VALUE by itself (a field that has to be seen), in step with the keyboard."""
+        self.led = self.held and self.axis is None
         self.axis = VERTICAL
         if self.strips is not None:
             self.strips.glide()

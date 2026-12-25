@@ -5177,11 +5177,13 @@ class phone_t
         if (under > 0.002)
         {
             // Cards below run out softly: under the words and the button hardly more than a glimmer of them.
-            constexpr int STEPS = 8;
-            constexpr double SOFT = 32, MOST = 0.88;
+            // (From the foot down: a row ends there when nothing is scrolled, and is not to be touched.)
+            constexpr int STEPS = 12;
+            constexpr double SOFT = tasks_layout_t::GAP, MOST = 0.88;
             for (int i = 0; i <= STEPS; i++)
             {
-                const rect_t strip = i < STEPS ? rect_t{0, foot - SOFT + i * SOFT / STEPS, s.w, SOFT / STEPS} : rect_t{0, foot, s.w, s.h - foot};
+                const rect_t strip = i < STEPS ? rect_t{0, foot + i * SOFT / STEPS, s.w, SOFT / STEPS} :
+                    rect_t{0, foot + SOFT, s.w, s.h - foot - SOFT};
                 const double alpha = under * MOST * (i < STEPS ? (i + 0.5) / STEPS : 1);
                 if (blurred && !saver)
                 {

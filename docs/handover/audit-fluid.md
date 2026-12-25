@@ -53,7 +53,23 @@ With all programs on one processor nothing of this changes. With half of one (`S
 folder 62 instead of 16, the first step of Home's page 80 instead of 33, a flick 0 to 5 frames late; what the compositor moves stays whole. Ten apps open cost Task view nothing (11 cards: 0 to 1 late, 2.7 screens); an app that gets a seventh of the
 processor scrolls late (11 frames of a flick), and Home, opening and Back stay whole, as the compositor does them from pictures.
 
+## Found and mended
+**High.** Home's pages turned only from an icon, and Start's list did not move from its soft lower edge. A notification that was swept away opened its app; on the lock screen a pull that began
+on one and was taken back did too, after the PIN. The lock screen stood still under the finger, and its page vanished in one frame. The reply's field lay under the keyboard. Start and the
+notifications sent the whole screen to the chip in each frame of a scroll. A folder and an app's menu came in two frames of 50 ms. Every first glide stood for a fifth of a second (a title that got smaller
+by its font's size). Turning the screen: half a screen of nothing, then a movement upside down and through the dark, and a jump; turned by hand it did not move at all.
+
+**Medium.** Two pictures of a page passed each other when the keyboard came, and the title row went along. Start's search jumped up and left a hole. A password question lay over the keyboard. Springs ended
+with a step of up to three pixels, scrolling moved in steps of three. The shadow of Back's page went out in one frame. Pages in Quick settings cut. Tabs and the round button came back after the
+movement. A row that was swiped away left with a snap. A call that was answered cut. Folders, tabs and chips of Files came empty, Network said "off" until it knew better. New rows laid the whole window
+out again in a fling (Files, Photos, Music). Notes took 41 ms a frame. Task view with more than four apps: names and cards over "Close all"; its count was an empty pill at first. Subtitles under the
+player's bars. A letter in Start's search built the page three times.
+
+**Low.** The calculator's 0 went out with the focus; GTK's drop under a text cursor stayed behind when the keyboard went, and took touches; the keyboard went after each text that was sent; the status bar's
+signs came back late; full-screen cards grew with a bright edge; a sheet of the first start darkened the page before it came.
+
 ## Left, and why
+- An app that comes by itself (a call over another app) grows from 92 % and shows the app below around it for a quarter of a second.
 - **Notes** paints its whole window in each frame of a scroll: 14 ms of processor time on the laptop (41 before), so perhaps 25 frames a second on the phone. The pages would have to
   become pictures under the window as Photos' are (`kitemedia/under.py`, `Sprite`), with ink, lasso and typing over them: a day's work and a risk for what somebody writes.
 - **The lock screen's page in the hand** is painted by GTK, 10 ms a frame here: no program can hand the compositor pictures to move over a lock. If it stutters on the phone, `RISE` smaller, or
