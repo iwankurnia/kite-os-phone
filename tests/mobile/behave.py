@@ -23,9 +23,9 @@ def check(what, good, more=""):
 
 
 class Screen:
-    def __init__(self, session, name):
+    def __init__(self, session, name="", program="kite-mobile-gallery"):
         self.session = session
-        self.app = session.app("kite-mobile-gallery " + name)
+        self.app = session.app((program + " " + name).strip())
         self.app.quiet(200)
         session.caught_up()
 
@@ -232,6 +232,56 @@ def swipes(session):
     s.app.end()
 
 
+def drags(session):
+    """What follows a finger does so each time, not only the first time in a program: "Slide to stop" stopped
+    one alarm and none after it (kitecalls.callscreens.Slide). A gesture that calls claim() must see the finger in the
+    CAPTURE phase, or it takes the finger from itself."""
+    s = Screen(session, program="/repo/tests/mobile/drags_demo.py")
+
+    def said(what):
+        return next((w for w in s.words() if w.startswith(what + ": ")), "")
+    for turn in range(1, 5):
+        slide, wheel, letters = (s.app.find(name) for name in (
+            "Slide here", "Hour, %02d" % int((said("wheel") + " 12").replace("nothing", "").split()[1]), "Jump to a letter"))
+        session.drag(slide[0] - 140, slide[1], slide[0] + 160, slide[1], ms=300)
+        s.rest(0.4)
+        check("the slide slides, time %d" % turn, said("slide") == "slide: %d" % turn, said("slide"))
+        before = said("wheel")
+        session.drag(wheel[0], wheel[1] + 40, wheel[0], wheel[1] - 72 - 10 * turn, ms=300, rest=150)
+        s.rest(0.9)
+        check("the wheel turns", said("wheel") != before, "%s, %s" % (before, said("wheel")))
+        session.touch(letters[0], letters[1] - 90)
+        first = said("letter")
+        for i in range(1, 19):
+            time.sleep(0.015)
+            session.touch(letters[0], letters[1] - 90 + 10 * i)
+        time.sleep(0.1)
+        last = said("letter")
+        session.lift()
+        s.rest(0.2)
+        check("the letters follow the finger", last and last > "letter: G" and last != first, "%s, %s" % (first, last))
+    s.app.end()
+    s = Screen(session, "sheet")
+    s.rest(0.3)
+    y = s.place("Weekend plans.md")[1] + 12
+    for turn in range(1, 5):
+        session.drag(150, y, 150, y + 300, ms=200)
+        s.rest(0.4)
+        check("a sheet is pulled down, time %d" % turn, "Rename" not in s.words())
+        session.tap(*s.app.find("More"))
+        s.rest(0.4)
+    s.app.end()
+    s = Screen(session, "swipe")
+    for turn in range(1, 5):
+        y = s.place("Dad")[1] + 20
+        session.drag(300, y, 60, y, ms=250)
+        s.rest(0.5)
+        check("a row is swiped away, time %d" % turn, "Dad" not in s.words(), s.words())
+        session.tap(*s.app.find("Undo"))
+        s.rest(0.5)
+    s.app.end()
+
+
 def presses(session):
     """A finger that scrolls, slides or rested long presses nothing when it lifts."""
     s = Screen(session, "press")
@@ -364,7 +414,7 @@ def main():
     often = [(word.split("*")[0], int(word.split("*")[1])) for word in sys.argv[2:] if "*" in word]
     make_look(("light", SILK))
     for part, motion in [(globals()[name], "plain" not in sys.argv[2:]) for name, times in often for _ in range(times)] or \
-            [(p, m) for m in (True, False) for p in (lists, pictures, early, sheets, pages, swipes, presses)]:
+            [(p, m) for m in (True, False) for p in (lists, pictures, early, sheets, pages, swipes, drags, presses)]:
         print("-- %s, %s" % (part.__name__, "with the phone's plug-ins" if motion else "without them"), flush=True)
         session = Session(motion=motion)
         try:
