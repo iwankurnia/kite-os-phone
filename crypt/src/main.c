@@ -20,7 +20,9 @@ static const char HELP[] =
 
 #define _GNU_SOURCE
 #include "kite-crypt.h"
+#include <fcntl.h>
 #include <pwd.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -54,6 +56,29 @@ static void read_lines(char *line[4])
 		if (strlen(line[i]) >= SECRET_MAX)
 			line[i][0] = 0;
 	}
+}
+
+/* A set-uid program runs us where its caller put it: in a control group that belongs to
+ * them, which they may freeze or starve of memory while we hold the person's lock, and
+ * last in the queue. All that ends here. Where it cannot be (a sandbox), things go on. */
+static void apart(void)
+{
+	static const struct { const char *path, *text; } out[] = {
+		{ "/sys/fs/cgroup/cgroup.procs", "0" }, { "/proc/self/oom_score_adj", "0" },
+	};
+	struct sched_param usual = { 0 };
+
+	for (size_t i = 0; i < sizeof(out) / sizeof(out[0]); i++) {
+		int fd = open(out[i].path, O_WRONLY | O_CLOEXEC);
+
+		if (fd < 0)
+			continue;
+		if (write(fd, out[i].text, 1) != 1)
+			say("%s stays as it was: %m", out[i].path);
+		close(fd);
+	}
+	sched_setscheduler(0, SCHED_OTHER, &usual);
+	setpriority(PRIO_PROCESS, 0, 0);
 }
 
 static const char *word(int rc)
@@ -155,6 +180,8 @@ int main(int argc, char **argv)
 		struct passwd *pw = getpwnam(name);
 		unsigned long by = strtoul(argv[4], NULL, 10);
 
+		if (by)
+			apart();
 		if (by && pw && by != pw->pw_uid)
 			tries_asker(by);
 	}

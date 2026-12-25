@@ -154,6 +154,20 @@ static int is_encrypted(const char *name)
 	return ask_tool("status", name, "", NULL, NULL) == OK;
 }
 
+/* A PIN that was not looked at: said as it is, never as a wrong one. The screens know
+ * these words (phonelock/screen.py, kitesettings/password.py). */
+static int not_checked(pam_handle_t *pam, const char *name, int rc, int flags)
+{
+	if (rc == DAMAGED)
+		pam_syslog(pam, LOG_CRIT, "no key file of %s can be read", name);
+	else
+		pam_syslog(pam, LOG_ERR, "the PIN of %s could not be checked", name);
+	if (!(flags & PAM_SILENT))
+		pam_error(pam, "%s", rc == DAMAGED ? "The key on this phone is damaged. Your PIN may be right: use your recovery key." :
+						     "Your PIN could not be checked just now. Try again.");
+	return PAM_AUTHINFO_UNAVAIL;
+}
+
 static int check(pam_handle_t *pam, const char *name, const char *secret, int flags)
 {
 	char keyring[KEYRING_LEN + 1] = "";
@@ -181,16 +195,8 @@ static int check(pam_handle_t *pam, const char *name, const char *secret, int fl
 		return PAM_AUTH_ERR;
 	case WAIT:
 		return PAM_MAXTRIES;
-	case DAMAGED:
-		pam_syslog(pam, LOG_CRIT, "no key file of %s can be read", name);
-		if (!(flags & PAM_SILENT))
-			pam_error(pam, "The key on this phone is damaged. Your PIN may be right: use your recovery key.");
-		return PAM_AUTHINFO_UNAVAIL;
 	default:
-		pam_syslog(pam, LOG_ERR, "the PIN of %s could not be checked", name);
-		if (!(flags & PAM_SILENT))
-			pam_error(pam, "Your PIN could not be checked just now. Try again.");
-		return PAM_AUTHINFO_UNAVAIL;
+		return not_checked(pam, name, rc, flags);
 	}
 }
 
@@ -264,6 +270,7 @@ PAM_EXTERN int pam_sm_chauthtok(pam_handle_t *pam, int flags, int argc, const ch
 			pam_error(pam, "Too many wrong tries: wait a while.");
 			return PAM_MAXTRIES;
 		}
+		not_checked(pam, name, rc, flags);
 		return PAM_AUTHTOK_RECOVERY_ERR;
 	}
 	if (!(flags & PAM_UPDATE_AUTHTOK))
@@ -302,6 +309,9 @@ PAM_EXTERN int pam_sm_chauthtok(pam_handle_t *pam, int flags, int argc, const ch
 		explicit_bzero(keyring, sizeof(keyring));
 		return PAM_SUCCESS;
 	}
-	pam_error(pam, rc == WRONG ? "The current password is not right." : "The new PIN could not be kept. The old one is still right.");
+	if (rc == DAMAGED)
+		not_checked(pam, name, rc, 0);
+	else
+		pam_error(pam, rc == WRONG ? "The current password is not right." : "The new PIN could not be kept. The old one is still right.");
 	return PAM_AUTHTOK_ERR;
 }

@@ -787,10 +787,16 @@ def faults(folder, out, r):
     vm = VM(folder, out, "button", keyboard=True)
     ok = False
     end = time.time() + 90 * SLOW
+    pressed = 0
     while not ok and time.time() < end:
-        vm.key("volumeup")
-        ok = heard(vm, "KiteOS rescue mode", 0.2)
-    r.check("volume up pressed during the start opens the rescue mode", ok)
+        # as somebody does it: four times a second. On a fast machine the start-up image listens for no longer
+        # than half a second (run 51787400294: from 2.1 to 2.6 s after the kernel's start, between two presses)
+        for _i in range(4):
+            vm.command("send-key", keys=[{"type": "qcode", "data": "volumeup"}])
+            time.sleep(0.25)
+        pressed += 4
+        ok = heard(vm, "KiteOS rescue mode", 0.05)
+    r.check("volume up pressed during the start opens the rescue mode", ok, "" if ok else "pressed %d times" % pressed)
     vm.kill()
 
 

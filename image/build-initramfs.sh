@@ -12,7 +12,7 @@ trap 'rm -rf "$R"' EXIT
 mkdir -p "$R"/{bin,sbin,usr/bin,usr/sbin,lib,etc,dev,proc,sys,run,tmp,sysroot,lib/modules}
 cp "$(command -v busybox)" "$R/bin/busybox"
 if ldd "$R/bin/busybox" >/dev/null 2>&1; then echo "build-initramfs: busybox-static is needed" >&2; exit 1; fi
-for applet in blockdev switch_root telnetd udhcpd timeout xxd insmod dmesg awk stty mkfifo poweroff; do
+for applet in blockdev switch_root telnetd udhcpd timeout xxd insmod dmesg awk stty mkfifo poweroff chroot tr basename; do
 	"$R/bin/busybox" --list | grep -qx "$applet" || { echo "build-initramfs: busybox has no $applet" >&2; exit 1; }
 done
 # In /usr/sbin, before busybox's own names on the PATH
@@ -25,8 +25,8 @@ for program in e2fsck resize2fs; do
 	done
 done
 cp "$T/image/initramfs/init" "$R/init"
-cp "$T/image/initramfs/rescue-shell" "$R/bin/rescue-shell"
-chmod 755 "$R/init" "$R/bin/rescue-shell"
+cp "$T/image/initramfs/rescue-shell" "$T/image/initramfs/open-home" "$R/bin/"
+chmod 755 "$R/init" "$R/bin/rescue-shell" "$R/bin/open-home"
 mknod -m 600 "$R/dev/console" c 5 1
 [ -z "${KITE_DEV:-}" ] || : > "$R/etc/kite-dev"
 [ -z "$MODULES" ] || cp "$MODULES"/* "$R/lib/modules/"

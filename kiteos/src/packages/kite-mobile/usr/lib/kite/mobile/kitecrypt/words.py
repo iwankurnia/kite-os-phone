@@ -3,6 +3,8 @@ docs/ENCRYPTION.md, "What it is worth": change both or neither."""
 
 ON = "On. After a restart your files open only with your PIN or recovery key"
 OFF = "Off. Somebody with this phone in hand and the right tools could read what is on it: do not keep on it what nobody may see"
+DAMAGED = "The key on this phone is damaged. After the next restart your PIN will not open it, only your recovery key. If you do not have that, " \
+          "copy your files to a card or a computer now."
 AGAIN = "A phone is encrypted when it is set up. This one was set up before, or its storage could not do it: set it up again to encrypt it. Back up first."
 KEEP = "Write it down and keep it away from the phone. It opens the phone when you forget your PIN. Without either, your files are gone for good."
 CLEAR = "KiteOS itself and which apps you have, your name and wallpaper, Wi-Fi passwords, the times of your alarms, " \

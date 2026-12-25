@@ -66,6 +66,37 @@ def test_words():
         assert words.answer(what).endswith(".")
 
 
+def test_a_damaged_key_is_said():
+    gi = pytest.importorskip("gi")
+    try:
+        gi.require_version("Gtk", "3.0")
+        from kitecrypt import page
+    except (ImportError, ValueError):
+        pytest.skip("no GTK here")
+    said = []
+    row = types.SimpleNamespace(set_subtitle=said.append)
+    state = {"encrypted": True, "open": True, "saved": True, "possible": True, "keyfiles": 0}
+    page.set_state(row, state)
+    page.set_state(row, dict(state, keyfiles=1))
+    page.set_state(row, dict(state, encrypted=False))
+    assert "damaged" in said[0] and "recovery key" in said[0] and "damaged" not in said[1] and "damaged" not in said[2]
+
+
+def test_no_call_screen_without_a_screen(tmp_path):
+    """Before the sign-in it ended at once and was started again and again, all night"""
+    import re
+    import shlex
+    import subprocess
+    unit = open(os.path.join(HERE, "../../kiteos/src/packages/kite-mobile/usr/lib/systemd/user/kite-call-screen.service"), encoding="utf-8").read()
+    line = re.search(r"^ExecCondition=(.*)$", unit, re.M)[1].replace("%t", str(tmp_path)).replace("$$", "$")
+    assert subprocess.run(shlex.split(line)).returncode == 1
+    (tmp_path / "wayland-1.lock").touch()
+    assert subprocess.run(shlex.split(line)).returncode == 1
+    with socket.socket(socket.AF_UNIX) as s:
+        s.bind(str(tmp_path / "wayland-1"))
+        assert subprocess.run(shlex.split(line)).returncode == 0
+
+
 OWN = {"path": "/dev/mmcblk0", "type": "disk", "rm": False, "hotplug": True, "children": [
     {"path": "/dev/mmcblk0p3", "type": "part", "fstype": "ext4", "label": "KiteOS", "mountpoints": ["/"], "hotplug": True},
     {"path": "/dev/mmcblk0p1", "type": "part", "fstype": "ext4", "label": "EFS", "mountpoints": [None], "hotplug": True}]}

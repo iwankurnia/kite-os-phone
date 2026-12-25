@@ -77,10 +77,14 @@ OWN = ".config/kite/pin"            # the same number, written by Settings when 
 
 def pin_length(name, file=PINS, home=None):
     """How many digits NAME's PIN has; 0 when it is a password. HOME: that
-    person's home where it can be read (the lock screen): newer than FILE."""
+    person's home where it can be read (the lock screen). The file written last
+    counts: where the home is encrypted kite-crypt writes FILE at each change,
+    also of a passwd in the terminal, which knows nothing of the other."""
     if home:
         try:
             with open(os.path.join(home, OWN), encoding="ascii") as f:
+                if os.path.exists(file) and os.stat(file).st_mtime > os.fstat(f.fileno()).st_mtime:
+                    raise ValueError("the other one is newer")
                 own = int(f.read().strip() or 0)
             return own if 6 <= own <= 12 else 0
         except (OSError, ValueError):

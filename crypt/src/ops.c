@@ -3,6 +3,7 @@
 #define _GNU_SOURCE
 #include "kite-crypt.h"
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <pwd.h>
 #include <shadow.h>
@@ -16,6 +17,11 @@
 
 #define PRIVATE "/run/kite-crypt/private"
 #define SAVED "/var/lib/kite/crypt"
+#ifdef KITE_TEST
+#define HOLD_S 2
+#else
+#define HOLD_S 90		/* the longest answer: a sign-in whose services do not end */
+#endif
 
 /* One at a time for each person: a sign-in and a change of the PIN must not meet */
 static int hold(const char *name)
@@ -27,9 +33,14 @@ static int hold(const char *name)
 		return -1;
 	snprintf(path, sizeof(path), "%s/%s.lock", at(PRIVATE), name);
 	fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
-	if (fd >= 0 && flock(fd, LOCK_EX)) {
-		close(fd);
-		fd = -1;
+	/* not for ever: somebody who hangs with it would keep the person out until a restart */
+	for (int i = 0; fd >= 0 && flock(fd, LOCK_EX | LOCK_NB); i++) {
+		if ((errno != EWOULDBLOCK && errno != EINTR) || i >= HOLD_S * 20) {
+			say("%s: another question has not ended", name);
+			close(fd);
+			return -1;
+		}
+		usleep(50 * 1000);
 	}
 	return fd;
 }
@@ -124,6 +135,16 @@ static void pins_keep(const char *name, const char *secret)
 		unlink(new);
 }
 
+/* A home that is not open to us: PLAIN when it is not encrypted, FAILED when nobody can
+ * tell. Never "not encrypted" or "wrong PIN" for that */
+static int unopened(const char *name, int look)
+{
+	if (look != HOME_ODD && (look != HOME_NONE || !keyfile_there(name)))
+		return PLAIN;
+	say(look == HOME_ODD ? "the home of %s is encrypted and this kernel cannot open it" : "the home of %s cannot be looked at", name);
+	return FAILED;
+}
+
 /* --------------------------------------------------------------- sign-in -- */
 /* The home opens with this recovery key, or not (WRONG) */
 static int open_with(const struct person *p, const char *recovery, const uint8_t id[ID_LEN])
@@ -164,12 +185,8 @@ int op_auth(const char *name, const char *secret, char keyring[KEYRING_LEN + 1])
 	if (rc)
 		return PLAIN;
 	look = home_look(&p, id);
-	if (look == HOME_NONE && keyfile_there(name)) {
-		say("the home of %s cannot be looked at", name);
-		return FAILED;		/* not "wrong PIN" */
-	}
 	if (look < HOME_LOCKED)
-		return PLAIN;
+		return unopened(name, look);
 	lock = hold(name);
 	if (lock < 0)
 		return FAILED;
@@ -245,7 +262,11 @@ static void owns(const struct person *p, void *data)
 	struct owned *o = data;
 	uint8_t id[ID_LEN];
 
-	if (home_look(p, id) < HOME_LOCKED || memcmp(id, o->id, ID_LEN))
+	int look = home_look(p, id);
+
+	if (look == HOME_ODD)
+		o->found = true;	/* it may be theirs: nobody can tell with this kernel */
+	if (look < HOME_LOCKED || memcmp(id, o->id, ID_LEN))
 		return;
 	o->found = true;
 	keyfile_mend(p->name, id);
@@ -283,8 +304,8 @@ int op_create(const char *name, const char *secret, bool fresh)
 	if (lock < 0)
 		return FAILED;
 	look = home_look(&p, old);
-	if (look == HOME_NONE || !home_can(&p) || (look != HOME_PLAIN && !fresh)) {
-		say(look == HOME_NONE ? "%s has no home" : look == HOME_PLAIN ? "%s: this storage cannot encrypt" :
+	if (look < HOME_PLAIN || !home_can(&p) || (look != HOME_PLAIN && !fresh)) {
+		say(look < HOME_PLAIN ? "%s has no home, or one that cannot be looked at" : look == HOME_PLAIN ? "%s: this storage cannot encrypt" :
 		    "the home of %s is encrypted already", name);
 		close(lock);
 		return FAILED;
@@ -379,11 +400,14 @@ int op_change(const char *name, const char *old, const char *new)
 	uint8_t id[ID_LEN];
 	struct keyfile k, next;
 	struct person p;
-	int rc = person_find(name, &p), lock;
+	int rc = person_find(name, &p), look, lock;
 	long before[2];
 
-	if (rc || home_look(&p, id) < HOME_LOCKED)
+	if (rc)
 		return PLAIN;
+	look = home_look(&p, id);
+	if (look < HOME_LOCKED)
+		return unopened(name, look);
 	lock = hold(name);
 	if (lock < 0)
 		return FAILED;
@@ -397,6 +421,11 @@ int op_change(const char *name, const char *old, const char *new)
 		rc = keyfile_open(&k, old, recovery);
 	tries_end(&p, before, rc);
 	if (!rc) {
+		char path[640];
+
+		/* first: were we to end half way, the lock screen would go on taking the old one */
+		quick_path(name, path);
+		unlink(path);
 		rc = keyfile_make(&next, p.uid, k.number + 1, id, k.cost, new, recovery) ||
 		     keyfile_write(name, &next, false, new, recovery) ? FAILED : OK;
 		if (!rc && home_look(&p, id) == HOME_OPEN)
@@ -426,7 +455,7 @@ int op_recover(const char *name, const char *typed, const char *new)
 		return rc;
 	look = home_look(&p, id);
 	if (look < HOME_LOCKED)
-		return PLAIN;
+		return unopened(name, look);
 	lock = hold(name);
 	if (lock < 0)
 		return FAILED;
@@ -454,11 +483,14 @@ int op_recovery(const char *name, const char *secret, char shown[RECOVERY_LEN + 
 	uint8_t id[ID_LEN];
 	struct keyfile k;
 	struct person p;
-	int rc = person_find(name, &p), lock;
+	int rc = person_find(name, &p), look, lock;
 	long before[2];
 
-	if (rc || home_look(&p, id) < HOME_LOCKED)
+	if (rc)
 		return PLAIN;
+	look = home_look(&p, id);
+	if (look < HOME_LOCKED)
+		return unopened(name, look);
 	lock = hold(name);
 	if (lock < 0)
 		return FAILED;
@@ -511,9 +543,9 @@ int op_status(const char *name, int out)
 		keyfile_find(name, id, &k, &good);
 	snprintf(path, sizeof(path), "%s/%s.saved", at(SAVED), name);
 	n = snprintf(text, sizeof(text), "encrypted=%s\nopen=%s\nkeyfiles=%d\nsaved=%s\npossible=%s\n",
-		     look >= HOME_LOCKED ? "yes" : "no", look == HOME_LOCKED ? "no" : "yes", good,
+		     look >= HOME_LOCKED || look == HOME_ODD ? "yes" : "no", look == HOME_LOCKED || look == HOME_ODD ? "no" : "yes", good,
 		     access(path, F_OK) ? "no" : "yes", home_can(&p) ? "yes" : "no");
-	return write_whole(out, text, n) ? FAILED : look >= HOME_LOCKED ? OK : PLAIN;
+	return write_whole(out, text, n) ? FAILED : look >= HOME_LOCKED || look == HOME_ODD ? OK : PLAIN;
 }
 
 /* For the first start, when another name is chosen: before the account is removed

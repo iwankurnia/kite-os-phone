@@ -6,6 +6,7 @@ once more at every moment at which the storage was told to keep something
 and after the switch-off the storage is searched for a known text.
 
   power.py TOOL WORKFOLDER      TOOL: kite-crypt-test (make test)"""
+import fcntl
 import glob
 import json
 import os
@@ -60,14 +61,14 @@ class Phone:
     def path(self, name):
         return os.path.join(self.root, name)
 
-    def on(self, boot=True, device=None):
+    def on(self, boot=True, device=None, env=None):
         """Mounting plays the journal back, as after a power cut."""
         self.loop = device or sh("losetup", "-f", "--show", self.image)
         self.own = device is None
         sh("mount", "-t", "ext4", self.loop, self.root)
         if boot:
             sh("mount", "-t", "tmpfs", "none", self.path("run"))
-            self.tool("boot")
+            self.tool("boot", env=env)
 
     def off(self, lock=False):
         if lock:
@@ -305,6 +306,25 @@ def main():
          phone.tool("auth", NAME, secret=NEW) == 0)
     phone.off()
 
+    # the program ends half way and the phone goes on: the lock screen must not go on taking the old PIN
+    n = 0
+    while True:
+        n += 1
+        one = Phone(os.path.join(WORK, "half"))
+        shutil.copy(used, one.image)
+        one.on()
+        one.tool("auth", NAME, secret=OLD)
+        code = one.tool("change", NAME, secret=OLD + "\n" + NEW, env={"KITE_CRYPT_DIE": str(n)})
+        here = [pin for pin in (OLD, NEW) if one.tool("auth", NAME, secret=pin) == 0]
+        one.off()
+        one.on()
+        later = [pin for pin in (OLD, NEW) if one.tool("auth", NAME, secret=pin) == 0]
+        one.off()
+        note(".killed at %d of a change" % n, len(here) == 1 and here == later, "%s, after a restart %s" % (here, later))
+        if code != 99:
+            break
+    note("killed while the PIN is changed: the same one is right before and after a restart", n > 3 and not [f for f in failed if "of a change" in f])
+
     def recover(phone, env):
         return phone.tool("recover", NAME, secret=key.lower().replace("-", " ") + "\n" + NEW, env=env)
     cut("recover", used, recover, (OLD, NEW), True, key)
@@ -413,6 +433,52 @@ def main():
             note(".and stays true", opened == (NEW if code == 0 else OLD), "%s %s" % (code, opened))
             phone.off()
     note("a full disk loses nothing", not [f for f in failed if "free" in f or "true" in f])
+
+    # ------------------------------------------------ the waits and the clock --
+    phone = Phone(os.path.join(WORK, "clock"))
+    shutil.copy(used, phone.image)
+    phone.on()
+    codes = [phone.tool("auth", NAME, secret="%06d" % i) for i in range(6)]
+    note("the sixth wrong PIN has to wait", codes == [1] * 5 + [5], codes)
+    ahead, behind = {"KITE_CRYPT_CLOCK": str(86400 * 365)}, {"KITE_CRYPT_CLOCK": str(-86400 * 3650)}
+    note("a clock that was put forward does not end the wait", phone.tool("auth", NAME, secret=OLD, env=ahead) == 5)
+    with open(phone.path("var/lib/kite/tries/sam")) as f:
+        left = int(f.read().split()[1]) - time.time() - 86400 * 365
+    note("and the lock screen is told in the new time", 0 < left <= 31, left)
+    note("nor does one that was put back make it longer", phone.tool("auth", NAME, secret=OLD, env=behind) == 5)
+    phone.off()
+    phone.on()
+    note("the wait is there after a restart", phone.tool("auth", NAME, secret=OLD, env=behind) == 5 and
+         phone.tool("auth", NAME, secret=OLD, env=ahead) == 5)
+    time.sleep(31)
+    note("and ends", phone.tool("auth", NAME, secret=OLD, env=behind) == 0, phone.said)
+    with open(phone.path("run/kite-crypt/private/sam.lock")) as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        began = time.monotonic()
+        code = phone.tool("auth", NAME, secret=OLD)
+        note("somebody who never ends does not stop the others for ever", code == 4 and time.monotonic() - began < 10, code)
+    note("and nothing is left of it", phone.tool("auth", NAME, secret=OLD) == 0)
+    phone.off()
+
+    # ------------------------------- a kernel that knows nothing of encryption --
+    old = {"KITE_CRYPT_OLD_KERNEL": "1"}
+    phone = Phone(os.path.join(WORK, "kernel"))
+    shutil.copy(used, phone.image)
+    phone.on(boot=False)
+    for name in copies:                         # the power went right after the exchange of the homes
+        os.rename(phone.path(name), phone.path(name + ".next"))
+    phone.off()
+    phone.on(env=old)
+    phone.tool("status", NAME, env=old)
+    note("a kernel without encryption: said as it is", "encrypted=yes" in phone.out and "open=no" in phone.out and
+         [phone.tool("auth", NAME, secret=OLD, env=old), phone.tool("change", NAME, secret=OLD + "\n" + NEW, env=old),
+          phone.tool("recover", NAME, secret=key + "\n" + NEW, env=old), phone.tool("recovery", NAME, secret=OLD, env=old),
+          phone.tool("create", NAME, "--fresh", secret=NEW, env=old)] == [4] * 5, phone.out)
+    phone.off()
+    phone.on()
+    note("and with the right kernel everything is there again", phone.tool("auth", NAME, secret=OLD) == 0 and phone.letter() and
+         phone.status()["keyfiles"] == "2", phone.said)
+    phone.off()
 
     # ------------------------------------------------------------ odd ones --
     phone = Phone(os.path.join(WORK, "odd"))

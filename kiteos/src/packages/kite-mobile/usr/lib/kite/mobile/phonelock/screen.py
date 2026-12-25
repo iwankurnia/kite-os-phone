@@ -103,7 +103,7 @@ class Dots(Gtk.DrawingArea):
 
 
 # what pam_kite_crypt and kitelock.auth say when a PIN was not looked at
-UNCHECKED = ("The key on this phone is damaged", "Your PIN could not be checked", "The password cannot be checked")
+UNCHECKED = ("The key on this phone is damaged", "Your PIN could not be checked", "The password cannot be checked", "The password could not be checked")
 
 
 class Card(Gtk.Box):

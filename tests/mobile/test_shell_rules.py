@@ -263,6 +263,13 @@ def test_a_pin_changed_in_settings_counts_first(tmp_path):
     assert tries.pin_length("sam", str(system), str(tmp_path)) == 0
     own.write_text("rubbish")
     assert tries.pin_length("sam", str(system), str(tmp_path)) == 6
+    # changed with passwd in the terminal: kite-crypt has written its list since
+    own.write_text("6\n")
+    os.utime(own, (1000, 1000))
+    system.write_text("sam 8\n")
+    assert tries.pin_length("sam", str(system), str(tmp_path)) == 8
+    system.write_text("ayu 6\n")
+    assert tries.pin_length("sam", str(system), str(tmp_path)) == 0
 
 
 def test_the_guard_counts_and_the_screen_only_reads(tmp_path):

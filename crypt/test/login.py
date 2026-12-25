@@ -209,6 +209,46 @@ def without_files():
 answers = as_sam(without_files)
 note("nor for somebody who takes its files away", "Too many" in answers[5], answers[4:])
 no_waiting()
+
+
+# ---------------------------- a caller who freezes the control group they are in --
+def frozen():
+    """su in a group of our own, which stands still as soon as kite-crypt works; -> where kite-crypt was then"""
+    group = "/sys/fs/cgroup/kite-test"
+    os.makedirs(group, exist_ok=True)
+    child = subprocess.Popen(["sh", "-c", "echo 0 > %s/cgroup.procs; exec setpriv --reuid=1000 --regid=1000 --clear-groups su sam -c true" % group],
+                             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
+    child.stdin.write("000000\n")
+    child.stdin.close()
+    end, found = time.monotonic() + 20, None
+    while found is None and time.monotonic() < end:
+        for pid in subprocess.run(["pgrep", "-x", "kite-crypt"], capture_output=True, text=True).stdout.split():
+            try:
+                with open("/proc/%s/cgroup" % pid) as one, open("/proc/%s/cmdline" % pid) as two, open("/proc/%s/stat" % pid) as three:
+                    # past its first steps: it holds the lock, or waits for the PIN
+                    if "auth" in two.read() and int(three.read().rsplit(")", 1)[1].split()[11]) > 0:
+                        found = one.read().strip()
+            except OSError:
+                pass
+    with open(group + "/cgroup.freeze", "w") as f:
+        f.write("1")
+    began = time.monotonic()
+    ok = as_sam(lambda: pam("kite-lock", SECOND))[0]
+    took = time.monotonic() - began
+    with open(group + "/cgroup.freeze", "w") as f:
+        f.write("0")
+    child.wait()
+    return found, ok, took
+
+
+if os.path.exists("/sys/fs/cgroup/cgroup.procs") and os.access("/sys/fs/cgroup", os.W_OK):
+    restart()                       # then checking a PIN takes a second and more: time enough to freeze it
+    where, ok, took = frozen()
+    note("a caller cannot freeze kite-crypt together with itself", where is not None and "kite-test" not in where and ok and took < 20,
+         "%s, unlocked %s after %.1f s" % (where, ok, took))
+    no_waiting()
+else:
+    note("(no control groups here: freezing was not tried)", os.environ.get("CI") is None)
 for _ in range(6):
     subprocess.run(["setpriv", "--reuid=1001", "--regid=1001", "--clear-groups", "su", "sam", "-c", "true"], input="000000\n",
                    capture_output=True, text=True)
@@ -270,9 +310,29 @@ note("which opens it from now on", pam("kite-test-root", PIN)[0] and open("/home
 restart()
 note("after a restart, too", pam("kite-test-root", PIN)[0])
 note("the keyring opens as before the PIN was forgotten", token(PIN) == ring)
+
+# ------------------------------------------------- KiteOS does not start any more --
+restart()
+subprocess.run(["sh", "-c", "umount -l /home/sam; mkdir -p /sysroot && mount --bind / /sysroot && mount --bind /home /sysroot/home"], check=True)
+rescue = [subprocess.run(["sh", "/repo/image/initramfs/open-home", *who], input=typed, capture_output=True, text=True)
+          for who, typed in (((), "000000\n"), (("sam",), key + "\n12345\n"), (("nobody",), ""), ((), PIN + "\n"))]
+note("the rescue mode opens a home with the PIN", [r.returncode for r in rescue] == [1, 1, 1, 0] and "Open: /sysroot/home/sam" in rescue[3].stdout and
+     open("/sysroot/home/sam/diary").read() == "dear diary", [r.stdout + r.stderr for r in rescue])
+tool("lock")
+r = subprocess.run(["sh", "/repo/image/initramfs/open-home", "sam"], input=key.lower() + "\n" + SECOND + "\n", capture_output=True, text=True)
+note("and with the recovery key", r.returncode == 0 and open("/sysroot/home/sam/diary").read() == "dear diary", r.stdout + r.stderr)
+r = subprocess.run(["sh", "/repo/image/initramfs/open-home", "sam"], input=SECOND + "\n", capture_output=True, text=True)
+note("and leaves nothing mounted", r.returncode == 0 and subprocess.run(["umount", "/sysroot/home", "/sysroot"]).returncode == 0, r.stdout + r.stderr)
+restart()
+note("the phone takes the new PIN", pam("kite-test-root", SECOND)[0] and subprocess.run(
+    ["/usr/sbin/kite-crypt", "change", "sam"], input=SECOND + "\n" + PIN, text=True).returncode == 0)
+
 for folder in ("crypt", "crypt.second"):
     with open("/var/lib/kite/%s/sam.key" % folder, "r+b") as f:
         f.write(b"xx")
+ok, why = as_sam(lambda: password.change(PIN, THIRD))
+note("Settings says that the key is damaged, not that the PIN is wrong", not ok and "damaged" in why, why)
+note("while the home is open the PIN still unlocks the screen", as_sam(lambda: pam("kite-lock", PIN))[0])
 restart()
 ok, code, said, _ = pam("kite-test-root", PIN)
 note("both key files damaged: PAM says so in words", not ok and "damaged" in said, said)

@@ -70,12 +70,33 @@ static void beside(const struct person *p, char out[512])
 	snprintf(out, 512, "%s/.kite-crypt.%s.new", at(p->parent), p->base);
 }
 
+static int get_policy(int fd, struct fscrypt_get_policy_ex_arg *arg)
+{
+#ifdef KITE_TEST
+	if (getenv("KITE_CRYPT_OLD_KERNEL")) {
+		errno = EOPNOTSUPP;
+		return -1;
+	}
+#endif
+	return ioctl(fd, FS_IOC_GET_ENCRYPTION_POLICY_EX, arg);
+}
+
+/* OK, PLAIN, FAILED; DAMAGED: encrypted, and that is all this kernel knows */
 static int policy_of(int fd, uint8_t id[ID_LEN])
 {
 	struct fscrypt_get_policy_ex_arg arg = { .policy_size = sizeof(arg.policy) };
 
-	if (ioctl(fd, FS_IOC_GET_ENCRYPTION_POLICY_EX, &arg))
-		return errno == ENODATA || errno == EOPNOTSUPP || errno == ENOTTY ? PLAIN : FAILED;
+	if (get_policy(fd, &arg)) {
+		/* a kernel without encryption says the same of an encrypted folder and of any other.
+		 * Taken for not encrypted, its key files would be tidied away */
+		struct statx more;
+
+		if (errno != ENODATA && errno != EOPNOTSUPP && errno != ENOTTY)
+			return FAILED;
+		if (statx(fd, "", AT_EMPTY_PATH, 0, &more) || more.stx_attributes & STATX_ATTR_ENCRYPTED)
+			return DAMAGED;
+		return PLAIN;
+	}
 	if (arg.policy.version != FSCRYPT_POLICY_V2)
 		return FAILED;
 	memcpy(id, arg.policy.v2.master_key_identifier, ID_LEN);
@@ -99,6 +120,8 @@ int home_look(const struct person *p, uint8_t id[ID_LEN])
 	rc = policy_of(fd, id);
 	if (rc == PLAIN)
 		rc = HOME_PLAIN;
+	else if (rc == DAMAGED)
+		rc = HOME_ODD;
 	else if (rc)
 		rc = HOME_NONE;
 	else

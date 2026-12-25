@@ -552,7 +552,7 @@ def crypt(*args, secret=""):
     """(exit status, words) of kite-crypt, a phone's package that encrypts the
     home (docs/ENCRYPTION.md of KiteOS for phones). 127 where it is not there:
     then everything is as on a laptop."""
-    if not LIVE or not os.access(CRYPT, os.X_OK):
+    if not os.access(CRYPT if LIVE else os.path.join(BIN or "/nowhere", "kite-crypt"), os.X_OK):
         return 127, ""
     return run([CRYPT] + list(args), stdin=secret + "\n")
 
@@ -717,7 +717,13 @@ def cmd_user(args):
     if os.path.exists(phone_pam):       # on a phone: six digits may be a password, and wrong ones make one wait
         subprocess.run([phone_pam, "on"], stdin=subprocess.DEVNULL, check=False)
     if crypt("create", name, "--fresh", secret=password)[0] != 0:
-        must(["chpasswd"], "Setting the password", stdin="%s:%s\n" % (name, password))
+        # The home of an earlier try may be encrypted already, with that try's PIN. A password beside
+        # it opens nothing: the person would stand before a phone that takes neither
+        if "encrypted=yes" in crypt("status", name)[1]:
+            if crypt("auth", name, secret=password)[0] != 0:
+                raise RuntimeError("Your new PIN could not be set. Try again, or go on with the one you chose before.")
+        else:
+            must(["chpasswd"], "Setting the password", stdin="%s:%s\n" % (name, password))
     keep_pin(name, password)
     uid, gid, home = passwd()[name]
     if data is not None:

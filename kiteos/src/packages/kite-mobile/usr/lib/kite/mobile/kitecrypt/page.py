@@ -10,10 +10,17 @@ def row(on_open):
     return km.Row("Encryption", "Looking…", icon="channel-secure-symbolic", lines=6, on_activate=on_open)
 
 
+def damaged(state):
+    """Neither key file can be read any more, and the home is open: the last moment to say so"""
+    return state["encrypted"] and not state["keyfiles"]
+
+
 def set_state(found, state):
     """STATE as client.state() gives it"""
     text = words.ON if state["encrypted"] else words.OFF
-    if state["encrypted"] and not state["saved"]:
+    if damaged(state):
+        text = words.DAMAGED
+    elif state["encrypted"] and not state["saved"]:
         text += ". Your recovery key is not written down yet"
     found.set_subtitle(text)
 
@@ -34,6 +41,8 @@ class Page(km.Page):
             return
         self.key_row = km.Row("Recovery key", "", icon="dialog-password-symbolic", lines=3, on_activate=self.ask)
         self.say_saved(state["saved"])
+        if damaged(state):
+            self.add(km.Card(km.Row("The key is damaged", words.DAMAGED.partition(". ")[2], icon="dialog-warning-symbolic", lines=8)))
         self.add(km.Card(km.Row("Your files are encrypted", "They open when you enter your PIN after a restart.", icon="channel-secure-symbolic", lines=4)),
                  km.Card(self.key_row),
                  km.Section("How strong it is"), km.Card(km.Row("Your PIN or password", words.worth(digits()), lines=12)),

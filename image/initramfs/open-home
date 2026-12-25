@@ -1,0 +1,54 @@
+#!/bin/sh
+# open-home [NAME]: in the rescue mode, the files of somebody whose home is encrypted
+# (docs/ENCRYPTION.md), for when KiteOS itself does not start any more. KiteOS's own
+# kite-crypt does it, from the storage.
+R=${KITE_SYSROOT:-/sysroot}
+if [ ! -x "$R/usr/sbin/kite-crypt" ]; then
+	echo "KiteOS's files are not there. First: mount /dev/disk/kite /sysroot"
+	exit 1
+fi
+name=${1:-}
+[ -n "$name" ] || name=$(for key in "$R"/var/lib/kite/crypt/*.key; do basename "$key" .key; done | head -n 1)
+if [ -z "$name" ] || [ ! -d "$R/home/$name" ]; then
+	echo "Whose? open-home NAME, one of: $(ls "$R/home")"
+	exit 1
+fi
+
+ask() { # WORDS -> $said, without showing it
+	printf '%s ' "$1"
+	stty -echo 2>/dev/null
+	IFS= read -r said
+	stty echo 2>/dev/null
+	echo
+}
+
+crypt() { # VERB; the secrets on stdin. What it counts and keeps for the time until the switch-off is in memory
+	mount -o bind /dev "$R/dev"
+	mount -t proc proc "$R/proc"
+	mount -t tmpfs -o mode=755 tmpfs "$R/run"
+	chroot "$R" /usr/sbin/kite-crypt "$1" "$name" > /dev/null 2>&1
+	code=$?
+	umount "$R/run" "$R/proc" "$R/dev"
+	return $code
+}
+
+ask "PIN, password or recovery key of $name:"
+key=$(printf '%s' "$said" | tr -d ' -')
+if [ ${#key} = 32 ]; then
+	ask "A new PIN, six digits or more:"
+	if [ ${#said} -lt 6 ]; then echo "Too short. Nothing was changed."; exit 1; fi
+	printf '%s\n%s\n' "$key" "$said" | crypt recover
+else
+	printf '%s\n' "$said" | crypt auth
+fi
+code=$?
+case $code in
+	0) echo "Open: $R/home/$name" ;;
+	1) echo "That is not the right one." ;;
+	2) echo "This home is not encrypted: $R/home/$name" ;;
+	3) echo "The key on this phone is damaged: only the recovery key opens this home." ;;
+	5) echo "Too many wrong tries: wait a while." ;;
+	6) echo "Open: $R/home/$name. The storage is full: the new PIN was not kept, make room and do this again." ;;
+	*) echo "That did not work ($code). dmesg may say why." ;;
+esac
+exit $code

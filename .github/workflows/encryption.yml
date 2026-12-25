@@ -7,7 +7,7 @@ on:
     branches: [main, 'wip/encryption*']
     paths: ['crypt/**', '.github/workflows/encryption.yml', 'kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kite-p*',
             'kiteos/src/packages/kite-mobile/usr/share/kite/mobile/pam/**', 'kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kitecrypt/**',
-            'kiteos/src/packages/kite-shell/usr/lib/kite/apps/kiteapps/clockdata.py',
+            'kiteos/src/packages/kite-shell/usr/lib/kite/apps/kiteapps/clockdata.py', 'image/initramfs/open-home',
             'kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kitecalls/store.py']
   workflow_dispatch:
 concurrency:

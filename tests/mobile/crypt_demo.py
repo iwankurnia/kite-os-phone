@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Settings' pages about encryption with a made-up state: crypt_demo.py on|new|key"""
+"""Settings' pages about encryption with a made-up state: crypt_demo.py on|new|key|damaged"""
 import sys
 
 sys.path[:0] = ["/usr/lib/kite/mobile", "/usr/lib/kite/shell", "/usr/lib/kite/ui"]
@@ -12,7 +12,7 @@ import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
 from kitecrypt import keyview, page  # noqa: E402
 
-STATE = {"encrypted": True, "open": True, "saved": sys.argv[1] != "new", "possible": True, "keyfiles": 2}
+STATE = {"encrypted": True, "open": True, "saved": sys.argv[1] != "new", "possible": True, "keyfiles": 0 if sys.argv[1] == "damaged" else 2}
 
 
 class App(kiteui.Application):

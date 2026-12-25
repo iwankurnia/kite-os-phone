@@ -79,7 +79,7 @@ int keyfile_mend(const char *name, const uint8_t id[ID_LEN]);	/* files mended, o
 /* ---- home.c ---- */
 struct person { char name[64]; uid_t uid; gid_t gid; char home[256], parent[256], base[128]; };
 int person_find(const char *name, struct person *p);
-enum { HOME_NONE, HOME_PLAIN, HOME_LOCKED, HOME_OPEN };
+enum { HOME_ODD, HOME_NONE, HOME_PLAIN, HOME_LOCKED, HOME_OPEN };	/* ODD: encrypted, but this kernel cannot say more */
 int home_look(const struct person *p, uint8_t id[ID_LEN]);
 bool home_can(const struct person *p);
 int home_add_key(const struct person *p, const uint8_t master[MASTER_LEN], uint8_t id[ID_LEN]);

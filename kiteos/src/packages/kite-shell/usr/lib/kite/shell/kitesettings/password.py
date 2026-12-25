@@ -17,6 +17,7 @@ import subprocess
 import time
 
 TIMEOUT = 30                      # seconds passwd gets in all (PAM may wait on a slow disk)
+LATE = "That took too long. Your old PIN or password is the right one still, or the new one is already: try both."
 MIN_LENGTH = 8                    # what the hint asks for; PAM has the last word
 
 # Prompts, in the C locale. Debian's passwd and pam_unix ask "Current password:",
@@ -60,6 +61,11 @@ def explain(output, code):
         return ""
     for needle, words in (
             ("too many wrong tries", "Too many wrong tries. Wait a while, then try again."),
+            # a phone whose home is encrypted (pam_kite_crypt): not the person's mistake
+            ("key on this phone is damaged", "The key on this phone is damaged, so your PIN cannot be changed. Have your recovery key ready: "
+                                             "after a restart only that opens the phone."),
+            ("could not be checked just now", "Your PIN could not be checked just now. Try again."),
+            ("new pin could not be kept", "The new PIN could not be kept: is the phone full? The old one is still right."),
             ("authentication token manipulation", "The current password is not right."),
             ("authentication failure", "The current password is not right."),
             ("authentication information cannot be recovered", "The current password is not right."),
@@ -127,7 +133,7 @@ def change(old, new, program="passwd"):
     said = ""
     answers = {0: old, 1: new, 2: new}
     asked = set()
-    refused = False
+    refused = late = False
     try:
         while True:
             text, which = _read(master, (_CURRENT, _AGAIN, _NEW), deadline)
@@ -146,6 +152,7 @@ def change(old, new, program="passwd"):
             code = proc.wait(timeout=max(1.0, deadline - time.monotonic()))
         except subprocess.TimeoutExpired:
             proc.kill()
+            late = 1 in asked                      # who changes it may go on without passwd
             code = proc.wait()
         if refused and code == 0:
             code = 1
@@ -156,7 +163,7 @@ def change(old, new, program="passwd"):
     if code == 0:
         keep_pin(new)
         return True, ""
-    return False, explain(said, code)
+    return False, LATE if late else explain(said, code)
 
 
 def keep_pin(new, home=None):
