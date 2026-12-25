@@ -16,7 +16,8 @@ def inside(page):
     gi.require_version("Gtk", "3.0")
     from gi.repository import GLib
     import soak
-    from kitemobile import strips
+    import kitemobile
+    strips = kitemobile._load("strips")
     what = soak.Settings(0)
 
     def spin(ms):
