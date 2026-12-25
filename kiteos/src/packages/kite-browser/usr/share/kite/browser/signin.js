@@ -158,7 +158,11 @@
   };
   const gone = () => { clearTimeout(rest); rest = 0; if (asked) { asked = null; tell("left"); } };
   const target = (event) => event.composedPath()[0];
-  addEventListener("focusin", (event) => { if (event.isTrusted && input(target(event))) soon(target(event)); else gone(); }, { capture: true, passive: true });
+  addEventListener("focusin", (event) => {
+    if (!event.isTrusted) return;                  // (a page can send as many of these as it likes)
+    const e = target(event);
+    if (input(e)) soon(e); else gone();
+  }, { capture: true, passive: true });
   addEventListener("focusout", (event) => { if (event.isTrusted) gone(); }, { capture: true, passive: true });
   // a second tap into the field that has the focus: asked again when the first was answered or put away
   addEventListener("click", (event) => {

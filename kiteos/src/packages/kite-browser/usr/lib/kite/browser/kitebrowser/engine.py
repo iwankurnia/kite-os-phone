@@ -183,7 +183,7 @@ class Engine:
 
     def __init__(self, store, data_dir, cache_dir, filters=None):
         self.store, self.filters = store, filters
-        self.to_sweep, self.sweeping = set(), 0             # sites that have put a password into an address, see sweep()
+        self.to_sweep, self.sweeping = 0.0, 0               # since when an address with a password in it may be stored, see sweep()
         self.tabs = []
         self.on_download = None
         self.hidden = False
@@ -203,7 +203,8 @@ class Engine:
         self.context = self._context(self.data)
         cookies = self.data.get_cookie_manager()
         cookies.set_persistent_storage(os.path.join(data_dir, "cookies.db"), WebKit2.CookiePersistentStorage.SQLITE)
-        self.context.set_favicon_database_directory(os.path.join(cache_dir, "icons"))
+        self.icons = os.path.join(cache_dir, "icons")
+        self.context.set_favicon_database_directory(self.icons)
         self._private = None
         self.watcher = memory.Watcher(self.short_of_memory)
 
@@ -375,35 +376,35 @@ class Engine:
         database = self.context.get_favicon_database()
         if database is not None:
             database.clear()
+            GLib.timeout_add_seconds(2, self._scrub_icons)
 
-    def sweep_later(self, site):
+    def _scrub_icons(self):
+        """SQLite only marks what is deleted, and the addresses would go on standing in the file."""
+        path = os.path.join(self.icons, "WebpageIcons.db")
+        try:
+            with contextlib.closing(sqlite3.connect("file:%s?mode=rw" % urllib.parse.quote(path), uri=True, timeout=0.5, isolation_level=None)) as db:
+                db.execute("VACUUM")
+                db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+        except sqlite3.Error:
+            pass                                # (in use just now, or none there: the next time)
+        return False
+
+    def sweep_later(self):
         """WebKit writes a stored page a second or two after it has come."""
-        self.to_sweep.add(site)
+        self.to_sweep = self.to_sweep or time.time() - 10
         if not self.sweeping:
             self.sweeping = GLib.timeout_add_seconds(SWEEP_AFTER, self.sweep)
 
     def sweep(self):
-        """Out of the stored pages with whatever is there of these sites, and out of the list of icons: an address in
-        them has a password in it."""
+        """An address with a password in it was asked for: what WebKit has stored since goes, and the list of icons. (By the
+        time and not by the site: asked for one site's it says it has done so and leaves most of it.)"""
         if self.sweeping:
             GLib.source_remove(self.sweeping)
             self.sweeping = 0
-        sites, self.to_sweep = self.to_sweep, set()
-        if not sites:
-            return False
-        done, kinds = self._all_awake(lambda: None), WebKit2.WebsiteDataTypes.DISK_CACHE | WebKit2.WebsiteDataTypes.MEMORY_CACHE
-
-        def fetched(data, result):
-            try:
-                mine = [d for d in data.fetch_finish(result) if site_of(d.get_name() or "") in sites]
-            except GLib.Error:
-                mine = []
-            if mine:
-                data.remove(kinds, mine, None, lambda *_: done())
-            else:
-                done()
-        self.forget_icons()
-        self.data.fetch(kinds, None, fetched)
+        since, self.to_sweep = self.to_sweep, 0.0
+        if since:
+            self.data.clear(WebKit2.WebsiteDataTypes.DISK_CACHE, int((time.time() - since) * 1000000), None, None)
+            self.forget_icons()
         return False
 
     def forget_site(self, site, done=None):
@@ -501,6 +502,7 @@ class Tab:
         self.asked = True                                   # the next load is a person's wish
         self.opener = None                                  # the tab that opened it: Back goes there, and it may close itself
         self.signin = signin.SignIn(self)
+        self.lately = []                                    # the last addresses it was on its way to
         self.telltale = set()                               # addresses with a password in them: its history is not written down
         engine.tabs.append(self)
 
@@ -881,7 +883,7 @@ class Tab:
     # --- what WebKit says ---------------------------------------------------------------------
     def _load_changed(self, view, event):
         uri = view.get_uri() or ""
-        self._tells(uri)                        # (the first address of a load that is passed on stays in WebKit's history, too)
+        self._tells(uri)
         if event == WebKit2.LoadEvent.STARTED:
             self.loading, self.trouble = True, None
             if self.asked:
@@ -930,10 +932,17 @@ class Tab:
     def _tells(self, uri):
         """An address with the password in it that was just sent: neither history nor open tabs get it, and what WebKit has
         written down under it goes again (its stored pages, the list of icons)."""
+        if uri not in self.lately:
+            self.lately = [*self.lately[-7:], uri]
         if uri not in self.telltale and self.signin.holds(uri):
             self.telltale.add(uri)
             if not self.private:
-                self.engine.sweep_later(site_of(uri))
+                self.engine.sweep_later()
+
+    def sent(self):
+        """What was sent with a sign-in is heard of a moment after WebKit has set out with it."""
+        for uri in self.lately:
+            self._tells(uri)
 
     def _may_tell(self):
         """A page can change its title or address a thousand times a second; the flash hears of 30 at most."""
@@ -1057,6 +1066,8 @@ class Tab:
         action = decision.get_navigation_action()
         uri = action.get_request().get_uri() or ""
         scheme = uri.partition(":")[0].lower()
+        if scheme in ("http", "https"):
+            self._tells(uri)                    # (once the server has sent one on it is seen nowhere else, and WebKit keeps it)
         if scheme in ("http", "https", "about", "blob", "data"):
             if kind == WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION:
                 return False                    # "create" decides

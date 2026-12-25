@@ -173,7 +173,8 @@ The owner said yes on 26 December 2026. Nothing of it has run on the phone.
 
 **What one meets.** After a sign-in that seems to have worked, a card over the foot of the page: "Save the password for example.org?", or "Update ...", with Save, Not now, Never here. A tap into a
 field for the name or the password: the saved name stands in the address bar's place, right over the keyboard, and one tap fills both; several come as a list. A form for a new account offers a strong
-password (three groups of six letters and digits, 107 bits) and keeps it the moment it is sent. Settings > Passwords: search, one after the PIN, copy, edit, delete with Undo, sites never asked about, in from
+password (three groups of six letters and digits, 107 bits) and keeps it the moment it is sent. A code asked for next, with the keyboard open, is not covered: the card waits until the keyboard has gone. "Not now" counts for ten minutes for the very same sign-in.
+Settings > Passwords: search, one after the PIN, copy, edit, delete with Undo, sites never asked about, in from
 a CSV file of Chrome, Brave, Edge, Firefox, Bitwarden or Safari, out to one. A switch there asks for the PIN before every filling in; it is off, as in Chrome and Safari's own.
 
 ### Where they are kept, and why there
@@ -194,18 +195,27 @@ passwords with a forgotten one, for a secret of six digits.
 
 - **The file:** `~/.local/share/kite-browser/passwords.kite`, for its owner's eyes, and `passwords.kite.before`, the same one change earlier. Filled up to 4 kB steps, so that the size says little. A damaged file or
   one that somebody has changed is noticed (GCM); then the one before it is used and the browser says so. What cannot be opened at all is put aside under another name, never written over. A change that cannot be
-  written has not happened, and "Not saved" says why. Deleted ones leave the older file, too, when the seven seconds of Undo are over.
+  written has not happened, and "Not saved" says why. **The password before a new one stays with it** ("The password before", they can change places): a strong one is kept the moment it is sent, before anybody
+  knows whether the site takes it. Deleted ones leave the older file, too, when the seven seconds of Undo are over.
 - **In memory** they are only while the browser is in front: it forgets them and the key when one leaves, as far as Python lets go of memory (it cannot wipe a string). There are no memory dumps of this program.
 - **A shut keyring** (signed in without the PIN, or a PIN replaced past the keyring on a phone without encryption) is reported and opened in our own sheet with the PIN it had. The browser never makes the keyring ask by itself.
+  If nobody knows that PIN any more one can start with none: the keyring's file and ours get another name, and after a restart passwords are saved again.
+- **A copy.** They are on this phone only; nothing is sent anywhere. "Save all to a file" makes one, readable by anybody, that this browser and others can bring in again. A lost or broken phone without such a
+  file, or without a backup of the home folder and the PIN it was made under, means lost passwords.
+- **A file brought in** may be damaged: what would become a wrong password (a missing quotation mark swallows the lines after it) is left out and counted, and one line too many does not keep the others out. A file
+  that is not in UTF-8 does not say which letters it means: it is read as Western European, and the sheet says so before it offers to delete the file.
 
 ### What it does not protect from, in plain words
 | Who | Can they read the saved passwords? |
 |---|---|
 | Another program that runs as the owner | **Yes.** It can ask the keyring as we do. Linux has no wall there |
 | A Flatpak | Only one that was given the keyring (`org.freedesktop.secrets`) and the files of the home folder; most have neither |
-| A page, also one that has taken over its process | No. It gets the password of its **own** site, and only when somebody taps the button; see below for frames |
+| A page | No. It gets the password of its **own** site, and only when somebody taps the button; see below for frames |
+| A page that has found a hole in the engine and taken over its process | **What is filled in within that process**, after the tap: its own site's, and that of another site whose window a script of it has opened ("sign in with ..."), as both share a process ("Security" above). Nothing by itself, and no list |
 | Somebody with the stolen phone, before the first PIN | With the home encrypted (`ENCRYPTION.md`): as hard as the PIN, which for six digits is under an hour for an expert. **Without: easy.** The keyring's own file stretches its password only 1,000 to 4,000 times, so six digits hold for about a second |
-| Somebody with the phone in hand, unlocked | Can have them **filled in** and be signed in, and on a page with "show the password" read one, unless "PIN before filling in" is on. The list in Settings, copying and the file need the PIN, with its waits after wrong ones |
+| Somebody with the phone in hand, unlocked | Can have them **filled in** and be signed in, and on a page with "show the password" read one, unless "PIN before filling in" is on. **The list in Settings, sites and names, stands open to them**, as in Chrome; each password, copying it, changing it and the file need the PIN, with its waits after wrong ones, and a right one counts for two minutes or until the browser is left |
+| An app that is in front while a password is on the clipboard | Yes, for 45 seconds, a Flatpak too: that is what copying is for |
+| The keyboard | KiteOS's learns no words, suggests none and writes nothing down; another one may |
 | A backup of the home folder | Has the file and the keyring's file: as good as the PIN it was made under. The file alone is worth nothing |
 | Root, or somebody who changed the system | Yes |
 | Somebody who sees the screen, or a program that may copy it | What is shown |
@@ -218,25 +228,29 @@ The PIN in Settings is a door in the program, not a lock on the file: it stops a
 - **Only over https with a good certificate.** Not on http, not after "open it all the same", not on a page with parts that came without encryption, so not on a router's page either. A password brought in for an http address counts for the
   same host with https.
 - **Only in the page itself or a frame of the same site** with nobody else's frame in between.
-- **Only into fields that can be seen:** size, transparency (all parents together), clipping, position, something over them. **Only after a tap** on our button, half a second at least after it appeared. Never by itself.
+- **Only into fields that can be seen:** size, transparency (filters and all parents together), clipping, position, something over them. Not noticed: a picture drawn over a field that lets fingers through. **Only after a tap** on our button, half a second at least after it appeared. Never by itself.
 - **The site comes from WebKit**, from the address that was loaded and its certificate. What the page's side says is checked against that, and what does not agree gets nothing.
-- **Not into a form that sends it without encryption.** One that sends it to another site (somebody has put it into this one's page, or the site uses another for signing in) says so and fills in nothing with one tap.
+- **Not into a form that sends it without encryption,** by mail or into another app. Each button's own address counts, a picture as a button too, and it is looked at once more after the tap: a form that has turned
+  elsewhere meanwhile gets nothing and is asked about anew. One that sends it to another site (somebody has put it into this one's page, or the site uses another for signing in) says so and fills in nothing with one tap.
 - **A page learns nothing before the tap.** The row has exactly the address bar's height, gives way when the bar would, and the card takes no focus: tested by letting a page write down all it notices, scrolling
   by itself, with and without a saved password, and comparing. A web app has no bar, so there the row comes for every sign-in field, saved or not.
 - **A page that has taken over its process** can say that it has a frame of another host of its own site, and be offered what is saved for that one: the row names the host, and it takes a tap. No other site's.
+- **What is offered to be saved** somebody has typed on that page, or we have filled in: a page can put words into a field and send them, and gets no question for it before anybody has typed anything there. The name is what the page's field says. One strong
+  password is one entry, however often a page sends it, and asking is limited to 25 times in five seconds, so a page that throws the focus about keeps only itself busy.
 - **What talks to the page** (`signin.js`) lives in the browser's own script world, in each frame; the page cannot see or call it. The answer goes to the very frame that asked. Only events a person caused count.
 - **After the tap** the page has the password, and so has every script the site lets into its page, as with every password manager.
 
 ### Not in a log, a session or a history
 Tests look for the password in everything the browser has written, in what it prints and in the arguments of all programs. That found a fault older than this feature: **WebKit's record of a tab, which we keep for the next
 start, holds the text of all fields, a password too once "show the password" has made it readable, and every form that was sent, password included.** `engine.without_typed` takes both out before anything is written
-(our own record of form text never had passwords). A site that sends the password in its address: that address is written nowhere. Of a page on which a password can be read no picture is kept
+(our own record of form text never had passwords). A site that sends the password in its address: neither history nor tabs get it, also when the server sends one on or the next page carries it along, and what WebKit itself has stored under it
+(its stored pages, the list of icons: found by the audit) is deleted five seconds later or when the browser is left. Of a page on which a password can be read no picture is kept
 for the list of tabs. **Left over:** a password in a page's text, such as a mail that has one, and Task view, which shows every window as it is.
 
 ### What it does not handle
 - Sign-ins without a password: passkeys and security keys (WebKitGTK has none), one-time codes (neither kept nor made), links by mail.
 - The browser's own box for names and passwords (HTTP sign-in), http sites and devices of the house.
-- Fields in closed shadow trees, drawn on a canvas, or split into one box for each sign; three or more things asked at once (a bank's branch, account and PIN: the name nearest to the password is taken).
+- A name and a password in fields a site has made of something else than `<input>`; fields in closed shadow trees, drawn on a canvas, or split into one box for each sign; three or more things asked at once (a bank's branch, account and PIN: the name nearest to the password is taken).
 - A name that is asked for in the page and the password in a frame of another site.
 - Pages that write themselves anew when they have loaded (`document.open`), an old habit: our part of the page is gone with it.
 - Whether it worked is a guess: no field for a password on the next page, no error from the server; or the field gone from a page that stays, within 20 s. A site that answers a wrong password with a page without a form is

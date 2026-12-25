@@ -728,6 +728,15 @@ def inside():
         spend(3)
         kept = [e for e in keep.vault.logins()] if saved() else []
         check("a strong password for a name that is there: the one before it is kept, too", any(e["secret"] == RIGHT or e.get("was") == RIGHT for e in kept), len(kept))
+        if browse.tab.there.endswith("/register"):
+            go(B + "/taken-name")               # (the site says no; another name with the same password)
+            browse.tab.signin.made = ("example.org", next(e["secret"] for e in keep.vault.logins()), {"id": keep.vault.logins()[0]["id"], "times": 1})
+            from kitebrowser import signin
+            attempt = signin.Attempt("example.org", "new", "anna2", browse.tab.signin.made[1], "")
+            attempt.made = browse.tab.signin.made[2]
+            keep.made(browse, attempt)
+            spend(0.5)
+            check("another name after the first was taken: the first gets its own back", [(e[1], e[2] == RIGHT) for e in saved()] == [("anna", True), ("anna2", False)], saved())
         start()
         go(B + "/many-names")
         at("window['pass']")
@@ -825,6 +834,7 @@ def inside():
 
         def everywhere(secret):
             """The whole home folder, WebKit's stored pages too."""
+            a.store.gone()
             sought = [s.encode() for s in (secret, secret.replace("-", "%2D"), secret.replace("-", "%252D"))]
             found = []
             for folder, _, names in os.walk(os.path.expanduser("~")):
@@ -922,8 +932,8 @@ def inside():
         check("nor from a site without encryption", RIGHT in browse.tab.there and not traces(RIGHT), browse.tab.there, traces(RIGHT))
         a.new_tab(B + "/other")
         print("     (stored pages with it, before they are swept: %d)" % len(everywhere(RIGHT)))
-        until(lambda: not a.engine.sweeping and not a.engine.to_sweep, 8)
-        spend(2)
+        until(lambda: not a.engine.sweeping, 8)
+        spend(4)
         check("nor anywhere else in the home folder", not everywhere(RIGHT), everywhere(RIGHT))
         start(MINE)
         check("nor in our own file", not traces(RIGHT), traces(RIGHT))

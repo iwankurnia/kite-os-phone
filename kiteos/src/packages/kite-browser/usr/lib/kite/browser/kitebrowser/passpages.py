@@ -70,6 +70,8 @@ class Passwords(pages.Rows):
             self.set_state("ready")
             self.card = km.Card()
             self.add(km.Section("%d password%s" % (len(self.found), "" if len(self.found) == 1 else "s")), self.card)
+            if not words:
+                self.add(km.Label("They are on this phone only. “Save all to a file”, under the three dots, makes a copy.", "km-t-second", lines=3))
             self._more_rows()
         elif words:
             self.set_state("empty", "Nothing found", "", icon="dialog-password-symbolic")

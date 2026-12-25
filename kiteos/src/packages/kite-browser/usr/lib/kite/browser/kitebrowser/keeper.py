@@ -245,9 +245,8 @@ class Keeper:
             before = attempt.made and attempt.made["id"] and self.vault.get(attempt.made["id"])
             if before and before["secret"] == attempt.secret:
                 # sent once more: the name was taken, so there is another one now. One password, one entry
-                if attempt.name and attempt.name != before["name"] and not before.get("was") \
-                        and self.vault.judge(attempt.place, attempt.name, attempt.secret)[0] == "new":
-                    self.kept(browse.window_, lambda: self.vault.change(before["id"], name=attempt.name))
+                if attempt.name and attempt.name != before["name"] and self.vault.judge(attempt.place, attempt.name, attempt.secret)[0] == "new":
+                    self.kept(browse.window_, lambda: self._other_name(before, attempt))
                 return
             what, logins = self.vault.judge(attempt.place, attempt.name, attempt.secret, attempt.old)
             if what == "same":
@@ -264,6 +263,14 @@ class Keeper:
                 browse.window_.snack(("The new password for %s is saved, the one before it is kept" if done is logins else "The new password for %s is saved")
                                      % shown_place(attempt.place))
         self.ready(browse.window_, keep)
+
+    def _other_name(self, login, attempt):
+        if not login.get("was"):
+            return self.vault.change(login["id"], name=attempt.name)
+        # it was taken for a new password of an account that is there already: that one gets its own back
+        self.vault.go_back(login["id"])
+        attempt.made["id"] = self.vault.add(attempt.place, attempt.name, attempt.secret)["id"]
+        return None
 
     @staticmethod
     def _name(login, attempt):

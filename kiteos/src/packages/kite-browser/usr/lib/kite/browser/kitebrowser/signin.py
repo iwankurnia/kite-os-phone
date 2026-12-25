@@ -179,6 +179,7 @@ class SignIn:
         for one in (secret, _words(message.get("old"), 4000)):
             if len(one) > 3:                    # (such an address is not written down, wherever it leads)
                 self.sent[one] = now
+        self.tab.sent()
         if not place or self.tab.private or max(ime.wrote if ime is not None else 0, self.filled) < self.arrived:
             return                              # (nobody has written anything on this page, and neither have we)
         from .engine import site_of
