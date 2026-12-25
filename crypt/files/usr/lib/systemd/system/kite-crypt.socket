@@ -8,7 +8,9 @@ ListenStream=/run/kite-crypt/socket
 SocketMode=0666
 DirectoryMode=0755
 Accept=yes
-MaxConnections=8
+MaxConnections=16
+# for each account: nobody takes all places from the lock screen
+MaxConnectionsPerSource=4
 
 [Install]
 WantedBy=sockets.target

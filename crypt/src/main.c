@@ -31,8 +31,6 @@ static const char HELP[] =
 #include <sys/time.h>
 #include <unistd.h>
 
-#define GUARD "/usr/lib/kite/mobile/kite-pin-guard"
-
 static char input[4 * SECRET_MAX];
 
 /* All of standard input, cut into lines; what is missing is "" */
@@ -64,17 +62,6 @@ static const char *word(int rc)
 	return words[rc >= 0 && rc < 7 ? rc : FAILED];
 }
 
-/* The same waits as in the login stack, here for a program that asks us without
- * it: root's own count, which the person's programs cannot set back. */
-static int guard(const char *name, const char *what)
-{
-	char user[80];
-	const char *argv[] = { "env", user, GUARD, what, NULL };
-
-	snprintf(user, sizeof(user), "PAM_USER=%s", name);
-	return run(argv, 5);
-}
-
 /* A question from an ordinary program: the lock screen asks for its owner's PIN,
  * Settings for the recovery key, the sign-in screen brings the recovery key.
  * VERB, NAME and the secrets, a line each; then the other side has to shut its
@@ -93,8 +80,9 @@ static int serve(void)
 	if (getsockopt(0, SOL_SOCKET, SO_PEERCRED, &who, &size))
 		return FAILED;
 	setsockopt(0, SOL_SOCKET, SO_RCVTIMEO, &patience, sizeof(patience));
-	alarm(120);
+	alarm(10);			/* for the whole question: nobody holds a place by saying nothing */
 	read_lines(line);
+	alarm(140);
 	snprintf(name, sizeof(name), "%s", line[1]);
 	pw = getpwnam(name);
 	own = pw && (pw->pw_uid == who.uid || who.uid == 0);
@@ -107,26 +95,12 @@ static int serve(void)
 	if (!strcmp(line[0], "recover") && pw && strlen(line[3]) >= 6) {
 		/* 150 random bits need no waiting */
 		rc = op_recover(name, line[2], line[3]);
-		if (rc == OK || rc == KEPT)
-			guard(name, "right");
 	} else if (own && !strcmp(line[0], "saved")) {
 		rc = op_saved(name);
-	} else if (own && (!strcmp(line[0], "check") || !strcmp(line[0], "recovery"))) {
-		int one = op_ask(name), may = one < 0 ? 0 : guard(name, "check");
-
-		if (one < 0) {
-			rc = PLAIN;
-		} else if (may == 1) {
-			rc = WAIT;
-		} else if (may && may != 127) {
-			rc = FAILED;	/* a guard that cannot say is no "go on"; 127: not a phone, no guard */
-		} else {
-			rc = line[0][0] == 'c' ? op_auth(name, line[2], keyring) : op_recovery(name, line[2], shown);
-			if (rc == OK)
-				guard(name, "right");
-			else if (rc == WRONG && guard(name, "failed"))
-				sleep(2);	/* nobody counts here */
-		}
+	} else if (own && !strcmp(line[0], "check")) {
+		rc = op_auth(name, line[2], keyring);
+	} else if (own && !strcmp(line[0], "recovery")) {
+		rc = op_recovery(name, line[2], shown);
 	}
 	wipe(keyring, sizeof(keyring));
 	wipe(input, sizeof(input));
@@ -139,12 +113,16 @@ int main(int argc, char **argv)
 {
 	const char *what = argc > 1 ? argv[1] : "", *name = argc > 2 ? argv[2] : "";
 	char *line[4], shown[RECOVERY_LEN + RECOVERY_LEN / 4];
+	static const int deaf[] = { SIGINT, SIGQUIT, SIGHUP, SIGTSTP, SIGTTIN, SIGTTOU };
 	struct rlimit none = { 0, 0 };
 	int rc;
 
 	prctl(PR_SET_DUMPABLE, 0);
 	setrlimit(RLIMIT_CORE, &none);
 	signal(SIGPIPE, SIG_IGN);
+	/* passwd and sudo run us on the asker's terminal: their Ctrl+C is not for us */
+	for (size_t i = 0; i < sizeof(deaf) / sizeof(deaf[0]); i++)
+		signal(deaf[i], SIG_IGN);
 	signal(SIGCHLD, SIG_DFL);	/* ignored by who started us, it would hide what our programs say */
 	umask(022);
 	if (geteuid()) {

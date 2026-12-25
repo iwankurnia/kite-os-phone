@@ -249,7 +249,10 @@ int home_exchange(const struct person *p)
 		say("the encrypted folder cannot take the home's place: %m");
 		return FAILED;
 	}
-	return sync_folder(at(p->parent));
+	/* it has happened: from here on "it did not work" would throw the wrong one away */
+	if (sync_folder(at(p->parent)))
+		say("the exchange of the home may not be on the storage yet: %m");
+	return OK;
 }
 
 /* What lies beside the home: an unfinished new one, or the old one */

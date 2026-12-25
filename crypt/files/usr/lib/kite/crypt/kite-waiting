@@ -186,7 +186,8 @@ def take_clock(path, came):
         own = cd.find(mine["alarms"], alarm["id"])
         if own is None:
             continue
-        own["on"] = alarm["on"]
+        if not alarm["on"]:                     # it rang once. Never the other way: what lay in the clear may be older
+            own["on"] = False
         try:                                    # it has rung: neither again nor "missed"
             rang = os.stat(os.path.join(came, ".local/share/systemd/timers", "stamp-%s.timer" % cd.unit_base(alarm["id"]))).st_mtime
             if rang > os.stat(stamp(cd, alarm["id"])).st_mtime:

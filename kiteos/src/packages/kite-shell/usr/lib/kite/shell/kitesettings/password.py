@@ -59,6 +59,7 @@ def explain(output, code):
     if code == 0 and ("success" in low or "updated" in low or not low.strip()):
         return ""
     for needle, words in (
+            ("too many wrong tries", "Too many wrong tries. Wait a while, then try again."),
             ("authentication token manipulation", "The current password is not right."),
             ("authentication failure", "The current password is not right."),
             ("authentication information cannot be recovered", "The current password is not right."),

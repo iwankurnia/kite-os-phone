@@ -1,7 +1,7 @@
 """What the phone says about its encryption. No GTK. The numbers are those of
 docs/ENCRYPTION.md, "What it is worth": change both or neither."""
 
-ON = "On. Switched off, nobody can read your files without your PIN or recovery key"
+ON = "On. After a restart your files open only with your PIN or recovery key"
 OFF = "Off. Somebody with this phone in hand and the right tools could read what is on it: do not keep on it what nobody may see"
 AGAIN = "A phone is encrypted when it is set up. This one was set up before, or its storage could not do it: set it up again to encrypt it. Back up first."
 KEEP = "Write it down and keep it away from the phone. It opens the phone when you forget your PIN. Without either, your files are gone for good."
@@ -22,6 +22,14 @@ def worth(digits):
                "more random letters and digits holds for good." % (digits, "days" if digits == 8 else "weeks" if digits == 9 else "months or more")
     return "A password of ten or more random letters and digits, or four random words, holds against experts too. A shorter one, or one from " \
            "a list, does not."
+
+
+def short_worth(digits):
+    """The same for the first start, where there is still time to choose another"""
+    if digits:
+        return "%s digits stop a thief, not an expert with a fast computer. For that go back and choose a long password." % \
+               {6: "Six", 7: "Seven", 8: "Eight"}.get(digits, str(digits))
+    return "A long password that nobody can guess stops even experts."
 
 
 def answer(what):

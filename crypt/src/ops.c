@@ -18,36 +18,20 @@
 #define SAVED "/var/lib/kite/crypt"
 
 /* One at a time for each person: a sign-in and a change of the PIN must not meet */
-static int hold_as(const char *name, const char *what)
+static int hold(const char *name)
 {
 	char path[640];
 	int fd;
 
 	if (make_folder(at("/run/kite-crypt"), 0755) || make_folder(at(PRIVATE), 0700))
 		return -1;
-	snprintf(path, sizeof(path), "%s/%s.%s", at(PRIVATE), name, what);
+	snprintf(path, sizeof(path), "%s/%s.lock", at(PRIVATE), name);
 	fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
 	if (fd >= 0 && flock(fd, LOCK_EX)) {
 		close(fd);
 		fd = -1;
 	}
 	return fd;
-}
-
-static int hold(const char *name)
-{
-	return hold_as(name, "lock");
-}
-
-/* For whoever counts wrong tries: looking at the count, trying and counting are one
- * step, or eight programs at once would have eight tries. -1: nothing is encrypted
- * here, so there is nothing to try. */
-int op_ask(const char *name)
-{
-	uint8_t id[ID_LEN];
-	struct person p;
-
-	return person_find(name, &p) || home_look(&p, id) < HOME_LOCKED ? -1 : hold_as(name, "ask");
 }
 
 /* --------------------------------------------------------- the quick check --
@@ -173,6 +157,7 @@ int op_auth(const char *name, const char *secret, char keyring[KEYRING_LEN + 1])
 	struct person p;
 	struct timespec began, opened, done;
 	int rc = person_find(name, &p), look, lock;
+	long before[2];
 
 	clock_gettime(CLOCK_MONOTONIC, &began);
 	memset(keyring, 0, KEYRING_LEN + 1);
@@ -188,10 +173,14 @@ int op_auth(const char *name, const char *secret, char keyring[KEYRING_LEN + 1])
 	lock = hold(name);
 	if (lock < 0)
 		return FAILED;
+	if (tries_begin(&p, before)) {
+		close(lock);
+		return WAIT;
+	}
 	look = home_look(&p, id);
 	rc = look == HOME_OPEN ? quick_check(name, secret, keyring) : PLAIN;
 	if (rc == PLAIN) {
-		rc = keyfile_find(name, p.uid, id, &k, NULL);
+		rc = keyfile_find(name, id, &k, NULL);
 		if (rc)
 			say("no key file of %s can be read: only the recovery key opens this home", name);
 		else
@@ -207,6 +196,7 @@ int op_auth(const char *name, const char *secret, char keyring[KEYRING_LEN + 1])
 			wipe(recovery, sizeof(recovery));
 		}
 	}
+	tries_end(&p, before, rc);
 	if (!rc && (look == HOME_LOCKED || locked_mark(&p))) {
 		clock_gettime(CLOCK_MONOTONIC, &opened);
 		waiting_end(&p, true);
@@ -219,18 +209,31 @@ int op_auth(const char *name, const char *secret, char keyring[KEYRING_LEN + 1])
 }
 
 /* -------------------------------------------------------------- the start -- */
+/* No hash of the PIN in /etc/shadow, in its backup, nor in the blocks they leave behind */
 static void no_hash(const char *name)
 {
 	const char *argv[] = { "usermod", "-p", "*", "--", name, NULL };
+	const char *backup[] = { "cp", "-p", "--remove-destination", "--", "/etc/shadow", "/etc/shadow-", NULL };
 	struct spwd *s;
+	int old[2];
 
 #ifdef KITE_TEST
 	if (getenv("KITE_CRYPT_ROOT"))
 		return;
 #endif
 	s = getspnam(name);
-	if (s && strcmp(s->sp_pwdp, "*") && run(argv, 0))
-		say("the hash of the PIN is still in /etc/shadow");
+	if (!s || !strcmp(s->sp_pwdp, "*"))
+		return;
+	old[0] = open("/etc/shadow", O_WRONLY | O_CLOEXEC | O_NOFOLLOW);
+	old[1] = open("/etc/shadow-", O_WRONLY | O_CLOEXEC | O_NOFOLLOW);
+	if (run(argv, 0) || run(backup, 0))
+		say("a hash of the PIN may still be in /etc/shadow");
+	sync_folder("/etc");
+	for (int i = 0; i < 2; i++)
+		if (old[i] >= 0) {
+			overwrite(old[i]);	/* only what no longer has a name */
+			close(old[i]);
+		}
 }
 
 static bool somebody_runs(uid_t uid)
@@ -303,7 +306,7 @@ int op_create(const char *name, const char *secret, bool fresh)
 		/* shut, and opened again as after a restart: by the PIN, from the files */
 		char again[RECOVERY_LEN + 1];
 
-		rc = home_remove_key(&p, id) || keyfile_find(name, p.uid, id, &k, NULL) || keyfile_open(&k, secret, again) ||
+		rc = home_remove_key(&p, id) || keyfile_find(name, id, &k, NULL) || keyfile_open(&k, secret, again) ||
 		     open_with(&p, again, id) || home_try(&p) ? FAILED : OK;
 		wipe(again, sizeof(again));
 		if (rc)
@@ -340,6 +343,7 @@ int op_create(const char *name, const char *secret, bool fresh)
 	pins_keep(name, secret);
 	waiting_folder(&p);
 	keyfile_spare();
+	tries_end(&p, NULL, OK);	/* the files are there before the storage may be full */
 	step("done");
 	close(lock);
 	say("the home of %s is encrypted", name);
@@ -354,15 +358,21 @@ int op_change(const char *name, const char *old, const char *new)
 	struct keyfile k, next;
 	struct person p;
 	int rc = person_find(name, &p), lock;
+	long before[2];
 
 	if (rc || home_look(&p, id) < HOME_LOCKED)
 		return PLAIN;
 	lock = hold(name);
 	if (lock < 0)
 		return FAILED;
-	rc = keyfile_find(name, p.uid, id, &k, NULL);
+	if (tries_begin(&p, before)) {
+		close(lock);
+		return WAIT;
+	}
+	rc = keyfile_find(name, id, &k, NULL);
 	if (!rc)
 		rc = keyfile_open(&k, old, recovery);
+	tries_end(&p, before, rc);
 	if (!rc) {
 		rc = keyfile_make(&next, p.uid, k.number + 1, id, k.cost, new, recovery) ||
 		     keyfile_write(name, &next, false, new, recovery) ? FAILED : OK;
@@ -399,13 +409,14 @@ int op_recover(const char *name, const char *typed, const char *new)
 		return FAILED;
 	rc = open_with(&p, recovery, id);
 	if (!rc) {
-		files = !keyfile_find(name, p.uid, id, &k, NULL);
+		files = !keyfile_find(name, id, &k, NULL);
 		if (keyfile_make(&next, p.uid, files ? k.number + 1 : 1, id, files ? k.cost : measure(), new, recovery) ||
 		    keyfile_write(name, &next, false, new, recovery))
 			rc = KEPT;	/* open all the same: somebody has to make room */
 		quick_keep(name, new, recovery);
 		if (!rc)
 			pins_keep(name, new);
+		tries_end(&p, NULL, OK);
 		waiting_end(&p, true);
 	}
 	wipe(recovery, sizeof(recovery));
@@ -420,16 +431,26 @@ int op_recovery(const char *name, const char *secret, char shown[RECOVERY_LEN + 
 	uint8_t id[ID_LEN];
 	struct keyfile k;
 	struct person p;
-	int rc = person_find(name, &p);
+	int rc = person_find(name, &p), lock;
+	long before[2];
 
 	if (rc || home_look(&p, id) < HOME_LOCKED)
 		return PLAIN;
-	rc = keyfile_find(name, p.uid, id, &k, NULL);
+	lock = hold(name);
+	if (lock < 0)
+		return FAILED;
+	if (tries_begin(&p, before)) {
+		close(lock);
+		return WAIT;
+	}
+	rc = keyfile_find(name, id, &k, NULL);
 	if (!rc)
 		rc = keyfile_open(&k, secret, recovery);
+	tries_end(&p, before, rc);
 	if (!rc)
 		recovery_show(recovery, shown);
 	wipe(recovery, sizeof(recovery));
+	close(lock);
 	return rc;
 }
 
@@ -463,7 +484,7 @@ int op_status(const char *name, int out)
 		return PLAIN;
 	look = home_look(&p, id);
 	if (look >= HOME_LOCKED)
-		keyfile_find(name, p.uid, id, &k, &good);
+		keyfile_find(name, id, &k, &good);
 	snprintf(path, sizeof(path), "%s/%s.saved", at(SAVED), name);
 	n = snprintf(text, sizeof(text), "encrypted=%s\nopen=%s\nkeyfiles=%d\nsaved=%s\npossible=%s\n",
 		     look >= HOME_LOCKED ? "yes" : "no", look == HOME_LOCKED ? "no" : "yes", good,
@@ -474,21 +495,41 @@ int op_status(const char *name, int out)
 /* For the first start, when another name is chosen: before the account is removed
  * its waiting home goes, afterwards what belonged to nobody. The key files of an
  * account that is still there are never touched. */
+struct owned { uint8_t id[ID_LEN]; bool found; };
+
+static void owns(const struct person *p, void *data)
+{
+	struct owned *o = data;
+	uint8_t id[ID_LEN];
+
+	o->found = o->found || (home_look(p, id) >= HOME_LOCKED && !memcmp(id, o->id, ID_LEN));
+}
+
 int op_forget(const char *name)
 {
-	static const char *const files[][2] = {
-		{ "/var/lib/kite/crypt", "key" }, { "/var/lib/kite/crypt.second", "key" }, { SAVED, "saved" } };
 	char path[640];
 	struct person p;
+	struct owned o = { .found = false };
 
 	if (!*name || strchr(name, '/') || name[0] == '.' || strlen(name) >= sizeof(p.name))
 		return FAILED;
-	if (getpwnam(name))
-		return person_find(name, &p) ? PLAIN : waiting_end(&p, false);
-	for (int i = 0; i < 3; i++) {
-		snprintf(path, sizeof(path), "%s/%s.%s", at(files[i][0]), name, files[i][1]);
-		unlink(path);
+	if (getpwnam(name)) {
+		if (person_find(name, &p))
+			return PLAIN;
+		snprintf(path, sizeof(path), "%s/%u/waiting.json", at("/var/lib/kite/waiting"), p.uid);
+		unlink(path);		/* written again with the next sign-in, should the account stay */
+		return waiting_end(&p, false);
 	}
+	/* an account that was renamed still opens its home with these files */
+	if (!keyfile_id(name, o.id))
+		each_person(owns, &o);
+	if (o.found) {
+		say("the key files of %s belong to somebody's home: they stay", name);
+		return FAILED;
+	}
+	keyfile_forget(name);
+	snprintf(path, sizeof(path), "%s/%s.saved", at(SAVED), name);
+	unlink(path);
 	return OK;
 }
 
@@ -507,13 +548,13 @@ static void at_start(const struct person *p, void *data)
 	if (look != HOME_LOCKED && look != HOME_OPEN)
 		return;
 	waiting_folder(p);
-	mended = keyfile_mend(p->name, p->uid, id);
+	mended = keyfile_mend(p->name, id);
 	if (mended > 0)
 		say("%d of the two key files of %s mended from the other", mended, p->name);
 	if (mended < 0) {
 		struct keyfile k;
 
-		if (keyfile_find(p->name, p->uid, id, &k, NULL))
+		if (keyfile_find(p->name, id, &k, NULL))
 			say("NO KEY FILE of %s can be read: the recovery key is needed", p->name);
 		else
 			say("the second key file of %s could not be mended: no room?", p->name);

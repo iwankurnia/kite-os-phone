@@ -186,6 +186,8 @@ static int check(pam_handle_t *pam, const char *name, const char *secret, int fl
 		return PAM_AUTHINFO_UNAVAIL;
 	default:
 		pam_syslog(pam, LOG_ERR, "the PIN of %s could not be checked", name);
+		if (!(flags & PAM_SILENT))
+			pam_error(pam, "Your PIN could not be checked just now. Try again.");
 		return PAM_AUTHINFO_UNAVAIL;
 	}
 }
@@ -255,6 +257,10 @@ PAM_EXTERN int pam_sm_chauthtok(pam_handle_t *pam, int flags, int argc, const ch
 		if (rc == WRONG) {
 			pam_set_item(pam, PAM_OLDAUTHTOK, NULL);
 			return PAM_AUTH_ERR;
+		}
+		if (rc == WAIT) {
+			pam_error(pam, "Too many wrong tries: wait a while.");
+			return PAM_MAXTRIES;
 		}
 		return PAM_AUTHTOK_RECOVERY_ERR;
 	}

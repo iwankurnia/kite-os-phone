@@ -5,6 +5,7 @@
  * PIN before it takes the old one's place. "Damaged" is told from "wrong PIN". */
 #define _GNU_SOURCE
 #include "kite-crypt.h"
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -138,22 +139,47 @@ static bool same(const struct keyfile *a, const struct keyfile *b)
 	return !pack(a, x) && !pack(b, y) && !memcmp(x, y, FILE_LEN);
 }
 
-/* The newest whole file that belongs to this home. GOOD: how many of the two
- * places have exactly it. */
-int keyfile_find(const char *name, uid_t uid, const uint8_t id[ID_LEN], struct keyfile *k, int *good)
+static void better(const char *name, const uint8_t id[ID_LEN], struct keyfile *k, bool *found)
 {
 	static const char *const endings[] = { "", ".next" };
 	struct keyfile one;
-	bool found = false;
 
 	for (int copy = 0; copy < 2; copy++)
 		for (int e = 0; e < 2; e++) {
-			if (load(copy, name, endings[e], &one) || one.uid != uid || memcmp(one.id, id, ID_LEN))
+			if (load(copy, name, endings[e], &one) || memcmp(one.id, id, ID_LEN))
 				continue;
-			if (!found || one.number > k->number)
+			if (!*found || one.number > k->number)
 				*k = one;
-			found = true;
+			*found = true;
 		}
+}
+
+/* The newest whole file that belongs to this home: the folder's own mark decides, not
+ * the account's name or number, which can be changed. GOOD: how many of the two places
+ * have exactly it. */
+int keyfile_find(const char *name, const uint8_t id[ID_LEN], struct keyfile *k, int *good)
+{
+	struct keyfile one;
+	bool found = false;
+
+	better(name, id, k, &found);
+	for (int copy = 0; copy < 2 && !found; copy++) {	/* the account had another name */
+		DIR *folder = opendir(at(FOLDERS[copy]));
+		struct dirent *entry;
+
+		while (folder && (entry = readdir(folder))) {
+			char other[256];
+			size_t n = strlen(entry->d_name);
+
+			if (n <= 4 || n >= sizeof(other) || strcmp(entry->d_name + n - 4, ".key"))
+				continue;
+			memcpy(other, entry->d_name, n - 4);
+			other[n - 4] = 0;
+			better(other, id, k, &found);
+		}
+		if (folder)
+			closedir(folder);
+	}
 	if (good) {
 		*good = 0;
 		for (int copy = 0; found && copy < 2; copy++)
@@ -172,6 +198,16 @@ bool keyfile_there(const char *name)
 		there = there || !access(path, F_OK);
 	}
 	return there;
+}
+
+int keyfile_id(const char *name, uint8_t id[ID_LEN])
+{
+	struct keyfile one;
+
+	if (load(0, name, "", &one) && load(1, name, "", &one))
+		return FAILED;
+	memcpy(id, one.id, ID_LEN);
+	return OK;
 }
 
 /* Beside its place, down to the storage, and read back from there */
@@ -209,7 +245,9 @@ static int move_in(int copy, const char *name, const char *from, const char *to)
 	path_of(a, copy, name, from);
 	path_of(b, copy, name, to);
 	old = open(b, O_WRONLY | O_CLOEXEC | O_NOFOLLOW);
-	rc = rename(a, b) || sync_folder(at(FOLDERS[copy])) ? FAILED : OK;
+	rc = rename(a, b) ? FAILED : OK;
+	if (!rc && sync_folder(at(FOLDERS[copy])))	/* it counts from now on: no way back to "not changed" */
+		say("a key file may not be on the storage yet: %m");
 	step("one key file is in its place");
 	if (old >= 0) {
 		if (!rc)
@@ -323,14 +361,58 @@ void keyfile_drop_next(const char *name)
 	}
 }
 
+/* The account is gone: nobody shall try its PIN on what is left */
+void keyfile_forget(const char *name)
+{
+	char path[640];
+
+	keyfile_drop_next(name);
+	for (int copy = 0; copy < 2; copy++) {
+		int fd;
+
+		path_of(path, copy, name, "");
+		fd = open(path, O_WRONLY | O_CLOEXEC | O_NOFOLLOW);
+		if (!unlink(path))
+			sync_folder(at(FOLDERS[copy]));
+		if (fd >= 0) {
+			overwrite(fd);
+			close(fd);
+		}
+	}
+}
+
+/* The same home under an account's former name: an old PIN shall not open it for ever */
+static void forget_others(const char *name, const uint8_t id[ID_LEN])
+{
+	for (int copy = 0; copy < 2; copy++) {
+		DIR *folder = opendir(at(FOLDERS[copy]));
+		struct dirent *entry;
+
+		while (folder && (entry = readdir(folder))) {
+			struct keyfile one;
+			char other[256];
+			size_t n = strlen(entry->d_name);
+
+			if (n <= 4 || n >= sizeof(other) || strcmp(entry->d_name + n - 4, ".key"))
+				continue;
+			memcpy(other, entry->d_name, n - 4);
+			other[n - 4] = 0;
+			if (strcmp(other, name) && !load(copy, other, "", &one) && !memcmp(one.id, id, ID_LEN))
+				keyfile_forget(other);
+		}
+		if (folder)
+			closedir(folder);
+	}
+}
+
 /* Both places get the newest whole file of this home. How many were mended;
  * -1: there is none, or it cannot be written. */
-int keyfile_mend(const char *name, uid_t uid, const uint8_t id[ID_LEN])
+int keyfile_mend(const char *name, const uint8_t id[ID_LEN])
 {
 	struct keyfile best, one;
 	int mended = 0;
 
-	if (keyfile_find(name, uid, id, &best, NULL))
+	if (keyfile_find(name, id, &best, NULL))
 		return -1;
 	for (int copy = 0; copy < 2; copy++) {
 		if (!load(copy, name, "", &one) && same(&one, &best))
@@ -340,5 +422,6 @@ int keyfile_mend(const char *name, uid_t uid, const uint8_t id[ID_LEN])
 		mended++;
 	}
 	keyfile_drop_next(name);
+	forget_others(name, id);
 	return mended;
 }

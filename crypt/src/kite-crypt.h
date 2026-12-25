@@ -67,12 +67,14 @@ int keyfile_make(struct keyfile *k, uid_t uid, uint64_t number, const uint8_t id
 		 const char *secret, const char *recovery);
 int keyfile_open(const struct keyfile *k, const char *secret, char recovery[RECOVERY_LEN + 1]);
 bool keyfile_there(const char *name);
-int keyfile_find(const char *name, uid_t uid, const uint8_t id[ID_LEN], struct keyfile *k, int *good);
+int keyfile_id(const char *name, uint8_t id[ID_LEN]);
+void keyfile_forget(const char *name);
+int keyfile_find(const char *name, const uint8_t id[ID_LEN], struct keyfile *k, int *good);
 int keyfile_write(const char *name, const struct keyfile *k, bool next, const char *secret, const char *recovery);
 int keyfile_promote(const char *name);
 void keyfile_spare(void);
 void keyfile_drop_next(const char *name);
-int keyfile_mend(const char *name, uid_t uid, const uint8_t id[ID_LEN]);	/* files mended, or -1 */
+int keyfile_mend(const char *name, const uint8_t id[ID_LEN]);	/* files mended, or -1 */
 
 /* ---- home.c ---- */
 struct person { char name[64]; uid_t uid; gid_t gid; char home[256], parent[256], base[128]; };
@@ -88,6 +90,10 @@ int home_exchange(const struct person *p);
 int home_tidy(const struct person *p);
 void each_person(void (*what)(const struct person *p, void *data), void *data);
 
+/* ---- tries.c ---- */
+int tries_begin(const struct person *p, long before[2]);
+void tries_end(const struct person *p, const long before[2], int rc);
+
 /* ---- wait.c ---- */
 int waiting_begin(const struct person *p);
 int waiting_end(const struct person *p, bool start_again);
@@ -102,7 +108,6 @@ int op_change(const char *name, const char *old, const char *new);
 int op_recover(const char *name, const char *typed, const char *new);
 int op_recovery(const char *name, const char *secret, char shown[RECOVERY_LEN + RECOVERY_LEN / 4]);
 int op_saved(const char *name);
-int op_ask(const char *name);
 int op_status(const char *name, int out);
 int op_forget(const char *name);
 int op_boot(void);

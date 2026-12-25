@@ -8,7 +8,7 @@ from . import client, keyview, words
 
 class Recovery(steps.Step):
     title = "Your phone is encrypted"
-    text = "Switched off, nobody can read your files without your PIN or this recovery key."
+    text = "After a restart your files open only with your PIN or this recovery key."
     primary, second = "I wrote it down", "Later"
 
     def __init__(self, setup):
@@ -19,7 +19,8 @@ class Recovery(steps.Step):
         self.view = keyview.KeyView()
         self.card = km.Card(km.Row("Save it to a memory card", "Then keep the card away from the phone", icon="media-flash-symbolic",
                                    on_activate=self.save))
-        self.said = steps.label(words.KEEP, "ms-small", lines=8)
+        secret = self.setup.secret or "000000"
+        self.said = steps.label("%s\n\n%s" % (words.KEEP, words.short_worth(len(secret) if secret.isdigit() else 0)), "ms-small", lines=14)
         body.pack_start(steps.column(km.Panel(self.view), self.said, self.card), True, True, 0)
 
     def ready(self):

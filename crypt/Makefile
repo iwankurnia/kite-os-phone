@@ -4,7 +4,7 @@ CC ?= cc
 CFLAGS ?= -O2 -g
 WARN = -std=gnu17 -Wall -Wextra -Wshadow -Wformat=2 -Werror
 HARD = -fstack-protector-strong -D_FORTIFY_SOURCE=2 -fPIE -ftrivial-auto-var-init=zero
-SRC = src/util.c src/secret.c src/keyfile.c src/home.c src/wait.c src/ops.c src/main.c
+SRC = src/util.c src/secret.c src/keyfile.c src/home.c src/tries.c src/wait.c src/ops.c src/main.c
 O ?= out
 
 all: $(O)/kite-crypt $(O)/pam_kite_crypt.so

@@ -189,6 +189,10 @@ for old, new, wanted in ((PIN, SECOND, True), (SECOND, "12345", False), (SECOND,
     ok, why = as_sam(lambda o=old, n=new: password.change(o, n))
     note("%s to %s: %s" % (old, new, "yes" if wanted else "no"), ok == wanted, why)
 no_waiting()
+answers = [as_sam(lambda i=i: password.change("%06d" % i, "771177"))[1] for i in range(6)]
+note("passwd is no way round the waits", "Too many" in answers[5] and "Too many" not in answers[4], answers[4:])
+note("not even with the right one", not as_sam(lambda: password.change(SECOND, "771177"))[0])
+no_waiting()
 note("still no hash anywhere", shadow() == "*")
 note("the keyring's password is the same with another PIN", token(SECOND) == ring)
 no_waiting()
@@ -198,6 +202,26 @@ r = subprocess.run(["chpasswd"], input="sam:777123\n", capture_output=True, text
 note("root cannot set one without the old one", r.returncode != 0 and shadow() == "*", r.stderr.strip()[-100:])
 note("ann's goes the usual way", subprocess.run(["chpasswd"], input="ann:314159\n", text=True).returncode == 0 and
      pamconv.authenticate("kite-test-root", "ann", None, lambda *_a: "314159")[0])
+
+# ------------------------------------------ a first try that went wrong --
+subprocess.run(["useradd", "--create-home", "--uid", "1002", "eve"], check=True)
+subprocess.run(["chpasswd"], input="eve:602215\n", text=True, check=True)
+r = tool("create", "eve", secret="602215")
+found = [line for name in ("/etc/shadow", "/etc/shadow-") for line in open(name) if line.startswith("eve:") and "$" in line]
+note("a hash that was there is gone, from the backup too", r.returncode == 0 and not found, found)
+note("the others' passwords stand there as before", pamconv.authenticate("kite-test-root", "ann", None, lambda *_a: "314159")[0])
+# ---------------------------------------------------- the account is renamed --
+subprocess.run(["usermod", "--login", "eva", "eve"], check=True)
+note("a renamed account finds its key files", tool("auth", "eva", secret="602215").returncode == 0)
+note("which nobody can take away under the old name", tool("forget", "eve").returncode == 4 and tool("auth", "eva", secret="602215").returncode == 0)
+restart()
+note("and which have the new name after a restart", sorted(os.listdir("/var/lib/kite/crypt.second")) == ["eva.key", "sam.key"] and
+     tool("auth", "eva", secret="602215").returncode == 0, os.listdir("/var/lib/kite/crypt.second"))
+subprocess.run(["userdel", "eva"], check=False)
+subprocess.run(["rm", "-rf", "/home/eve"], check=True)
+tool("forget", "eva")
+note("gone with the account", os.listdir("/var/lib/kite/crypt.second") == ["sam.key"])
+note("sam is open again", pam("kite-test-root", SECOND)[0])
 
 # ------------------------------------------------------------- a restart --
 with open("/home/sam/diary", "w") as f:
