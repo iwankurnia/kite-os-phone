@@ -34,6 +34,7 @@ Reading and tests in the cloud cannot replace the phone: "clean" here means read
 | 25 Dec 2026 | Kernel: video codec, cameras, GNSS, ABOX, codec, all that is new since; first start; configuration | independent, third | 2 high (headphones and earpiece silent from the second start on, camera format changed under the receiver), 7 medium, 4 low; no way to a careful start | fixed, `SECURITY-REVIEW.md`; what this round changed wants a second look |
 | 25 Dec 2026 | Kernel, start-up: what the third round changed; switching off and charging while off | independent, fourth | 2 high (the hardware shutdown perhaps without effect, no switching off with a charger in), 4 medium, 5 low | fixed, `SECURITY-REVIEW.md`; new and not read by anybody else yet: 0507, 0508, uniLoader's second patch, the charging screen |
 | 25 Dec 2026 | Settings, App Centre, Task Manager, Firewall, Drivers | track's own, two | pages that broke or hung when opened, controls that promised what a phone cannot do, words cut off at 160 % | fixed, `MOBILE-SYSTEM.md`; an independent round is still to do |
+| 25 Dec 2026 | Calls, texts, contacts, SIM, alarms, `kite-modemd` | independent, first | 9 high (below), 12 medium, low ones; hold, a second call, the PUK and help without a SIM card built | fixed, each with a test but where a line below says so; second round on what changed: see `handover/audit-calls.md` |
 
 ## What runs by itself
 | Workflow | Shows |

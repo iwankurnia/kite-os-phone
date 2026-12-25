@@ -90,12 +90,17 @@ class Contacts:
     def set_region(self, region):
         """Another SIM, another country: numbers without one mean something else."""
         if region and region != self.region:
-            self.region = region
             rows = [(numbers.canonical(r["number"], region), numbers.tail(numbers.canonical(r["number"], region)),
                      numbers.search_forms(r["number"], region), r["rowid"]) for r in self._all("SELECT rowid, number FROM numbers")]
             self.db.execute("BEGIN IMMEDIATE")
-            self.db.executemany("UPDATE numbers SET key = ?, tail = ?, forms = ? WHERE rowid = ?", rows)
-            self.db.execute("COMMIT")
+            try:
+                self.db.executemany("UPDATE numbers SET key = ?, tail = ?, forms = ? WHERE rowid = ?", rows)
+                self.db.execute("COMMIT")
+            except sqlite3.Error:
+                if self.db.in_transaction:
+                    self.db.execute("ROLLBACK")
+                raise
+            self.region = region
 
     # ------------------------------------------------------------ change --
     def save(self, person):

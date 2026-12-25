@@ -707,6 +707,30 @@ def test_a_damaged_file_while_it_runs(rig):
     rig.wait(lambda: [t["text"] for t in book(rig).texts(1)] == ["After it"], "a new one is kept")
 
 
+def test_it_starts_with_a_damaged_file(rig):
+    """The first page is whole, the rest is not: as after a fault of the flash."""
+    folder = os.path.join(rig.env["XDG_DATA_HOME"], "kite", "calls")
+    rig.world("text", text="Before")
+    rig.wait(lambda: rig.world("kept") == [], "a text")
+    rig.service.terminate()
+    rig.service.wait()
+    rig.wait(lambda: not rig.owned("session", "org.kiteos.Calls1"), "gone")
+    book(rig).db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    with open(folder + "/phone.db", "r+b") as f:
+        size = f.seek(0, 2)
+        f.seek(4096)
+        f.write(b"\xa5" * (size - 4096))
+    rig.start_service()
+    ringing(rig)
+    rig.wait(lambda: rig.get("Sounding"), "it rings")
+    note = rig.wait(lambda: rig.talk(ringing=True), "the call")
+    rig.calls("Decline", "(us)", note["id"], "Later")
+    rig.wait(lambda: not rig.get("Sounding"), "quiet")
+    rig.wait(lambda: any(n.startswith("phone.db.broken") for n in os.listdir(folder)), "put aside", 15)
+    rig.world("text", text="After it")
+    rig.wait(lambda: "After it" in [t["text"] for t in book(rig).texts(1)], "new ones are kept")
+
+
 def test_another_program_writes_and_writes(rig):
     """Paused in the middle of it, for example. Calls ring at once, texts wait a moment."""
     import sqlite3

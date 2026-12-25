@@ -433,7 +433,11 @@ class Phone:
     def region_changed(self):
         region = conf.region(self.settings)
         self.store.region = region
-        self.people.set_region(region)
+        try:
+            self.people.set_region(region)
+        except sqlite3.Error as e:                      # somebody writes there: a moment later
+            log("contacts: %s" % type(e).__name__)
+            GLib.timeout_add_seconds(5, lambda: self.region_changed() and False)
         self.tell("Settings", "Line")
 
     def settled(self):
@@ -922,10 +926,16 @@ class Phone:
         else:
             t.declined = True
             self.modem.call(t.path, mm.CALL, "Hangup")
-        if text and t.number:
-            self.send(t.number, text)
         self.ringer.stop()
         self.refresh()
+        if text and t.number:
+            try:
+                self.send(t.number, text)
+            except sqlite3.Error as e:
+                log("Decline: %s" % type(e).__name__)
+                self.look_at_file(e)
+                self.notes.show("refused", "The text was not sent", "The call was declined. There may be no room left on the phone.",
+                                "dialog-warning-symbolic")
 
     def do_HangUp(self, _sender, _call, call):
         t = next((t for t in self.talks if t.id == call), None)
@@ -1021,14 +1031,14 @@ class Phone:
             GLib.source_remove(self.reminder_timer)
             self.reminder_timer = 0
         now = time.time()
-        for row in self.store.reminders():
+        for row in self.ask((), self.store.reminders):
             if row["due"] <= now + 1:
                 person = self.who(row["number"])
                 name = person["name"] if person else numbers.pretty(row["number"], self.store.region)
                 self.notes.show("remind:" + self.store.key(row["number"]), "Call %s back" % name, "You asked to be reminded.",
                                 "alarm-symbolic", (("call", "Call"), ("message", "Message")), category="x-kite.reminder")
                 self.ringer.text(self.settings)
-                self.store.reminded(row["id"])
+                self.ask(None, self.store.reminded, row["id"])
                 continue
             self.reminder_timer = GLib.timeout_add_seconds(max(1, min(int(row["due"] - now) + 1, 86400)),
                                                            lambda: setattr(self, "reminder_timer", 0) or self.reminders())
@@ -1113,7 +1123,7 @@ class Phone:
     def acted(self, tag, action, words):
         """A button of a notification."""
         kind, _colon, key = tag.partition(":")
-        number = next((r["number"] for r in self.store.calls(1, key=key)), key)
+        number = next((r["number"] for r in self.ask((), lambda: self.store.calls(1, key=key))), key)
         try:
             if tag == "ringing":
                 t = next((t for t in self.talks if t.ringing()), None)
@@ -1127,7 +1137,7 @@ class Phone:
                     self.do_ShowCalls()
             elif kind in ("missed", "remind"):
                 self.notes.drop(tag)
-                self.store.see_calls(key)
+                self.ask(0, self.store.see_calls, key)
                 self.tell("Unseen")
                 if action == "call":
                     self.do_Dial(None, None, number, {})

@@ -1,20 +1,54 @@
-# Hand-over: audit of calls, texts, contacts, alarms and the modem daemon (branch wip/audit-calls)
+# Hand-over: audit of calls, texts, contacts, SIM, alarms and the modem daemon (branch wip/audit-calls)
 
-Independent audit, begun 25 December 2026 on main 50e7eddf. Nothing here has run on the phone.
+Independent audit, 25 December 2026, from main 50e7eddf. Nothing here has run on the phone. Method: [AUDITS.md](../AUDITS.md); behaviour: [MOBILE-CALLS.md](../MOBILE-CALLS.md),
+[MODEM.md](../MODEM.md). Each finding was mended with a test, unless it says otherwise.
 
-## State
-Round 1 (security) and 2 (reliability) read through; fixes under way. Done and pending are kept true here.
+## Found and mended
+**High**
+| What | Consequence | Now |
+|---|---|---|
+| `kite-modemd` said "NO CARRIER" at the end of any call | the second caller hangs up and ModemManager takes the **first** call for ended: it goes on, unseen, and nobody can end it | only when no call is left |
+| "End" before the modem had reported the call | ModemManager was told yes, nothing was ended, the other phone rang and was answered | it is ended as soon as the modem speaks of it |
+| A call that needs over 2 s to begin (LTE to 2G) | ModemManager found it in no list and took it for ended, while it rang there | it is in the list from the dialling on |
+| A second tap on "Call" while ModemManager prepared the first | two calls | one |
+| Clock saved before it rang | full storage: **no alarm** | it rings; what changes stays in memory |
+| Clock and calls put the loudness back without asking each other | a call that comes during an alarm rang with the music's loudness, or muted | they share a file that says who still rings |
+| ModemManager's names of texts repeat after a restart of the phone | a new text was taken for an old one and **deleted**, or put into another conversation | the name holds the bus's own mark |
+| Halves of long texts were kept for ever; 255 places | anybody could fill them: no text arrives any more | 20 at most, 3 days; the daemon drops the oldest piece before it refuses a text |
+| `phone.db` damaged while it is in use | an exception before the ringing: silence | it rings, then the file is put aside and somebody is told |
+| The place named for a link (`http://evil\@bank`, `evil#@bank`, look-alike letters, hidden characters) | the question said "Open bank?", the browser went elsewhere | read as a browser does |
+| Calls went to any connected Bluetooth headset by themselves | that way has never carried a sound (`AUDIO.md`): a silent call | offered; used by itself once it was chosen in a call |
+| "Decline and send a text" at 160 % text | one answer in sight, no Back | scrolls, Back always there |
 
-### Done
-- `kite-modemd`: hold, a second call each way, refusing one (`AT+CHLD` 0, 1, 1x, 2 over `SS_MANAGE_CALL`), the PUK, the tries that are left (`*EPIN`),
-  emergency calls as such (type 7), and without a SIM card over the event socket (`emergency N`, `hangup`).
-- Found on the way and mended there: a second caller who hangs up ended the first call in ModemManager; "End" before the modem had reported the
-  call did nothing, and the call went on unseen; a call that took over 2 s to begin was taken for ended; after "Decline" it could ring again.
+**Medium**
+- A declined call could ring once more; a waiting call only knocked after the first had ended; "is busy" was never said (ModemManager does not know).
+- Another program that writes to `phone.db`, or is paused doing so, kept the phone silent for 10 s a time.
+- An alarm in the hour that summer time skips never rang; a snooze systemd refuses was lost; one that cannot be read from its file did not ring, and was written over;
+  the end of the service in a call left an alarm without sound.
+- Ringing and alarms went only to a connected headset, which may lie in a bag.
+- A contacts file that is opened took its names in unasked (a name decides whose call it seems to be); a photo in thousands of lines hung the import; character sets, line
+  breaks inside values and PNG files that unpack to gigabytes.
+- `tel:` links could put a network code (call diversion) on the keypad; an extension became part of the number ("ext. 12").
+- MMS, WAP push and texts without words showed as empty texts.
+- The PUK and its tries, hold and "Add call" were offered and could not work.
+- The round button covered the end of Clock's alarms and Phone's recents: mended in the kit for every app, with a check at each page's end.
 
-### Still to do, found by reading
-- service: a damaged or locked database while it runs stops the ringing; names of texts repeat after a restart of the phone (a text can be lost or land in
-  another conversation); incomplete texts fill the modem's 255 places; binary texts show as empty; the place named for a link can be wrong (`\`, `#`).
-- clock: a full disk keeps an alarm from ringing; an alarm in the hour that daylight saving skips never rings; the volume is put back while a call
-  rings (alarm and call share a file); a crash of the service in a call leaves the alarm silent.
-- contacts: opening a `.vcf` takes people in unasked; a card with a large picture or an odd character set.
-- screens: rounds 3 to 5.
+**Low:** the time of a call with a clock that is set meanwhile; the answer on a dirty sensor; words cut at 160 %; numbers shortened at their end; roles for the screen reader; the
+sixth fall of the call's screen.
+
+## Built
+Hold, change, take back, a second call out, refuse, end one of two; the PUK; tries left; emergency calls as such; **help without a SIM card** past ModemManager
+(`direct.py`, `emergency N` on the daemon's socket). Hold ran against the real ModemManager with a modem in software. Sources: `MODEM.md`.
+
+## Not mended, and why
+- Any program of the owner may dial, write and enter PINs over `org.kiteos.Calls1`: it could ask ModemManager as well. Flatpaks and web pages cannot.
+- Before the first sign-in after a restart it rings, but nobody can answer: that is the sign-in screen's (shell).
+- A countdown follows the clock: if the clock is set meanwhile, it ends early or late (systemd's timers by wall time; the other clock stops in sleep).
+- A ringtone of one's own cannot be chosen yet; if `ringtone` names a file that cannot be played, the usual one rings.
+
+## Only the phone can tell
+Whether `SS_MANAGE_CALL` does here what it does on a Galaxy Tab S2 and A22, above all "end one of two" (the call's number may count from 1); the PUK's field order (**try once,
+with a card that may be lost**); whether any network takes a call without a SIM card (**never try it**); whether the loudspeaker can ring while a headset is plugged in;
+how long the modem says nothing after a number was dialled.
+
+## Runs
