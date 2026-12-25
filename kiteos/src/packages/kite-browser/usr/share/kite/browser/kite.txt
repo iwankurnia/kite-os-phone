@@ -1,0 +1,15 @@
+[Adblock Plus 2.0]
+! Title: KiteOS
+! KiteOS's own few rules, beside the lists of others (kitebrowser/filters.py). Only what those leave out and a browser
+! with Shields should not let through: whole hosts that do nothing but report, where EasyPrivacy names single paths.
+!
+! Meta's scripts. EasyPrivacy blocks them by path (/fbevents.js and others); any other path was let through. The one that
+! signs people in ("Continue with Facebook") stays; it gets no cookies, and what it reports goes to blocked addresses.
+||connect.facebook.net^$third-party,domain=~facebook.com|~instagram.com|~messenger.com|~threads.net|~whatsapp.com|~meta.com
+@@||connect.facebook.net^*/sdk.js$script
+@@||connect.facebook.net^*/sdk/xfbml.customerchat.js$script
+! LinkedIn's, Branch's and CleverTap's
+||snap.licdn.com^$third-party
+||cdn.branch.io^$third-party
+||clevertap-prod.com^$third-party
+||clevertap.com^$third-party

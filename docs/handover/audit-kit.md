@@ -56,7 +56,10 @@ gives freed memory back after one to two seconds, or at once when the kernel ask
   person's could have read the PIN out of them. The shell's line of orders (`wf.Line`) and the long press by the compositor's word were read: nothing found.
 
 ## State
-- 86bfb70 was the last state that was green everywhere. What came after: see the runs in the last report.
+- With `wip/mobile-shell` merged in, all green. Laptop: touch 102, typing 52, together, slow, locks, chip, lint. GitHub: Motion 51809213920 (films, sanitiser, KiteOS's Wayfire, plain), KiteOS tests
+  51809210327, Shell and motion 51809365848, Phone screens 51809206911 (part 1 on its second run) and 51813094681 (`only=touch`: 225 checks, and 99 with `KITE_STRIPS=0`, which had never been all good).
+- Part 1's first run: "a row of tiles goes sideways", without the plug-ins, once; not seen again in 12 repetitions of that part on the laptop and two runs on GitHub. The cause is not known.
+- `tools/local unit kiteos/src/tests/shell` shows five failures that are the small image's (paths, process 1); `tools/local kiteos` and GitHub have the right one.
 - The row that stayed grey under a held finger on pages that GTK moves (`KITE_STRIPS=0`, conversations) is mended: GTK takes the resting finger for a pointer that came in when the page slides
   under it, and the theme shows hover as a shadow over the whole row, which `mobile.css` had not cleared. The pressed look had the same shadow on top of ours and was three times as dark as meant.
 

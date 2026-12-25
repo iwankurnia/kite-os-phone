@@ -18,7 +18,7 @@ from . import curves, glass, hold, metrics  # noqa: E402
 from .haptics import haptic  # noqa: E402
 from .metrics import animate, text_scale  # noqa: E402
 from .oskclient import enter_does  # noqa: E402
-from .touch import claim  # noqa: E402
+from .touch import claim, lead, when  # noqa: E402
 
 add_class = kiteui.add_class
 _DesktopCard = kiteui.Card              # the laptop's, before adapt.py puts ours in its place
@@ -425,10 +425,11 @@ class SwipeRow(Gtk.ListBoxRow):
     def set_lead(self, _size):
         """What is in the row is the app's."""
 
-    def _begin(self, *_):
+    def _begin(self, gesture, *_):
         if self._stop:
             self._stop()
         self.sign, self.speed = 0, curves.Speed()
+        self.speed.add(when(gesture), 0.0)
 
     def _update(self, gesture, dx, dy):
         if not self.sign:
@@ -440,13 +441,13 @@ class SwipeRow(Gtk.ListBoxRow):
                 return
             claim(gesture)
             self._side(sign)
-            self.origin, self.passed = dx, False
+            self.origin, self.passed = lead(dx), False
         shift = dx - self.origin
         if shift and not self.actions[1 if shift > 0 else -1]:
             shift = 0
         elif shift and (shift > 0) != (self.sign > 0):
             self._side(1 if shift > 0 else -1)
-        self.speed.add(GLib.get_monotonic_time() / 1e6, dx)
+        self.speed.add(when(gesture), dx)
         passed = abs(shift) > self.get_allocated_width() / 3.0
         if passed != self.passed:
             self.passed = passed
@@ -463,11 +464,11 @@ class SwipeRow(Gtk.ListBoxRow):
         for key, side in self.sides.items():
             side.set_visible(key == sign)
 
-    def _end(self, _gesture, *_):
+    def _end(self, gesture, *_):
         if not self.sign:
             return
         width = self.get_allocated_width()
-        end = curves.projected(self.slide.offset, self.speed.value(GLib.get_monotonic_time() / 1e6))
+        end = curves.projected(self.slide.offset, self.speed.value(when(gesture)))
         if self.slide.offset and abs(end) > width / 3.0 and end * self.sign > 0:
             callback = self.actions[self.sign][2]
             self._settle(self.sign * width, callback)
@@ -978,7 +979,7 @@ def tame_slider(scale):
         if state["start"] is None:
             if abs(along) < metrics.SLOP:
                 return
-            state["start"], state["origin"] = scale.get_value(), along
+            state["start"], state["origin"] = scale.get_value(), lead(along)
         place(state["start"] + (along - state["origin"]) / span()[0] * ratio())
 
     def end(gesture, dx, dy):

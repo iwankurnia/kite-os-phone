@@ -11,13 +11,31 @@ browser track, 25 December 2026: a long menu could delete by scrolling).
 So the widget that got the press is told of a cancel it understands, in the
 way kitetouch.py does it for touches the compositor takes back.
 """
+import math
+
 import gi
 
 gi.require_version("Gtk", "3.0")
 import kiteui  # noqa: E402
 from gi.repository import GLib, Gtk  # noqa: E402
 
+from . import metrics  # noqa: E402
+
 kitetouch = kiteui.kitetouch
+
+
+def when(gesture):
+    """When GESTURE's finger was where it is told to be, in seconds, by the touch screen's own clock. Not when this
+    program got round to hearing of it: a busy one hears of a whole flick at once, and it had no speed then."""
+    event = gesture.get_last_event(gesture.get_last_updated_sequence())
+    ms = event.get_time() if event is not None else 0
+    return ms / 1000.0 if ms else GLib.get_monotonic_time() / 1e6
+
+
+def lead(way):
+    """How much of WAY, a finger's first movement that counts, what it moves does not follow: the few pixels until
+    it was a drag, and no more. A busy program hears of a long pull in one jump, and that is no lead."""
+    return math.copysign(min(abs(way), metrics.SLOP), way)
 
 
 def claim(gesture):

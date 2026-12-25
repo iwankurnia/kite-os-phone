@@ -106,3 +106,11 @@ def test_a_phone_is_told_by_its_device_package(tmp_path, monkeypatch):
         monkeypatch.setenv("KITE_MOBILE", told)
         assert active() is expected
     monkeypatch.setattr(kitemobile, "_active", None)
+
+
+def test_a_flick_that_comes_in_one_jump_has_its_speed():
+    speed = curves.Speed()
+    speed.add(10.00, 0.0)                                   # it came down there
+    speed.add(10.06, 120.0)                                 # all a busy app heard of its way
+    assert speed.value(10.065) == pytest.approx(2000, rel=0.02)
+    assert speed.value(10.30) == 0.0                        # it rested before the lift

@@ -8,14 +8,12 @@ Paused at midday for a move to another app, then started again with new agents, 
 **25 December, 18:10.** On main: kernel with four reviews, every app with its audit, background, kit, **the shell**. **The owner's decisions, 25 December 2026, 19:55:** (1) Brave: "no, just use our browser". (2) Updates are signed, the key is GitHub's: "no put the key on the github
 build env": secret `KITE_RELEASE_KEY` in the environment `release` (main only); it exists nowhere else and cannot be read back; public half `2026-1.pem`. (3) Wi-Fi passwords
 stay outside the encrypted home. (4) No separate long password after a restart.
-**State 23:15.** On main: updates of KiteOS and the kernel on the phone, audited, signed in GitHub's build (read by the main session, too; the real key has signed nothing yet), audit-kit, KiteOS 2026.12.18, the browser alone (without Brave), the sheets' fix. Main's round at c55ad7b9: green but Motion
-(sanitiser, `x_menu`), Phone screens (one jump on a sheet, with the plug-ins) and Image (71 of 74: the lock and its PIN, `plymouth-start.service`). Running: `wip/mobile-shell`
-(the lost touches, the lock, then merged first), `wip/audit-kit` (the two above, the lock's texture; the graphics memory does not grow with the phone's own plug-ins),
-`wip/encryption` (independent third round), `wip/audit-browser` (independent). Then the two final
-audits on the full image, then the step for the laptops.
-**Settled:** the pull "in one jump", `x_menu` and the graphics memory that grew without end (`docs/handover/audit-kit.md`). Running: `wip/audit-kit` (gestures, kit,
-keyboard; open: a lock picture that stayed, one frame of an app over the lock), `wip/encryption`, `wip/updates`. Tests are divided between
-the laptop and GitHub (`CLAUDE.md`).
+**State 26 December, 00:25.** On main: the updates of KiteOS and the kernel, audited, signed in GitHub's build (the real key has signed nothing yet); the shell in the real image;
+the gestures' audit in full; the browser's independent audit (3 high, 10 medium, all fixed); "Slide to stop" stops every alarm; a busy app loses no swipe (`touch.py`, `lead()`,
+`when()`). Running: `wip/encryption` (independent third round: a volume key stops an alarm on the sign-in screen, a way back to the PIN), `wip/mobile-shell` (small points). Then
+the two final audits on the full image, then the step for the laptops. Tests: the laptop first, then GitHub (`CLAUDE.md`).
+**For the owner, from the browser's audit:** (1) a store for passwords, the first thing one will miss: our own, or gnome-keyring? (2) report the fault of WebKitGTK 2.54 (all of
+`~/.cache` in every page's sandbox) to WebKit?
 
 | Branch, last commit | Hand-over | State and next step |
 |---|---|---|
