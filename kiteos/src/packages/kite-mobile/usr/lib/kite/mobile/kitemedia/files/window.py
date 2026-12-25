@@ -27,6 +27,7 @@ from kitemobile.widgets import Column  # noqa: E402
 
 from .. import called, launch, look, plural, share, space  # noqa: E402
 from ..longlist import PHOTOS, ROWS, TILES, Look, LongList  # noqa: E402
+from ..form import snack_over_foot  # noqa: E402
 from ..parts import FootPage, Note, Tile, ToolBar, grid, icon_surface  # noqa: E402
 from ..pictures import Later, Pictures  # noqa: E402
 from . import data, drives, journal, jobs  # noqa: E402
@@ -97,6 +98,7 @@ class FilesWindow(km.PhoneWindow):
         self.listeners = [(self.jobs.listeners, self.feet), (shared_.drives.listeners, self.drives_changed)]
         for where, callback in self.listeners:
             where.append(callback)
+        snack_over_foot(self.kite_phone)
         self.connect("delete-event", self._closing)
         self.connect("destroy", self._gone)
 

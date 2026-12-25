@@ -31,6 +31,7 @@ class Form:
         body.set_no_show_all(True)
         body.hide()
         self.stack = self.frame.with_pages() if pages else None
+        snack_over_foot(self.frame)
 
     def fill(self, widget):
         """WIDGET over the whole screen, under the bars too (no pages)."""
@@ -47,14 +48,7 @@ class Form:
         return self.stack.top_page()
 
     def snack(self, text, **how):
-        """Over the page's foot, not on it: "Undo" stands there for seven seconds,
-        and the red button of a recorder must not wait for that."""
-        bar = self.frame.snack(text, **how)
-        page = self.top() if self.stack is not None else None
-        holder = getattr(page, "foot_holder", None) if getattr(page, "foot", None) is not None else None
-        if holder is not None:
-            bar.set_margin_bottom(holder.get_preferred_height()[1] + metrics.SMALL)
-        return bar
+        return self.frame.snack(text, **how)
 
     def back_changed(self):
         self.frame.back_changed()
@@ -71,6 +65,20 @@ class Form:
 
     def across(self):
         return self.window.get_allocated_width() > self.window.get_allocated_height()
+
+
+def snack_over_foot(frame, foot=None):
+    """Words for a moment ("Moved to the trash", Undo) stand over the page's foot,
+    not on it: seven seconds are long for somebody who wants the red button of a
+    recorder. FOOT(): how high it is where a window has no pages."""
+    plain = frame._snack_height
+
+    def height():
+        page = frame.stack.top_page() if frame.stack is not None else None
+        holder = getattr(page, "foot_holder", None) if getattr(page, "foot", None) is not None else None
+        high = foot() if foot else holder.get_preferred_height()[1] if holder is not None else 0
+        return high + metrics.SMALL if high else plain()
+    frame._snack_height = height
 
 
 class Sight:

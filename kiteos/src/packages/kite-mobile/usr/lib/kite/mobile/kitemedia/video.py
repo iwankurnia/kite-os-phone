@@ -211,6 +211,7 @@ def window(Base, videodata):                    # noqa: N803 - a class
             self.brightness = None              # (kiteshell's, the value before) once a finger moved it
             self.loudness = None
             self.shown = False                  # the player is the page on top
+            self.used = False
             self.unseen = False
             self.goes_on = False
             self.turned = False
@@ -330,6 +331,10 @@ def window(Base, videodata):                    # noqa: N803 - a class
             if self.shown:
                 return
             self.shown = True
+            if self.used:                       # a sink that has lost its place on the screen draws nowhere the next time
+                self._drop_pipeline()
+                self._build_pipeline("cairo" if self.sink_kind == "cairo" else "gl")
+            self.used = True
             page = Gtk.Box()
             page.on_left = lambda: self._left(page)
             page.pack_start(self.stack, True, True, 0)

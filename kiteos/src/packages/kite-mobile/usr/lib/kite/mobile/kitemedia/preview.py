@@ -772,6 +772,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             top.pack_start(words, True, True, 0)
             self.more_button = km.IconButton("view-more-symbolic", "More", self.more, side="end")
             self.save_button = km.TextButton("Save", self.save)
+            self.save_button.set_size_request(metrics.EDGE, metrics.EDGE)       # it stands in a corner
             self.undo_button = km.IconButton("edit-undo-symbolic", "Undo", self.undo)
             self.redo_button = km.IconButton("edit-redo-symbolic", "Redo", self.redo)
             for button in (self.undo_button, self.redo_button, self.save_button, self.more_button):

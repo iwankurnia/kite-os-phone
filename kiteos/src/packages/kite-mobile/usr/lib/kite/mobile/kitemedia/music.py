@@ -23,7 +23,7 @@ from kitefiles import trash as bin_  # noqa: E402
 from kitemobile import metrics  # noqa: E402
 
 from . import called, look, plug, plural, share, space  # noqa: E402
-from .form import Sight  # noqa: E402
+from .form import Sight, snack_over_foot  # noqa: E402
 from .longlist import ROWS, TILES, Look, LongList  # noqa: E402
 from .parts import FootPage, Note, letter_surface, number_surface, symbol_surface  # noqa: E402
 from .pictures import Pictures  # noqa: E402
@@ -85,6 +85,7 @@ class MusicWindow(km.PhoneWindow):
         self.set_tabs(TABS, {"songs": lambda: SongsPage(self), "albums": lambda: AlbumsPage(self),
                              "artists": lambda: ArtistsPage(self), "queue": lambda: QueuePage(self)}, on_change=self._tab)
         self.sight = Sight(self, self._front)
+        snack_over_foot(self.kite_phone)
         self.connect("delete-event", lambda *_: app.window_closing())
 
     # -- what MusicApp asks of a window

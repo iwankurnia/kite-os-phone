@@ -24,7 +24,7 @@ from kiteapps import awake  # noqa: E402
 from kitemobile import metrics  # noqa: E402
 
 from . import lens, space, torch, under  # noqa: E402
-from .form import Form, Sight, light, round_button  # noqa: E402
+from .form import Form, Sight, light, round_button, snack_over_foot  # noqa: E402
 from .parts import on_night  # noqa: E402
 from .shade import Line  # noqa: E402
 
@@ -175,7 +175,7 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
 
             # over the picture's upper end: is it on, the light, the settings
             top = self.top_row = Gtk.Box(spacing=space.CARD_GAP)
-            top.set_size_request(-1, metrics.TARGET)            # with and without a button at its end
+            top.set_size_request(-1, metrics.EDGE)              # with and without a button at its end
             self.status = Gtk.Box(spacing=space.HEAD_GAP)
             kiteui.add_class(self.status, "kk-over-chip")
             self.status.set_valign(centre)
@@ -225,6 +225,7 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             body.pack_start(self.bar, False, False, 0)
             self._controls()
             self.phone.fill(body)
+            snack_over_foot(self.phone.frame, lambda: 0 if self._across else self.bar.get_allocated_height())
             self.phone.on_fit(self._fit)
             self._across = None
             self.connect("size-allocate", self._turned)
@@ -333,9 +334,7 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
 
         # ------------------------------------------- what is said and seen --
         def _show_note(self, text):
-            note = self.phone.snack(text)       # over the bar, not on the shutter
-            if not self._across:
-                note.set_margin_bottom(self.bar.get_allocated_height() + space.HEAD_GAP)
+            self.phone.snack(text)
 
         def _hide_note(self):
             self.note_id = 0
