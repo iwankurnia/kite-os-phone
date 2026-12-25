@@ -226,11 +226,21 @@ class File(unittest.TestCase):
         self.vault.change(ident, name="anna")
         self.assertNotIn("was", self.vault.get(ident))
         self.vault.change(ident, secret="Kite-8")
-        self.assertEqual((self.vault.get(ident)["secret"], self.vault.get(ident)["was"]), ("Kite-8", "Kite-7"))
+        before = lambda v: [w["secret"] for w in v.get(ident)["was"]]  # noqa: E731
+        self.assertEqual((self.vault.get(ident)["secret"], before(self.vault)), ("Kite-8", ["Kite-7"]))
         self.vault.go_back(ident)
-        self.assertEqual([(e["secret"], e["was"]) for e in self.opened().logins()], [("Kite-7", "Kite-8")])
+        self.assertEqual((self.opened().get(ident)["secret"], before(self.opened())), ("Kite-7", ["Kite-8"]))
         self.vault.bring_in([("example.org", "anna", "Kite-9", "")], take_theirs=True)
-        self.assertEqual(self.vault.get(ident)["was"], "Kite-7")
+        self.assertEqual(before(self.vault), ["Kite-7", "Kite-8"])
+        # the site takes neither the first nor the second strong one: the right one is still there
+        self.vault.change(ident, secret="strong-1")
+        self.vault.change(ident, secret="strong-2")
+        self.assertEqual(before(self.vault), ["strong-1", "Kite-9", "Kite-7", "Kite-8"])
+        self.vault.go_back(ident, 2)
+        self.assertEqual((self.vault.get(ident)["secret"], before(self.vault)), ("Kite-7", ["strong-2", "strong-1", "Kite-9", "Kite-8"]))
+        for n in range(20):
+            self.vault.change(ident, secret="x%d" % n)
+        self.assertEqual(len(before(self.vault)), vault.KEPT)
 
     def test_done_is_done(self):
         """An error after the new file has taken its place is no "nothing was changed"."""

@@ -20,6 +20,7 @@ NAME = "passwords.kite"
 HEAD = len(MAGIC) + 8 + 12
 BLOCK = 4096                    # the content is filled up to a multiple of this: the size says little of how many there are
 MOST = 20000                    # passwords
+KEPT = 6                        # of those that were in use before, for each
 LONGEST = {"host": 260, "name": 400, "secret": 4000, "note": 8000}
 
 SHUT, OPEN, LOCKED, NONE, LOST, DAMAGED = "shut", "open", "locked", "none", "lost", "damaged"
@@ -245,7 +246,7 @@ class Vault:
             for e in content["logins"]:
                 if e["id"] == ident:
                     if "secret" in what and what["secret"] != e["secret"]:
-                        _keep_before(e, int(now or time.time()))
+                        _keep_before(e, int(now or time.time()), what["secret"])
                     e.update({k: v if k == "used" else v[:LONGEST[k]] for k, v in what.items()})
                     return
             raise Problem("It is not there any more.")
@@ -257,9 +258,9 @@ class Vault:
         self._change(lambda content: content.__setitem__("logins", [e for e in content["logins"] if e["id"] != ident]))
         return gone
 
-    def go_back(self, ident):
-        """The password and the one before it change places."""
-        self.change(ident, secret=self.get(ident)["was"])
+    def go_back(self, ident, which=0):
+        """The password and one that was in use before it change places."""
+        self.change(ident, secret=self.get(ident)["was"][which]["secret"])
 
     def put_back(self, entry):
         self._change(lambda content: content["logins"].append(entry) if all(e["id"] != entry["id"] for e in content["logins"]) else None)
@@ -314,8 +315,11 @@ def fits(place, secret):
     return len(secret) <= LONGEST["secret"] and len(place) <= LONGEST["host"]
 
 
-def _keep_before(login, now):
-    login["was"], login["changed"] = login["secret"], now
+def _keep_before(login, now, but=None):
+    """[{"secret", "until"}], the latest first. Several: a site may refuse the first strong one and the second, too, and the
+    one that works must still be there then."""
+    login["was"] = [{"secret": login["secret"], "until": now}, *(w for w in login.get("was", []) if w["secret"] != but)][:KEPT]
+    login["changed"] = now
 
 
 def _login(place, name, secret, note, now):

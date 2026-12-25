@@ -280,7 +280,7 @@ class One(Shown):
             self.add(km.Section("Note"), km.Card(km.Row(address.safe_text(login["note"]), chevron=False, lines=40)))
         if login.get("was"):
             self.add(km.Card(km.Row("The password before", "Kept in case the site did not take the new one", icon="edit-undo-symbolic", lines=2, chevron=False,
-                                    on_activate=self._go_back)))
+                                    on_activate=self._before)))
         self.add(km.Card(km.Row("Delete", icon="edit-delete-symbolic", destructive=True, chevron=False, on_activate=self._delete)),
                  km.Label("Saved: %s. Changed: %s." % (_when(login["made"]), _when(login["changed"])), "km-t-second", lines=2))
 
@@ -288,9 +288,16 @@ class One(Shown):
         if self.seen:
             self._show()
 
-    def _go_back(self):
+    def _before(self):
+        was = self.login()["was"]
+        if len(was) == 1:
+            return self._go_back(0)
+        return km.choose(self.window_, "Which one before?", [(n, "In use until %s" % GLib.DateTime.new_from_unix_local(w["until"]).format("%-d %B, %H:%M"))
+                                                              for n, w in enumerate(was)], None, self._go_back)
+
+    def _go_back(self, which):
         def go():
-            if self.keeper.kept(self.window_, lambda: self.keeper.vault.go_back(self.ident), "The one before is in use again"):
+            if self.keeper.kept(self.window_, lambda: self.keeper.vault.go_back(self.ident, which), "The one before is in use again"):
                 self.fill_card()
         if km.confirm(self.window_, "Use the password before again?", "The two change places: the one now is kept as the one before.", ok="Use it"):
             self.keeper.ready(self.window_, go)

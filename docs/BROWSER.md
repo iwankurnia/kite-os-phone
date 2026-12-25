@@ -195,7 +195,7 @@ passwords with a forgotten one, for a secret of six digits.
 
 - **The file:** `~/.local/share/kite-browser/passwords.kite`, for its owner's eyes, and `passwords.kite.before`, the same one change earlier. Filled up to 4 kB steps, so that the size says little. A damaged file or
   one that somebody has changed is noticed (GCM); then the one before it is used and the browser says so. What cannot be opened at all is put aside under another name, never written over. A change that cannot be
-  written has not happened, and "Not saved" says why. **The password before a new one stays with it** ("The password before", they can change places): a strong one is kept the moment it is sent, before anybody
+  written has not happened, and "Not saved" says why. **The last six passwords before a new one stay with it** ("The password before", they can change places): a strong one is kept the moment it is sent, before anybody
   knows whether the site takes it. Deleted ones leave the older file, too, when the seven seconds of Undo are over.
 - **In memory** they are only while the browser is in front: it forgets them and the key when one leaves, as far as Python lets go of memory (it cannot wipe a string). There are no memory dumps of this program.
 - **A shut keyring** (signed in without the PIN, or a PIN replaced past the keyring on a phone without encryption) is reported and opened in our own sheet with the PIN it had. The browser never makes the keyring ask by itself.

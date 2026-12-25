@@ -753,7 +753,7 @@ def inside():
         at("go")
         spend(3)
         kept = [e for e in keep.vault.logins()] if saved() else []
-        check("a strong password for a name that is there: the one before it is kept, too", any(e["secret"] == RIGHT or e.get("was") == RIGHT for e in kept), len(kept))
+        check("a strong password for a name that is there: the one before it is kept, too", any(e["secret"] == RIGHT or RIGHT in [w["secret"] for w in e.get("was", [])] for e in kept), len(kept))
         if browse.tab.there.endswith("/register"):
             go(B + "/taken-name")               # (the site says no; another name with the same password)
             browse.tab.signin.made = ("example.org", next(e["secret"] for e in keep.vault.logins()), {"id": keep.vault.logins()[0]["id"], "times": 1})
@@ -1047,6 +1047,22 @@ def inside():
         one._show()
         spend(0.2)
         check("Show shows it", RIGHT in words(one), words(one))
+        keep.vault.change(one.ident, secret="Kite-old-1")
+        keep.vault.change(one.ident, secret="Kite-wrong-1")
+        one.fill_card()
+        spend(0.3)
+        [r for r in _all(one, km.Row) if "The password before" in words(r)][0].on_activate()
+        spend(0.6)
+        rows = [r for r in _all(window.kite_phone.sheets[-1].body, km.Row)] if window.kite_phone.sheets else []
+        ask, passpages.km.confirm = passpages.km.confirm, lambda *x, **y: True
+        check("the ones before, by their time", len(rows) == 2 and words(rows[1])[0].startswith("In use until"), [words(r) for r in rows])
+        if len(rows) == 2:
+            rows[1].on_activate()
+        spend(0.6)
+        passpages.km.confirm = ask
+        check("and back to one", keep.vault.get(one.ident)["secret"] == RIGHT)
+        one._show()
+        spend(0.2)
         one.cover()
         check("and hides it when another window comes in front", RIGHT not in " ".join(words(one)))
         a._left()
