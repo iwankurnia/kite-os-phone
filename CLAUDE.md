@@ -13,8 +13,9 @@ Read [docs/HANDOFF.md](docs/HANDOFF.md) first: state, owner's decisions, facts, 
 - **Never in this repository:** passwords or keys, the owner's personal or work details, vendor firmware, EFS or NV data, IMEI, MAC addresses, SIM data. Drivers never write to
   the EFS or RADIO partitions; anything that must write works on a copy.
 - Copied code keeps its copyright header and licence; the commit says where it came from.
-- **The owner's laptop is in use.** No compiling, containers, VMs or installs there. Compile in GitHub Actions; batch
-  changes before a push, and run nothing heavy side by side.
+- **The owner's laptop is in use.** Containers there only through `tools/local` (allowed since 25 December 2026): it keeps one at a time for all, three
+  threads, 1.5 GB, and waits when there is no room. Ask it first for quick answers: unit tests in seconds, single screens in half a minute, `GPU=1` for times on a
+  real graphics chip. Never `podman`/`docker` by hand, no VMs, kernels or images there, and no installs. Long and full runs belong to GitHub Actions; batch changes before a push.
 - Commit and push without asking here, with author as configured and the Co-Authored-By line. kite-os is read-only
   from here: its changes need the owner's review.
 - **GitHub's 5,000 requests an hour are shared** by all sessions and agents: wait with `tools/ci-wait` in the background, fetch
