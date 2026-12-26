@@ -1,5 +1,6 @@
 """The browser's other screens: typing an address, the tabs, history, bookmarks, downloads, settings, reader."""
 import math
+import os
 import time
 
 import gi
@@ -223,11 +224,7 @@ class Tabs(km.Page):
     def _down(self):
         adj = self.scroller.get_vadjustment()
 
-        def placed():
-            self.column.queue_resize()          # (the room under the title was worked out after the first layout)
-            GLib.idle_add(lambda: adj.set_value(adj.get_upper()) and False)
-            return False
-        GLib.idle_add(placed)
+        GLib.idle_add(lambda: adj.set_value(adj.get_upper()) and False)
 
     def open(self, tab):
         self.browse.window_.pop()
@@ -336,7 +333,7 @@ def clear_sheet(browse, done=None):
     sheet = km.Sheet(browse.window_, "Clear browsing data")
     span = km.Segmented([("3600", "Hour"), ("86400", "Day"), ("604800", "Week"), ("0", "All")], None, "3600", name="From the last")
     history, sites = km.Switch(True), km.Switch(True)
-    sheet.add(span, km.Card(km.Row("History", control=history), km.Row("Cookies and stored data", "Signs you out of the sites you used then", control=sites)))
+    sheet.add(span, km.Card(km.Row("History", "And the list of downloads; the files stay", control=history), km.Row("Cookies and stored data", "Signs you out of the sites you used then", control=sites)))
 
     def go():
         seconds = int(span.get_active_id())
@@ -344,6 +341,7 @@ def clear_sheet(browse, done=None):
             app.engine.forget_all(seconds)
         if history.get_active():
             app.store.forget_history(time.time() - seconds if seconds else 0)
+            app.downloads.forget_since(time.time() - seconds if seconds else 0)
             app.engine.forget_icons()
         sheet.close()
         browse.window_.snack("Cleared")
@@ -457,15 +455,20 @@ class Downloads(km.Page):
                 self.rows[id(item)][0].set_subtitle("%s, %d %%" % (item.words(), 100 * item.part()))
 
     def open(self, item):
+        if item.again:
+            return self.app.download_again(item)
         if item.state != "done":
-            return
+            return None
         from . import sheets
+        if not os.path.exists(item.path):
+            return self.browse.window_.snack("%s is not there any more" % item.name)
         if item.risky:
             return self.browse.window_.snack("%s is a program. It is not opened from here." % item.name)
         try:
             Gio.AppInfo.launch_default_for_uri(GLib.filename_to_uri(item.path, None), sheets.other_program())
         except GLib.Error:
             self.browse.window_.snack("No app on this phone opens this file")
+        return None
 
     def _more(self, item):
         def remove():
@@ -479,6 +482,7 @@ class Downloads(km.Page):
             self.app.downloads.forget(item)
             self.fill_list()
         actions = [("process-stop-symbolic", "Stop", lambda: self.app.downloads.stop(item))] if item.state == "running" else \
+            [("view-refresh-symbolic", "Try again", lambda: self.app.download_again(item))] if item.again else \
             [("document-open-symbolic", "Open", lambda: self.open(item), None if item.state == "done" else "off")]
         actions += [("edit-clear-symbolic", "Take off this list", lambda: (self.app.downloads.forget(item), self.fill_list())),
                     ("user-trash-symbolic", "Move the file to the bin", remove, "danger" if item.state == "done" else "off")]
@@ -512,7 +516,9 @@ class Settings(km.Page):
         self.add(km.Section("Shields"), km.Card(
             self.lists,
             km.Row("Hide cookie questions", "The banners that ask before one can read", icon="view-conceal-symbolic",
-                   control=switch("list cookies", False, lambda: rules.update(lambda new: new or rules.build(), force=True)))))
+                   control=switch("list cookies", False, lambda: rules.update(lambda new: new or rules.build(), force=True))),
+            km.Row("Warn of known fraud", "By a list on this phone, which knows some pages and not all", icon="security-low-symbolic", control=switch(
+                "warn of fraud", True, lambda: not rules.fraud.count and rules.update(force=True)))))
         self.add(km.Section("On this phone"), km.Card(
             km.Row("Passwords", icon="dialog-password-symbolic", on_activate=self.app.show_passwords),
             km.Row("Clear browsing data", icon="edit-clear-all-symbolic", on_activate=lambda: clear_sheet(browse)),

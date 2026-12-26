@@ -268,6 +268,7 @@ class Browse(Gtk.Overlay):
         self.add_overlay(self.progress)
         self.set_overlay_pass_through(self.progress, True)
         self.find, self._tinted = None, ""
+        self.printing = None                    # the sheet for it
         self.chooser = None                     # while words of the page are chosen
         self.filling = self.offer = None        # keeper.py: the row that fills in, the card that asks whether to save
         self.foot.connect("size-allocate", lambda _w, a: self.progress.set_margin_bottom(a.height))
@@ -308,7 +309,7 @@ class Browse(Gtk.Overlay):
     def at_home(self):
         """In a web app: still on the site it was made from, and as safe as it was then. Anywhere else the window
         shows where one is, like the browser."""
-        if self.tab is None or self.tab.trouble and self.tab.trouble[0] in ("certificate", "insecure"):
+        if self.tab is None or self.tab.trouble and self.tab.trouble[0] in ("certificate", "insecure", "fraud"):
             return False
         made = address.split(self.web_app["url"])
         return engine.site_of(self.tab.url) == engine.site_of(self.web_app["scope"]) and (
@@ -533,10 +534,16 @@ class Browse(Gtk.Overlay):
         sheets.dialog(self.window_, tab, dialog)
         return True
 
-    def _on_print(self, _tab, front):
-        """A page's own Print button: nothing here prints a page, and WebKit's dialogue is a laptop's."""
-        if front:
-            self.window_.snack("This browser cannot print pages yet")
+    def _on_print(self, tab, front):
+        """A page's own Print button."""
+        tab.dialogs += 1
+        if front and (tab.dialogs <= 3 or not self._on_enough_dialogs(tab, front)):
+            self.print()
+
+    def print(self):
+        from . import printing
+        if self.printing is None and self.tab.view is not None and not self.tab.trouble:
+            self.printing = printing.Printing(self, self.tab)
 
     def _on_enough_dialogs(self, _tab, front):
         if front:
@@ -545,7 +552,7 @@ class Browse(Gtk.Overlay):
 
     def _on_password(self, tab, front, request):
         if front:
-            sheets.password(self.window_, tab, request)
+            sheets.password(self, tab, request)
         else:
             request.cancel()
         return True
@@ -717,7 +724,12 @@ class Browse(Gtk.Overlay):
             return km.StateView("failed", title, text, icon="globe-symbolic", button=("Try again", tab.reload))
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SMALL)
         box.set_margin_bottom(MARGIN)
-        if kind == "insecure":
+        if kind == "fraud":
+            state = km.StateView("failed", "%s is known for fraud" % host, "It stands in a list of pages that pretend to be a bank, a shop or a service to get at "
+                                 "passwords and money. If you came here by a message, it is most likely one of those.",
+                                 icon="security-low-symbolic", button=("Go back", self.leave_trouble))
+            more, action = "Open it all the same", lambda: sheets.sure_fraud(self.window_, tab, host)
+        elif kind == "insecure":
             state = km.StateView("failed", "%s has no secure connection" % host,
                                  "Others on this network could read or change what you see and type there.",
                                  icon="channel-insecure-symbolic", button=("Go back", self.leave_trouble))

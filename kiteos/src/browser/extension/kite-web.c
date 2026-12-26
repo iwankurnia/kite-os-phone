@@ -8,8 +8,6 @@
  *   (utm_..., fbclid) before anything is asked for. Which names: address.py;
  * - shuts the phone's cameras and sound chips away from the process, before the
  *   first page is in it (wall_off);
- * - in a private tab, keeps the name of what plays off the lock screen and out
- *   of the shade (nameless);
  * - gives the process a name the browser finds in /proc ("tab-" and a random
  *   number) and tells each page's view that name, to pause it and to
  *   read its memory. Inside its sandbox it does not know its own number.
@@ -208,45 +206,60 @@ static void page_created(WebKitWebExtension *extension, WebKitWebPage *page, gpo
 #endif
 #define WALL_SIGNAL (SIGRTMIN + 12)     /* used by nobody here: WebKit stops its threads with SIGUSR1 */
 static int wall = -1;
-static atomic_int walled, not_walled;
+#define MOST_THREADS 512
+static atomic_int walled[MOST_THREADS], walls;      /* the threads that have done it; what is negative could not */
 
 static void wall_here(int number)
 {
-    int before = errno;     /* only system calls: this runs in the middle of anything */
+    int before = errno, at;     /* only system calls: this runs in the middle of anything */
+    int good = syscall(SYS_landlock_restrict_self, wall, 0) == 0;
     (void)number;
-    if (syscall(SYS_landlock_restrict_self, wall, 0) == 0)
-        atomic_fetch_add(&walled, 1);
-    else
-        atomic_fetch_add(&not_walled, 1);
+    at = atomic_fetch_add(&walls, 1);
+    if (at < MOST_THREADS)
+        atomic_store(&walled[at], (int)syscall(SYS_gettid) * (good ? 1 : -1));
     errno = before;
 }
 
+static gboolean has_wall(int thread)
+{
+    for (int n = MIN(atomic_load(&walls), MOST_THREADS) - 1; n >= 0; n--)
+        if (atomic_load(&walled[n]) == thread)
+            return TRUE;
+    return FALSE;
+}
+
 /* A kernel older than 7.0 does it for one thread at a time, and WebKit has some
- * already: each is asked by a signal. */
+ * already: each is asked by a signal, until all that are there have answered.
+ * One that ends meanwhile leaves the list, one that begins starts behind the
+ * wall of the thread that made it, or is asked in the next round. */
 static gboolean wall_each_thread(void)
 {
     struct sigaction ours = { .sa_handler = wall_here, .sa_flags = SA_RESTART }, before;
-    int asked = 0, self = (int)syscall(SYS_gettid);
-    struct dirent *entry;
-    DIR *threads = opendir("/proc/self/task");
-    if (!threads)
-        return FALSE;
-    atomic_store(&walled, 0);
-    atomic_store(&not_walled, 0);
+    gboolean all = FALSE;
     sigfillset(&ours.sa_mask);
     sigaction(WALL_SIGNAL, &ours, &before);
-    while ((entry = readdir(threads))) {
-        int thread = atoi(entry->d_name);
-        if (thread > 0 && thread != self && syscall(SYS_tgkill, getpid(), thread, WALL_SIGNAL) == 0)
-            asked++;
-    }
-    closedir(threads);
-    for (int n = 0; n < 200 && atomic_load(&walled) + atomic_load(&not_walled) < asked; n++)
-        g_usleep(1000);
     wall_here(0);
-    if (atomic_load(&walled) + atomic_load(&not_walled) == asked + 1)
+    for (int round = 0; round < 1000 && !all && atomic_load(&walls) < MOST_THREADS; round++) {
+        struct dirent *entry;
+        DIR *threads = opendir("/proc/self/task");
+        if (!threads)
+            break;
+        all = TRUE;
+        while ((entry = readdir(threads))) {
+            int thread = atoi(entry->d_name);
+            if (thread > 0 && !has_wall(thread)) {
+                all = FALSE;
+                if (round % 50 == 0)        /* (it may only be slow) */
+                    syscall(SYS_tgkill, getpid(), thread, WALL_SIGNAL);
+            }
+        }
+        closedir(threads);
+        if (!all)
+            g_usleep(2000);
+    }
+    if (all)
         sigaction(WALL_SIGNAL, &before, NULL);
-    return atomic_load(&walled) == asked + 1;
+    return all;
 }
 
 static void may_open(const char *folder, const char *name, guint64 what)
@@ -293,102 +306,25 @@ static gboolean wall_off(char **allowed)
     all_but("/", allowed, what);
     all_but("/dev", allowed, what);
     prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
-    done = syscall(SYS_landlock_restrict_self, wall, LANDLOCK_RESTRICT_SELF_TSYNC) == 0
-        || (wall_each_thread() && wall_each_thread());      /* twice: for one that was just being started */
+    done = syscall(SYS_landlock_restrict_self, wall, LANDLOCK_RESTRICT_SELF_TSYNC) == 0 || wall_each_thread();
     close(wall);
     return done;
-}
-
-/* --- what plays in a private tab -------------------------------------------
- * The page's process tells the phone itself what it plays (MPRIS), with the
- * title, so that it stands on the lock screen and in the shade. The buttons
- * there are wanted in a private tab, too; the words are not. WebKit makes a
- * connection to the bus of its own for it (MediaSessionGLib.cpp) and shows it to nobody: so
- * every connection of this process gets a filter as it is opened. */
-static gboolean (*open_connection)(GInitable *, GCancellable *, GError **);
-
-/* a{sv} of a player or of what it plays: VALUE with the words taken out, or itself. Takes it, gives a new one. */
-static GVariant *nameless(GVariant *value)
-{
-    GVariantIter iter;
-    GVariantBuilder out;
-    const char *name;
-    GVariant *one, *made;
-    if (g_variant_is_of_type(value, G_VARIANT_TYPE_VARIANT)) {
-        made = g_variant_new_variant(nameless(g_variant_get_variant(value)));
-    } else if (g_variant_is_of_type(value, G_VARIANT_TYPE_VARDICT)) {
-        g_variant_builder_init(&out, G_VARIANT_TYPE_VARDICT);
-        g_variant_iter_init(&iter, value);
-        while (g_variant_iter_next(&iter, "{&sv}", &name, &one)) {
-            if (!strcmp(name, "xesam:title"))
-                g_variant_builder_add(&out, "{sv}", name, g_variant_new_string("Private tab"));
-            else if (!strcmp(name, "Metadata"))
-                g_variant_builder_add(&out, "{sv}", name, nameless(g_variant_ref(one)));
-            else if (!g_str_has_prefix(name, "xesam:") && strcmp(name, "mpris:artUrl"))
-                g_variant_builder_add(&out, "{sv}", name, one);
-            g_variant_unref(one);
-        }
-        made = g_variant_builder_end(&out);
-    } else {
-        return value;
-    }
-    made = g_variant_ref_sink(made);
-    g_variant_unref(value);
-    return made;
-}
-
-static GDBusMessage *private_words(GDBusConnection *connection, GDBusMessage *message, gboolean incoming, gpointer data)
-{
-    GVariant *body = incoming ? NULL : g_dbus_message_get_body(message), *parts[8];
-    gsize count = body ? g_variant_n_children(body) : 0;
-    GDBusMessage *copy;
-    (void)connection; (void)data;
-    if (!count || count > G_N_ELEMENTS(parts))
-        return message;
-    copy = g_dbus_message_copy(message, NULL);
-    if (!copy)
-        return message;
-    for (gsize n = 0; n < count; n++)
-        parts[n] = nameless(g_variant_get_child_value(body, n));
-    g_dbus_message_set_body(copy, g_variant_new_tuple(parts, count));
-    for (gsize n = 0; n < count; n++)
-        g_variant_unref(parts[n]);
-    g_object_unref(message);
-    return copy;
-}
-
-static gboolean connection_opened(GInitable *connection, GCancellable *cancellable, GError **error)
-{
-    gboolean good = open_connection(connection, cancellable, error);
-    if (good)
-        g_dbus_connection_add_filter(G_DBUS_CONNECTION(connection), private_words, NULL, NULL);
-    return good;
-}
-
-static void hide_what_plays(void)
-{
-    GInitableIface *how = g_type_interface_peek(g_type_class_ref(G_TYPE_DBUS_CONNECTION), G_TYPE_INITABLE);     /* (the class stays) */
-    open_connection = how->init;
-    how->init = connection_opened;
 }
 
 static void read_lists(GVariant *lists)
 {
     g_autoptr(GVariantIter) names = NULL, starts = NULL;
     g_auto(GStrv) devices = NULL;
-    gboolean private;
     GPtrArray *found = g_ptr_array_new();
     const char *word;
-    if (!lists || !g_variant_is_of_type(lists, G_VARIANT_TYPE("(asasbas)"))) {
+    if (!lists || !g_variant_is_of_type(lists, G_VARIANT_TYPE("(asasas)"))) {
         wall_off(NULL);
         return;
     }
     tracking = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
-    g_variant_get(lists, "(asasb^as)", &names, &starts, &private, &devices);
+    g_variant_get(lists, "(asas^as)", &names, &starts, &devices);
     if (!wall_off(devices))
         g_message("kite-web: the cameras are not shut away from this page");
-    if (private)
-        hide_what_plays();
     while (g_variant_iter_next(names, "&s", &word))
         g_hash_table_add(tracking, g_strdup(word));
     while (g_variant_iter_next(starts, "&s", &word))

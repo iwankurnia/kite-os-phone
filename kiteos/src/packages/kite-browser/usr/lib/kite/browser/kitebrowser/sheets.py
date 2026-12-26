@@ -15,7 +15,7 @@ import kiteui  # noqa: E402
 from kitemobile import metrics  # noqa: E402
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2  # noqa: E402
 
-from . import DESKTOP, FOR_PAGES, address, engine, filters  # noqa: E402
+from . import DESKTOP, FOR_PAGES, address, engine, filters, signin, vault  # noqa: E402
 
 add_class = kiteui.add_class
 TOO_SOON = 0.6
@@ -119,6 +119,7 @@ def menu(browse):
             row("kite-text-symbolic", "Reader view", browse.read),
             row("kite-text-size-symbolic", "Zoom", lambda: zoom_sheet(browse), value="%d %%" % zoom),
             km.Row("Desktop site", icon="computer-symbolic", control=desktop),
+            row("document-print-symbolic", "Print", browse.print),
             row("system-software-install-symbolic", "Install as an app", lambda: app.install_site(browse, tab), not tab.private)))
     sheet.add(km.Card(row("user-bookmarks-symbolic", "Bookmarks", app.show_bookmarks),
                       row("document-open-recent-symbolic", "History", app.show_history),
@@ -250,7 +251,8 @@ def dialog(window, tab, request):
              "Leave" if leaving else "OK", "Stay" if leaving else "Cancel", chosen)
 
 
-def password(window, tab, request):
+def password(browse, tab, request):
+    window = browse.window_
     host = address.shown_host(request.get_host() or "")
     whole = "%s:%d" % (host, request.get_port()) if request.get_port() not in (0, 80, 443) else host
     if request.get_scheme() in (WebKit2.AuthenticationScheme.CLIENT_CERTIFICATE_REQUESTED, WebKit2.AuthenticationScheme.CLIENT_CERTIFICATE_PIN_REQUESTED,
@@ -269,12 +271,50 @@ def password(window, tab, request):
     if (tab.view.get_uri() or "").startswith("http:"):
         text += "The connection is not secure: others could read the password."
 
+    keeper = browse.app.keeper
+    place = _place_of_box(tab, request)         # where passwords may be used, else None
+
     def answered(yes):
         if yes:
-            request.authenticate(WebKit2.Credential.new(name.get_text(), secret.get_text(), WebKit2.CredentialPersistence.FOR_SESSION))
+            given = name.get_text(), secret.get_text()
+            if place and given[1] and not tab.private:
+                # (WebKit says so once the server has taken it: the same question as after a form)
+                request.connect("authenticated", lambda *_: keeper.signed_in(browse, signin.Attempt(place, "login", *given, None)))
+            request.authenticate(WebKit2.Credential.new(*given, WebKit2.CredentialPersistence.FOR_SESSION))
         else:
             request.cancel()
-    _ask(window, "Sign in to %s" % whole, text or None, "Sign in", "Cancel", answered, extra=box)
+    sheet = _ask(window, "Sign in to %s" % whole, text or None, "Sign in", "Cancel", answered, extra=box)
+    if place and keeper.vault.exists():
+        keeper.vault.open(lambda state: state == vault.OPEN and not sheet.closed and _saved_for_box(browse, place, box, sheet, name, secret))
+
+
+def _place_of_box(tab, request):
+    """The box of HTTP itself belongs to the server that is being asked. A saved password only over a good connection."""
+    uri = tab.view.get_uri() or ""
+    if not uri.startswith("https:") or request.is_for_proxy() or request.get_scheme() not in (WebKit2.AuthenticationScheme.HTTP_BASIC, WebKit2.AuthenticationScheme.HTTP_DIGEST) \
+            or address.host_of(uri) in tab.engine.passed or (request.get_host() or "").lower() != address.host_of(uri):
+        return None
+    return address.place_of(uri)
+
+
+def _saved_for_box(browse, place, box, sheet, name, secret):
+    """What is saved for this very host, over the fields: a tap puts it into them, and nothing is sent before "Sign in"."""
+    keeper = browse.app.keeper
+    found = [login for login, exact in keeper.vault.for_place(place, engine.site_of) if exact][:5]
+    if not found:
+        return
+
+    def put(login):
+        def go():
+            name.entry.set_text(login["name"])
+            secret.entry.set_text(login["secret"])
+        keeper.gate.ask(browse.window_, go) if keeper.pin_first else go()
+    card = km.Card(*(km.Row(address.safe_text(login["name"]) or "No name", "Saved for this site", icon="dialog-password-symbolic", chevron=False, lines=1,
+                            on_activate=lambda e=login: put(e)) for login in found))
+    box.pack_start(card, False, False, 0)
+    box.reorder_child(card, 0)
+    card.show_all()
+    sheet.fit()
 
 
 def options(window, menu):
@@ -432,6 +472,12 @@ def sure_certificate(window, tab, host):
     asked = address.host_of(tab.trouble[1]["uri"])
     _ask(window, "Open %s all the same?" % host, "Only do this for a device or site of your own. It counts until the browser is closed.",
          "Open", "Cancel", lambda yes: yes and tab.accept_insecure(asked), danger=True)
+
+
+def sure_fraud(window, tab, host):
+    asked = address.host_of(tab.trouble[1]["uri"])
+    _ask(window, "Open %s all the same?" % host, "Do not enter a password, a code or a card number there. It counts until the browser is closed.",
+         "Open", "Cancel", lambda yes: yes and tab.accept_fraud(asked), danger=True)
 
 
 def other_app(window, tab, scheme, uri):

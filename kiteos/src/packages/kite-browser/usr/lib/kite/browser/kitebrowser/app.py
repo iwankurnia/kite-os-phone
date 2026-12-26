@@ -48,6 +48,7 @@ class App(km.Application):
         data = os.path.join(GLib.get_user_data_dir(), "kite-browser")
         cache = os.path.join(CACHE, "kite-browser")
         self.store = store.Store(data)
+        self.downloads.load(self.store)
         self.filters = filters.Filters(os.path.join(cache, "filters"), self.store)
         self.engine = engine.Engine(self.store, os.path.join(data, "sites"), cache, self.filters)
         self.engine.on_download = self._download
@@ -326,6 +327,7 @@ class App(km.Application):
                 self.downloads.forget(item)         # (the files stay, the list forgets them)
         if site and not tab.private and self.store.site(site, "forget", False) and not any(t.site == site for t in self.engine.tabs):
             self.engine.forget_site(site)
+            self.downloads.forget_since(site=site, site_of=engine.site_of)
             for url, _title, _at in self.store.history(site, 1000):
                 if engine.site_of(url) == site:
                     self.store.forget_history(url=url)
@@ -448,7 +450,14 @@ class App(km.Application):
                 if tab.saved == 4 and self._window_in_front() is not None:
                     self._window_in_front().snack("This page sends one file after the other. The rest are not saved.")
                 return
-        self.downloads.add(download, private)
+        item = self.downloads.add(download, private)
+        item.url = "" if tab is not None and tab.signin.holds(item.url) else address.without_login(item.url)     # (no password is written down)
+
+    def download_again(self, item):
+        """One that did not come, from the start: WebKit cannot go on in the middle."""
+        context = self.engine.private_context() if item.private else self.engine.context
+        self.downloads.forget(item)
+        context.download_uri(item.url)          # (it comes back as any other: _download)
 
     def _download_started(self, item):
         window = self._window_in_front()

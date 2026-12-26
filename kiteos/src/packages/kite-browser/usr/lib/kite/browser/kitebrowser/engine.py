@@ -187,6 +187,7 @@ class Engine:
         self.tabs = []
         self.on_download = None
         self.hidden = False
+        self.passed = set()                     # hosts whose wrong certificate somebody has let pass
         self.private_sites = {}                 # what private tabs have set, gone with the last of them
         self.total = memory.total_mb()
         self._timer = 0
@@ -223,8 +224,8 @@ class Engine:
         # Pages kept whole for "back" cost a page each: on a phone they are loaded again from the cache.
         context.set_cache_model(MODEL)
         context.set_web_extensions_directory(os.path.join(LIB, "extension"))
-        context.set_web_extensions_initialization_user_data(GLib.Variant("(asasbas)", (
-            sorted(address.TRACKING), list(address.TRACKING_START), data.is_ephemeral(), shut.decoders())))
+        context.set_web_extensions_initialization_user_data(GLib.Variant("(asasas)", (
+            sorted(address.TRACKING), list(address.TRACKING_START), shut.decoders())))
         languages = [n.split(".")[0].replace("_", "-") for n in GLib.get_language_names() if n != "C" and "." not in n]
         context.set_preferred_languages(languages[:1] or ["en"])            # one: a list tells people apart
         context.set_spell_checking_enabled(False)
@@ -894,6 +895,8 @@ class Tab:
     def _load_changed(self, view, event):
         uri = view.get_uri() or ""
         self._tells(uri)
+        if event != WebKit2.LoadEvent.FINISHED and self._known_for_fraud(uri):
+            return self._stop_before(uri)
         if event == WebKit2.LoadEvent.STARTED:
             self.loading, self.trouble = True, None
             if self.asked:
@@ -996,8 +999,27 @@ class Tab:
             return False
         GLib.timeout_add_seconds(HANGS_AFTER, still)
 
+    def _known_for_fraud(self, uri):
+        engine = self.engine
+        return engine.filters is not None and (not engine.store or engine.store.get("warn of fraud", True)) and engine.filters.fraud.knows(uri)
+
+    def _stop_before(self, uri):
+        """An address in the list of known fraud: the page does not come; a warning stands there, and a way past it."""
+        self.trouble, self.loading, self.url, self.asked = ("fraud", {"uri": uri}), False, uri, False
+        self.view.stop_loading()
+        self.on("changed")
+
+    def accept_fraud(self, asked):
+        """Somebody wants to see it all the same: this host, until the browser ends."""
+        kind, facts = self.trouble or (None, {"uri": ""})
+        if kind == "fraud" and address.host_of(facts["uri"]) == asked:
+            self.engine.filters.fraud.passed.add(asked)
+            self.go(facts["uri"])
+
     def _load_failed(self, _view, _event, uri, error):
         self.loading = False
+        if self.trouble and self.trouble[0] == "fraud":
+            return True                         # (what _stop_before has stopped)
         quiet = (error.matches(WebKit2.network_error_quark(), WebKit2.NetworkError.CANCELLED)
                  or error.matches(Gio.io_error_quark(), Gio.IOErrorEnum.CANCELLED)       # (what a new load has put an end to)
                  or error.matches(WebKit2.policy_error_quark(), WebKit2.PolicyError.FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE)
@@ -1052,6 +1074,7 @@ class Tab:
         if kind == "certificate":
             context = self.engine.private_context() if self.private else self.engine.context
             context.allow_tls_certificate_for_host(facts["certificate"], host)
+            self.engine.passed.add(host)
             url = facts["uri"]
         else:
             if self.engine.filters is not None:

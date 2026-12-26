@@ -35,18 +35,36 @@ def free_path(directory, name):
     return path
 
 
+DONE, RUNNING, FAILED, STOPPED = "done", "running", "failed", "stopped"
+CUT = "cut"                     # the browser ended while it came
+PART = ".wkdownload"            # how WebKit calls a file that is not all there
+
+
 class Item:
-    def __init__(self, download, private):
+    """One file, coming in or from the list of earlier ones (DOWNLOAD None)."""
+
+    def __init__(self, download=None, private=False):
         self.download, self.private = download, private
-        self.path, self.name, self.state = None, "", "running"       # done, failed, stopped
-        self.why, self.at = "", time.time()
-        self.host = address.host_of(download.get_request().get_uri() or "")
+        self.path, self.name, self.state = None, "", RUNNING
+        self.why, self.at, self.size, self.key = "", time.time(), 0, None
+        self.url = self.host = ""
+        if download is not None:
+            request = download.get_request()
+            url = request.get_uri() or ""
+            self.host = address.host_of(url)
+            if url.startswith(("http://", "https://")) and request.get_http_method() in (None, "", "GET"):
+                self.url = url                  # what "try again" asks for; what a form has sent, or a page made, cannot be had so
+
+    @property
+    def again(self):
+        """It did not come, and can be asked for once more."""
+        return self.state in (FAILED, STOPPED, CUT) and bool(self.url)
 
     @property
     def risky(self):
         if self.name.lower().endswith(RISKY):
             return True
-        if self.state != "done" or not self.path:
+        if self.state != DONE or not self.path:
             return False
         try:
             info = Gio.File.new_for_path(self.path).query_info("standard::content-type", Gio.FileQueryInfoFlags.NONE, None)
@@ -57,32 +75,94 @@ class Item:
         return info.get_content_type() in RISKY_TYPES or start.startswith((b"\x7fELF", b"#!", b"[Desktop Entry]", b"MZ"))
 
     def part(self):
-        return self.download.get_estimated_progress() if self.state == "running" else 1.0
+        return self.download.get_estimated_progress() if self.state == RUNNING else 1.0
+
+    def got(self):
+        return self.download.get_received_data_length() if self.download is not None else self.size
 
     def words(self):
-        got = GLib.format_size(self.download.get_received_data_length())
-        if self.state == "running":
+        got = GLib.format_size(self.got())
+        if self.state == RUNNING:
             response = self.download.get_response()
             whole = response.get_content_length() if response is not None else 0
             return "%s of %s" % (got, GLib.format_size(whole)) if whole else got
-        return {"done": "%s from %s" % (got, address.shown_host(self.host)), "stopped": "Stopped",
-                "failed": "Failed: %s" % self.why}[self.state]
+        if self.state == DONE:
+            if not self.path or not os.path.exists(self.path):
+                return "Not in Downloads any more"
+            return "%s from %s" % (got, address.shown_host(self.host)) if self.host else got
+        return {STOPPED: "Stopped", CUT: "Not finished: the browser was closed", FAILED: "Failed: %s" % self.why}[self.state] + (". Tap to try again" if self.again else "")
 
 
 class Downloads:
-    """ON_CHANGE() while something comes in (WebKit's own steps, no timer); ON_DONE(item) when it is there or has failed."""
+    """ON_CHANGE() while something comes in (WebKit's own steps, no timer); ON_DONE(item) when it is there or has failed.
+    STORE keeps the list for the next start, without what private tabs have saved."""
 
     def __init__(self, on_change=None, on_done=None, on_start=None):
         self.items = []
         self.on_change, self.on_done, self.on_start = on_change, on_done, on_start
+        self.store = None
+
+    def load(self, store):
+        """The list of before. What was still coming when the browser ended will not go on: its beginnings go, and it says so."""
+        self.store = store
+        for key, at, host, url, path, name, size, state, why in store.downloads():
+            item = Item()
+            item.key, item.at, item.host, item.url, item.path, item.name, item.size, item.state, item.why = key, at, host, url, path, name, size, state, why
+            if state == RUNNING:
+                item.state = CUT
+                self._sweep(item)
+                self._keep(item)
+            self.items.append(item)
+
+    def _keep(self, item):
+        if self.store is None or item.private or not item.name:
+            return
+        item.size = item.got()
+        item.key = self.store.download(item.key, item.at, item.host, "" if item.state == DONE else item.url, item.path, item.name, item.size, item.state, item.why)
+
+    @staticmethod
+    def _sweep(item):
+        """What WebKit has left of a file that did not come: the part, and the empty file it keeps its place with."""
+        if not item.path:
+            return
+        try:
+            os.unlink(item.path + PART)
+        except OSError:
+            pass
+        try:
+            if os.path.getsize(item.path) == 0:
+                os.unlink(item.path)
+        except OSError:
+            pass
+
+    def made(self, path, private=False, host=""):
+        """A file this browser has made itself (a page as a PDF)."""
+        item = Item(None, private)
+        item.path, item.name, item.state, item.host = path, os.path.basename(path), DONE, host
+        item.size = os.path.getsize(path)
+        self.items.insert(0, item)
+        self._keep(item)
+        if self.on_change:
+            self.on_change()
+        return item
+
+    def forget_since(self, since=0, site=None, site_of=None):
+        """Off the list, not off the phone: what came after SINCE, or from SITE."""
+        gone = [i for i in self.items if i.state != RUNNING and (site_of(i.host) == site if site else i.at >= since)]
+        self.items = [i for i in self.items if i not in gone]
+        if self.store is not None:
+            self.store.forget_downloads([i.key for i in gone if i.key])
+        if self.on_change:
+            self.on_change()
 
     def _lost(self, item, why):
-        item.state, item.why = "failed", why
+        item.state, item.why = FAILED, why
+        self._keep(item)
         if self.on_done:
             self.on_done(item)
 
     def running(self):
-        return [i for i in self.items if i.state == "running"]
+        return [i for i in self.items if i.state == RUNNING]
 
     def add(self, download, private=False):
         item = Item(download, private)
@@ -113,24 +193,28 @@ class Downloads:
         item.path = free_path(directory, item.name)
         item.name = os.path.basename(item.path)
         download.set_destination(GLib.filename_to_uri(item.path, None))
+        self._keep(item)
         if self.on_start:
             self.on_start(item)
         return True
 
     def _failed(self, _download, error, item):
-        if item.state == "running":
+        if item.state == RUNNING:
             stopped = error.matches(WebKit2.download_error_quark(), WebKit2.DownloadError.CANCELLED_BY_USER)
             if stopped:
-                item.state = "stopped"
+                item.state = STOPPED
+                self._keep(item)
             else:
                 self._lost(item, error.message)
+            self._sweep(item)
         if self.on_change:
             self.on_change()
 
     def _finished(self, _download, item):
-        if item.state != "running":
+        if item.state != RUNNING:
             return
-        item.state = "done"
+        item.state = DONE
+        self._keep(item)
         try:
             os.chmod(item.path, 0o600 if item.private else 0o644)
         except OSError:
@@ -167,7 +251,9 @@ class Downloads:
         item.download.cancel()
 
     def forget(self, item):
-        if item.state == "running":
+        if item.state == RUNNING:
             self.stop(item)
         if item in self.items:
             self.items.remove(item)
+        if item.key and self.store is not None:
+            self.store.forget_downloads([item.key])

@@ -106,7 +106,8 @@ impl Asked {
                 return Ok(());
             }
             let (length, channel) = (word(&self.waiting, 0) as usize, word(&self.waiting, 1));
-            if word(&self.waiting, 4) != 0 {
+            // the last word of a frame's head: how sound is put in line (its lowest byte), and marks for shared memory
+            if word(&self.waiting, 4) & if channel == CONTROL { !0 } else { !0xff } != 0 {
                 return Err("shared memory was never agreed on");
             }
             if channel != CONTROL {
@@ -424,7 +425,7 @@ mod tests {
     #[test]
     fn sound_goes_through_and_shared_memory_does_not() {
         let known = &mut Known::default();
-        let mut sound: Vec<u8> = [5u32, 0, 0, 0, 0].iter().flat_map(|n| n.to_be_bytes()).collect();
+        let mut sound: Vec<u8> = [5u32, 0, 0, 0, 3].iter().flat_map(|n| n.to_be_bytes()).collect();
         sound.extend_from_slice(b"music");
         let all = [frame(AUTH, 0, &[0xc000_0023]), sound.clone(), frame(41, 2, &[0])].concat();
         for size in [1, 3, 24, 4096] {

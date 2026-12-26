@@ -21,7 +21,7 @@ sys.dont_write_bytecode = True
 
 PLAYS = ("<!doctype html><meta charset=utf-8><title>The secret film</title><video id=v src=/film.webm loop playsinline></video><script>"
          "if(location.search)navigator.mediaSession.metadata=new MediaMetadata({title:'The secret song',artist:'Somebody',album:'An album',"
-         "artwork:[{src:'https://news.test/secret.png'}]});v.play().catch(e=>{document.title='no '+e})</script>")
+         "artwork:[{src:'https://news.test/secret.png'}]})</script>")
 
 
 def main():
@@ -145,9 +145,12 @@ def inside():
         check("(its process may, then)", got.get("microphone") == "heard", got)
         other = new("https://shop.test/")
         check("another page still may not", tried(other).get("microphone") == "refused", answers)
+        print("     listens:", page.listens, e.sound.may, [t.listens for t in e.tabs])
         page.go("https://news.test/later")
         until(lambda: page.there.endswith("/later") and not page.loading)
-        check("nor the same one when it has gone on", tried(page).get("microphone") == "refused", answers)
+        print("     then:", page.listens, e.sound.may, [t.listens for t in e.tabs])
+        got = tried(page)
+        check("nor the same one when it has gone on", got.get("microphone") == "refused", got.get("microphone"), page.process, e.sound.may)
         other.close()
 
     # the helper falls over
@@ -178,12 +181,9 @@ def inside():
             print("     %s%s: %s" % ("private " if private else "", path, now and {k: now[k] for k in ("title", "artist", "album", "art", "status")}), flush=True)
             if not private:
                 check("what plays has its name" + path[6:], now and now["title"] in ("The secret film", "The secret song", "news.test"), now, players(), tab.title)
-            else:
+            else:                               # (WebKit names nothing of a private session, and so tells of no player at all)
                 told = [h for h in heard if "secret" in h or "Somebody" in h or "An album" in h or "news.test" in h]
-                check("but none in a private tab" + path[6:], not told, told[:1])
-                if now:
-                    listen.command("PlayPause")
-                    check("whose buttons work" + path[6:], until(lambda: js(tab, "String(v.paused)") == "true", 6), now)
+                check("but none in a private tab" + path[6:], not told and js(tab, "String(v.paused)") == "false", told[:1], js(tab, "String(v.paused)"))
             tab.close()
             until(lambda: not players(), 8)
     e.close()
