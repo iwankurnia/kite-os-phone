@@ -11,7 +11,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 PACKAGE = os.path.join(HERE, "../../../kiteos/src/packages/kite-browser/usr")
-FILMS = ("jNQXAC9IVRw", "aqz-KE-bpKQ", "9bZkp7q19f0")           # the first one there ever was, Big Buck Bunny, one that very many have seen
+FILMS = ("jNQXAC9IVRw", "9bZkp7q19f0")           # the first one there ever was, and one that very many have seen
 ASK = """JSON.stringify((() => { const r = window.ytInitialPlayerResponse || {}, v = document.querySelector('video');
 return {told: Object.keys(r).filter(k => /ad/i.test(k)), says: (r.playabilityStatus || {}).status, reason: (r.playabilityStatus || {}).reason,
 advert: !!document.querySelector('.ad-showing, .ad-interrupting'), at: v ? +v.currentTime.toFixed(1) : null, stands: v ? v.paused : null, page: location.host, title: document.title.slice(0, 60)} })())"""
@@ -20,11 +20,15 @@ advert: !!document.querySelector('.ad-showing, .ad-interrupting'), at: v ? +v.cu
 def main():
     import wayfire
     screen = wayfire.Wayfire(sys.argv[1] + "/wayfire.log")
-    with open(sys.argv[1] + "/player.log", "w", encoding="utf-8") as log:
-        subprocess.run(["timeout", "400"] + wayfire.USER + ["dbus-run-session", "--", sys.executable, os.path.abspath(__file__), "--inside", *sys.argv[2:]],
-                       env=wayfire.env(WAYLAND_DISPLAY=screen.display), check=False, stderr=log)
-    with open(sys.argv[1] + "/player.log", encoding="utf-8") as log:
-        print("".join(line for line in log if "Error" in line or "File" in line)[-2000:])
+    os.makedirs("/tmp/bare", exist_ok=True)     # WebKit without anything of ours inside the page's process or before the sound server
+    for name, more in (("as it is", {}), ("bare", {"KITE_BROWSER_LIB": "/tmp/bare"})):
+        print("==", name, flush=True)
+        path = "%s/player-%s.log" % (sys.argv[1], name.split()[0])
+        with open(path, "w", encoding="utf-8") as log:
+            subprocess.run(["timeout", "300"] + wayfire.USER + ["dbus-run-session", "--", sys.executable, os.path.abspath(__file__), "--inside", *sys.argv[2:]],
+                           env=wayfire.env(WAYLAND_DISPLAY=screen.display, GST_DEBUG="2", GST_DEBUG_NO_COLOR="1", **more), check=False, stderr=log)
+        with open(path, encoding="utf-8", errors="replace") as log:
+            print("".join(line[:300] for line in log if "a11y" not in line and line.strip())[-3500:])
     screen.picture(sys.argv[1] + "/player.png")
 
 
