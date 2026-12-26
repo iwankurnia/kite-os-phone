@@ -51,7 +51,7 @@ LAYERS = {"background": 0, "bottom": 1, "top": 2, "overlay": 3}
 class Client:
     def __init__(self, folder):
         self.xdg, self.layer, self.motion, self.wl, self.im, self.ti, self.sl, self.idle = protocols(folder)
-        self.names = {}
+        self.names, self.shown = {}, []         # interface -> number and version; each one that is there
         self.display = Display()
         self.display.connect()
         self.registry = self.display.get_registry()
@@ -130,6 +130,7 @@ class Client:
         self.sync()
 
     def _global(self, registry, name, interface, version):
+        self.shown.append(interface)
         self.names[interface] = (name, version)
 
     def _bind(self, cls, version):

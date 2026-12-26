@@ -153,7 +153,10 @@ while [ $# -gt 0 ]; do
 done
 drop() { grep -vxF "$1" "$A/$2" > "$A/tmp"; cat "$A/tmp" > "$A/$2"; }
 case "$cmd" in
-    full-upgrade) [ "$FAILS" != upgrade ] || exit 100; cat "$A/dropped" >> "$A/unneeded" ;;
+    full-upgrade)
+        [ "$FAILS" != upgrade ] || exit 100
+        if [ "$FAILS" = reader ]; then for n in 1 2 3 4 5; do echo "Unpacking $n"; sleep 0.2; done; echo unpacked >> "$A/calls"; fi
+        cat "$A/dropped" >> "$A/unneeded" ;;
     clean) [ "$FAILS" != clean ] || exit 100 ;;
     remove)
         if [ $sim = 1 ]; then printf 'Remv %s [1]\n' "${pkgs[@]}"; exit 0; fi
@@ -229,6 +232,36 @@ check "remove: nothing is purged" not called purge
 apt_run autoremove remove app
 check "remove: a failed clean-up does not fail it" test "$rc" = 0
 check "remove: ... it is a warning" says "warning: could not remove the packages only app needed"
+
+echo "== the program that started it goes away"
+export FAILS=reader; : > "$A/calls"
+{ PATH=$A/bin:$PATH KITE_FLATPAK=$A/none "$KS" update 2>&1 || true; } | head -n 1 >/dev/null
+for _ in 1 2 3 4 5 6 7 8 9 10; do if called "-y autoremove"; then break; fi; sleep 0.3; done
+check "an update goes on to its end when nobody reads what it prints" called unpacked
+check "... and clears up after itself" called "-y autoremove"
+
+cat > "$A/bin/dpkg" <<'EOT'
+#!/bin/bash
+case "$*" in
+    *--audit*) echo half-installed ;;
+    *--configure*) for n in 1 2 3 4 5; do echo "Setting up $n"; sleep 0.2; done; echo configured >> "$A/calls" ;;
+esac
+EOT
+chmod 755 "$A/bin/dpkg"; : > "$A/calls"
+{ PATH=$A/bin:$PATH python3 "$REPO/packages/kite-system/usr/bin/kite-update" --repair 2>&1 || true; } | head -n 1 >/dev/null
+for _ in 1 2 3 4 5 6 7 8 9 10; do if called configured; then break; fi; sleep 0.3; done
+check "kite-update goes on too" called configured
+rm "$A/bin/dpkg"
+
+echo "== a folder of a person's that is a real folder again"
+mkdir -p "$T/ext/kite/home/kitetest/Videos" "$H/Videos"
+echo old > "$T/ext/kite/home/kitetest/Videos/only-there"; echo new > "$H/Videos/new"
+printf 'EXT_UUID=test-uuid\nEXT_MOUNT=%s\nEXT_FSTYPE=ext4\n' "$T/ext" > "$KITE_STORAGE_CONF"
+printf 'data\tfolder\tkitetest\t%s\t%s\n' "$H/Videos" "$T/ext/kite/home/kitetest/Videos" > "$KITE_STATE_DIR/moved.tsv"
+"$KS" verify --repair --quiet 2>/dev/null || true
+check "goes back to the external disk, and what was there is kept beside it" bash -c \
+    "[ -L '$H/Videos' ] && [ -e '$H/Videos/new' ] && grep -qx old '$T/ext/kite/home/kitetest/Videos.stale-'*/only-there"
+: > "$KITE_STATE_DIR/moved.tsv"
 
 echo "== launcher overrides"
 # awk reads everything (head would SIGPIPE dpkg-query under pipefail), and

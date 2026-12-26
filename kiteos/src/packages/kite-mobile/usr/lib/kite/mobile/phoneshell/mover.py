@@ -36,10 +36,11 @@ class Mover:
         except Exception:
             self.plugin = False
         if self.plugin:
-            self.watch = wf.Watch(self._event, method="kite-mobile/watch")
+            self.watch = wf.Watch(self._event, method="kite-mobile/watch",
+                                  again=lambda: self._take(self._call("kite-mobile/state") or {}))
             self._take(self._call("kite-mobile/state") or {})
         else:
-            self.watch = wf.Watch(lambda _e: self._soon(), EVENTS)
+            self.watch = wf.Watch(lambda _e: self._soon(), EVENTS, again=self._soon)
             self._soon()
         if self.watch.sock is None and self._tries < 5:
             self._tries += 1

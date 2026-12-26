@@ -275,7 +275,7 @@ thaw = executable('thaw', 'tests/thaw.cpp',
     include_directories: include_directories('src'))
 test('thaw', thaw)
 
-# What a program in a sandbox is not shown (kite-mobile-motion; meson test).
+# Who is in a sandbox (kite-mobile-motion; meson test).
 sandbox = executable('sandbox', 'tests/sandbox.cpp',
     include_directories: include_directories('src'))
 test('sandbox', sandbox)

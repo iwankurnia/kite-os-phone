@@ -31,6 +31,7 @@ class Trouble(Exception):
 
 class Gone(Trouble):
     """The storage a copy worked on is not there any more."""
+    may_come_back = True                        # so the copy stays written down (journal.written)
 
 
 class Job:
@@ -193,6 +194,9 @@ class Jobs:
         return bool(self.jobs)
 
     def cancel_all(self):
+        """Files is told to end (kitefiles.app.stop_now): sign-out, restart. That is
+        no Stop of the person's, what is not over is offered again."""
+        journal.leaving()
         for job in self.jobs:
             job.cancel.set()
 
@@ -207,7 +211,8 @@ class Jobs:
     # -- the work
     def transfer(self, op, sources, dest, done=None, entry=None):
         """Copy or move SOURCES into DEST (None: beside themselves). ENTRY: a
-        journal.Entry that is gone on with."""
+        journal.Entry that is gone on with, taken (journal.take). None when it
+        cannot even begin (said why)."""
         why = engine.check_sources(op, sources, dest)
         if why:
             km.message(self.window(True), "Cannot %s" % op, why)
@@ -216,7 +221,7 @@ class Jobs:
         guard = Guard(sources, dest)
         copy = engine.Job(op, sources, dest, cancel=cancel)
         ask = lambda clash: self._ask(self._conflict, clash)            # noqa: E731
-        copy.ask_conflict = journal.answer(entry, ask) if entry else ask
+        copy.ask_conflict = journal.answer(entry, ask, cancel) if entry else ask
 
         def ask_error(path, words):
             guard.check()
@@ -224,24 +229,21 @@ class Jobs:
         copy.ask_error = ask_error
         copy.ready = guard.room
 
+        def run(job):
+            result = copy.run()
+            if copy.progress.total_bytes and (result.pairs or result.replaced):
+                if not result.cancelled:
+                    job.stage = "Writing the last of it to %s…" % guard.name
+                guard.write_out()
+            return result
+
         def work(job):
-            ticket = entry.path if entry else (journal.begin(op, sources, dest) if dest else None)
             try:
-                result = copy.run()
-                if copy.progress.total_bytes and (result.pairs or result.replaced):
-                    if not result.cancelled:
-                        job.stage = "Writing the last of it to %s…" % guard.name
-                    guard.write_out()
-                journal.end(ticket)
-                return result
+                return journal.written(op, sources, dest, lambda: run(job), entry)
             except Gone:
-                journal.end(ticket)
-                raise Gone("%s was taken out before everything was on it. %s" % (
-                    guard.gone_name, "The originals are as they were. Copy them again: some of what is on it may not be whole."
+                raise Gone("%s was taken out before everything was done. %s Put it back in and open Files: it offers to go on." % (
+                    guard.gone_name, "The originals are as they were, but some of what was copied may not be whole."
                     if op == "copy" else "What was not safely moved is still in its old place.")) from None
-            except Exception:
-                journal.end(ticket)
-                raise
         where = called(dest) if dest else ""
         title = "Duplicating %s" % items(sources) if dest is None else \
             "%s %s to %s" % ("Moving" if op == "move" else "Copying", items(sources), where or "/")

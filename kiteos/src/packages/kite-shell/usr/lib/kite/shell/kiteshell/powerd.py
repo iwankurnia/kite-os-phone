@@ -107,6 +107,7 @@ import time
 from gi.repository import Gio, GLib
 
 from . import checkin, idlepolicy, keepalive, powerpolicy
+from kitelock import covered
 
 NAME = "org.kiteos.Power1"
 PATH = "/org/kiteos/Power1"
@@ -439,8 +440,7 @@ class Daemon:
         self.watch_files()
         Gio.bus_watch_name_on_connection(self.session, LOCK_NAME, Gio.BusNameWatcherFlags.NONE,
                                          lambda *_a: self.feed(self.now_locked(), lock_changed=True),
-                                         lambda *_a: self.feed(self.machine.set_locked(False, self.clock()),
-                                                               lock_changed=True))
+                                         self.lock_gone)
         # The timeline always starts at "active" (an idle stretch is never
         # carried over a restart); a screen an earlier daemon dimmed is put back.
         if self.dimmer.dimmed():
@@ -803,6 +803,11 @@ class Daemon:
 
     def do_state(self, _name):
         self.changed("State")
+
+    def lock_gone(self, *_args):
+        self.feed(self.machine.set_locked(False, self.clock()), lock_changed=True)
+        if covered.left_locked():
+            self.lock("the lock screen is gone, and the screen is still locked")
 
     def lock(self, why):
         if self.live or self.waiting:

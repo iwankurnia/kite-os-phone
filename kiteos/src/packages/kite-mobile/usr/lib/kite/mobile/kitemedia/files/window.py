@@ -250,7 +250,7 @@ class FilesWindow(km.PhoneWindow):
             elif result is not None and not result.cancelled and not result.failed:
                 self.snack("Nothing to %s: it is there already" % op)
             self.changed(dest, *{os.path.dirname(p) for p in paths})
-        self.jobs.transfer(op, paths, dest, done, entry)
+        return self.jobs.transfer(op, paths, dest, done, entry)
 
     def said(self, words, record=None):
         """Say WORDS, with Undo when RECORD (undo.Record) can be reversed."""
@@ -1245,12 +1245,12 @@ class HomePage(FootPage):
         km.ActionSheet(self.files, drive.name, actions).open()
 
     def _unfinished(self, entry):
-        left = journal.left(entry)
-        there = os.path.isdir(entry.dest)
+        missing = journal.missing(entry)
         verb = "Moving" if entry.op == "move" else "Copying"
-        text = "The phone or Files was switched off meanwhile. Everything that was not finished is still where it was."
-        if not there:
-            text = "“%s” is not there now. Put the card or stick back in to go on." % called(entry.dest)
+        text = "It was interrupted. Everything that was not finished is still where it was."
+        if missing:
+            text = "%s not there now. Put the card or stick back in to go on." % (
+                "“%s” is" % called(entry.dest) if missing == "dest" else "What was being %s is" % jobs.past(entry.op))
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=space.HEAD_GAP)
         kiteui.add_class(box, "kite-card", "km-panel")
         box.pack_start(km.Label("%s %s to %s was not finished" % (
@@ -1260,16 +1260,19 @@ class HomePage(FootPage):
         line = Gtk.Box(spacing=space.CARD_GAP, homogeneous=True)
 
         def leave():
-            journal.clean(entry)
-            journal.end(entry.path)
+            if journal.take(entry):
+                def work():                     # a card with many folders takes its time
+                    journal.clean(entry)
+                    journal.end(entry.path)
+                threading.Thread(target=work, name="files-leave", daemon=True).start()
             self.refresh()
 
         def go_on():
-            journal.clean(entry)
-            box.destroy()
-            self.files.transfer(entry.op, left, entry.dest, entry)
+            if journal.take(entry) and not self.files.transfer(entry.op, journal.left(entry), entry.dest, entry):
+                journal.give_back(entry)
+            self.refresh()
         line.pack_start(km.BigButton("Leave it", leave, kind="plain"), True, True, 0)
-        if left and there:
+        if not missing:
             line.pack_start(km.BigButton("Go on", go_on), True, True, 0)
         box.pack_start(line, False, False, 0)
         return box

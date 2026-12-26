@@ -1,4 +1,4 @@
-// Who is in a sandbox, and what it is not shown (kite-sandbox.hpp).
+// Who is in a sandbox, and who was started by whom (kite-sandbox.hpp).
 #include "kite-sandbox.hpp"
 
 #include <cstdio>
@@ -23,22 +23,6 @@ static void write(const std::filesystem::path& path, const std::string& text)
 
 int main()
 {
-    for (auto name : {"zwlr_layer_shell_v1", "zwlr_screencopy_manager_v1", "zwlr_data_control_manager_v1",
-        "zwlr_virtual_pointer_manager_v1", "zwlr_foreign_toplevel_manager_v1", "zwp_virtual_keyboard_manager_v1",
-        "zwp_input_method_v1", "zwp_input_method_manager_v2", "zwp_input_panel_v1", "ext_session_lock_manager_v1",
-        "ext_data_control_manager_v1", "zwf_shell_manager_v2"})
-    {
-        check(name, kite::for_the_session(name), true);
-    }
-
-    for (auto name : {"wl_compositor", "wl_subcompositor", "wl_shm", "wl_seat", "wl_output", "wl_data_device_manager", "xdg_wm_base",
-        "zwp_text_input_manager_v3", "zwp_text_input_manager_v1", "wp_viewporter", "zwp_linux_dmabuf_v1", "gtk_shell1",
-        "zwp_idle_inhibit_manager_v1", "xdg_activation_v1", "zxdg_exporter_v2", "zwp_primary_selection_device_manager_v1",
-        "kite_motion_manager_v1", "wl_drm"})
-    {
-        check(name, kite::for_the_session(name), false);
-    }
-
     const auto proc = std::filesystem::temp_directory_path() / ("kite-sandbox-" + std::to_string(getpid()));
     const std::string slice = "0::/user.slice/user-1000.slice/user@1000.service/";
     write(proc / "10/cgroup", slice + "app.slice/app-flatpak-org.example.App-10.scope\n");

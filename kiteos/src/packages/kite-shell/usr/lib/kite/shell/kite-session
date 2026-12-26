@@ -133,12 +133,17 @@ mkdir -p "$log" "${XDG_CONFIG_HOME:-$HOME/.config}/kite"
 # lines; without mkfifo or grep the log is written as it comes.
 noise='Cannot map device ".*" to output \(not found in this cursor\)|A configure is (scheduled for|sent to) an uninitialized (xdg_surface|wlr_layer_surface_v1)|The option command/(repeatable_|always_|release_)?binding_[A-Za-z0-9_]+ is neither specified nor has a default value'
 pipe="${XDG_RUNTIME_DIR:-/tmp}/kite-session-log.$$"
+rm -f "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/kite/locked"      # an earlier session's (kitelock/covered.py)
+# (a home that cannot be written to: a redirection that fails ends a sh, and with it the session)
+session_log="$log/session.log"
+(: >"$session_log") 2>/dev/null || session_log=/dev/null
 if mkfifo -m 600 "$pipe" 2>/dev/null && command -v grep >/dev/null 2>&1; then
-    grep --line-buffered -v -E "$noise" <"$pipe" >"$log/session.log" &
+    # (cat: a grep that ends, on a full disk, must leave a reader, else SIGPIPE ends every program that prints)
+    { grep --line-buffered -v -E "$noise" >"$session_log"; cat >/dev/null; } <"$pipe" &
     exec >"$pipe" 2>&1
     rm -f "$pipe"
 else
-    exec >"$log/session.log" 2>&1
+    exec >"$session_log" 2>&1
 fi
 
 # Settings a few graphics chips need, by the chip's driver (kite-gpu-quirks,
