@@ -4,6 +4,7 @@ freezer, Wayfire, PipeWire, D-Bus, logind, a clock chip that wakes the machine.
 Prints one line for each check; @done N at the end."""
 import glob
 import io
+import calendar
 import os
 import re
 import signal
@@ -499,8 +500,8 @@ def countdown_and_the_clock():
         units = user("systemctl", "--user", "list-units", "--no-legend", "--plain", "--type=timer", "--state=active", "kite-clock-timer-*").stdout
         out = []
         for unit in [line.split()[0] for line in units.splitlines() if line.strip()]:
-            when = user("systemctl", "--user", "show", "-P", "NextElapseUSecRealtime", "--timestamp=unix", unit).stdout.strip().lstrip("@")
-            out.append(float(when or 0) - time.time())
+            when = user("systemctl", "--user", "show", "-P", "NextElapseUSecRealtime", unit).stdout.split()     # Sat 2026-12-26 21:57:05 UTC
+            out.append(calendar.timegm(time.strptime(" ".join(when[1:3]), "%Y-%m-%d %H:%M:%S")) - time.time() if len(when) == 4 else 0)
         return out
     began = time.monotonic()
     for hours in (1, -2):
