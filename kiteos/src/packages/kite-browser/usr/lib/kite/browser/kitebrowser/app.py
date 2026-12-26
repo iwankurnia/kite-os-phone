@@ -487,8 +487,8 @@ class App(km.Application):
     # --- the system -------------------------------------------------------------------------------------
     def notify(self, tab, notification):
         """A site's notification, under the site's name; it goes when the site takes it back."""
-        if tab.private:                                 # (it is not allowed to ask: this would stay in the shade)
-            return
+        if tab.private or tab.answer_for("notifications") is False:     # (private ones may not ask: this would stay in the shade; and a no
+            return                                      # in the Shields sheet counts at once, whatever the page's process still thinks)
         note = Gio.Notification.new(address.safe_text(notification.get_title() or "")[:200])
         note.set_body("%s\n%s" % (address.safe_text(notification.get_body() or "")[:500], address.shown_host(address.host_of(tab.there))))
         ident = "site-%d" % notification.get_id()
