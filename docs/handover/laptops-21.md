@@ -56,6 +56,10 @@ All 674 pictures and all words of the screens were laid beside main's (GitHub, r
 `phoneshell/noteshade.py`, `notes.py`, `apps.py`, `mover.py` (phoneshell); `kitecalls/notes.py` (one hint), `kiteclock/` (names of the shared clock) (calls); `kite-pin-guard` (root's count can be read) (lock); `tests/mobile/inside.py`,
 `checks.py` (two rules). The compositor's plug-ins are 0.5.45 with the laptops' changes; the phone's own (`kite-mobile-*`) are untouched.
 
+## For `media-rest`
+The laptops' `kiteapps/place.py` came from our `kitemedia/place.py` and knows more: a JPEG with a second picture or a film behind it (it gives the first picture only: ours hands the rest on, with its place), and `unsure()` for the
+kinds it does not look at (HEIC, AVIF, WebP, PNG, RAW). One of the two should go. Their Text Editor's drafts, `write_over` and the engine are the shared ones now.
+
 ## Not done yet
 Undo of more than the last step, HEIC pictures from an iPhone looked at in Gallery, memory and rest measured again.
 
