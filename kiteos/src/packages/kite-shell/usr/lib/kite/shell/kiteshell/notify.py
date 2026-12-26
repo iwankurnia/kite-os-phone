@@ -706,6 +706,8 @@ def saved_form(record):
     is the file "picture" names)."""
     out = {key: record.get(key) for key in SAVED if record.get(key) not in (None, "")}
     out["actions"] = [list(pair) for pair in record.get("actions") or []]
+    if not (record.get("reply") or {}).get("lasting"):
+        out.pop("reply", None)                      # nobody will be there to take an answer
     return out
 
 
@@ -721,6 +723,9 @@ def from_saved(item):
     def text(key):
         value = item.get(key)
         return value if isinstance(value, str) else ""
+    reply = item.get("reply")
+    reply = {"hint": str(reply.get("hint") or ""), "send": str(reply.get("send") or ""), "lasting": True} \
+        if isinstance(reply, dict) and reply.get("lasting") is True else None
     actions = []
     for pair in item.get("actions") or []:
         if isinstance(pair, (list, tuple)) and len(pair) == 2 and all(isinstance(v, str) for v in pair):
@@ -739,6 +744,8 @@ def from_saved(item):
            "resident": item.get("resident") is True}
     if item.get("private") is True:
         rec["private"] = True
+    if reply:
+        rec["reply"] = reply
     rec["app"], rec["icon"] = rec["app_name"], rec["image"] or rec["app_icon"]
     return rec
 
