@@ -409,7 +409,7 @@ def first_start(folder, out, r):
     r.check("a memory card stays writable", text == "0", text)
     ok = vm.wait("pgrep -f /usr/lib/kite/setup/kite-setup$", "the first-start setup", 180)
     r.check("the first-start setup runs", ok, "%d s after the start" % (time.time() - began))
-    time.sleep(20 * SLOW)
+    shown.until("something else", 90 * SLOW)
     shown.stop()
     # (the kernel's messages are on this console, before the picture; never over it)
     r.check("the first start: nothing but the start screen until the setup", shown.between() == ["start"], str(shown.between()))
@@ -640,7 +640,7 @@ def second_start(folder, out, r):
     shown = film.Film(vm, out, "02-start")
     ok = vm.wait("pgrep -f shell/kite-greeter$", "the login page", 240)
     r.check("the login page runs", ok, "%d s after the start" % (time.time() - began))
-    time.sleep(12 * SLOW)
+    shown.until("something else", 60 * SLOW)
     shown.stop()
     kinds = [k for _t, k, _w in shown.frames]
     r.check("no text before the start screen", "start" in kinds and "something else" not in kinds[:kinds.index("start")], str(kinds))
@@ -820,6 +820,23 @@ def second_start(folder, out, r):
     r.check("it says that it switches off, and nothing else until it is dark", any(w == "off" for _t, _k, w in shown.frames) and
             shown.between() == ["start"] and shown.frames[-1][1] in ("start", "black", "no screen yet"), str([f[1:] for f in shown.frames]))
     r.note("Switching off on film", shown.story())
+
+
+def start_time(folder, out, r):
+    """Does the start screen cost time? The same start with and without it (kite.picture=off), twice each, to greetd: after
+    that both have a picture. Nobody looks at the screen meanwhile."""
+    took = {"": [], "kite.picture=off": []}
+    for _again in range(2):
+        for words in took:
+            vm = VM(folder, out, "start-time", words, quiet=True)
+            if vm.wait("systemctl is-active -q greetd", "greetd", 180):
+                _code, text = vm.run("systemctl show -p ActiveEnterTimestampMonotonic --value greetd")
+                took[words].append(int(text) / 1e6)
+            vm.wait("[ ! -e /var/lib/kite/boot/attempts ]", "kite-boot-ok", 120)
+            vm.off()
+    with_it, without = (min(took[w] or [0]) for w in took)
+    r.check("the start screen does not hold up the start", 0 < with_it < 1.15 * without + 1, "%s s with it, %s without" % tuple(
+        " and ".join("%.1f" % t for t in took[w]) for w in took))
 
 
 def crashes(vm, r):
@@ -1150,7 +1167,7 @@ def main():
     os.makedirs(out, exist_ok=True)
     r = Report(os.path.join(out, "report.md"))
     # A third argument: only that part (and what has to come before it)
-    parts = (power_cut, first_start, second_start, damaged, kernel_update, faults, charging)
+    parts = (power_cut, first_start, second_start, start_time, damaged, kernel_update, faults, charging)
     if len(sys.argv) > 3 and sys.argv[3]:
         parts = [p for p in parts if p is first_start or p.__name__ == sys.argv[3]]
     for part in parts:

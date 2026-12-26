@@ -99,13 +99,22 @@ class Film(threading.Thread):
         self.join(30)
         return self
 
+    def until(self, kind, seconds, steady=3):
+        """The film goes on until KIND has stood for STEADY seconds, SECONDS at most."""
+        end = time.time() + seconds
+        while time.time() < end and self.is_alive():
+            if self.frames and self.frames[-1][1] == kind and time.time() - self.began - self.frames[-1][0] > steady:
+                return True
+            time.sleep(0.5)
+        return False
+
     def story(self):
         return "\n".join("%6.1f s  %s%s" % (at, kind, ': "%s"' % words if words else "") for at, kind, words in self.frames) + \
             "\n%d frames looked at, %d different ones of the spinner" % (self.count, len(self.spins))
 
     def between(self):
-        """The kinds from the first frame of the start screen to its last one."""
+        """What is seen from the first frame of the start screen to its last one, each kind once."""
         kinds = [k for _t, k, _w in self.frames]
         if "start" not in kinds:
             return None
-        return kinds[kinds.index("start"):len(kinds) - kinds[::-1].index("start")]
+        return sorted(set(kinds[kinds.index("start"):len(kinds) - kinds[::-1].index("start")]))

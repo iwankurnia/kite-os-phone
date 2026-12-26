@@ -41,6 +41,8 @@
  * - No framebuffer yet, or one that goes because the real display driver has come: it waits and goes on with the next.
  * - A driver that nobody has asked for a mode yet still shows what the boot loader drew. When the picture is in its
  *   framebuffer, too, it is asked: nothing is seen of the change.
+ * - It takes no more than one part in SHARE of a processor's time, and turns more slowly instead: writing into the
+ *   framebuffer's memory costs a page fault for each 4 KB and step, which an emulated machine takes very long for.
  * - It works on when /dev and /sys have been moved to another root (switch_root), with the folders it has open.
  * - A few words under the name: SAY_FILE holds a word (a line), and the file words-%ux%u.words beside the picture has
  *   the words for it, drawn beforehand (words_open()). When nobody says anything for LATE s after the kernel's start,
@@ -90,6 +92,7 @@
 #define STUCK 120000u        /* ms after that */
 #define FAR_TOO_LONG 600000u /* ms for the same words of somebody else */
 #endif
+#define SHARE 8u             /* --start: a step that took a millisecond to draw is followed by so many without one */
 #define COPIED 60u           /* ms: a driver has taken over by then what was written into its framebuffer */
 #define FADE_IN 400u         /* ms: the spinner, where there was none */
 #define WORDS_MAGIC "KITEWRD1"
@@ -795,6 +798,7 @@ static int show(struct screen screen, const struct kite_cover *cover, int active
 	uint32_t shown = 0, again = 0;
 	int asked = !ask, another = 0;
 	uint64_t drawn = 0, since_said = now;
+	int settled = !starting;           /* drawn once more since the console is quiet */
 	char said[KEY] = {0};
 	const int say_fd = (!starting || say_always) ? -1 : (access(say_file, W_OK) ? open(say_file, O_RDONLY | O_CLOEXEC) :
 		open(say_file, O_RDWR | O_CLOEXEC));
@@ -894,6 +898,7 @@ static int show(struct screen screen, const struct kite_cover *cover, int active
 		is.map_size = screen.map_size;
 		screen = is;
 		const uint32_t frame = kite_cover_frame(cover, now);
+		uint64_t cost = 0;                 /* ms for a step of the spinner */
 		fading = (fade && (now - begun < FADE_IN)) ? (int)((now - begun) * 256 / FADE_IN) : 256;
 		const int to_say = starting ? words_now(say_fd, said, &since_said, now, begun) : -1;
 		const int said_other = to_say != words.shown;
@@ -930,7 +935,9 @@ static int show(struct screen screen, const struct kite_cover *cover, int active
 			drawn = now;
 		} else if ((frame != shown) && head->spin_w && head->spin_h)
 		{
+			const uint64_t from = now_ms();
 			draw(&screen, cover, frame, head->spin_x, head->spin_y, head->spin_w, head->spin_h);
+			cost  = now_ms() - from;
 			shown = frame;
 		}
 
@@ -951,6 +958,12 @@ static int show(struct screen screen, const struct kite_cover *cover, int active
 			hush = 0;
 		}
 
+		if (!settled && !whole && asked)
+		{
+			settled = 1;               /* a line the console has written meanwhile may be where nobody looks */
+			whole   = *quiet;
+		}
+
 		if ((*ready_fd >= 0) && !whole && asked && probes_right(&probes, &screen))
 		{
 			note("splash %d: the picture is there after %d ms, the console %s", (int)getpid(),
@@ -962,6 +975,11 @@ static int show(struct screen screen, const struct kite_cover *cover, int active
 
 		uint64_t rest = step - now_ms() % step;
 		rest = (rest > SLOWEST) ? SLOWEST : rest;
+		if (starting && (cost * SHARE > rest))
+		{
+			rest = (cost * SHARE > 4 * SLOWEST) ? 4 * SLOWEST : cost * SHARE;
+		}
+
 		/* (a phone's start is long, and nobody else draws there: no look between two steps of the spinner) */
 		pause_ms((!taken && !(starting && *quiet) && (rest > TICK)) ? TICK : rest);
 	}

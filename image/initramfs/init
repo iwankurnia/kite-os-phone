@@ -11,6 +11,7 @@
 #   kite.root=NAME   the partition KiteOS is on (USERDATA)
 #   kite.rescue      straight to the rescue mode
 #   kite.careful     without everything the phone can do without (careful())
+#   kite.picture=off the console instead of the start screen (picture())
 #   kite.start=WHY   from uniLoader, why S-Boot started the phone: "charger" for
 #                    one that is switched off and charging (charging())
 #   kite.kernel=second  from uniLoader: volume down was held, and this is the former
@@ -37,6 +38,7 @@ ROOT_DEV=
 RESCUE=
 CAREFUL=
 WHY=
+PLAIN=
 SECOND=
 LISTENER=
 POWER=/sys/class/power_supply
@@ -53,6 +55,7 @@ for word in $(cat /proc/cmdline); do
 		kite.rescue) RESCUE=1 ;;
 		kite.careful) CAREFUL=1 ;;
 		kite.start=*) WHY=${word#*=} ;;
+		kite.picture=off) PLAIN=1 ;;
 		kite.kernel=second) SECOND=1 ;;
 	esac
 done
@@ -154,7 +157,7 @@ unhush() { dmesg -n "$loud"; }
 PICTURE=
 WORDS=/run/kite/start
 picture() { # WORD: what stands under the name (image/start/make.py), "-" for nothing
-	if [ -f /etc/kite-dev ] || [ ! -x /bin/kite-splash ]; then return; fi
+	if [ -n "$PLAIN" ] || [ -f /etc/kite-dev ] || [ ! -x /bin/kite-splash ]; then return; fi
 	mkdir -p "${WORDS%/*}"
 	echo "${1:--}" > "$WORDS"
 	[ -n "$PICTURE" ] || kite-splash --start --vt 7 /start/boot-%ux%u.cover < /dev/null > /dev/null 2>&1 &
