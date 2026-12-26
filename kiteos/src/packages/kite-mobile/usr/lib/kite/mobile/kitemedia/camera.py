@@ -534,7 +534,9 @@ def window(Base, cd, _gst, handing=None):       # noqa: N803 - a class
                 self._name_thumb()
             sheet = km.Sheet(self, "Use this %s?" % ("video" if film else "photo"), close_button=False, on_closed=closed)
             area = Gtk.DrawingArea()
-            area.set_size_request(-1, 320 if self.get_allocated_height() > 480 else 140)
+            room = 320 if self.get_allocated_height() > 480 else 140
+            wide = self.get_allocated_width() - 2 * metrics.MARGIN
+            area.set_size_request(-1, min(room, wide * pixbuf.get_height() // pixbuf.get_width()) if pixbuf is not None else room)
             area.picture = None
 
             def draw(area, cr):
@@ -558,7 +560,7 @@ def window(Base, cd, _gst, handing=None):       # noqa: N803 - a class
             kiteui.run_async(lambda: pixbuf if film else GdkPixbuf.Pixbuf.new_from_file_at_scale(path, side, side, True), there, lambda _e: None)
             sheet.add(area)
             row = Gtk.Box(spacing=metrics.GAP, homogeneous=True)
-            row.pack_start(km.BigButton("Take another", sheet.close, kind="plain"), True, True, 0)
+            row.pack_start(km.BigButton("Again", sheet.close, kind="plain"), True, True, 0)
             row.pack_start(km.BigButton("Use it", lambda: (chosen.append(path), sheet.close())), True, True, 0)
             sheet.set_foot(row)
             sheet.open()

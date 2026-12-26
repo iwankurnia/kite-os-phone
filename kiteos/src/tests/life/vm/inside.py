@@ -922,6 +922,8 @@ def test_web_chat():
     browser, WebKit and its page, kitelife's freezer, KiteOS's notification server. The machine needs WebKit for it
     (prepare.sh with BROWSER=1; life.yml, "chat")."""
     asked = lambda word="": [line for line in read("/tmp/chat/asked").splitlines() if word in line]  # noqa: E731
+    card = next(n for n in os.listdir("/sys/class/net") if n != "lo")       # (without any address but the machine's own no name is looked up)
+    subprocess.run("ip link set %s up; ip addr add 10.0.2.15/24 dev %s; ip route add default via 10.0.2.2" % (card, card), shell=True, check=False)
     server = subprocess.Popen(["python3", "/test/chat.py", "serve"], stdout=subprocess.PIPE, text=True)
     server.stdout.readline()
     notes = subprocess.Popen(["systemd-run", "--user", "--pipe", "-q", "--unit=life-notes", "python3", "/test/chat.py", "notes"], user=UID, group=UID,
@@ -932,6 +934,9 @@ def test_web_chat():
     start(chat, "/usr/bin/kite-browser", "--app=" + chat)
     up = wait(lambda: asked("/news"), 60)
     check("the web app runs, and its site may send notifications", up and asked("/permission?granted"), asked()[-3:] or read("/tmp/%s.log" % chat)[-1500:])
+    if not up:
+        say(user("curl", "-sS", "https://chat.test/news?0").stdout)
+        picture("chat")
     ask(LIFE, "SetPolicy", "ss", chat, "checkin")
     focus("life-b")
     check("behind another app it is paused, the browser and the page", wait(lambda: frozen(chat), 40), app_info(chat))
