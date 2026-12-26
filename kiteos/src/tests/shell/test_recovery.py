@@ -932,7 +932,7 @@ if n == 1:
     os.kill(os.getpid(), 11)                    # as a fault in a library would
 if n == 2:
     time.sleep(60)                              # stands still before it has locked
-os.write(int(sys.argv[1]), b"locked\\n")
+os.write(int(sys.argv[1]), b"locked\n")
 time.sleep(.3)
 """
 
