@@ -73,9 +73,11 @@ SELF = os.path.realpath(__file__)
 # How the lock screen's own process ends. 1 is also what Python gives for an
 # uncaught error, so it counts as a crash.
 UNLOCKED, FAILED, CANNOT, REFUSED, TERMINATED = 0, 1, 3, 4, 5
-WAIT = 20                               # seconds the caller waits for the screen to be covered
+WAIT = 90                               # seconds the caller waits for the screen to be covered: past this nothing comes any more
 STEADY = 60                             # seconds of running after which the restart count starts again
 BACKOFF = (0.5, 1.0, 1.5, 3.0, 5.0, 10.0)   # waits before the 1st, 2nd ... restart in a row
+FIRST = (0.1, 0.5, 2.0, 5.0)            # ... of one that ended before it had locked: the screen is open meanwhile
+FIRST_WAIT = 30.0                       # seconds a lock screen may take to lock (a compositor that stands still) before another one tries
 REFUSED_MAX = 30.0                      # the wait while the compositor refuses a new lock screen
 PING_KEY = "<ctrl> <alt> KEY_DELETE"    # the hang check, on demand
 PONG_WAIT = 3.0                         # seconds a lock screen has to answer it
@@ -181,13 +183,16 @@ def next_step(code, locked_now, ever_locked, ran_for, restarts):
     status) or ("again", seconds to wait, restarts so far). RAN_FOR: seconds
     it ran; a minute of steady running starts the count afresh. A lock screen
     that locked is always started again (never unlock on a failure: only the
-    password opens the screen); the waits grow from half a second to 10, and
+    password opens the screen); one that ended by a fault before it had locked is
+    tried again a few times, or the screen would stay open; the waits grow from half a second to 10, and
     to 30 while the compositor refuses a new lock screen (another program
     holds the lock)."""
     if code == UNLOCKED:
         return ("done", UNLOCKED)
     if not locked_now and not ever_locked:
-        return ("done", CANNOT)               # it never covered the screen: nothing to keep up
+        if code in (CANNOT, REFUSED, TERMINATED) or restarts >= len(FIRST):
+            return ("done", CANNOT)           # it cannot be had here, somebody else has it, or it was told to stop
+        return ("again", FIRST[restarts], restarts + 1)
     if ran_for >= STEADY:
         restarts = 0
     restarts += 1
@@ -283,8 +288,8 @@ def watch(notify_fd, screen_cmd=None, hang_check=None):
     """Run the lock screen; start it again whenever it dies while the
     screen is locked (the compositor then keeps the screen covered, but
     nothing would ask for the password), and when it hangs (see HangCheck).
-    A lock screen that never locked is not started again: the caller is
-    told and the screen was never covered.
+    One that ends by a fault, or hangs, before it has locked is started again
+    a few times; then the caller is told that the screen was never covered.
 
     The lock screen says "locked" on a pipe to this process, which passes it
     on to the caller, and answers "pong" on the same pipe when it reads "?"
@@ -329,10 +334,15 @@ def watch(notify_fd, screen_cmd=None, hang_check=None):
         hung = False
         while True:                 # until the lock screen closes its end
             fds = [read_end] + ([keys] if keys else [])
+            left = None if ever_locked else max(0.0, began + FIRST_WAIT - time.monotonic())
             try:
-                ready, _w, _x = select.select(fds, [], [])
+                ready, _w, _x = select.select(fds, [], [], left)
             except InterruptedError:
                 continue
+            if not ready:
+                hung = True
+                child.kill()
+                break
             if keys and keys in ready:
                 got = keys.pressed()
                 if got is None:
@@ -368,6 +378,11 @@ def watch(notify_fd, screen_cmd=None, hang_check=None):
                 tell(b"refused")
             return step[1]
         _, wait, restarts = step
+        if not ever_locked:
+            print("kite-lock: the lock screen %s before it had locked; trying again" % (
+                "hung" if hung else "ended (status %s)" % code), file=sys.stderr, flush=True)
+            time.sleep(wait)
+            continue
         if hung:
             why = "it hung"
         elif code == REFUSED and not locked_now:
@@ -580,11 +595,19 @@ def screen(notify_fd, ping_fd=None):
             self.locked = True
             self.locked_at = time.monotonic()
             covered.note_locked(True)
+            self.patience = covered.Patience(self.locked_at)
             GLib.timeout_add(int(covered.LIMIT * 1000), self.on_limit)
             self.covered.locked()
 
         def on_limit(self):
-            self.covered.expire()
+            """No frame within the limit: a screen that is off draws none. A compositor that has no time draws none
+            either, and what the screen shows then is still the desktop."""
+            if not self.covered.done:
+                again = self.patience.wait(time.monotonic(), covered.compositor_busy)
+                if again:
+                    GLib.timeout_add(int(again * 1000), self.on_limit)
+                else:
+                    self.covered.expire()
             return GLib.SOURCE_REMOVE
 
         def on_covered(self, how):
@@ -611,7 +634,7 @@ def screen(notify_fd, ping_fd=None):
             # computer sleep: the lock screen is what the display shows.
             waited = (time.monotonic() - self.locked_at) * 1000 if self.locked_at else 0
             print("kite-lock: covered, %s, %d ms after locked" % (
-                "drawn" if how == "drawn" else "no frame drawn within %.1f s" % covered.LIMIT, waited),
+                "drawn" if how == "drawn" else "no frame drawn", waited),
                 file=sys.stderr, flush=True)
             locked_action.set_state(GLib.Variant.new_boolean(True))
             tell(b"locked")

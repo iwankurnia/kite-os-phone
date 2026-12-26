@@ -29,7 +29,8 @@ def main():
         if not true:
             failed.append(name)
     inside.make_look(("light", inside.SILK))
-    s = inside.Session(extra="[kite-rotate]\ndirection = -1\nduration = 250\n" if wrong else "")
+    # (ten times as long as on the phone: where the processor draws, a quarter of a second is three frames)
+    s = inside.Session(extra="[kite-rotate]\nduration = 2500\n" + ("direction = -1\n" if wrong else ""))
     try:
         s.settings("light", 1.0)
         studio = film.Studio(s, out)
@@ -43,7 +44,7 @@ def main():
         before = "normal"
         for to in ("90", "normal", "270", "normal", "180", "normal"):
             name = "%s-to-%s" % (before, to)
-            found = studio.film(name, lambda: turned(to), after=1.4, last=True)
+            found = studio.film(name, lambda: turned(to), after=3.6, last=True)
             steps, times = found["steps"], found["times"]
             greatest = max(steps)
             turn = [i for i, v in enumerate(steps) if v > .05 * greatest]      # not a clock, a shadow, the glass's noise

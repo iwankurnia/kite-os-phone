@@ -841,7 +841,16 @@ def test_lock_watcher_never_gives_up_and_counts_afresh(lock):
     step = lock.next_step(lock.REFUSED, False, True, 0.1, 20)
     assert step[0] == "again" and step[1] == lock.REFUSED_MAX
     assert lock.next_step(lock.UNLOCKED, True, True, 5, 3) == ("done", lock.UNLOCKED)
-    assert lock.next_step(1, False, False, 0.2, 0) == ("done", lock.CANNOT)   # never covered the screen
+    assert lock.next_step(lock.CANNOT, False, False, 0.2, 0) == ("done", lock.CANNOT)       # no lock to be had here
+    assert lock.next_step(lock.REFUSED, False, False, 0.2, 0) == ("done", lock.CANNOT)
+    # a fault before it had locked: the screen is open, so it is tried again, soon and not for ever
+    restarts, waited = 0, 0
+    for code in (1, -9, -11, 1):
+        step = lock.next_step(code, False, False, 0.2, restarts)
+        assert step[0] == "again"
+        waited, restarts = waited + step[1], step[2]
+    assert waited < 10 and lock.next_step(1, False, False, 0.2, 0)[1] <= 0.2
+    assert lock.next_step(1, False, False, 0.2, restarts) == ("done", lock.CANNOT)
     assert not hasattr(lock, "RESTARTS")
 
 
@@ -912,6 +921,37 @@ def test_lock_watcher_restarts_a_dead_and_a_hung_lock_screen(lock, tmp_path, mon
     assert status == lock.UNLOCKED
     assert (tmp_path / "runs").read_text() == "3"           # dead, hung (ended), then answered and unlocked
     assert os.read(caller_read, 64).startswith(b"locked")
+
+
+STUMBLES = r"""
+import os, sys, time
+runs = os.path.join(os.environ["FAKE_DIR"], "stumbles")
+n = 1 + (int(open(runs).read()) if os.path.exists(runs) else 0)
+open(runs, "w").write(str(n))
+if n == 1:
+    os.kill(os.getpid(), 11)                    # as a fault in a library would
+if n == 2:
+    time.sleep(60)                              # stands still before it has locked
+os.write(int(sys.argv[1]), b"locked\\n")
+time.sleep(.3)
+"""
+
+
+def test_a_lock_screen_that_ends_before_it_locked_is_tried_again(lock, tmp_path, monkeypatch):
+    """The phone was asked to lock and stayed open, with a line in a log (27 December 2026)."""
+    fake = tmp_path / "screen.py"
+    fake.write_text(STUMBLES)
+    monkeypatch.setenv("FAKE_DIR", str(tmp_path))
+    monkeypatch.setattr(lock, "FIRST_WAIT", 1.5)
+    caller_read, caller_write = os.pipe()
+    saved = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
+    try:
+        status = lock.watch(caller_write, screen_cmd=[sys.executable, str(fake)], hang_check=FakeKeys())
+    finally:
+        for s, handler in saved.items():
+            signal.signal(s, handler)
+    assert status == lock.UNLOCKED and (tmp_path / "stumbles").read_text() == "3"
+    assert os.read(caller_read, 64) == b"locked\n"
 
 
 # ------------------------------------------------------------- Task Manager --

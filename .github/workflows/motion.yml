@@ -33,7 +33,7 @@ jobs:
           - {name: sanitiser, scenes: 'hostile things_go unplugged pages sheets typing cards kept
               strangers menu under stays orphans taken_back huge crowded named_as_a_file rests x_menu locked', asan: 1, seeds: 14}
           # On KiteOS's own Wayfire (patches/wayfire), which the phone runs.
-          - {name: kite-wayfire, scenes: 'home task_view switching back panels typing sheets locked lock_dies dark_stays turned sandboxed strangers orphans
+          - {name: kite-wayfire, scenes: 'home task_view switching back panels typing sheets locked lock_dies dark_stays turned slow_listener sandboxed strangers orphans
               x_menu x_sharp hostile', asan: '', seeds: 4, own: 1}
           # As if the graphics driver refused the shaders: every gesture has to work without a picture.
           - {name: plain, scenes: 'plain', asan: '', seeds: 1, plain: 1}

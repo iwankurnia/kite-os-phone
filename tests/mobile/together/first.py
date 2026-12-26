@@ -76,11 +76,17 @@ def once(out, check, number):
         s.call("kite-cover/release", fade=200)
         time.sleep(.6)
         s.picture(os.path.join(out, "first-%d-after.png" % number))
-        for program in ("kite-mobile-gallery long", "kite-calc"):
-            s.app(program, {"KITE_PROBE_TOUCH": ""}).quiet(600)
-        print("     opening: %s" % worst(s), flush=True)
-        first = ways(s)
-        second = ways(s)
+        opening = []
+        for program in ("kite-calc", "kite-mobile-gallery long", "kite-calc"):
+            app = s.app(program, {"KITE_PROBE_TOUCH": ""})
+            app.quiet(600)
+            opening.append(max(worst(s).values(), default=0))
+            if len(opening) == 1:               # and once more with nothing new about it
+                app.end()
+                time.sleep(.6)
+                worst(s)
+        first = dict(ways(s), opening=opening[0])
+        second = dict(ways(s), opening=opening[2])
         print("     first:  %s\n     second: %s" % (json.dumps(first), json.dumps(second)), flush=True)
         slow = {k: (v, second[k]) for k, v in first.items() if v > second[k] + MORE}
         check("the first movements are as quick as the second", not slow, str(slow))

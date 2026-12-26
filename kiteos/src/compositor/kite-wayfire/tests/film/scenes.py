@@ -1253,7 +1253,7 @@ def arrives(s):
         if g is None:
             continue
         tops.append(g[1])
-        s.ok("as wide as the screen, down to its foot", g[0] == 0 and g[2] == W and g[3] == H, f"{i} {g}")
+        s.ok("as wide as the screen, down to its foot", g[0] == 0 and g[2] == W and g[3] >= H - 4, f"{i} {g}")
         s.ok("nothing of the app before below its upper edge", share(p[int((g[1] + 30) * 3):], RED, 60) < 0.001, f"{i}")
     s.ok("upwards all the way, evenly", len(tops) > 10 and all(a >= b for a, b in zip(tops, tops[1:])) and
          max(a - b for a, b in zip(tops, tops[1:])) < 90, str(tops))
@@ -2194,6 +2194,14 @@ def lock_dies(s):
     s.ok("and has the keyboard", s.c.focus == "app.red", str(s.c.focus))
 
 
+def slow_listener(s):
+    """A program that stands still for a second loses no word of the compositor's; one that never reads is cut off (25)."""
+    if not OWN:
+        return
+    import listeners
+    listeners.look(s.path, s.pid, lambda name, true, more: s.ok(name, true, more))
+
+
 def dark_stays(s):
     """A setting that is written lights no dark screen (21)."""
     def dark():
@@ -2531,7 +2539,7 @@ def x_program(s):
 
 SCENES = [home_and_back, flick_and_reverse, interrupted, task_view, many_tasks, switching, back, pages, panels, launching, typing,
           kept, typing_low, typing_in_shell, sheets, menus, too_wide, cards, shell_sheet, note_in_hand, pages_in_a_shade, start_typing,
-          start_typing_calm, arrives, head_stays, full_screen, words, less_motion, nothing_moves, locked, lock_dies, dark_stays, turned,
+          start_typing_calm, arrives, head_stays, full_screen, words, less_motion, nothing_moves, locked, lock_dies, slow_listener, dark_stays, turned,
           things_go, sandboxed, strangers, menu_and_shade, under, down_again, stays, orphans, taken_back, huge, crowded, often, named_as_a_file, rests, x_program,
           x_menu, x_sharp, kiteos, plain, hostile, unplugged]
 

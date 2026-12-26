@@ -83,7 +83,7 @@ class MusicWindow(km.PhoneWindow):
         self.player = None
         self.shuffle_button = self
         self.set_tabs(TABS, {"songs": lambda: SongsPage(self), "albums": lambda: AlbumsPage(self),
-                             "artists": lambda: ArtistsPage(self), "queue": lambda: QueuePage(self)}, on_change=self._tab)
+                             "artists": lambda: ArtistsPage(self), "queue": lambda: QueuePage(self)}, on_change=self._tab, ahead=True)
         self.sight = Sight(self, self._front)
         snack_over_foot(self.kite_phone)
         self.connect("delete-event", lambda *_: app.window_closing())

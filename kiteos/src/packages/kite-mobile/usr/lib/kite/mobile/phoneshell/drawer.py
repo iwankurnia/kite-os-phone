@@ -183,9 +183,9 @@ class Start(Surface):
         if searching:
             self._fill_found()
             return
-        for _what, box in self.shown_groups:
+        for box in self.shown_groups.values():
             box.destroy()
-        self.shown_groups = []
+        self.shown_groups = {}
         recent = self.apps.recents(self.columns)
         if self.stale:
             for child in self.browse.get_children():
@@ -253,67 +253,62 @@ class Start(Surface):
         return False
 
     def _groups(self):
-        """[(name, what is in it, what makes it)] for the words."""
+        """[(name, its rows)] for the words; a row is (what it is, what makes it)."""
         apps = self.apps.search(self.words)[:8]
         settings = self.shell.settings_found(self.words)[:3]
         people_, files = self.found["people"], self.found["files"]
         groups = []
-
-        def apps_grid():
-            grid = CellGrid(self.columns)
-            for app_id in apps:
-                grid.put(self.cell(app_id))
-            return grid
-
-        def web():
-            words = self.words
-            return km.Card(km.Row("Search the web for “%s”" % words, icon="system-search-symbolic", on_activate=self.search_web))
-
-        def nothing():
-            from kiteshell import shellconf
-            files = shellconf.get_bool("search_index", True)
-            return km.StateView("empty", "Nothing found", ("No app, person, setting or file is called “%s”." if files else
-                                                           "No app, person or setting is called “%s”. Files are left out: Settings, Search.") % self.words,
-                                icon="system-search-symbolic", button=("Search the web", self.search_web))
         if apps:
-            groups.append(("Apps", apps, apps_grid))
+            groups.append(("Apps", [(a, lambda a=a: self.cell(a)) for a in apps]))
         if people_:
-            groups.append(("People", people_, lambda: km.Card(*[self._person_row(p) for p in people_])))
+            groups.append(("People", [(repr(p), lambda p=p: self._person_row(p)) for p in people_]))
         if settings:
-            groups.append(("Settings", settings, lambda: km.Card(*[
-                km.Row(words, icon=icon, on_activate=lambda p=page: self.settings(p)) for page, words, icon in settings])))
+            groups.append(("Settings", [((page, words, icon), lambda s=(page, words, icon): km.Row(
+                s[1], icon=s[2], on_activate=lambda: self.settings(s[0]))) for page, words, icon in settings]))
         if files:
-            groups.append(("Files", files, lambda: km.Card(*[
-                km.Row(f["name"], f["where"], icon=f["icon"], lines=1, on_activate=lambda p=f["path"]: self.open_file(p))
-                for f in files])))
+            groups.append(("Files", [(f["path"], lambda f=f: km.Row(f["name"], f["where"], icon=f["icon"], lines=1,
+                                                                   on_activate=lambda: self.open_file(f["path"]))) for f in files]))
         if len(self.answered) == 2:
-            groups.append(("", self.words, web if groups else nothing))
+            groups.append(("Web", [("web", lambda: km.Row("", icon="system-search-symbolic", on_activate=self.search_web))]) if groups
+                          else ("Nothing", [("nothing " + self.words, self._nothing)]))
         return groups
 
+    def _nothing(self):
+        from kiteshell import shellconf
+        files = shellconf.get_bool("search_index", True)
+        return km.StateView("empty", "Nothing found", ("No app, person, setting or file is called “%s”." if files else
+                                                       "No app, person or setting is called “%s”. Files are left out: Settings, Search.") % self.words,
+                            icon="system-search-symbolic", button=("Search the web", self.search_web))
+
     def _fill_found(self):
-        """A letter more often changes one group of four, and people and files come later than apps: what is the same stays.
-        (All of it was built three times for each letter.)"""
-        old, self.shown_groups = self.shown_groups, []
-        for place, (name, what, make) in enumerate(self._groups()):
-            what = (name, place == 0, repr(what), self.columns, self.sides, self.version)
-            box = next((b for w, b in old if w == what), None)
-            if box is None:
-                box = self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-                box.cells, before, self.cells = [], self.cells, []
-                if name:
-                    self.heading(name)
-                widget = make()
-                self.put(widget)
-                box.cells, self.cells = self.cells, before
-                box.set_margin_top(16 if place else 48 if isinstance(widget, km.StateView) else 0)     # 24 between groups
-                self.found_box.pack_start(box, False, False, 0)
-                box.show_all()
-            self.found_box.reorder_child(box, place)
-            self.shown_groups.append((what, box))
-        for _what, box in old:
-            if all(box is not b for _w, b in self.shown_groups):
+        """What the letter before had found and this one finds, too, stays as it is, in its place or another: GTK then styles, measures
+        and paints only what is new. (All of it was built three times for each letter, then each group that had changed.)"""
+        look_ = (self.columns, self.sides, self.version)
+        if look_ != self.found_look:                    # other columns, another text size, an app that came or went
+            for box in self.shown_groups.values():
                 box.destroy()
-        self.cells = [c for c in self.cells if c.kept] + [c for _w, b in self.shown_groups for c in b.cells]
+            self.shown_groups, self.found_look = {}, look_
+        groups = self._groups()
+        names = [name for name, _rows in groups]
+        for name in [n for n in self.shown_groups if n not in names]:
+            self.shown_groups.pop(name).destroy()
+        for place, (name, rows) in enumerate(groups):
+            box = self.shown_groups.get(name)
+            if box is None:
+                box = self.shown_groups[name] = Found(self, name)
+                self.found_box.pack_start(box, False, False, 0)
+            box.take(rows)
+            if name == "Web":
+                words = "Search the web for “%s”" % self.words
+                box.rows["web"].title.set_text(words)
+                km.set_name(box.rows["web"], words)
+            top = 16 if place else 48 if name == "Nothing" else 0           # 24 between groups
+            if box.get_margin_top() != top:
+                box.set_margin_top(top)
+            if self.found_box.child_get_property(box, "position") != place:
+                self.found_box.reorder_child(box, place)
+        apps = self.shown_groups.get("Apps")
+        self.cells = [c for c in self.cells if c.kept] + (list(apps.rows.values()) if apps is not None else [])
 
     def _person_row(self, person):
         return km.Row(person["name"], person.get("number") or person.get("mail"), icon=km.Avatar(person["name"], 40),
@@ -409,7 +404,8 @@ class Start(Surface):
             self.fill()
 
     shown_recent = None
-    shown_groups = ()           # (what is in it, its box) of what was found
+    shown_groups = {}           # name -> Found, of what was found
+    found_look = None
     version = 0                 # of the apps, their names and their pictures
     cells = ()
 
@@ -421,6 +417,43 @@ class Start(Surface):
 
     def deeper(self):
         return bool(self.words)
+
+
+class Found(Gtk.Box):
+    """A group of what was found, under its name: apps in their grid, the rest in a card."""
+
+    def __init__(self, start, name):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.rows = {}                          # what it is -> its widget, in their order
+        before, start.column = start.column, self
+        if name not in ("Web", "Nothing"):
+            start.heading(name)
+        self.holder = CellGrid(start.columns) if name == "Apps" else Gtk.Box() if name == "Nothing" else km.Card()
+        start.put(self.holder)
+        start.column = before
+        self.show_all()
+
+    def take(self, rows):
+        """ROWS: [(what it is, what makes it)]."""
+        wanted = dict(rows)
+        for what in [w for w in self.rows if w not in wanted]:
+            self.rows.pop(what).destroy()
+        kept = list(self.rows)
+        self.rows = {what: self.rows.get(what) or make() for what, make in wanted.items()}
+        if list(self.rows) == kept:
+            return
+        for place, (what, widget) in enumerate(self.rows.items()):
+            if isinstance(self.holder, CellGrid):
+                self.holder.put_at(widget, place)
+            elif isinstance(self.holder, Gtk.ListBox):
+                if widget.get_parent() is None or widget.get_index() != place:
+                    if widget.get_parent() is not None:
+                        self.holder.remove(widget)
+                    self.holder.insert(widget, place)
+            elif widget.get_parent() is None:
+                self.holder.pack_start(widget, True, True, 0)
+            if what not in kept:
+                widget.show_all()
 
 
 def find_files(words, count):

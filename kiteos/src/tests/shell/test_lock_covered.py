@@ -117,6 +117,23 @@ def test_limit_is_short():
 
 
 # -- presented_since: GTK's frame timings, as (complete, presentation time) --
+def test_a_compositor_without_time_is_no_dark_screen():
+    """It was covered two seconds after "locked", whatever: with a busy compositor the desktop was still on the screen, and the
+    phone was let go to sleep with it (27 December 2026)."""
+    p = covered.Patience(100.0)
+    assert p.wait(102.0, lambda: False) == 0                    # it answers and draws nothing: the screen is off
+    p = covered.Patience(100.0)
+    now, looks = 102.0, 0
+    while now < 106.0:                                          # stands still for four seconds
+        again = p.wait(now, lambda: True)
+        assert again > 0
+        now, looks = now + again, looks + 1
+    assert looks < 20
+    assert p.wait(now, lambda: False) > 0                       # it goes on: time for the frame it owes
+    assert p.wait(now + p.AFTER + .1, lambda: False) == 0
+    assert covered.Patience(100.0).wait(100.0 + p.MOST, lambda: True) == 0      # not for ever
+
+
 def test_presented_frame_found():
     timings = {3: (True, 0), 4: (True, 123456)}
     assert covered.presented_since(timings.get, 3, 5)

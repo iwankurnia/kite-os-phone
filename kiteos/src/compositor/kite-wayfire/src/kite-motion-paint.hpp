@@ -13,6 +13,7 @@
 
 #include "kite-motion-layout.hpp"
 
+#include <wayfire/cairo-util.hpp>
 #include <wayfire/geometry.hpp>
 #include <wayfire/opengl.hpp>
 #include <wayfire/region.hpp>
@@ -154,7 +155,7 @@ class painter_t
     /** Draws, a small thing each time, all that a movement draws with: see
      *  kite-motion-rehearsal.hpp. STEP counts from 0 to STEPS; WHERE is a place
      *  in TARGET that nobody sees. */
-    static constexpr int STEPS = 6;
+    static constexpr int STEPS = 7;
 
     void practise(int step, const wf::render_target_t& target, const wf::geometry_t& where)
     {
@@ -221,7 +222,24 @@ class painter_t
             break;
           }
 
-          case 4: // Wayfire's plain colour, and the screen as it is, kept (the lock, a turn)
+          case 4: // what is drawn here with cairo: Back's bubble, names, signs (red and blue change places in the reading)
+          {
+            auto drawn = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 16, 16);
+            wf::simple_texture_t tex;
+            OpenGL::render_begin();
+            cairo_surface_upload_to_texture(drawn, tex);
+            OpenGL::render_end();
+            cairo_surface_destroy(drawn);
+            wf::texture_t as_read{tex.tex};
+            as_read.invert_y = true;
+            i.kind   = item_t::PICTURE;
+            i.opaque = false;
+            items    = {i};
+            paint(target, wf::region_t{where}, items, [&] (const item_t&) { return as_read; });
+            break;
+          }
+
+          case 5: // Wayfire's plain colour, and the screen as it is, kept (the lock, a turn)
           {
             OpenGL::render_begin(target);
             target.logic_scissor(where);

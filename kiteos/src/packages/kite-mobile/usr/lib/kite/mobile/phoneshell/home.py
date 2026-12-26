@@ -279,6 +279,8 @@ class Pages(Gtk.Container):
         if not self.moving:
             self.hold_pictures()
         began = [None]
+        # there when it is less than half of one of the screen's pixels away: more was seen as a step at the end
+        still = .5 / max(1, self.get_allocated_width() * self.get_scale_factor())
 
         def tick(_w, clock):
             now = clock.get_frame_time() / 1e6
@@ -286,7 +288,7 @@ class Pages(Gtk.Container):
                 began[0] = now
             t = now - began[0]
             at = spring.position(t)
-            if (t > .08 and abs(at - screen) < .0015) or t > .8:
+            if (t > .08 and abs(at - screen) < still) or t > .9:
                 rest()
                 return False
             self.move_to(at)
@@ -1034,6 +1036,15 @@ class CellGrid(Gtk.Grid):
             self.attach(room, column, 1000, 1, 1)
 
     def put(self, cell):
-        cell.set_hexpand(True)
-        self.attach(cell, self.count % self.columns, self.count // self.columns, 1, 1)
+        self.put_at(cell, self.count)
         self.count += 1
+
+    def put_at(self, cell, place):
+        """CELL as the PLACEth, from another place perhaps."""
+        column, row = place % self.columns, place // self.columns
+        if cell.get_parent() is None:
+            cell.set_hexpand(True)
+            self.attach(cell, column, row, 1, 1)
+        elif self.child_get_property(cell, "left-attach") != column or self.child_get_property(cell, "top-attach") != row:
+            self.child_set_property(cell, "left-attach", column)
+            self.child_set_property(cell, "top-attach", row)
