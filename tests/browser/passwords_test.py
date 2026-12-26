@@ -487,7 +487,7 @@ def inside():
         fill()
         js("user.blur();user.focus();''")       # (the card has gone, the page has the focus again, and the answer is still on its way)
         spend(0.5)
-        keeper.Gate._question = stand_in
+        keeper.Gate._question = staticmethod(stand_in)
         for answered in late:
             answered(True)
         spend(0.4)
