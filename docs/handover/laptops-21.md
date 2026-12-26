@@ -27,3 +27,31 @@ what it was: that found six faults no conflict showed (Start's search, the micro
 Not on the image, as before: Machines, Phone, Chromebook, Wi-Fi channels, Git Credential Manager, fix packages (`kiteos/build.sh`). New on it through Depends: `file`, `libheif-plugin-libde265`.
 `PHONE_REVISION` is 4.
 
+
+## Found by comparing with main, not by a red test
+All 674 pictures and all words of the screens were laid beside main's (GitHub, runs 52004773873 and 51899961651). 26 pictures differed; four of them were faults:
+| Fault | Mended in | Test, red on the pictures of before |
+|---|---|---|
+| High contrast was white in dark mode: the laptops force light, as GTK's theme has no dark side | `kitetheme.CONTRAST_HAS_DARK`, said by the kit | a screen in dark mode has to be dark (`checks.look`) |
+| Region said no language and no format, Date and time no zone: the laptops write into the label inside a button now | `phonesettings/desktop.py`, `_words` | `says = WORDS` in a `.screen` file |
+| Bluetooth, Notifications: the lines between rows began at the symbols: GTK says nothing of a row that is put in between | the kit's `Card.insert` | the grid's rule |
+
+**No calls: found by the image's check** (run 52004782516). `kite-device-phone` stands in for printer drivers that `kite-system` asks for, and asks for `kite-system`: a circle, in which dpkg set
+`kite-system` up last, and that took ModemManager out of the start again. It now leaves it alone on a phone; `test-system.sh`.
+
+## Mended on the way (some of it was for later on the list)
+- **One journal for interrupted copies**: `kitefiles/journal.py`, ours has gone. Kept: a copy whose card is away is shown ("put it back in", `interrupted(away=True)`, `missing()`). What does not fit, a card that went
+  and a stick that has not taken the last of it are the engine's words now, for Undo too; the phone's own storage keeps 200 MB free (`Job.leave`) and has a copy before "Copied" is said.
+- A zip with a password asks for it; what was unpacked can be undone.
+- A question for the PIN (an administrator's) says how long to wait after wrong ones: it read the laptops' counts, and said "Trying again" every three seconds.
+- A notification of a hundred lines was a card taller than the screen.
+- `kite-update` looked at the room of `/var/cache`, not of its own folder there.
+- An answer to a notification stays in the saved list only for who takes one after a restart (our calls and texts).
+- App Centre's words for a wrong clock and for an update that is not signed yet.
+
+## In others' areas, small
+`phoneshell/noteshade.py`, `notes.py`, `apps.py`, `mover.py` (phoneshell); `kitecalls/notes.py` (one hint), `kiteclock/` (names of the shared clock) (calls); `kite-pin-guard` (root's count can be read) (lock); `tests/mobile/inside.py`,
+`checks.py` (two rules). The compositor's plug-ins are 0.5.45 with the laptops' changes; the phone's own (`kite-mobile-*`) are untouched.
+
+## Not done yet
+The hotspot with the modem beside Wi-Fi on its page (the plan has it: `spare`), printing, proxy, HEIC and Backup's words on the phone's own pages, Undo of more than the last step, memory and rest measured again.
