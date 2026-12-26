@@ -22,6 +22,7 @@ class Page(desk.Page):
         self.lock = self.anchor("lock", km.Row("On the lock screen", LOCK[0][1], icon="system-lock-screen-symbolic",
                                                on_activate=self.pick_lock))
         self.light = self.anchor("light", km.SwitchRow("Blinking light", "When something came while the screen was off",
+                                                       icon="display-brightness-low-symbolic",
                                                        on_change=lambda on: self.quiet or host.store(self, missed.KEY, "true" if on else "false"))) \
             if missed.light() else None
         self.quiet = False
