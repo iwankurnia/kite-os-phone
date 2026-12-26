@@ -344,9 +344,12 @@ class Page(Gtk.Overlay):
 
     def _settle(self, ends_elsewhere):
         """GTK forgets a margin that is set while it lays out (the window's size came, and this was asked from there): a page whose
-        content fits then stayed as it was, its first card under the title row. So once more, when that is over."""
+        content fits then stayed as it was, its first card under the title row, or was not drawn at all. Everything between
+        the column and the window is marked for a new layout by then, only the window is not, and asking the column again
+        ends at the first mark: so the window is asked, when that is over."""
         if self.column is not None and (ends_elsewhere or self.column.get_allocation().y != self.column.get_margin_top()):
             self.column.queue_resize()
+            self.get_toplevel().queue_resize()
         return False
 
 
