@@ -819,6 +819,10 @@ class PhoneWindow(Gtk.ApplicationWindow):
 
     def __init__(self, title="", **kwargs):
         super().__init__(**kwargs)
+        # What this window asks holds up this window, not every app of the same program (kite-apphost): a sheet left open
+        # in Files made Settings deaf. Its sheets join the group as they are made to belong to it.
+        self._group = Gtk.WindowGroup()
+        self._group.add_window(self)
         self.set_title(title)
         self.stack = Frame(self).with_pages()
 
