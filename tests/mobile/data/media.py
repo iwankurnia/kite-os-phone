@@ -172,7 +172,7 @@ def interrupted():
     os.makedirs(where, exist_ok=True)
     with open(os.path.join(where, "copy-0123456789ab.json"), "w", encoding="utf-8") as f:
         json.dump({"op": "copy", "sources": [HOME + "/Documents/Work", HOME + "/Documents/Receipts"], "dest": HOME + "/Backup",
-                   "pid": 1, "born": 0, "boot": "another", "started": int(NOW - 7200)}, f)
+                   "pid": 1, "born": 0, "boot": "another", "point": "", "there": [], "started": int(NOW - 7200)}, f)
 
 
 def tone(path, seconds=2.0, pitch=440.0):

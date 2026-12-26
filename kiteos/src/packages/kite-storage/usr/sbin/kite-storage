@@ -65,9 +65,42 @@ log()  { [ "$QUIET" = 1 ] || printf '%s\n' "$*"; }
 warn() { printf '%s: warning: %s\n' "$PROG" "$*" >&2; }
 die()  { printf '%s: error: %s\n' "$PROG" "$*" >&2; exit 1; }
 # Settings changed under /etc are kept when a package brings a new version,
-# instead of dpkg asking (App Centre has no terminal to answer in).
-DPKG_KEEP=(-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
+# instead of dpkg asking (App Centre has no terminal to answer in). Another
+# installation that runs (the nightly security updates) is waited for.
+DPKG_KEEP=(-o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
 need_root() { [ "$(id -u)" -eq 0 ] || die "this needs root (run it with sudo, or use App Centre)"; }
+
+# From here on this run ends its work whatever happens to the program that
+# started it (App Centre crashes, the person signs out): apt and dpkg stop in the
+# middle of unpacking when nobody reads what they print, and signing out ends
+# everything in the session. A scope of its own in place of the session's, and
+# somebody who goes on reading.
+keep_going() {
+    local scope=kite-storage-$$.scope _
+    [ "$(id -u)" -eq 0 ] || return 0
+    if [ -d /run/systemd/system ] && command -v busctl >/dev/null &&
+        busctl --quiet call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager \
+            StartTransientUnit 'ssa(sv)a(sa(sv))' "$scope" fail 1 PIDs au 1 $$ 0 >/dev/null 2>&1; then
+        for _ in 1 2 3 4 5 6 7 8 9 10; do       # what is started now has to start in it
+            grep -q "$scope" "/proc/$$/cgroup" && break
+            sleep 0.1
+        done
+    fi
+    if [ -p /dev/stdout ] && [ /dev/stdout -ef /dev/stderr ]; then
+        exec > >(exec tee -p /dev/null) 2>&1
+    fi
+}
+
+# FILE gets what comes in, in one step: a power cut leaves the old or the new
+# one, never half of it (without its fstab nothing starts).
+replace_file() {
+    local tmp
+    tmp=$(mktemp "$1.XXXXXX")
+    cat > "$tmp"
+    chmod --reference="$1" "$tmp"
+    sync "$tmp"
+    mv "$tmp" "$1"
+}
 
 # Directories that belong to many packages and must never be moved as a whole.
 # Debian's library folder is named after the processor (x86_64-linux-gnu, aarch64-linux-gnu).
@@ -84,11 +117,7 @@ state_add() {
 }
 state_del() {
     [ -f "$STATE" ] || return 0
-    local tmp
-    tmp=$(mktemp)
-    awk -F'\t' -v o="$1" '$4 != o' "$STATE" > "$tmp"
-    cat "$tmp" > "$STATE"
-    rm -f "$tmp"
+    awk -F'\t' -v o="$1" '$4 != o' "$STATE" | replace_file "$STATE"
 }
 state_lines() { [ -f "$STATE" ] && cat "$STATE" || true; }
 
@@ -176,8 +205,9 @@ dir_mib() { du -sxm "$1" 2>/dev/null | awk '{print $1}'; }
 copy_verified() {
     local src=$1 dst=$2
     mkdir -p "$(dirname "$dst")"
-    cp -a --reflink=auto "$src" "$dst"
-    if ! diff -rq --no-dereference "$src" "$dst" >/dev/null 2>&1; then
+    # (the original goes after this: the copy has to be on the disk, not in memory)
+    if ! cp -a --reflink=auto "$src" "$dst" || ! sync -f "$dst" ||
+        ! diff -rq --no-dereference "$src" "$dst" >/dev/null 2>&1; then
         rm -rf "$dst"
         die "copy of $src did not verify — nothing was changed"
     fi
@@ -463,13 +493,11 @@ cmd_setup() {
     # Unmount any desktop auto-mount, then mount at our fixed place.
     while read -r m; do umount "$m" || true; done < <(findmnt -n -o TARGET -S "UUID=$uuid" || true)
     mkdir -p "$EXT_MOUNT"
-    local tmp
-    tmp=$(mktemp)
-    awk -v m="$EXT_MOUNT" '$2 != m' /etc/fstab > "$tmp"
     # nosuid, nodev: whoever has the card in another computer can put a program on it that runs as root here
-    printf 'UUID=%s %s %s defaults,nosuid,nodev,noatime,nofail,x-systemd.device-timeout=5s 0 2\n' "$uuid" "$EXT_MOUNT" "$fstype" >> "$tmp"
-    cat "$tmp" > /etc/fstab
-    rm -f "$tmp"
+    {
+        awk -v m="$EXT_MOUNT" '$2 != m' /etc/fstab
+        printf 'UUID=%s %s %s defaults,nosuid,nodev,noatime,nofail,x-systemd.device-timeout=5s 0 2\n' "$uuid" "$EXT_MOUNT" "$fstype"
+    } | replace_file /etc/fstab
     systemctl daemon-reload 2>/dev/null || true
     mount "$EXT_MOUNT"
 
@@ -786,7 +814,8 @@ cmd_verify() {
             warn "$orig is a real folder again (was on the external disk)"
             rc=1
             if (( repair )) && ext_ready; then
-                rm -rf "$ext"
+                # (a person's own folder is kept beside it, relocate_dir: the files may be only there)
+                [ "$kind" != app ] || rm -rf "$ext"
                 relocate_dir "$orig" "$ext"
             fi
         elif [ ! -e "$orig" ]; then
@@ -1094,6 +1123,10 @@ cmd_flatpak_clean() {
 main() {
     local cmd=${1:-status}
     [ $# -gt 0 ] && shift
+    case "$cmd" in
+        setup|install|qt-parts|move-*|restore-*|update|remove|flatpak-install|flatpak-remove|flatpak-update|flatpak-clean)
+            keep_going ;;
+    esac
     case "$cmd" in
         status) cmd_status ;;
         setup) cmd_setup "$@" ;;

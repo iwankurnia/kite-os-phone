@@ -232,6 +232,20 @@ def swipes(session):
     s.app.end()
 
 
+def two_apps(session):
+    """Several of KiteOS's apps are one program (kite-apphost). What one of them asks must not make the others deaf."""
+    s = Screen(session, program="/repo/tests/mobile/two_apps_demo.py")
+    until = time.monotonic() + 8
+    while "Press me" not in s.words() and time.monotonic() < until:
+        time.sleep(0.1)
+    s.rest(1.0)
+    for turn in (1, 2):
+        session.tap(*s.app.find("Press me"))
+        s.rest(0.4)
+        check("an app hears a finger while another one asks something, %d" % turn, "pressed: %d" % turn in s.words(), s.words())
+    s.app.end()
+
+
 def drags(session):
     """What follows a finger does so each time, not only the first time in a program: "Slide to stop" stopped
     one alarm and none after it (kitecalls.callscreens.Slide). A gesture that calls claim() must see the finger in the
@@ -439,7 +453,7 @@ def main():
     often = [(word.split("*")[0], int(word.split("*")[1])) for word in sys.argv[2:] if "*" in word]
     make_look(("light", SILK))
     for part, motion in [(globals()[name], "plain" not in sys.argv[2:]) for name, times in often for _ in range(times)] or \
-            [(p, m) for m in (True, False) for p in (lists, pictures, early, sheets, pages, swipes, drags, presses)]:
+            [(p, m) for m in (True, False) for p in (lists, pictures, early, sheets, pages, swipes, drags, two_apps, presses)]:
         print("-- %s, %s" % (part.__name__, "with the phone's plug-ins" if motion else "without them"), flush=True)
         session = Session(motion=motion)
         try:

@@ -16,7 +16,7 @@ def main():
         os._exit(0)                 # nobody's child: what the app in front starts itself may come to the front
     sys.unraisablehook = lambda _e: None
     names = {"P": P, "out": sys.argv[1]}
-    print(os.getpid(), flush=True)
+    print("up", flush=True)
     for line in sys.stdin:
         try:
             try:

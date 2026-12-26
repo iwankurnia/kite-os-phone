@@ -1,0 +1,6 @@
+setup = sh /repo/tests/browser/saved.sh
+run = /repo/tests/browser/shown.py plain https://example.org/new
+settle = 2500
+variants = light text160
+step = drag 150 136 150 136
+step = wait 900

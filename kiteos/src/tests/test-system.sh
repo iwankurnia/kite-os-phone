@@ -1374,6 +1374,7 @@ echo "== recovery: SysRq, panic, GRUB menu after a failed boot, memory protectio
 SY=$REPO/packages/kite-system/usr/lib/sysctl.d/60-kite.conf
 check "SysRq 502: Debian's 438 plus the signal group (Alt+SysRq+F, full REISUB)" bash -c "grep -qx 'kernel.sysrq = 502' '$SY' && [ \$(( 502 & 64 )) = 64 ] && [ \$(( 502 & ~64 )) = 438 ]"
 check "a kernel panic restarts after 10 s, set by sysctl (not on the kernel command line)" bash -c "grep -qx 'kernel.panic = 10' '$SY' && ! grep -q 'panic=' '$REPO/packages/kite-system/etc/default/grub.d/kite.cfg'"
+check "an account may have more file watchers than Debian's 128" grep -qx "fs.inotify.max_user_instances = 512" "$SY"
 check "the KiteOS sysctl file sorts after systemd's 50-default.conf (which sets 438)" test "$(printf '%s\n' 50-default.conf 60-kite.conf | sort | tail -n1)" = 60-kite.conf
 check "postinst applies the sysctl file on an installed system" grep -q 'sysctl -q -p /usr/lib/sysctl.d/60-kite.conf' "$REPO/packages/kite-system/DEBIAN/postinst"
 GC=$REPO/packages/kite-system/etc/default/grub.d/kite.cfg

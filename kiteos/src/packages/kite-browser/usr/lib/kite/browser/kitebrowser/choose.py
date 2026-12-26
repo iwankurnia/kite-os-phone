@@ -27,7 +27,7 @@ class Handles(Gtk.EventBox):
     def __init__(self, tab, on_end):
         super().__init__(visible_window=False, above_child=True)
         self.tab, self.on_end = tab, on_end
-        self.places = None                      # (x, top, foot) of the beginning and of the end, in our own pixels
+        self.found = None                       # where the words begin and end, in parts of the width
         self.moving = None                      # what the finger does: "words" or "page"
         self.off = (0, 0)
         self.asked = self.waiting = None        # one question to the page at a time, and the latest of those that came meanwhile
@@ -39,9 +39,15 @@ class Handles(Gtk.EventBox):
         self.show()
 
     def place(self, found):
-        width = self.get_allocated_width()
-        self.places = None if found is None else [tuple(v * width for v in found[:3]), tuple(v * width for v in found[3:])]
+        self.found = found
         self.queue_draw()
+
+    @property
+    def places(self):
+        """(x, top, foot) of the beginning and of the end, in our own pixels. Worked out when it is asked for: the page can
+        answer before this has a size, and both handles stood in the corner of the page then, on a slow machine."""
+        width = self.get_allocated_width()
+        return None if self.found is None else [tuple(v * width for v in self.found[:3]), tuple(v * width for v in self.found[3:])]
 
     def knobs(self):
         """The middle of each handle's round: under the line, outside the words."""

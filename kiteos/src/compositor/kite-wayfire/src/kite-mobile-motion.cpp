@@ -174,7 +174,6 @@ class touch_cancel_t
 class plugin_t : public wf::plugin_interface_t, public motion_listener_t
 {
     wf::shared_data::ref_ptr_t<wf::ipc::method_repository_t> ipc;
-    std::unique_ptr<sandbox_t> sandbox;
     std::unique_ptr<touch_cancel_t> cancels;
     std::unique_ptr<motion_protocol_t> protocol;
     std::unique_ptr<phone_t> phone;
@@ -189,7 +188,6 @@ class plugin_t : public wf::plugin_interface_t, public motion_listener_t
     void init() override
     {
         auto& core = wf::get_core();
-        sandbox    = std::make_unique<sandbox_t>(core.display);
         protocol   = std::make_unique<motion_protocol_t>(core.display, this);
         cancels    = std::make_unique<touch_cancel_t>([this] (int id)
         {
@@ -210,7 +208,6 @@ class plugin_t : public wf::plugin_interface_t, public motion_listener_t
         core.connect(&on_motion);
         core.connect(&on_up);
         core.connect(&on_test_clock);
-        core.connect(&on_test_sandbox);
         core.connect(&on_mouse_moved);
         core.connect(&on_mouse_moved_to);
         core.connect(&on_mouse_button);
@@ -257,7 +254,6 @@ class plugin_t : public wf::plugin_interface_t, public motion_listener_t
         cancels.reset();
         phone.reset();
         protocol.reset();
-        sandbox.reset();
         windows.clear();
         sweep.disconnect();
         done.clear();
@@ -331,7 +327,7 @@ class plugin_t : public wf::plugin_interface_t, public motion_listener_t
     void use(wf::output_t *o)
     {
         output = o;
-        phone  = std::make_unique<phone_t>(o, *protocol, *sandbox, [this] (const json_t& j)
+        phone  = std::make_unique<phone_t>(o, *protocol, [this] (const json_t& j)
         {
             for (auto c : watchers)
             {
@@ -529,11 +525,6 @@ class plugin_t : public wf::plugin_interface_t, public motion_listener_t
         {
             phone->use_clock(virtual_now);
         }
-    };
-
-    wf::signal::connection_t<test_sandbox_signal> on_test_sandbox = [this] (test_sandbox_signal *ev)
-    {
-        sandbox->pretend(ev->pid);
     };
 
     wf::signal::connection_t<wf::ipc::client_disconnected_signal> on_client_gone =

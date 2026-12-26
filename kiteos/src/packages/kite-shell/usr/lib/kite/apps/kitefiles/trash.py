@@ -322,14 +322,18 @@ def delete(item, cancel=None):
 
 
 def empty(dirs=None, cancel=None):
-    """Delete everything in the trash; returns how many items went."""
-    count = 0
+    """Delete everything in the trash; returns how many items went. What
+    cannot be deleted does not hold up the rest; then the first reason is raised."""
+    count, trouble = 0, None
     for d in dirs if dirs is not None else trash_dirs():
         if not d.usable():
             continue
         for item in d.items():
-            delete(item, cancel)
-            count += 1
+            try:
+                delete(item, cancel)
+                count += 1
+            except OSError as e:
+                trouble = trouble or e
         # Leftovers with no .trashinfo, and .trashinfo with no file.
         for folder in (d.files, d.info):
             try:
@@ -337,7 +341,14 @@ def empty(dirs=None, cancel=None):
             except OSError:
                 continue
             for name in leftovers:
-                engine.remove_tree(os.path.join(folder, name), cancel=cancel)
+                if name.endswith(".trashinfo") and os.path.lexists(os.path.join(d.files, name[:-10])):
+                    continue                # of something that stays: where it came from
+                try:
+                    engine.remove_tree(os.path.join(folder, name), cancel=cancel)
+                except OSError as e:
+                    trouble = trouble or e
+    if trouble is not None:
+        raise OSError("Some of it could not be deleted. %s" % engine._message(trouble))
     return count
 
 

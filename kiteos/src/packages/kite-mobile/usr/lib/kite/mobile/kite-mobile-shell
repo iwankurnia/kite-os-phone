@@ -31,6 +31,11 @@ def main(argv):
         procname.set_name("kite-shell")         # earlyoom, Task Manager and pgrep know that name
     except Exception:                           # noqa: BLE001 - called python3 then
         pass
+    try:
+        from kiteshell import quietlog
+        quietlog.install()                      # shell.log on a full disk: a message is lost, nothing else
+    except Exception:                           # noqa: BLE001
+        pass
     from phoneshell import app
     return app.main(argv)
 

@@ -19,6 +19,7 @@ from film import H, W, bounds, differs, share
 
 RED, GREEN, BLUE = (200, 40, 40), (40, 160, 60), (50, 80, 200)
 MAGENTA = (255, 0, 255)
+PLAIN = (27, 42, 58)            # [core] background_color (run.sh, and KiteOS's own wayfire.ini)
 SHADE_L, SHADE_R, START, BAR, KEYS, SHEET = (230, 200, 60), (60, 200, 210), (150, 90, 200), (20, 20, 20), (90, 90, 90), \
     (240, 240, 240)
 # (the icons are of other colours than the apps, or a film could not tell them apart)
@@ -1439,17 +1440,33 @@ def kiteos(s):
         s.settle()
 
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+# KiteOS's own Wayfire (patches/wayfire), not Debian's
+OWN = not subprocess.run(["dpkg-query", "-W", "kite-wayfire"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+
+
+def in_sandbox(s):
+    """The words before a command that put it into a sandbox made as Flatpak makes one."""
+    info = os.path.join(s.out, "flatpak-info")
+    with open(info, "w") as f:
+        f.write("[Application]\nname=org.example.App\n")
+    run, ours = os.environ["XDG_RUNTIME_DIR"], os.path.normpath(os.path.join(HERE, "..", "..", ".."))
+    return ["bwrap", "--unshare-user", "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+            "--symlink", "usr/bin", "/bin", "--ro-bind", "/etc", "/etc", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
+            "--ro-bind", run, run, "--bind", s.out, s.out, "--ro-bind", ours, ours, "--ro-bind", info, "/.flatpak-info"]
+
+
 class Stranger:
-    """Another program (stranger.py). SANDBOX: as if it were a Flatpak's."""
+    """Another program (stranger.py). SANDBOX: a Flatpak's."""
 
     def __init__(self, s, sandbox=False):
-        here = os.path.dirname(os.path.abspath(__file__))
-        self.p = subprocess.Popen([sys.executable, "-B", os.path.join(here, "stranger.py"), os.path.join(s.out, "stranger")],
+        self.p = subprocess.Popen((in_sandbox(s) if sandbox else []) +
+                                  [sys.executable, "-B", os.path.join(HERE, "stranger.py"), os.path.join(s.out, "stranger")],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-        pid = int(self.p.stdout.readline())
-        if sandbox:
-            s.ipc.ask("film/sandbox", pid=pid)
-        self.do("c = P.Client(out)")
+        self.p.stdout.readline()
+        said = self.do("c = P.Client(out)")
+        if said or not self.do("len(c.names)"):
+            raise RuntimeError(f"the other program has no connection: {said}")
 
     def do(self, line):
         self.p.stdin.write(line + "\n")
@@ -1467,7 +1484,9 @@ class Stranger:
 
 
 def sandboxed(s):
-    """What a Flatpak is not shown: whatever would let it leave its sandbox."""
+    """What a Flatpak is not shown: whatever would let it leave its sandbox (patches/wayfire/22)."""
+    if not OWN:
+        return
     for sandbox in (False, True):
         o = Stranger(s, sandbox)
         try:
@@ -1956,7 +1975,7 @@ while True:
 """
 # Debian's Wayfire does not show a window whose first picture was faster than its announcement (patches/wayfire/16-...):
 # seen here once, with the sanitiser. There the program draws more often than once, as most do; KiteOS's has to do without.
-if subprocess.run(["dpkg-query", "-W", "kite-wayfire"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+if not OWN:
     X11_MENU = X11_MENU.replace("sys.stdin.readline()", """import select
 while not select.select([sys.stdin], [], [], 0.2)[0]:
     x.XClearWindow(d, W(first))
@@ -1988,7 +2007,7 @@ def x_menu(s):
         p.stdout.readline()
         wait(lambda: False, 20)
         seen = share(s.picture(), BLUE, 6)
-        s.ok("its menu is seen", seen > 0.02, str(seen))
+        s.ok("its menu is seen", seen > 0.004, str(seen))          # (120 x 100 of the screen's own pixels on KiteOS's Wayfire)
         s.film("-").drag(line((180, 736), (180, 300), 8), keep=False)
         wait(lambda: False, 30)
         s.ok("Home", s.ipc.ask("kite-mobile/state")["base"] == "home" and share(s.picture(), BLUE, 6) == 0)
@@ -1996,11 +2015,124 @@ def x_menu(s):
         s.ipc.ask("kite-mobile/open", task=s.ipc.ask("kite-mobile/state")["tasks"][0]["task"])
         wait(lambda: False, 30)
         seen = share(s.picture(), BLUE, 6)
-        s.ok("and has its menu as before", seen > 0.02, str(seen))
+        s.ok("and has its menu as before", seen > 0.004, str(seen))
     finally:
         p.kill()
         p.wait()
     wait(lambda: not s.ipc.ask("kite-mobile/state")["tasks"])
+    s.settle()
+
+
+X11_LINES = """
+import ctypes, sys
+x = ctypes.CDLL("libX11.so.6")
+x.XOpenDisplay.restype = ctypes.c_void_p
+for f in ("XDefaultRootWindow", "XCreateSimpleWindow", "XCreatePixmapFromBitmapData"):
+    getattr(x, f).restype = ctypes.c_ulong
+D, W, I = ctypes.c_void_p, ctypes.c_ulong, ctypes.c_uint
+d = D(x.XOpenDisplay(None))
+root = W(x.XDefaultRootWindow(d))
+one = W(x.XCreateSimpleWindow(d, root, 0, 0, 360, 600, 0, W(0), W(0)))
+dots = x.XCreatePixmapFromBitmapData(d, root, bytes([0x55, 0xaa]) * 4, I(8), I(8), W(0xffffff), W(0), I(x.XDefaultDepth(d, 0)))
+x.XSetWindowBackgroundPixmap(d, one, W(dots))
+x.XMapWindow(d, one)
+x.XFlush(d)
+print("up", flush=True)
+sys.stdin.readline()
+"""
+
+
+def x_sharp(s):
+    """One pixel of an X11 program is one of the screen's (patches/wayfire/01), also with a sandboxed app beside it: what
+    the one and the other are shown of the compositor goes through the same place (22)."""
+    if not OWN:
+        return
+    s.ok("Xwayland's own list of screens is shown to nobody else", s.c.shown.count("zxdg_output_manager_v1") == 1,
+         str(s.c.shown.count("zxdg_output_manager_v1")))
+    o = Stranger(s, sandbox=True)
+    names = sorted(os.listdir("/tmp/.X11-unix"), key=lambda n: os.stat("/tmp/.X11-unix/" + n).st_mtime)
+    p = None
+    try:
+        o.window("a", BLUE)
+        s.settle()
+        s.ok("the sandboxed app is there", s.ipc.ask("kite-mobile/state")["app_id"] == "far.a")
+        p = subprocess.Popen([sys.executable, "-c", X11_LINES], env=dict(os.environ, DISPLAY=":" + names[-1][1:]), text=True,
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        p.stdout.readline()
+        f = s.film("-")
+        for _ in range(100):
+            f.step(keep=False)
+            time.sleep(0.03)
+            if len(s.ipc.ask("kite-mobile/state")["tasks"]) == 2 and f.painted[-20:].count(True) == 0 and len(f.painted) > 30:
+                break
+        dots = s.picture()[300 * F.S:500 * F.S, 60 * F.S:300 * F.S].astype(int).sum(axis=2)
+        sharp = float((abs(dots[:, 1:] - dots[:, :-1]) > 600).mean())
+        s.ok("black and white pixel by pixel", sharp > 0.98, str(round(sharp, 3)))
+    finally:
+        if p:
+            p.kill()
+            p.wait()
+        o.end()
+    s.settle()
+
+
+def lock_dies(s):
+    """The lock screen is killed: the plain colour (19), and no finger and no key reaches an app or the shell until the next one
+    is there and unlocks."""
+    if not OWN:                 # (Debian's shows the app while one lock screen is gone and the next not drawn: 12)
+        return
+    s.app("red", RED)
+    before = s.picture()
+    p = subprocess.Popen([sys.executable, "-B", os.path.join(HERE, "locker.py"), os.path.join(s.out, "stranger")],
+                         stdout=subprocess.PIPE, text=True)
+    try:
+        p.stdout.readline()
+        s.settle()
+        s.ok("another program's lock screen", share(s.picture(), BLUE, 3) > 0.999)
+    finally:
+        p.kill()
+        p.wait()
+    f = s.film("lock-dies")
+    for _ in range(12):
+        f.step()
+        time.sleep(0.02)
+    s.ok("no frame of the app", all(share(i, RED, 30) < 0.0005 for i in f.frames))
+    s.ok("the plain colour alone", share(f.frames[-1], PLAIN, 3) > 0.999, str(share(f.frames[-1], PLAIN, 3)))
+    s.c.sync()
+    s.c.touches.clear()
+    s.c.keys.clear()
+    for way in (line((180, 300), (182, 300), 2), line((180, 736), (180, 300), 6), line((2, 300), (200, 300), 6), line((80, 4), (80, 400), 6)):
+        f.drag(way)
+        f.step(3)
+    s.c.sync()
+    st = s.ipc.ask("kite-mobile/state")
+    s.ok("no gesture", st["app_id"] == "app.red" and st["panel"] == "" and st["base"] == "app", str(st))
+    s.ok("no finger gets through and nobody has the keyboard", not s.c.touches and not s.c.keys and s.c.focus is None,
+         f"{s.c.touches} {s.c.keys} {s.c.focus}")
+    s.ok("still nothing of the app", all(share(i, RED, 30) < 0.0005 for i in f.frames))
+    s.c.lock(P.plain(W, H, GREEN))
+    f.step(3)
+    s.ok("the next lock screen is seen", share(f.frames[-1], GREEN, 3) > 0.999, str(share(f.frames[-1], GREEN, 3)))
+    f.sheet()
+    s.c.unlock()
+    s.settle()
+    s.ok("unlocked, the app is as it was", differs(s.picture(), before)[0] <= 2, str(differs(s.picture(), before)))
+    s.ok("and has the keyboard", s.c.focus == "app.red", str(s.c.focus))
+
+
+def dark_stays(s):
+    """A setting that is written lights no dark screen (21)."""
+    def dark():
+        return s.ipc.ask("kite-power-key/state")["screen_off"]
+    s.ipc.ask("kite-power-key/screen-off")
+    try:
+        s.ok("dark", dark())
+        s.ipc.ask("wayfire/set-config-options", **{"kite-rotate/duration": 251})
+        s.ok("and dark after a setting", dark() or not OWN)
+    finally:
+        s.ipc.ask("wayfire/set-config-options", **{"kite-rotate/duration": 250})
+        s.ipc.ask("kite-power-key/screen-on")
+    s.ok("lit when it is asked for", not dark())
     s.settle()
 
 
@@ -2324,9 +2456,9 @@ def x_program(s):
 
 
 SCENES = [home_and_back, flick_and_reverse, interrupted, task_view, many_tasks, switching, back, pages, panels, launching, typing,
-          kept, typing_low, typing_in_shell, sheets, menus, too_wide, cards, shell_sheet, note_in_hand, pages_in_a_shade, start_typing, head_stays, full_screen, words, less_motion, nothing_moves, locked, turned,
+          kept, typing_low, typing_in_shell, sheets, menus, too_wide, cards, shell_sheet, note_in_hand, pages_in_a_shade, start_typing, head_stays, full_screen, words, less_motion, nothing_moves, locked, lock_dies, dark_stays, turned,
           things_go, sandboxed, strangers, menu_and_shade, under, down_again, stays, orphans, taken_back, huge, crowded, often, named_as_a_file, rests, x_program,
-          x_menu, kiteos, plain, hostile, unplugged]
+          x_menu, x_sharp, kiteos, plain, hostile, unplugged]
 
 
 def quiet(e):

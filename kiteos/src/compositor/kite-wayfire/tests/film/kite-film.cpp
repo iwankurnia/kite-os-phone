@@ -3,7 +3,6 @@
 //
 //   film/start {"dir": "/folder"}      from now on time stands still
 //   film/touch {"id", "phase": "down"|"move"|"up"|"cancel", "x", "y"}   now
-//   film/sandbox {"pid"}               that process is as if in a Flatpak
 //   film/step  {"keep": true}          one refresh on, one frame painted;
 //                                      kept as DIR/00001.rgba when asked;
 //                                      {"force": true}: all of it, also when
@@ -78,7 +77,6 @@ class film_t : public wf::plugin_interface_t
         ipc->register_method("film/step", on_step);
         ipc->register_method("film/unplug", on_unplug);
         wf::get_core().output_layout->connect(&on_gone);
-        ipc->register_method("film/sandbox", on_sandbox);
     }
 
     bool is_unloadable() override
@@ -94,7 +92,6 @@ class film_t : public wf::plugin_interface_t
         ipc->unregister_method("film/touch");
         ipc->unregister_method("film/step");
         ipc->unregister_method("film/unplug");
-        ipc->unregister_method("film/sandbox");
     }
 
   private:
@@ -265,14 +262,6 @@ class film_t : public wf::plugin_interface_t
         {
             point_camera(nullptr);
         }
-    };
-
-    wf::ipc::method_callback on_sandbox = [] (json_t j)
-    {
-        kite::motion::test_sandbox_signal ev;
-        ev.pid = j.value("pid", 0);
-        wf::get_core().emit(&ev);
-        return wf::ipc::json_ok();
     };
 
     wf::ipc::method_callback on_unplug = [] (json_t)

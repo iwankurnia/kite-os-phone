@@ -90,6 +90,11 @@ def test_passwords_and_empty_clipboards_are_never_kept(hook, state):
     assert hook(b"hunter2", state=state) == []
 
 
+def test_a_password_managers_mark_is_enough(hook):
+    """wl-paste 2.2.1 says "data" of it."""
+    assert hook(b"hunter2", types="UTF8_STRING,text/plain,x-kde-passwordManagerHint") == []
+
+
 def test_size_limits(hook):
     assert hook(b"x" * 11, text_max=10) == []
     assert hook(b"", text_max=10) == []                     # an empty copy is nothing to keep

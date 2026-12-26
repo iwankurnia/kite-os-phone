@@ -27,13 +27,17 @@ SITES = ["news.test", "www.news.test", "shop.test", "other.test", "form.test", "
 ADS = ["securepubads.g.doubleclick.net", "pagead2.googlesyndication.com", "www.google-analytics.com", "connect.facebook.net", "l.facebook.com"]
 sys.path.insert(0, HERE)
 import demo  # noqa: E402
+import signin_pages  # noqa: E402
 
 SCREENS = ["kitefestival.test", "harbour.test", "weather.test", "recipes.test", "maps.test", "forms.test"]
 PAGE = "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width'><title>%s</title><body>%s"
 
 
-def page(host, path, headers):
+def page(host, path, headers, form=None):
     """What the made-up sites answer: (body, more headers, status)."""
+    found = signin_pages.page(host, path, form)
+    if found:
+        return found
     if path.startswith("/report"):
         return "", [], 200
     if path.startswith("/set-cookie"):
@@ -78,13 +82,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def do_GET(self):  # noqa: N802
+    def do_POST(self):  # noqa: N802
+        self.do_GET(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode("utf-8", "replace"))
+
+    def do_GET(self, form=None):  # noqa: N802
         host = (self.headers.get("Host") or "").split(":")[0]
         with open(LOG, "a", encoding="utf-8") as f:
             f.write(json.dumps({"tls": self.server.tls, "host": host, "path": self.path, "cookie": self.headers.get("Cookie"),
                                 "gpc": self.headers.get("Sec-GPC"), "agent": self.headers.get("User-Agent"),
                                 "language": self.headers.get("Accept-Language")}) + "\n")
-        body, more, status = page(host, self.path, self.headers)
+        body, more, status = page(host, self.path, self.headers, form)
         data = body if isinstance(body, bytes) else body.encode()
         part = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
         if part and status == 200:                                      # a film is asked for in parts
@@ -120,7 +127,7 @@ class Server(http.server.ThreadingHTTPServer):
 
 
 def servers():
-    names = SITES + ADS + SCREENS
+    names = SITES + ADS + SCREENS + signin_pages.SITES
     with open("/etc/hosts", "a", encoding="ascii") as f:
         # plain.test has no encryption at all: its own address, with only port 80
         f.write("".join("127.0.0.1 %s\n" % n for n in names + ["wrong.test"]) + "127.0.0.2 plain.test\n127.0.0.2 bare.test\n")
@@ -870,11 +877,25 @@ def inside():
           [t.url for t in many if t.view is not None])
 
     # --- forgetting a site
+    def stored(name):
+        """How many of WebKit's stored pages say NAME."""
+        found = 0
+        for folder, _, names in os.walk(home + "/cache/WebKitCache"):
+            for one in names:
+                try:
+                    with open(os.path.join(folder, one), "rb") as f:
+                        found += name.encode() in f.read()
+                except FileNotFoundError:       # (just being deleted)
+                    pass
+        return found
     done = []
     first = new("https://other.test/")
     loaded(first)
+    until(lambda: stored("other.test"), 5)
+    before = stored("other.test")
     e.forget_site("other.test", lambda: done.append(1))
-    until(lambda: done)
+    until(lambda: done and not stored("other.test"), 5)
+    check("a forgotten site has no stored pages left", before and not stored("other.test"), before, stored("other.test"))
     first.go("https://other.test/after")
     until(lambda: requests("other.test", "/after"))
     check("a forgotten site has no cookies left", bool(done) and not requests("other.test", "/after")[-1]["cookie"], requests("other.test", "/after"))
@@ -891,8 +912,11 @@ def inside():
     spend(1)
     remembered.db.execute("UPDATE history SET at=at-90000 WHERE url LIKE '%shop.test%'")
     done.clear()
+    until(lambda: stored("other.test"), 5)
+    before = stored("other.test")
     e.forget_all(3600, lambda: done.append(1))
-    until(lambda: done)
+    until(lambda: done and not stored("other.test"), 5)
+    check("nor does the last hour leave any", before and not stored("other.test"), before, stored("other.test"))
     first.go("https://other.test/hour")
     old = new("https://shop.test/hour")
     until(lambda: requests("other.test", "/hour") and requests("shop.test", "/hour"))

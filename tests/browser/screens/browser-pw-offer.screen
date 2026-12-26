@@ -1,0 +1,4 @@
+setup = sh /repo/tests/browser/saved.sh
+run = /repo/tests/browser/shown.py offer https://example.org/
+settle = 3500
+variants = light dark text160

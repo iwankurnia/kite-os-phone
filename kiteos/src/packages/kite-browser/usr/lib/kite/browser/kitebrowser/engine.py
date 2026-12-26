@@ -9,6 +9,7 @@ object in their scripts. What the parts inside the web process report is
 treated as a hint about comfort, never as permission.
 """
 import contextlib
+import functools
 import json
 import os
 import random
@@ -24,7 +25,7 @@ gi.require_version("WebKit2", "4.1")
 gi.require_version("Soup", "3.0")
 from gi.repository import Gio, GLib, Soup, WebKit2  # noqa: E402
 
-from . import CACHE, FOR_PAGES, LIB, SHARE, address, ime, memory  # noqa: E402
+from . import CACHE, FOR_PAGES, LIB, SHARE, address, ime, memory, signin  # noqa: E402
 
 VERSION = "%d.%d" % (WebKit2.get_major_version(), WebKit2.get_minor_version())
 AGENT = "Mozilla/5.0 (X11; Linux %s) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 %sSafari/605.1.15"
@@ -97,6 +98,16 @@ def _plugin_folders(top):
             yield folder
 
 
+SWEEP_AFTER = 5                 # seconds
+
+
+@functools.lru_cache
+def _script(name):
+    """Read once: an update replaces the file while this program, which knows the old one, still runs."""
+    with open(os.path.join(SHARE, name), encoding="utf-8") as f:
+        return f.read()
+
+
 def site_of(url_or_host):
     """The registrable name (example.co.id), by libsoup's public suffix list;
     for an address in the house the host itself."""
@@ -125,6 +136,34 @@ def strict_above(folder, host, now=None):
         return False
 
 
+# WebKitWebViewSessionState.cpp, version 3: what the bytes of a tab's history are made of
+_FRAME = "(ssssasmayxx(ii)dm(sa(uaysxmxmds))av)"
+_HISTORY = "(qa(s%smtu)mu)" % _FRAME
+
+
+def without_typed(data):
+    """A tab's history as WebKit writes it (bytes), without what somebody has typed or sent on its pages. WebKit keeps the
+    text of all fields in it, a password too as soon as "show the password" has made it readable, and all that a form has
+    sent, every password included. None: a form of these bytes that is not known here, and nothing of it is kept."""
+    kind = GLib.VariantType.new(_HISTORY)
+    whole = GLib.Variant.new_from_bytes(kind, GLib.Bytes.new(data), False)
+    if not whole.is_normal_form() or whole.get_child_value(0).get_uint16() != 3:
+        return None
+
+    def frame(found):
+        parts = [found.get_child_value(n) for n in range(found.n_children())]
+        parts[4], parts[10] = GLib.Variant("as", []), GLib.Variant("m(sa(uaysxmxmds))", None)
+        inside = [frame(parts[11].get_child_value(n).get_variant()) for n in range(parts[11].n_children())]
+        parts[11] = GLib.Variant.new_array(GLib.VariantType.new("v"), [GLib.Variant.new_variant(f) for f in inside])
+        return GLib.Variant.new_tuple(*parts)
+    items = []
+    for n in range(whole.get_child_value(1).n_children()):
+        item = whole.get_child_value(1).get_child_value(n)
+        items.append(GLib.Variant.new_tuple(item.get_child_value(0), frame(item.get_child_value(1)), item.get_child_value(2), item.get_child_value(3)))
+    items = GLib.Variant.new_array(GLib.VariantType.new(_HISTORY[3:-3]), items)
+    return GLib.Variant.new_tuple(whole.get_child_value(0), items, whole.get_child_value(2)).get_data_as_bytes().get_data()
+
+
 # Why a page did not come, in the few kinds that make a difference to a person.
 NO_NAME, NO_NAMES, SLOW, REFUSED = "no such name", "no names", "slow", "refused"
 
@@ -144,6 +183,7 @@ class Engine:
 
     def __init__(self, store, data_dir, cache_dir, filters=None):
         self.store, self.filters = store, filters
+        self.to_sweep, self.sweeping = False, 0             # an address with a password in it may be stored, see sweep()
         self.tabs = []
         self.on_download = None
         self.hidden = False
@@ -163,7 +203,8 @@ class Engine:
         self.context = self._context(self.data)
         cookies = self.data.get_cookie_manager()
         cookies.set_persistent_storage(os.path.join(data_dir, "cookies.db"), WebKit2.CookiePersistentStorage.SQLITE)
-        self.context.set_favicon_database_directory(os.path.join(cache_dir, "icons"))
+        self.icons = os.path.join(cache_dir, "icons")
+        self.context.set_favicon_database_directory(self.icons)
         self._private = None
         self.watcher = memory.Watcher(self.short_of_memory)
 
@@ -335,6 +376,36 @@ class Engine:
         database = self.context.get_favicon_database()
         if database is not None:
             database.clear()
+            GLib.timeout_add_seconds(2, self._scrub_icons)
+
+    def _scrub_icons(self):
+        """SQLite only marks what is deleted, and the addresses would go on standing in the file."""
+        path = os.path.join(self.icons, "WebpageIcons.db")
+        try:
+            with contextlib.closing(sqlite3.connect("file:%s?mode=rw" % urllib.parse.quote(path), uri=True, timeout=0.5, isolation_level=None)) as db:
+                db.execute("VACUUM")
+                db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+        except sqlite3.Error:
+            pass                                # (in use just now, or none there: the next time)
+        return False
+
+    def sweep_later(self):
+        """WebKit writes a stored page a second or two after it has come."""
+        self.to_sweep = True
+        if not self.sweeping:
+            self.sweeping = GLib.timeout_add_seconds(SWEEP_AFTER, self.sweep)
+
+    def sweep(self):
+        """An address with a password in it was asked for: the stored pages go, and the list of icons. (All of them: asked
+        for those of one site, or of the last hour, WebKit says it has done so and leaves them where they are.)"""
+        if self.sweeping:
+            GLib.source_remove(self.sweeping)
+            self.sweeping = 0
+        if self.to_sweep:
+            self.to_sweep = False
+            self.data.clear(WebKit2.WebsiteDataTypes.DISK_CACHE, 0, None, None)
+            self.forget_icons()
+        return False
 
     def forget_site(self, site, done=None):
         """Everything SITE has stored on the phone, sub-domains included."""
@@ -360,6 +431,7 @@ class Engine:
                 pass
             self.data.fetch(kinds, None, fetched)
         self.forget_icons()
+        self.data.clear(WebKit2.WebsiteDataTypes.DISK_CACHE, 0, None, None)     # (stored pages: all or none, see sweep)
         self.data.get_cookie_manager().get_all_cookies(None, cookies)
         self.store.forget_site(site)
 
@@ -381,6 +453,8 @@ class Engine:
             except GLib.Error:
                 pass
             kinds = WebKit2.WebsiteDataTypes
+            # (with a time WebKit leaves the stored pages alone, addresses and all, and says nothing: they all go)
+            self.data.clear(kinds.DISK_CACHE, 0, None, None)
             self.data.clear(kinds(int(kinds.ALL) & ~int(kinds.COOKIES)), int(since_seconds * 1000000), None, lambda *_: done())
         self.data.get_cookie_manager().get_all_cookies(None, cookies)
 
@@ -420,7 +494,7 @@ class Tab:
         self.process = None                                 # the name of its process, from the part inside it
         self.trouble = None                                 # ("offline"|"failed"|"certificate"|"insecure"|"stopped", facts)
         self.blocked, self.blocked_count = [], 0
-        self.links = None                                   # links.js, while it is in this tab's pages
+        self.family = [self]                                # the tabs that share its content manager: a page and the windows it has opened
         self.desktop = False
         self.shields = True
         self.secure = None                                  # True, False, None (nothing loaded)
@@ -430,6 +504,9 @@ class Tab:
         self.there = ""                                     # whose page is in the view: set when it arrives
         self.asked = True                                   # the next load is a person's wish
         self.opener = None                                  # the tab that opened it: Back goes there, and it may close itself
+        self.signin = signin.SignIn(self)
+        self.lately = []                                    # the last addresses it was on its way to
+        self.telltale = set()                               # addresses with a password in them: its history is not written down
         engine.tabs.append(self)
 
     # --- loading and letting go -----------------------------------------------------------
@@ -440,6 +517,8 @@ class Tab:
         if self.view is None:
             self._make()
             self._fill()
+        elif len(self.family) > 1:              # (the window it opened may have set the rules for another site)
+            self._apply_filters(self.url)
         return self.view
 
     @property
@@ -481,14 +560,17 @@ class Tab:
                 return tab.view
         return None
 
-    def _make(self, related=None):
+    def _make(self, related=None, opener=None):
+        """OPENER: the tab whose page has opened this one by a script. WebKit then goes on with that page's content
+        manager, whatever it is given: rules, scripts and what they say are the same for both, and the one that a person
+        sees is the one that speaks."""
         engine = self.engine
-        self.content = WebKit2.UserContentManager()
-        with open(os.path.join(SHARE, "page.js"), encoding="utf-8") as f:
-            self.content.add_script(WebKit2.UserScript.new_for_world(
-                f.read(), WebKit2.UserContentInjectedFrames.ALL_FRAMES, WebKit2.UserScriptInjectionTime.START, WORLD, None, None))
-        self.content.connect("script-message-received::kite", self._said)
-        self.content.register_script_message_handler_in_world("kite", WORLD)
+        if opener is not None and opener.content is not None:
+            self.family, self.content = opener.family, opener.content
+            self.family.append(self)
+        else:
+            self.family = family = [self]
+            self.content = self._content(lambda: next((t for t in family if t.visible and not t.aside), family[0] if family else None))
         self._apply_filters(self.url)
         how = {"user_content_manager": self.content, "settings": engine.settings()}
         # RELATED: the page that opened this one, as the web expects.
@@ -515,7 +597,7 @@ class Tab:
                 ("enter-fullscreen", lambda _v: self.on("fullscreen", True) and False),
                 ("leave-fullscreen", lambda _v: self.on("fullscreen", False) and False),
                 ("insecure-content-detected", self._mixed), ("show-notification", lambda _v, n: self.on("notification", n)), ("print", lambda *_: self.on("print") or True),
-                ("close", lambda _v: self.on("close"))):
+                ("close", lambda _v: (self.signin.closing(), self.on("close")))):
             v.connect(signal, handler)
         v.connect("notify::title", self._titled)
         v.connect("notify::uri", self._moved)
@@ -528,6 +610,29 @@ class Tab:
         v.connect("notify::is-web-process-responsive", self._responsive)
         v.set_zoom_level(self._zoom())
         return v
+
+    @staticmethod
+    def _content(speaker):
+        """What runs beside the pages, and who hears of it: SPEAKER() is the tab, or None."""
+        content = WebKit2.UserContentManager()
+        for name in ("page.js", "signin.js"):
+            content.add_script(WebKit2.UserScript.new_for_world(
+                _script(name), WebKit2.UserContentInjectedFrames.ALL_FRAMES, WebKit2.UserScriptInjectionTime.START, WORLD, None, None))
+
+        def said(_content, result):
+            tab = speaker()
+            if tab is not None:
+                tab._said(result)
+
+        def asked(_content, value, reply):
+            tab = speaker()
+            return tab.signin.heard(value, reply) if tab is not None else signin.nobody(value, reply)
+        content.kite_filters, content.kite_links = None, None
+        content.connect("script-message-received::kite", said)
+        content.register_script_message_handler_in_world("kite", WORLD)
+        content.connect("script-message-with-reply-received::" + signin.HANDLER, asked)
+        content.register_script_message_handler_with_reply(signin.HANDLER, WORLD)
+        return content
 
     def _fill(self):
         if self.state:
@@ -569,7 +674,10 @@ class Tab:
         self.on("changed")
 
     def _end(self):
-        view, self.view, self.content, self.ime, self.links = self.view, None, None, None, None
+        self.signin.end()
+        view, self.view, self.content, self.ime = self.view, None, None, None
+        if self in self.family:
+            self.family.remove(self)
         self.wake()
         self.pid, self.mb, self.loading, self.process, self.there = None, 0, False, None, ""
         self.progress = 0.0
@@ -587,9 +695,16 @@ class Tab:
         self.engine.private_done()
 
     def session_state(self):
-        """Its history for the next start, as bytes (never asked for a private tab)."""
+        """Its history for the next start, as bytes (never asked for a private tab), and without what was typed."""
+        if self.telltale:
+            return None
         state = self.view.get_session_state() if self.view is not None else self.state
-        return state if state is None or isinstance(state, bytes) else state.serialize().get_data()
+        return state if state is None or isinstance(state, bytes) else without_typed(state.serialize().get_data())
+
+    @property
+    def kept_url(self):
+        """Its address as it is written down: a form that sends a password in the address is not helped to keep it."""
+        return address.up.urlunsplit(address.split(self.url)._replace(query="", fragment="")) if self.url in self.telltale else self.url
 
     # --- facts ----------------------------------------------------------------------------
     @property
@@ -716,16 +831,16 @@ class Tab:
             return
         self.shields = self.shields_for(url)
         wanted = self.engine.filters.for_page(self.shields, self.private)
-        if [id(f) for f in wanted] != getattr(self.content, "kite_filters", None):
+        if [id(f) for f in wanted] != self.content.kite_filters:
             self.content.remove_all_filters()
             for one in wanted:
                 self.content.add_filter(one)
             self.content.kite_filters = [id(f) for f in wanted]
-            if self.links is not None:
-                self.content.remove_script(self.links)
-            self.links = self.engine.filters.links if self.shields else None
-            if self.links is not None:
-                self.content.add_script(self.links)
+            if self.content.kite_links is not None:
+                self.content.remove_script(self.content.kite_links)
+            self.content.kite_links = self.engine.filters.links if self.shields else None
+            if self.content.kite_links is not None:
+                self.content.add_script(self.content.kite_links)
 
     def set_shields(self, on):
         self.keep("shields", None if on else False)
@@ -747,7 +862,7 @@ class Tab:
             self.on("blocked", len(urls))
         return True
 
-    def _said(self, _content, result):
+    def _said(self, result):
         """From page.js in its own world: comfort only."""
         try:
             kind, value, frame = json.loads(result.get_js_value().to_string())
@@ -771,6 +886,7 @@ class Tab:
     # --- what WebKit says ---------------------------------------------------------------------
     def _load_changed(self, view, event):
         uri = view.get_uri() or ""
+        self._tells(uri)
         if event == WebKit2.LoadEvent.STARTED:
             self.loading, self.trouble = True, None
             if self.asked:
@@ -793,12 +909,14 @@ class Tab:
                 left, self.left = self.left, None
                 view.evaluate_javascript("kite.restore(%s)" % json.dumps(json.dumps(left)), -1, WORLD, None, None, None)
             if not self.private and self.engine.store and uri.startswith(("http://", "https://")):
-                self.engine.store.visited(address.without_login(uri), "")
+                self.engine.store.visited(address.without_login(self.kept_url), "")
+            self.signin.committed()
             self.on("bars", True)
             self.on("committed")
         elif event == WebKit2.LoadEvent.FINISHED:
             self.loading = False
             self.on("there")
+            self.signin.finished()
             if not self.in_sight:
                 self.engine.think()
         self.on("changed")
@@ -808,10 +926,26 @@ class Tab:
         uri = view.get_uri() or ""
         if not self.loading and not self.trouble and self.there and uri != self.there \
                 and address.split(uri) and address.split(uri)[:2] == address.split(self.there)[:2]:
+            self._tells(uri)
             self.url = self.typed = self.there = uri
             if not self.private and self.engine.store and self._may_tell():
-                self.engine.store.visited(address.without_login(uri), self.title)
+                self.engine.store.visited(address.without_login(self.kept_url), self.title)
             self.on("changed")
+
+    def _tells(self, uri):
+        """An address with the password in it that was just sent: neither history nor open tabs get it, and what WebKit has
+        written down under it goes again (its stored pages, the list of icons)."""
+        if uri not in self.lately:
+            self.lately = [*self.lately[-7:], uri]
+        if uri not in self.telltale and self.signin.holds(uri):
+            self.telltale.add(uri)
+            if not self.private:
+                self.engine.sweep_later()
+
+    def sent(self):
+        """What was sent with a sign-in is heard of a moment after WebKit has set out with it."""
+        for uri in self.lately:
+            self._tells(uri)
 
     def _may_tell(self):
         """A page can change its title or address a thousand times a second; the flash hears of 30 at most."""
@@ -821,7 +955,7 @@ class Tab:
     def _titled(self, view, _spec):
         self.title = address.safe_text(view.get_title() or "")[:300]
         if self.title and not self.private and self.engine.store and self._may_tell():
-            self.engine.store.titled(address.without_login(self.there), self.title)
+            self.engine.store.titled(address.without_login(self.kept_url if self.url == self.there else self.there), self.title)
         self.on("changed")
 
     def _sound(self, *_):
@@ -857,6 +991,7 @@ class Tab:
     def _load_failed(self, _view, _event, uri, error):
         self.loading = False
         quiet = (error.matches(WebKit2.network_error_quark(), WebKit2.NetworkError.CANCELLED)
+                 or error.matches(Gio.io_error_quark(), Gio.IOErrorEnum.CANCELLED)       # (what a new load has put an end to)
                  or error.matches(WebKit2.policy_error_quark(), WebKit2.PolicyError.FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE)
                  or error.domain == "WebKitPluginError")
         if quiet:                               # stopped, or it became a download: we are still where we were
@@ -918,6 +1053,7 @@ class Tab:
         if reason == WebKit2.WebProcessTerminationReason.TERMINATED_BY_API:
             return
         self.pid, self.paused, self.loading, self.process = None, False, False, None
+        self.signin.end()
         self.typing_in.clear()
         if not self.in_sight:                   # nobody saw it: it loads again when it is opened
             view = self.view
@@ -933,6 +1069,8 @@ class Tab:
         action = decision.get_navigation_action()
         uri = action.get_request().get_uri() or ""
         scheme = uri.partition(":")[0].lower()
+        if scheme in ("http", "https"):
+            self._tells(uri)                    # (once the server has sent one on it is seen nowhere else, and WebKit keeps it)
         if scheme in ("http", "https", "about", "blob", "data"):
             if kind == WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION:
                 return False                    # "create" decides
@@ -992,7 +1130,7 @@ class Tab:
         tab = self.on("new-tab", uri)
         if tab is None:
             return None
-        tab._make(related=view)
+        tab._make(related=view, opener=self)
         return tab.view
 
     # --- questions -------------------------------------------------------------------------------
@@ -1093,6 +1231,9 @@ class Tab:
     def photograph(self, width=540, done=None):
         """The picture for its card, and what is shown at once when it comes back: half the screen's
         pixels, about 50 kB as JPEG. Not of a page that is still arriving."""
+        if self.signin.shown:                   # (it is written down with the tabs: rather none than one with a password to read)
+            self.picture = None
+            return done and done()
         if self.view is None or self.trouble or not self.view.get_mapped() or self.loading or self.progress < 1:
             return done and done()
 

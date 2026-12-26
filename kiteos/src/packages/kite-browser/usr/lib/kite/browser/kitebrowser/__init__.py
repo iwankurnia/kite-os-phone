@@ -6,6 +6,8 @@
     filters.py   the ad-blocking lists: fetched, checked, compiled
     ime.py       when the on-screen keyboard opens
     engine.py    WebKit set up safely; a tab; no widgets of ours
+    vault.py     saved passwords: the file; keys.py its key in the keyring; signin.py between a page and them;
+                 keeper.py what is seen of them beside a page, passpages.py in Settings; csvfile.py from and to files
     ui*.py       the screens (kitemobile)
 
 docs/BROWSER.md says why it is built this way.

@@ -32,7 +32,8 @@ camera" beside the box. If this program dies, the compositor keeps the screen
 covered; a small watcher then starts the lock screen again so that the
 password can still be typed, as often as it takes (a short wait between
 tries that grows to 10 seconds, back to the shortest after a minute of
-steady running); it never unlocks. A lock screen that hangs instead of
+steady running); it never unlocks. If the watcher is gone, too, kite-powerd
+starts kite-lock again (kitelock/covered.py: left_locked). A lock screen that hangs instead of
 dying is caught when someone presses Ctrl+Alt+Delete: the watcher holds
 that key through the compositor (it works while locked), asks the lock
 screen to answer on its pipe, and ends and restarts one that does not
@@ -578,6 +579,7 @@ def screen(notify_fd, ping_fd=None):
         def on_locked(self, _lock):
             self.locked = True
             self.locked_at = time.monotonic()
+            covered.note_locked(True)
             GLib.timeout_add(int(covered.LIMIT * 1000), self.on_limit)
             self.covered.locked()
 
@@ -666,6 +668,7 @@ def screen(notify_fd, ping_fd=None):
                 window.destroy()
             self.views.clear()
             self.display.sync()         # the unlock must reach the compositor before we go
+            covered.note_locked(False)
             if held:
                 cover.release(DRAW_AGAIN, FADE_OUT)
             self.leave(UNLOCKED)
@@ -978,6 +981,11 @@ def main(args):
     except Exception:                           # noqa: BLE001 - called python3 then
         pass
     if args and args[0] in ("--watch", "--screen"):
+        try:
+            from kiteshell import quietlog
+            quietlog.install()                  # a full disk under lock.log must not get in the way of the lock
+        except Exception:                       # noqa: BLE001
+            pass
         fd = int(args[1]) if len(args) > 1 and args[1].isdigit() else None
         if args[0] == "--watch":
             hold_watch_lock()           # kept open until this process ends
