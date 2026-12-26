@@ -1,11 +1,14 @@
 """Numbers, words, vCards and the two files: no bus, no clock of its own."""
+import array
 import json
+import math
 import os
 import sqlite3
 import time
+import wave
 
 import pytest
-from kitecalls import conf, contacts, emergency, numbers, store, texts, vcard
+from kitecalls import conf, contacts, emergency, numbers, store, texts, tones, vcard
 
 
 # ---------------------------------------------------------------- numbers --
@@ -495,3 +498,84 @@ def test_the_calls_window_comes_to_the_front_and_gives_it_back(monkeypatch):
     front.comes()
     front.goes()
     assert not front.timer
+
+
+# ----------------------------------------------------- sounds of one's own --
+@pytest.fixture
+def song(tmp_path, monkeypatch):
+    """A quiet song of 40 s with 3 s of silence before it."""
+    gi = pytest.importorskip("gi")
+    gi.require_version("Gst", "1.0")
+    from gi.repository import Gst
+    Gst.init(None)
+    if Gst.ElementFactory.find("flacenc") is None or Gst.ElementFactory.find("flacdec") is None:
+        pytest.skip("GStreamer without FLAC")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    raw, path = tmp_path / "raw", tmp_path / "03 - My song.flac"
+    tune = [int(2000 * math.sin(i * 0.06)) for i in range(8000)]
+    raw.write_bytes(bytes(2 * 8000 * 3) + array.array("h", tune).tobytes() * 40)
+    line = Gst.parse_launch("filesrc location=%s ! rawaudioparse sample-rate=8000 num-channels=1 ! audioconvert ! flacenc ! filesink location=\"%s\"" % (raw, path))
+    line.set_state(Gst.State.PLAYING)
+    line.get_bus().timed_pop_filtered(20 * Gst.SECOND, Gst.MessageType.EOS | Gst.MessageType.ERROR)
+    line.set_state(Gst.State.NULL)
+    return path
+
+
+def samples(path):
+    with wave.open(path, "rb") as f:
+        assert (f.getnchannels(), f.getsampwidth(), f.getframerate()) == (1, 2, tones.RATE)
+        return array.array("h", f.readframes(f.getnframes()))
+
+
+def test_a_song_becomes_a_ringtone(song):
+    path = tones.take(str(song), "My/song \u2067", "ring")
+    assert tones.own("ring") == [(path, "My song")] and tones.title(path, tones.RINGTONES) == "My song"
+    sound_ = samples(path)
+    assert len(sound_) == 30 * tones.RATE
+    assert tones.loudest(sound_[:tones.RATE // 10]) > 5000                      # it begins at once, and four times as loud
+    assert abs(sound_[-1]) < 100                                                # and does not break off
+    assert tones.take(str(song), "My song", "ring") == path                     # once is enough
+    short = tones.take(str(song), "My song", "text")
+    assert len(samples(short)) == 5 * tones.RATE and tones.own("text") == [(short, "My song")]
+    assert os.stat(path).st_mode & 0o777 == 0o600 or os.stat(os.path.dirname(path)).st_mode & 0o77 == 0
+    from kitecalls import sound
+    assert sound.tone(path) == path and sound.text_tone(short) == short
+    os.unlink(path)
+    assert sound.tone(path).endswith("ring-breeze.wav") and tones.title(path, tones.RINGTONES) == "My song (gone)"
+    assert all(os.path.isfile(sound.text_tone(name)) for name, _t in tones.TEXTS) and all(os.path.isfile(sound.tone(n)) for n, _t in tones.RINGTONES)
+
+
+def test_what_is_no_song(song, tmp_path):
+    (tmp_path / "x.mp3").write_bytes(b"no music at all " * 400)
+    (tmp_path / "raw").write_bytes(bytes(100))
+    for name in ("x.mp3", "raw"):
+        with pytest.raises(tones.Unplayable):
+            tones.take(str(tmp_path / name), "x", "ring")
+    with pytest.raises(FileNotFoundError):
+        tones.take(str(tmp_path / "gone"), "x", "ring")
+    with pytest.raises(tones.Unplayable):
+        tones.cut(array.array("h", bytes(2 * tones.RATE)), 30)
+    assert tones.own("ring") == []
+    assert tones.file_name("../../etc/passwd") == "etc passwd" and tones.file_name("...") == "My sound" and len(tones.file_name("ü" * 300).encode()) <= 120
+
+
+def test_music_of_the_phone(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("KITE_CONFIG_DIR", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    (tmp_path / "Music/Best").mkdir(parents=True)
+    for name in ("Best/02 - Zebra.mp3", "apple.ogg", "cover.jpg"):
+        (tmp_path / "Music" / name).touch()
+    assert [s[1:] for s in tones.songs()] == [("apple", ""), ("Zebra", "")]
+    from kiteapps import music
+    path = str(tmp_path / "Music/apple.ogg")
+    music.save_library({path: {"title": "Kite", "artist": "Wind", "album": "x"}})
+    assert (path, "Kite", "Wind") in tones.songs()
+
+
+def test_settings_for_tones(tmp_path):
+    file = str(tmp_path / "calls.json")
+    conf.write_json(file, {"tones": {"a": "dawn", "b": 3}, "text_tone": 5})
+    found = conf.load(file)
+    assert found["tones"] == {"a": "dawn"} and found["text_tone"] == "text"
+    assert conf.DEFAULTS["tones"] == {}

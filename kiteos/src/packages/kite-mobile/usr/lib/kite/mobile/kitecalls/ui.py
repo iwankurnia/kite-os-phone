@@ -185,7 +185,7 @@ class PersonRow(km.Row):
                  danger=False, second_lines=1):
         super().__init__(title, second or (" " if badge else None), icon=face, on_activate=on_activate, chevron=False, lines=1,
                          control=km.IconButton(*button) if button else None)
-        if numbers.is_number(title):                    # a number is told by its end
+        if numbers.is_number(numbers.plain(title)):     # a number is told by its end
             self.title.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         self.subtitle.set_line_wrap(second_lines > 1)
         self.subtitle.set_lines(second_lines)
@@ -373,6 +373,13 @@ def search_page(window, title, placeholder, show, purpose=None):
     window.push(page)
     field.grab_focus()
     return page
+
+
+def pick_tone(window, chosen, now, usual=None):
+    """The page of ringtones, as loud as it rings."""
+    from . import sound, tones, tonesui
+    return tonesui.choose(window, "Ringtone", "ring", tones.RINGTONES, sound.tone, now, chosen, usual,
+                          client.get().Settings.get("ring_volume", 60) / 100.0)
 
 
 # ------------------------------------------------ what a person may do --

@@ -12,11 +12,13 @@ import time
 
 DEFAULTS = {
     "ring_mode": "ring",            # ring, vibrate, silent
-    "ringtone": "breeze",
+    "ringtone": "breeze",           # one of ours, or the path of a copy (tones.py)
+    "tones": {},                    # whose calls sound otherwise: a contact's uid -> a ringtone
     "vibrate": True,                # with the ringing, too
     "rising": True,                 # starts softly
     "flip_silences": True,
     "text_sound": True,
+    "text_tone": "text",
     "region": "",                   # ISO letters of the country numbers without + are from; "" as the SIM says
     "last_region": "",              # what the SIM said last
     "voicemail": "",
@@ -76,11 +78,12 @@ def _read(file):
 def load(file=None):
     """The settings, each of the kind it should be; what is not is the default. With
     ring_mode and the loudness of calls, ringing and alarms (call_volume, ...)."""
-    out = {k: list(v) if isinstance(v, list) else v for k, v in DEFAULTS.items()}
+    out = {k: type(v)(v) if isinstance(v, (list, dict)) else v for k, v in DEFAULTS.items()}
     for key, value in _read(file or path()).items():
         if key in DEFAULTS and type(value) is type(DEFAULTS[key]):
             out[key] = value
     out["replies"] = [r for r in out["replies"] if isinstance(r, str) and r.strip()][:8]
+    out["tones"] = {k: v for k, v in out["tones"].items() if isinstance(v, str)}
     out["ring_mode"] = ring_mode()
     for name, value in levels().items():
         out[name + "_volume"] = value

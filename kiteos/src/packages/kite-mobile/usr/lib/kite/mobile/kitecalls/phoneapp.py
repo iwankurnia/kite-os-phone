@@ -3,7 +3,7 @@
     kite-calls [--tab recents|contacts|voicemail] [--keypad] [--number N] [tel:N] [--emergency] [--sim] [--settings]"""
 import urllib.parse
 
-from . import contactsui, emergencyui, pad, simui, ui
+from . import contactsui, emergencyui, pad, simui, tones, ui
 from .ui import PICTURE, GLib, Gtk, km
 
 MARKS = {"missed": "call-missed-symbolic", "blocked": "action-unavailable-symbolic", "declined": "call-missed-symbolic"}
@@ -335,7 +335,6 @@ class SettingsPage(km.Page):
         self.on_left = lambda: self.phone.do("Try", "(s)", "")
 
     def build(self):
-        from . import sound
         self.clear()
         s, put = self.phone.Settings, self.phone.set
         ringing = s.get("ring_mode") == "ring"
@@ -354,16 +353,17 @@ class SettingsPage(km.Page):
             self.timer = GLib.timeout_add(350, later)
         volume.slider.connect("value-changed", loud)
         volume.set_sensitive(ringing)
-        tone = dict(sound.RINGTONES).get(s.get("ringtone"), "Your own file")
+        tone = tones.title(s.get("ringtone"), tones.RINGTONES)
         self.add(
             km.Segmented([("ring", "Ring"), ("vibrate", "Vibrate"), ("silent", "Silent")], self.mode, s.get("ring_mode"), name="Incoming calls"),
-            km.Card(km.Row("Ringtone", value=tone, icon="alarm-symbolic", on_activate=lambda: self.tone(sound.RINGTONES)), volume,
+            km.Card(km.Row("Ringtone", value=tone, icon="alarm-symbolic", on_activate=self.tone), volume,
                     km.SwitchRow("Start softly", "Gets louder over twelve seconds", s.get("rising", True), lambda on: put("rising", on)),
                     km.SwitchRow("Vibrate while ringing", active=s.get("vibrate", True), on_change=lambda on: put("vibrate", on)),
                     km.SwitchRow("Turn over to silence", "Lay the phone on its face", s.get("flip_silences", True),
                                  lambda on: put("flip_silences", on))),
             km.Section("Texts"),
             km.Card(km.SwitchRow("Sound for texts", active=s.get("text_sound", True), on_change=lambda on: put("text_sound", on)),
+                    km.Row("Text sound", value=tones.title(s.get("text_tone"), tones.TEXTS), icon="audio-volume-high-symbolic", on_activate=self.text_tone),
                     km.Row("Answers for calls you decline", icon="chat-message-new-symbolic", on_activate=lambda: self.of.push(RepliesPage(self.of)))),
             km.Section("Line"),
             km.Card(km.Row("Blocked numbers", icon="action-unavailable-symbolic", on_activate=lambda: self.of.push(BlockedPage(self.of))),
@@ -383,12 +383,13 @@ class SettingsPage(km.Page):
         elif mode == "vibrate":
             km.haptic("long-press")
 
-    def tone(self, tones):
-        def chosen(name):
-            self.phone.set("ringtone", name)
-            self.phone.do("Try", "(s)", name)
-            self.build()
-        km.choose(self.of, "Ringtone", list(tones), self.phone.Settings.get("ringtone"), chosen)
+    def tone(self):
+        ui.pick_tone(self.of, lambda value: (self.phone.set("ringtone", value), self.build()), self.phone.Settings.get("ringtone"))
+
+    def text_tone(self):
+        from . import sound, tonesui
+        tonesui.choose(self.of, "Text sound", "text", tones.TEXTS, sound.text_tone, self.phone.Settings.get("text_tone"),
+                       lambda value: (self.phone.set("text_tone", value), self.build()), volume=0.8)
 
     def country(self):
         names = sorted(ui.numbers.NAMES.items(), key=lambda c: c[1])

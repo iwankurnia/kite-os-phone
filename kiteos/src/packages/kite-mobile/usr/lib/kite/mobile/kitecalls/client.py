@@ -120,7 +120,7 @@ class Client:
     def set(self, setting, value):
         if setting == "ring_mode":
             self.RingMode = value
-        kinds = {bool: "b", int: "x", str: "s", list: "as"}
+        kinds = {bool: "b", int: "x", str: "s", list: "as", dict: "a{ss}"}
         self.Settings = dict(self.Settings, **{setting: value})
         self.do("Set", "(sv)", setting, GLib.Variant(kinds[type(value)], value))
 

@@ -133,6 +133,8 @@ def variant(value):
         return GLib.Variant("s", value)
     if isinstance(value, (list, tuple)):
         return GLib.Variant("as", list(value))
+    if isinstance(value, dict):
+        return GLib.Variant("a{ss}", value)
     raise TypeError(value)
 
 
@@ -658,7 +660,7 @@ class Phone:
                 self.ringer.stop()                  # the first call has ended: no knock any more, it rings
             if not self.ringer.sounding:
                 if self.passes(ringing):
-                    self.ringer.ring(self.settings, soft=bool(talking))
+                    self.ringer.ring(self.settings, soft=bool(talking), own=self.settings["tones"].get(ringing.uid, ""))
                     if not talking:
                         self.screen.on()
                 else:

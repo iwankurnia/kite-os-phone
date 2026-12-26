@@ -133,8 +133,15 @@ def sounds_dir():
     return os.path.normpath(os.path.join(here, "..", "..", "..", "..", "share", "kite", "sounds"))
 
 
+def own_sound(sound_id):
+    """On a phone an alarm may have a sound of its own: the path of a copy (kitecalls/tones.py)."""
+    return isinstance(sound_id, str) and sound_id.startswith("/") and on_phone()
+
+
 def sound_file(sound_id):
     known = dict(SOUNDS)
+    if own_sound(sound_id) and os.path.isfile(sound_id):
+        return sound_id
     return os.path.join(sounds_dir(), "alarm-%s.wav" % (sound_id if sound_id in known else DEFAULT_SOUND))
 
 
@@ -239,7 +246,7 @@ def _num(value):
 
 
 def clean_alarm(a):
-    sound = a.get("sound") if a.get("sound") in dict(SOUNDS) else DEFAULT_SOUND
+    sound = a.get("sound") if a.get("sound") in dict(SOUNDS) or own_sound(a.get("sound")) else DEFAULT_SOUND
     snooze = a.get("snooze") if a.get("snooze") in dict(SNOOZES) else DEFAULT_SNOOZE
     days = sorted({int(d) for d in _list(a.get("days")) if isinstance(d, int) and 0 <= d <= 6})
     ident = str(a.get("id") or new_id())

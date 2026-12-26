@@ -24,7 +24,7 @@ def main(argv):
 
 def screens():
     """The app, made here so that a ring loads no GTK."""
-    from kitecalls import ui
+    from kitecalls import tones, ui
     from kitecalls.ui import FAR, GAP, GLib, Gdk, Gio, Gtk, HAIR, MARGIN, SMALL, add_class, claim, km
     from kiteapps import clockring
     from kiteapps.ticker import Ticker
@@ -384,16 +384,10 @@ def screens():
             self.minute = Wheel("Minute", 60, alarm["minute"], changed=self.look)
             self.said = km.Label("", use="second", xalign=0.5)
             self.add(wheels(self.hour, ":", self.minute, *([self.half] if self.half else [])), self.said)
-            self.playing = []
-            self.on_left = self.hush
             self.rest = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=GAP)
             self.add(self.rest)
             self.build()
             self.look()
-
-        def hush(self):
-            while self.playing:
-                self.playing.pop().stop()
 
         def at(self):
             """The hour, 0 to 23."""
@@ -420,7 +414,7 @@ def screens():
                                 on_change=lambda t: a.update(name=t.strip() or "Alarm"))
                 self.rest.pack_start(km.Card(
                     repeat,
-                    km.Row("Sound", value=dict(cd.SOUNDS)[a["sound"]], icon="audio-volume-high-symbolic", on_activate=self.sound),
+                    km.Row("Sound", value=tones.title(a["sound"], cd.SOUNDS), icon="audio-volume-high-symbolic", on_activate=self.sound),
                     km.Row("Snooze", value=dict(cd.SNOOZES)[a["snooze"]], icon="alarm-snooze-symbolic", on_activate=self.snooze)), False, False, 0)
                 self.rest.pack_start(km.Card(
                     km.SwitchRow("Vibrate", active=a.get("vibrate", True), on_change=lambda on: a.update(vibrate=on)),
@@ -448,14 +442,12 @@ def screens():
             sheet.open()
 
         def sound(self):
-            from kitecalls import sound
+            from kitecalls import tonesui
 
             def chosen(name):
                 self.alarm["sound"] = name
                 self.build()
-                self.hush()
-                self.playing.append(sound.Player(cd.sound_file(name), "alarm", 0.6, loop=False))
-            km.choose(self.of, "Sound", list(cd.SOUNDS), self.alarm["sound"], chosen)
+            tonesui.choose(self.of, "Sound", "ring", cd.SOUNDS, cd.sound_file, self.alarm["sound"], chosen, volume=0.6)
 
         def snooze(self):
             km.choose(self.of, "Snooze", list(cd.SNOOZES), self.alarm["snooze"], lambda v: (self.alarm.update(snooze=v), self.build()))

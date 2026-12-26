@@ -1,5 +1,6 @@
 """The real service between two buses of its own (rig.py): every way a call or a text
 can come, go, fail, or be interrupted."""
+import array
 import json
 import os
 import signal
@@ -8,10 +9,11 @@ import stat
 import struct
 import threading
 import time
+import wave
 
 import pytest
 from gi.repository import GLib
-from kitecalls import store
+from kitecalls import contacts, store, vcard
 from rig import Rig
 
 RINA = "+6281200004417"
@@ -243,6 +245,48 @@ def test_ring_modes(rig):
     ringing(rig)
     rig.wait(lambda: rig.seen("buzz", "session"), "vibration")
     assert "set-sink-mute sink.a8 0" not in rig.sound()
+
+
+def pitch(path):
+    """How often what was played changes its sign in a second."""
+    with open(path, "rb") as f:
+        data = f.read()
+    heard = array.array("h", data[:len(data) & ~1])[-16000:]
+    return sum((x < 0) != (y < 0) for x, y in zip(heard, heard[1:])) * 48000 / max(1, len(heard) - 1)
+
+
+def test_a_ringtone_of_their_own(rig):
+    """A person's own sound for one person; everybody else, and everybody once it is gone, has the usual one."""
+    own, usual = rig.dir + "/own.wav", rig.dir + "/usual.wav"
+    for path, half in ((own, 240), (usual, 24)):                # 100 and 1,000 Hz
+        with wave.open(path, "wb") as w:
+            w.setparams((1, 2, 48000, 0, "NONE", ""))
+            w.writeframes((struct.pack("<h", 20000) * half + struct.pack("<h", -20000) * half) * (48000 // half))
+    people = contacts.Contacts(os.path.join(rig.env["XDG_DATA_HOME"], "kite", "calls", "contacts.db"), region="ID")
+    rina = vcard.Person("Rina", [["Mobile", RINA]])
+    people.save_all([rina])
+    uid = people.who(RINA)["uid"]
+    people.close()
+    rig.service.kill()
+    rig.service.wait()
+    heard = rig.dir + "/heard"
+    rig.start_service(KITE_PHONE_SINK="identity sync=true ! filesink location=" + heard)
+    rig.calls("Set", "(sv)", "ringtone", GLib.Variant("s", usual))
+    rig.calls("Set", "(sv)", "tones", GLib.Variant("a{ss}", {uid: own}))
+    assert rig.get("Settings")["tones"] == {uid: own}
+
+    def rung(number):
+        if os.path.exists(heard):
+            os.unlink(heard)
+        ringing(rig, number=number)
+        rig.wait(lambda: os.path.exists(heard) and os.path.getsize(heard) > 60000, "the ringing")
+        rig.world("hang_up")
+        rig.wait(lambda: not rig.get("Calls"), "the end", 12)
+        return pitch(heard)
+    assert 190 < rung(RINA) < 210
+    assert 1900 < rung("+6281200009999") < 2100
+    os.unlink(own)
+    assert 1900 < rung(RINA) < 2100
 
 
 def test_do_not_disturb_lets_the_second_call_through(rig):

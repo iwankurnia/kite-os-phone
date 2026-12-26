@@ -6,7 +6,8 @@ lies over it. Run as the owner:
   kite-waiting keep     (kite-waiting.path, whenever the clock's or the sound's
         settings change) writes what waiting needs in the clear to
         /var/lib/kite/waiting/UID/waiting.json: when alarms and running timers are
-        due, how the phone rings. No names, nobody's number.
+        due, how the phone rings. No names, nobody's number. Beside it a copy of
+        each sound of one's own that rings, under a name that says nothing.
   kite-waiting before   (user@.service, before the owner's services start) puts
         that into the waiting home; or, after the sign-in, takes over what was
         written there: calls, an alarm that has rung, a snooze.
@@ -16,6 +17,7 @@ says so in the journal and ends well."""
 import json
 import os
 import pwd
+import shutil
 import sqlite3
 import sys
 
@@ -24,7 +26,7 @@ MOBILE = os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile")
 sys.path[:0] = [APPS, MOBILE]
 CLEAR = os.environ.get("KITE_WAITING_DIR", "/var/lib/kite/waiting")
 RUN = os.environ.get("KITE_CRYPT_RUN", "/run/kite-crypt")
-CALLS = ("ringtone", "vibrate", "rising", "flip_silences", "text_sound", "region", "last_region", "block_hidden")
+CALLS = ("ringtone", "vibrate", "rising", "flip_silences", "text_sound", "text_tone", "region", "last_region", "block_hidden")
 ALARM = ("id", "hour", "minute", "days", "sound", "snooze", "on", "silent", "vibrate", "quiet", "kind")
 TIMER = ("id", "total", "left", "deadline")
 
@@ -69,6 +71,34 @@ def write(path, data):
 
 
 # ------------------------------------------------------- signed in: keep --
+def carry(value, usual):
+    """The copy of a sound of one's own, for the setting VALUE; a name of KiteOS's as it is. USUAL when
+    there is no room for a copy: it rings, only otherwise."""
+    if not isinstance(value, str) or not value.startswith("/"):
+        return value
+    try:
+        found = os.stat(value)
+        path = os.path.join(os.path.dirname(clear_file()), "%x-%x.wav" % (found.st_mtime_ns, found.st_size))
+        if not os.path.exists(path):
+            shutil.copyfile(value, path + ".new")
+            with open(path + ".new", "rb") as f:
+                os.fsync(f.fileno())
+            os.replace(path + ".new", path)
+        return path
+    except OSError as e:
+        log("a sound: %s" % e.strerror)         # its name says what somebody listens to
+        return usual
+
+
+def sweep(kept):
+    """Copies that ring no more."""
+    folder = os.path.dirname(clear_file())
+    used = {kept["calls"]["ringtone"], kept["calls"]["text_tone"]} | {a.get("sound") for a in kept["alarms"]}
+    for name in os.listdir(folder):
+        if name.endswith((".wav", ".wav.new")) and os.path.join(folder, name) not in used:
+            os.unlink(os.path.join(folder, name))
+
+
 def gather():
     from kiteapps import clockdata as cd
     from kitecalls import conf
@@ -79,7 +109,8 @@ def gather():
             rung[alarm["id"]] = int(os.stat(stamp(cd, alarm["id"])).st_mtime)
         except OSError:
             pass
-    return {"alarms": [{k: a[k] for k in ALARM if k in a} for a in clock["alarms"] if a["on"]],
+    settings.update(ringtone=carry(settings["ringtone"], conf.DEFAULTS["ringtone"]), text_tone=carry(settings["text_tone"], conf.DEFAULTS["text_tone"]))
+    return {"alarms": [dict({k: a[k] for k in ALARM if k in a}, sound=carry(a["sound"], cd.DEFAULT_SOUND)) for a in clock["alarms"] if a["on"]],
             "timers": [{k: t[k] for k in TIMER} for t in clock["timers"] if t["deadline"]],
             "snoozed": {k: {"until": v["until"], "round": v.get("round", 0)} for k, v in clock["snoozed"].items()},
             "rung": {k: v for k, v in rung.items() if any(a["id"] == k and a["on"] for a in clock["alarms"])},
@@ -106,7 +137,9 @@ def keep():
         return
     if not cd.readable():
         return                                  # half a file is no reason to forget the alarms
-    write(clear_file(), gather())
+    kept = gather()
+    write(clear_file(), kept)
+    sweep(kept)
 
 
 # --------------------------------------------- at the start: a waiting home --

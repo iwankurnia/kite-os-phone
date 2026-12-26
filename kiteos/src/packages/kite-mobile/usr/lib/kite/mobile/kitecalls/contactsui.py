@@ -8,7 +8,7 @@ import re
 import sqlite3
 import urllib.parse
 
-from . import contacts, ui, vcard
+from . import contacts, tones, ui, vcard
 from .ui import FAR, GAP, Gio, GLib, Gtk, MARGIN, PICTURE, SMALL, add_class, claim, km
 
 ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -499,10 +499,24 @@ class PersonPage(km.Page):
                                       ("system-users-symbolic", ", ".join(person.groups), "Groups"), ("document-edit-symbolic", person.note, "Note")):
                 if words:
                     card.add_row(km.Row(words, what, icon=icon, lines=12))
+            if person.phones:
+                own = (self.phone.Settings.get("tones") or {}).get(person.uid)
+                card.add_row(km.Row("Ringtone", value=tones.title(own, tones.RINGTONES) if own else "As for everybody", icon="alarm-symbolic",
+                                    on_activate=self.tone))
             if card.get_children():
                 self.add(card)
         self.log([n for _l, n in phones])
         self.column.show_all()
+
+    def tone(self):
+        """How it rings when they call."""
+        uid = self.person.uid
+
+        def chosen(value):
+            others = {k: v for k, v in (self.phone.Settings.get("tones") or {}).items() if k != uid}
+            self.phone.set("tones", dict(others, **({uid: value} if value else {})))
+            self.build()
+        ui.pick_tone(self.of, chosen, (self.phone.Settings.get("tones") or {}).get(uid, ""), usual="As for everybody")
 
     def write_mail(self, address):
         if Gio.AppInfo.get_default_for_type("x-scheme-handler/mailto", False) is not None:

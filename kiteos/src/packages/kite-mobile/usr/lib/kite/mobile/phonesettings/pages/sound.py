@@ -8,6 +8,8 @@ the microphone."""
 import kitemobile as km
 from gi.repository import GLib
 
+from kitecalls import tones
+
 from .. import bus, desktop, host
 
 desk = desktop.module("pages.sound")
@@ -16,13 +18,10 @@ widgets = desktop.module("widgets")
 # The calls service (docs/MOBILE-CALLS.md): its settings as one property, Set(name, value), Try(sound).
 CALLS = (("org.kiteos.Calls1", "/org/kiteos/Calls1"),)
 RING_MODES = (("ring", "Ring"), ("vibrate", "Vibrate"), ("silent", "Silent"))
-RINGTONES = (("breeze", "Breeze"), ("marimba", "Marimba"), ("classic", "Classic"), ("dawn", "Dawn"))
 
 
 class Ringing:
     """How the phone rings: rows that appear once the calls service has answered."""
-
-    heard = False
 
     def __init__(self, page):
         self.page, self.service, self.quiet, self.values = page, None, False, {}
@@ -37,10 +36,11 @@ class Ringing:
             "flip_silences": km.SwitchRow("Turn over to silence", "Lay the phone on its face",
                                           on_change=lambda on: self.set("flip_silences", on)),
             "text_sound": km.SwitchRow("Sound for texts", on_change=lambda on: self.set("text_sound", on))}
+        self.text_tone = km.Row("Text sound", value="", on_activate=self.pick_text_tone, icon="audio-x-generic-symbolic")
         for key, row in (("ring", self.mode), ("ringtone", self.tone), ("ring-volume", self.volume),
-                         ("vibrate", self.switches["vibrate"])):
+                         ("vibrate", self.switches["vibrate"]), ("text-tone", self.text_tone)):
             page.anchor(key, row)
-        self.widget = host.section("Calls and texts", self.mode, km.Card(self.tone, self.volume, *self.switches.values()))
+        self.widget = host.section("Calls and texts", self.mode, km.Card(self.tone, self.volume, *self.switches.values(), self.text_tone))
         host.show(self.widget, False)
 
     def ask(self):
@@ -53,7 +53,8 @@ class Ringing:
             return
         self.service, self.values, self.quiet = service, found, True
         self.mode.set_active_id(found["ring_mode"])
-        self.tone.set_value(dict(RINGTONES).get(found.get("ringtone"), "Your own file"))
+        self.tone.set_value(tones.title(found.get("ringtone"), tones.RINGTONES))
+        self.text_tone.set_value(tones.title(found.get("text_tone"), tones.TEXTS))
         self.volume.slider.set_value(found.get("ring_volume", 60))
         for key, row in self.switches.items():
             row.switch.set_active(bool(found.get(key)))
@@ -66,18 +67,20 @@ class Ringing:
             kind = "b" if isinstance(value, bool) else "x" if isinstance(value, int) else "s"
             self.service.call("Set", GLib.Variant("(sv)", (name, GLib.Variant(kind, value))))
 
-    def hear(self, name):
-        """A ringtone once; "" stops it."""
-        if self.service is not None and (name or self.heard):
-            self.heard = bool(name)
-            self.service.call("Try", GLib.Variant("(s)", (name,)))
-
     def pick_tone(self):
-        def pick(name):
-            self.tone.set_value(dict(RINGTONES)[name])
-            self.set("ringtone", name)
-            self.hear(name)
-        km.choose(self.page.window, "Ringtone", RINGTONES, self.values.get("ringtone"), pick)
+        self.pick("Ringtone", "ring", "ringtone", self.tone, tones.RINGTONES, self.values.get("ring_volume", 60) / 100.0)
+
+    def pick_text_tone(self):
+        self.pick("Text sound", "text", "text_tone", self.text_tone, tones.TEXTS, 0.8)
+
+    def pick(self, title, kind, setting, row, ours, volume):
+        from kitecalls import sound, tonesui
+
+        def chosen(value):
+            row.set_value(tones.title(value, ours))
+            self.set(setting, value)
+        tonesui.choose(self.page.window, title, kind, ours, sound.tone if kind == "ring" else sound.text_tone, self.values.get(setting), chosen,
+                       volume=volume)
 
 
 def one_speaker(name, devices):
@@ -88,7 +91,8 @@ def one_speaker(name, devices):
 
 class Page(desk.Page):
     rows = (("ring", "Ring, vibrate or silent", "ringer mute quiet mode"),
-            ("ringtone", "Ringtone", "ring tone melody call"),
+            ("ringtone", "Ringtone", "ring tone melody call own song"),
+            ("text-tone", "Text sound", "message sms tone own song"),
             ("ring-volume", "Ring volume", "loud call"),
             ("vibrate", "Vibrate while ringing", "buzz haptic")) + tuple(
                 r for r in desk.Page.rows if r[0] not in ("output-mute", "input-mute", "profiles", "devices"))
@@ -138,7 +142,6 @@ class Page(desk.Page):
             widgets.show(self.input.meter_row, False)
 
     def hidden(self):
-        self.ringing.hear("")                   # one that was tried goes on no longer than the page
         if self.testing:
             self.toggle_test()
         super().hidden()
