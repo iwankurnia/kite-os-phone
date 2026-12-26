@@ -129,7 +129,8 @@ that no program starts after an ordinary sleep.
 
 **Mobile data stays, too.** NetworkManager takes every network down before each sleep and builds it anew after it (`nm-manager.c`, `do_sleep_wake`; Wake-on-LAN only moves that to after the sleep), without a setting against it: no
 message could have woken the phone, and each check-in would begin with a new connection. `kite-modem`'s policy for the system bus (`60-kite-modem-sleep.conf`) keeps the word of logind from it, and its lock, for which
-logind would wait 5 s each time. Wi-Fi is then the kernel's and wpa_supplicant's: it stays with wake on WLAN, else the kernel leaves the network before the sleep and wpa_supplicant joins it again. To have it as it was, take the file away.
+logind would wait 5 s each time. Wi-Fi is let go and taken up again as before, by a hook of systemd's (`system-sleep/kite-wifi`), unless wake on WLAN is set: left to the kernel, a sleep that comes while the phone
+joins a network would look like a wrong password to NetworkManager. To have it all as it was, take both files away.
 
 **The modem is not forgotten.** ModemManager by itself takes every modem out when the computer sleeps, and looks for it anew when it wakes: a call would have
 rung half a minute late, mostly not at all. `kite-modem` tells it to leave the modem alone (`ModemManager.service.d/60-kite-modem.conf`). While the modem starts, up to three

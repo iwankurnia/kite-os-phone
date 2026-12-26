@@ -136,6 +136,14 @@ until_true 60 "with one there is" modem_is modem.generic.plugin "ericsson"
 data_is() { [ "$(nmcli -g GENERAL.STATE connection show Mobile 2>/dev/null)" = "$1" ]; }
 mkdir -p /run/NetworkManager /var/lib/NetworkManager
 mkfifo /run/sleep
+# Wi-Fi: wlan0 is somebody's access point, wlan1 the phone's
+mkdir -p /run/NetworkManager/conf.d
+printf '[keyfile]\nunmanaged-devices=interface-name:wlan0\n' > /run/NetworkManager/conf.d/99-test.conf
+printf '%s\n' interface=wlan0 driver=nl80211 ssid=Kite-test hw_mode=g channel=1 wpa=2 wpa_key_mgmt=WPA-PSK rsn_pairwise=CCMP \
+	wpa_passphrase=kite-test-1 > /run/ap.conf
+hostapd -B /run/ap.conf > /run/ap.log || { cat /run/ap.log; fail "the access point"; }
+wpa_supplicant -u -s -B -O /run/wpa_supplicant || fail "wpa_supplicant"
+home_is() { [ "$(nmcli -g GENERAL.STATE connection show Home 2>/dev/null)" = "$1" ]; }
 /usr/bin/python3 -B "$kite_test/logind.py" < /run/sleep > /run/logind.log 2>&1 &
 exec 7> /run/sleep
 POLICY=/usr/share/dbus-1/system.d/60-kite-modem-sleep.conf
@@ -169,6 +177,18 @@ for policy in without with; do
 		data_is activated || fail "the data connection is gone after the sleep"
 		ping -c 3 -W 2 10.20.30.40 || fail "no packets after the sleep"
 		echo "ok: data goes on through a sleep"
+		# Wi-Fi beside it: let go before the sleep, back after it, and no question for the password
+		nmcli connection add type wifi ifname wlan1 con-name Home ssid Kite-test wifi-sec.key-mgmt wpa-psk wifi-sec.psk kite-test-1 \
+			ipv4.method manual ipv4.addresses 10.99.0.2/24 ipv6.method disabled || fail "a Wi-Fi network"
+		until_true 60 "Wi-Fi" home_is activated
+		for turn in 1 2 3; do
+			"$S/kite-wifi-sleep" pre suspend
+			home_is "" || fail "Wi-Fi goes on into the sleep"
+			data_is activated || fail "mobile data goes with Wi-Fi"
+			"$S/kite-wifi-sleep" post suspend
+			[ $turn = 2 ] || until_true 60 "Wi-Fi is back" home_is activated      # the second sleep comes in the middle of it
+		done
+		grep -i "asking for new key\|no secrets" /run/nm.log && fail "it asks for the password"
 		until_true 30 "and can be switched off" nmcli --wait 20 connection down Mobile
 	fi
 	kill $N

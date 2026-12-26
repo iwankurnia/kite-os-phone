@@ -13,7 +13,7 @@
 | Telephone numbers turned round beside Arabic and Hebrew names | stay as they are, in every row; not in what is copied or said | `numbers.apart` | `test_a_number_beside_an_arabic_name` (asks Pango where each digit stands) |
 | Before the first sign-in nobody could answer | was done already (`phonelock/ringing.py`, `kiteclock/door.py`) | | |
 | `emergency_note` beside the sign-in's pad | was said for no radio at all only. Now also for no or a locked SIM card, **and the pad then really calls**, through the modem's daemon; `_greetd` joins the group `audio` for its socket | `phoneshell/emergency.py` | `test_the_emergency_pad_calls_past_modem_manager` |
-| NetworkManager took mobile data down at each sleep | it does not hear of the sleep: a policy for the system bus in `kite-modem` | `modem/files/dbus-sleep.conf` | `modem/test/test_sleep_policy.py` (real dbus-daemon); `modem/test/inside.sh`: the real NetworkManager, ModemManager, daemon and driver, without and with it |
+| NetworkManager took mobile data down at each sleep | it does not hear of the sleep: a policy for the system bus in `kite-modem`. Wi-Fi alone is let go and taken up again, as it did, by a hook of systemd's: else a sleep in the middle of joining looks like a wrong password (its source) | `modem/files/dbus-sleep.conf`, `kite-wifi-sleep` | `modem/test/test_sleep_policy.py` (real dbus-daemon); `modem/test/inside.sh`: the real NetworkManager, ModemManager, daemon and driver, without and with it |
 | Contacts from the SIM card | Contacts, Manage: read, shown, added after a tap. It only reads | `card.rs`, `kitecalls/simcard.py` | `contacts_on_the_sim_card`, `test_reading_a_sim_card`, and the page's own case |
 
 **Why countdowns are no monotonic systemd timers** (the obvious way): systemd 257 moves their end by the sleep that has been, each time it looks again, so they ring late. `clockdata.py` and BACKGROUND.md have the
@@ -33,4 +33,4 @@ place in its source.
 
 ## Only the phone can tell
 Whether this modem finds the SIM card's contacts without being told the folder; whether the data connection is alive after an hour of sleep (the network may have ended it; ModemManager then says so and NetworkManager connects
-again); what Wi-Fi does without NetworkManager's help at a sleep (`journalctl -u wpa_supplicant`: joined again within a few seconds?); how a song sounds from this loudspeaker.
+again); whether Wi-Fi is back after a sleep as fast as before (the hook costs two short programs a sleep); how a song sounds from this loudspeaker.
