@@ -1,0 +1,5 @@
+# What tests/desk/pictures finds, is certain, and stays: SCREEN | KIND | WORDS in the line | why.
+# SCREEN may have * in it. Keep this short: a fault that can be mended is mended.
+start-folder-*         | PALE | 'All Apps'      | the heading that floats over the list lies behind the open folder, with everything else there
+files-properties       | LARGE | stays           | a dialog of a fixed size, 504 px wide by design; only app windows go down to 360 x 400
+fonts                  | LARGE | Open fonts      | GTK's own dialog to open a file; the Font Viewer's window comes after it

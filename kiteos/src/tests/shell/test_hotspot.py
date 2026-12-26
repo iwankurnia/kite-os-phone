@@ -141,6 +141,24 @@ def test_wifi_is_never_cut_silently():
     assert not p["ok"] and p["reason"] == ""
 
 
+def test_a_modem_beside_wifi_is_seen():
+    """The default route is Wi-Fi's while both are connected."""
+    from types import SimpleNamespace as NS
+
+    def active(kind, default):
+        return NS(get_connection_type=lambda: kind, get_state=lambda: 2, get_default=lambda: default,
+                  get_default6=lambda: False, get_id=lambda: "x")
+    actives = [active("802-11-wireless", True), active("gsm", False)]
+    client = NS(wireless_get_enabled=lambda: True, wireless_hardware_get_enabled=lambda: True, get_connections=lambda: [],
+                get_active_connections=lambda: actives)
+    me = NS(NM=NS(ActiveConnectionState=NS(ACTIVATED=2)), client=client, client_wifi=lambda: None, available=lambda: True,
+            flight=lambda: False, phy=None, connection=lambda: None, reading_phy=False)
+    got = H.Controller.facts(me)
+    assert (got["other"], got["spare"]) == (None, "mobile broadband")
+    actives.append(active("802-3-ethernet", True))
+    assert H.Controller.facts(me)["other"] == "the wired connection"
+
+
 def test_country_rules_and_6_ghz():
     p = H.plan(facts(phy=H.parse_phy(AX201.replace("[149] (22.0 dBm)", "[149] (radar detection)")),
                      client_freq=5745))
@@ -205,6 +223,10 @@ def test_stations_from_the_dump_and_the_events():
     assert H.parse_event("1733550000.1: kiteap0 (phy #0): del station AA:BB:CC:DD:EE:03", "kiteap0") == \
         ("del", "aa:bb:cc:dd:ee:03")
     assert H.parse_event("wlp0s20f3 (phy #0): new station aa:bb:cc:dd:ee:04", "kiteap0") is None
+    # as the kernel really sends it, without the card's number (2026-12-26: nobody who joined later was counted)
+    assert H.parse_event("kiteap0: new station a2:8d:7c:90:6b:1c", "kiteap0") == ("new", "a2:8d:7c:90:6b:1c")
+    assert H.parse_event("kiteap0: del station a2:8d:7c:90:6b:1c", "kiteap0") == ("del", "a2:8d:7c:90:6b:1c")
+    assert H.parse_event("kiteap0: new station a2:8d:7c:90:6b:1c", "wlan0") is None
     assert H.parse_event("wlp0s20f3 (phy #0): scan started", "wlp0s20f3") is None
 
 

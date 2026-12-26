@@ -1061,3 +1061,72 @@ def test_vm_test_downloads_the_runtime_once():
     assert "flatpak uninstall --system -y --noninteractive --app com.daidouji.oneko" in part[first:again]
     assert "flatpak-clean" not in part[first:again].replace("(flatpak-clean", "")   # no clean before the reinstall
     assert "parts=1" in part and "rises=True" in part and "kite-storage flatpak-remove" in part[again:]
+
+
+# ------------------------------------------- another language than English --
+def test_a_task_is_followed_whatever_the_persons_language(tmp_path, monkeypatch):
+    """What apt and flatpak print is read (the progress, what went wrong):
+    root's steps, sudo's and the person's own run in English; LANG goes along,
+    for the lists of apps."""
+    for name, start in (("pkexec", ""), ("sudo", "shift 2; ")):       # both hand LC_ALL and LANG on
+        (tmp_path / name).write_text('#!/bin/sh\n%s[ "$1 $2" = "/usr/sbin/kite-storage ping" ] && exit 0\nexec "$@"\n'
+                                     % start)
+    (tmp_path / "flatpak").write_text('''#!/bin/sh
+echo "$LANG $LC_ALL" >> "%s/languages"
+if [ "$LC_ALL" = C.UTF-8 ]; then echo "Installing 1/2… 50%%"; else echo "Installiere 1/2 … 50%%"; fi
+''' % tmp_path)
+    for name in ("pkexec", "sudo", "flatpak"):
+        (tmp_path / name).chmod(0o755)
+    monkeypatch.setenv("PATH", "%s:/usr/bin:/bin" % tmp_path)
+    monkeypatch.setenv("LANG", "de_DE.UTF-8")
+    monkeypatch.delenv("LC_ALL", raising=False)
+    there = load_ac()                               # (its environment is read when it starts)
+    calls = []
+
+    class Later:
+        @staticmethod
+        def idle_add(what, *args):
+            calls.append((what, args))
+    monkeypatch.setattr(there, "GLib", Later)
+
+    class Page:
+        self_path, prog = "app-centre", None
+        log = stream = task_note = None
+
+        def set_fraction(self, _f):
+            pass
+        task_cancelled = progress_start = progress_finish = set_fraction
+    page = Page()
+    page.log = lambda text: None
+    page.stream = lambda *a, **k: there.AppCentre.stream(page, *a, **k)
+
+    def fractions(steps):
+        del calls[:]
+        there.AppCentre.task_thread(page, "t", steps, "done", "failed", True, None)
+        assert calls[-1][1][:2] == (True, "done")
+        return [args[0] for _what, args in calls if type(args[0]) is float]
+    assert fractions([["flatpak", "install"]]) == [0.25]
+    assert fractions([[there.AS_USER, "flatpak", "uninstall"]]) == [0.25]
+    (tmp_path / "pkexec").write_text('#!/bin/sh\nexit 127\n')          # no polkit agent
+    assert fractions([["flatpak", "install"]]) == [0.25]
+    assert set((tmp_path / "languages").read_text().splitlines()) == {"de_DE.UTF-8 C.UTF-8"}
+
+
+@pytest.mark.parametrize("lc_all,seen", [("C.UTF-8", ""), ("de_DE.UTF-8", "de_DE.UTF-8"), (None, "")])
+def test_the_lists_are_fetched_in_the_persons_language(tmp_path, lc_all, seen):
+    """apt keeps the descriptions of the language it runs in and throws the
+    others away: App Centre's English is not for "apt-get update"."""
+    (tmp_path / "apt-get").write_text('#!/bin/sh\necho "$* LANG=$LANG LC_ALL=$LC_ALL" >> "%s/calls"\n' % tmp_path)
+    (tmp_path / "apt-get").chmod(0o755)
+    env = {"PATH": "%s:/usr/bin:/bin" % tmp_path, "LANG": "de_DE.UTF-8", "KITE_STORAGE_CONF": "/nonexistent"}
+    if lc_all:
+        env["LC_ALL"] = lc_all
+    subprocess.run(["bash", "-c", '. "$1"; need_root() { :; }; cmd_refresh', "_", KS], env=env, check=True)
+    subprocess.run([sys.executable, "-c", "import importlib.machinery as m, importlib.util as u, sys\n"
+                    "l = m.SourceFileLoader('ku', sys.argv[1]); k = u.module_from_spec(u.spec_from_loader('ku', l))\n"
+                    "l.exec_module(k); k.run(['apt-get', 'update', '-q']); k.run(['apt-get', 'install'])",
+                    os.path.join(REPO, "packages", "kite-system", "usr", "bin", "kite-update")], env=env, check=True)
+    calls = (tmp_path / "calls").read_text().splitlines()
+    assert calls == ["-q -o APT::Update::Error-Mode=any update LANG=de_DE.UTF-8 LC_ALL=" + seen,
+                     "update -q LANG=de_DE.UTF-8 LC_ALL=" + seen,
+                     "install LANG=de_DE.UTF-8 LC_ALL=" + (lc_all or "")]

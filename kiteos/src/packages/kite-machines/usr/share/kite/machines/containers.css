@@ -38,6 +38,35 @@ textview.kite-machines-log { font-size: 9.5pt; }
     background-color: @kite_surface;
 }
 
+/* the log's switches in its tool bar: on is seen at once */
+button.kite-machines-toggle:checked { background-color: @kite_accent_soft; color: @kite_accent_text; }
+
 /* Stats */
+.kite-machines-detail flowboxchild .kite-section { margin-left: 0; padding-left: 0; }
 .kite-machines-stat-value { font-size: 16pt; font-weight: 600; }
 .kite-machines-detail flowboxchild { padding: 0; }
+
+/* the tables (ui_table): a card with a head of column titles */
+.kite-machines-table { padding: 0; }
+.kite-machines-table-head { border-bottom: 1px solid @kite_line; }
+.kite-machines-table > list.kite-card { border: none; box-shadow: none; background-color: transparent; border-radius: 0 0 7px 7px; }
+.kite-machines-table > list.kite-card > row:first-child { border-radius: 0; }
+.kite-machines-table > list.kite-card > row:last-child { border-radius: 0 0 7px 7px; }
+button.kite-machines-column { padding: 2px 4px; margin: 0 -4px; min-height: 24px; border: none; background-color: transparent; box-shadow: none; }
+button.kite-machines-column label { color: @kite_muted; font-weight: 500; }
+button.kite-machines-column:hover { background-color: @kite_fill_hover; }
+button.kite-machines-column.sorted label { color: @theme_fg_color; }
+.kite-machines-name .kite-row-title { font-weight: 500; }
+.kite-machines-name .kite-row-subtitle { color: @kite_muted; font-size: 9pt; }
+.kite-machines-cell { font-size: 9.5pt; }
+.kite-machines-gone { opacity: 0.55; }
+button.kite-machines-more-ports { min-height: 22px; min-width: 24px; padding: 0 4px; font-size: 9pt; }
+.kite-machines-bulk { padding: 6px 8px 6px 14px; border-radius: 8px; background-color: @kite_accent_soft; }
+.kite-machines-popover { padding: 8px 12px; }
+button.kite-machines-follow { box-shadow: 0 2px 8px alpha(black, 0.20); }
+
+/* the numbers over the list, and the examples */
+.kite-machines-tile-number { padding: 0 0 1px 0; }
+.kite-machines-tile-words { padding: 10px 14px; }
+.kite-machines-number { font-size: 13pt; font-weight: 600; }
+.kite-machines-fact { padding: 6px 14px; min-height: 28px; }

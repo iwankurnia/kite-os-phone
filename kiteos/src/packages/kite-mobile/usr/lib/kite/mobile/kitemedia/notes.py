@@ -999,11 +999,6 @@ def window(Base):                           # noqa: N803 - a class
                 None,
                 ("Delete the notebook", lambda: self.delete_notebook(nb), True, "user-trash-symbolic")])
 
-        @staticmethod
-        def _clock(t):
-            from kitefiles import names
-            return names.clock(t)
-
         def settings(self):
             from . import notesync
             self.phone.push(notesync.SettingsPage(self))

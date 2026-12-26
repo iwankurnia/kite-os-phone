@@ -71,13 +71,8 @@ def comes_up(urgency, dnd, locked, shade_open, fullscreen, own_front):
 
 def actions_of(record):
     """[(key, words)] to press, without the tap itself, and whether it takes an answer."""
-    found, reply = [], False
-    for key, words in record.get("actions") or []:
-        if key == "inline-reply":
-            reply = True
-        elif key != "default" and words:
-            found.append((key, words))
-    return found[:3], reply
+    found = [(key, words) for key, words in record.get("actions") or [] if key != "default" and words]
+    return found[:3], bool(record.get("reply"))
 
 
 def count_words(count, one="new notification", many="new notifications"):
@@ -111,5 +106,6 @@ def for_lock(records, content="hide", private=(), since=0.0):
 def same_list(a, b):
     """Would two lists look the same? (Then nothing is built again.)"""
     def keys(records):
-        return [(r["id"], r.get("read"), r.get("opened"), r.get("time"), r.get("summary"), r.get("body")) for r in records]
+        return [(r["id"], r.get("read"), r.get("opened"), r.get("time"), r.get("summary"), r.get("body"),
+                 bool(r.get("reply"))) for r in records]
     return keys(a) == keys(b)

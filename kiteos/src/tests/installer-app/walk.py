@@ -37,7 +37,7 @@ import kiteui as ui  # noqa: E402
 from kiteinstaller import app  # noqa: E402
 
 ui.init("kite-install")
-W, H = 1366, 768
+W, H = (int(n) for n in os.environ.get("KITE_WALK_SIZE", "1366x768").split("x"))
 passed = failed = 0
 SECRET = "correct horse battery staple"
 

@@ -9,9 +9,11 @@ set -e
 if [ "$1" = configure ]; then
     systemd-tmpfiles --create kite-firewall.conf >/dev/null 2>&1 || true
     systemctl enable kite-firewall.service >/dev/null 2>&1 || true
+    rm -f /var/lib/kite/firewall/start.nft          # made by the version before
     if [ -d /run/systemd/system ]; then
         systemctl daemon-reload >/dev/null 2>&1 || true
-        systemctl restart kite-firewall.service >/dev/null 2>&1 || true
+        /usr/lib/kite/firewall/kite-firewall-helper apply >/dev/null 2>&1 || true     # the new version's rules, also for the next start
+        systemctl start kite-firewall.service >/dev/null 2>&1 || true
         systemctl try-restart kite-firewall-watch.service >/dev/null 2>&1 || true
     fi
 fi

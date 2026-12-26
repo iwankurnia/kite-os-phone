@@ -193,7 +193,9 @@ class Picker:
         box.pack_start(sysdialog.heading("Share a screen",
                                          "Choose the screen the app may show. Everything on it can be seen "
                                          "until you stop sharing in the app."), False, False, 0)
-        row = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
+        row = Gtk.Grid(row_spacing=12, column_spacing=12, halign=Gtk.Align.CENTER)
+        shown_on = Gdk.Display.get_default().get_primary_monitor() or Gdk.Display.get_default().get_monitor(0)
+        across = max(1, (shown_on.get_geometry().width - 80) // (THUMB_W + 40))
         for i, (name, title, detail, out) in enumerate(self.rows):
             tile = Gtk.Button()
             tile.get_style_context().add_class("kite-share-tile")
@@ -210,12 +212,15 @@ class Picker:
             more.get_style_context().add_class("kite-share-detail")
             inside.pack_start(more, False, False, 0)
             tile.add(inside)
+            tile.get_accessible().set_name("%s, %s" % (title, detail))
             tile.connect("clicked", lambda _b, i=i: self.choose(i))
             tile.connect("focus-in-event", lambda _b, _e, i=i: (self.choose(i), False)[1])
-            row.pack_start(tile, False, False, 0)
+            row.attach(tile, i % across, i // across, 1, 1)
             self.tiles.append(tile)
             self.pictures.append(picture)
-        box.pack_start(row, False, False, 0)
+        around = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True)
+        around.add(row)                         # many screens, a low one of them: Share and Cancel stay in sight
+        box.pack_start(around, True, True, 0)
 
         buttons = Gtk.Box(spacing=8, halign=Gtk.Align.END)
         cancel = sysdialog.button("Cancel")

@@ -70,9 +70,17 @@ def temperature(warmth):
     return int(round(6000 - 35 * warmth))
 
 
+def clock(hhmm):
+    """"21:00" of the choices as the taskbar's clock shows it: 21:00 or 9:00 pm."""
+    try:
+        return util.kitetime.clock(time.strptime(hhmm, "%H:%M"))
+    except (TypeError, ValueError):
+        return hhmm
+
+
 def half_hours():
     """[(value, label)] every half hour of the day, for the From and To lists."""
-    return [("%02d:%02d" % (h, m), "%02d:%02d" % (h, m)) for h in range(24) for m in (0, 30)]
+    return [("%02d:%02d" % (h, m), clock("%02d:%02d" % (h, m))) for h in range(24) for m in (0, 30)]
 
 
 # ---------------------------------------------------------- where we are --
@@ -190,12 +198,12 @@ def describe(choices, coords=None, times=None):
         return "On all the time"
     if schedule == "sun" and coords:
         if times:
-            return "On from sunset (%s) to sunrise (%s)" % (times[1], times[0])
+            return "On from sunset (%s) to sunrise (%s)" % (clock(times[1]), clock(times[0]))
         return "On from sunset to sunrise"
     if schedule == "sun":
         return "Your time zone has no place to take sunset from: on from %s to %s" % (
-            choices.get("FROM"), choices.get("TO"))
-    return "On from %s to %s" % (choices.get("FROM"), choices.get("TO"))
+            clock(choices.get("FROM")), clock(choices.get("TO")))
+    return "On from %s to %s" % (clock(choices.get("FROM")), clock(choices.get("TO")))
 
 
 def helper():

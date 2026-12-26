@@ -39,6 +39,7 @@ jobs:
       # search override is compiled against (tests/shell/test_settings_search.py);
       # libglib2.0-bin: glib-compile-schemas for it.
       # xorriso: a small ISO for the checksum list's tests (tests/test-bios.sh).
+      # libarchive-tools: bsdtar, without which the tests of Files' archives are passed over.
       - name: Install test tools
         run: |
           apt-get update
@@ -49,7 +50,7 @@ jobs:
             gir1.2-libxfce4windowing-0.0 gir1.2-nm-1.0 gir1.2-upowerglib-1.0 gir1.2-dbusmenu-gtk3-0.4 \
             gir1.2-accountsservice-1.0 gir1.2-vte-2.91 gir1.2-gtksource-4 librsvg2-common \
             gir1.2-poppler-0.18 python3-cryptography rsync \
-            libglib2.0-bin tracker-extract xorriso
+            libglib2.0-bin tracker-extract xorriso libarchive-tools
       - uses: actions/checkout@v5
       - name: Tests
         run: |
@@ -75,6 +76,7 @@ jobs:
         with:
           name: kite-debs
           path: out/debs/*.deb
+          retention-days: 2                     # the release has them; the VM test needs them for an hour
           if-no-files-found: error
 
   publish-debs:
@@ -99,7 +101,9 @@ jobs:
           # version, 3~bpo13) as "." (3.bpo13): name the files that way
           # first, so kite-packages.sha256 lists the names kite-update gets.
           for f in kite-*~*.deb; do [ -e "$f" ] && mv -v "$f" "${f//\~/.}"; done
-          sha256sum kite-*.deb | tee kite-packages.sha256
+          # The release's name stands in it, so that a signature is good for this
+          # release only (docs/SIGNED-RELEASES.md).
+          { echo "# $GITHUB_REPOSITORY $TAG"; sha256sum kite-*.deb; } | tee kite-packages.sha256
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --verify-tag --prerelease --latest=false \
               --title "KiteOS ${TAG#v}" --generate-notes || true
@@ -133,6 +137,7 @@ jobs:
             out/*.iso
             out/*.sha256
           compression-level: 0
+          retention-days: 2                     # 2.4 GB a run: the account's artifact storage was full
       # On a v* tag, the ISO goes straight onto the GitHub release from here, so
       # it never has to be downloaded and uploaded again by hand. A release made
       # beforehand (gh release create vX.Y --prerelease --notes-file ...) keeps

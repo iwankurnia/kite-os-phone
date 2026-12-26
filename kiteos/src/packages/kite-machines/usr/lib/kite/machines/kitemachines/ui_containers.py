@@ -1,5 +1,6 @@
-"""The Containers page: every container, grouped by compose project, with a
-detail page per container (ui_container_detail). Also the pieces the
+"""The Containers page: every container in a table (ui_table), grouped by
+compose project, with what each takes now, and a detail page per container
+(ui_container_detail) and per project (ui_project). Also the pieces the
 Images and Volumes pages share: EnginePage (connect off the main loop, the
 engine's state in words, one /events stream while shown), the compose
 output dialog and small row helpers.
@@ -7,22 +8,26 @@ output dialog and small row helpers.
 Battery: one /events stream while the page is on screen (the engine tells
 us what changed: no timer polls); a change is shown 0.3 s after the last
 event of a burst (a one-shot timeout, only after an event). Hidden, the
-stream closes, and Podman's API service leaves 5 s later.
+stream closes, and Podman's API service leaves 5 s later. The numbers (CPU,
+memory) are a second stream of the engine's, one answer every 2 s (5 s in
+Battery saver), while the list is on screen and something runs.
 """
 import os
+import time
 
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
 
 import kiteui  # noqa: E402
 
-from . import compose, containers, engine, util  # noqa: E402
+from . import compose, containers, details, engine, live, util  # noqa: E402
+from .ui_table import Column, Item, Line, Table, name_cell, set_sub, text_cell  # noqa: E402
 
 CSS = os.path.join(os.path.dirname(os.environ.get("KITE_MACHINES_CSS", "/usr/share/kite/machines/machines.css")),
                    "containers.css")
-PAGE_WIDTH = 980
+PAGE_WIDTH = 1180
 QUIET_ACTIONS = ("exec_create", "exec_start", "exec_die", "exec_detach", "attach", "detach", "resize",
                  "top", "export", "copy", "archive-path", "extract-to-dir", "commit", "checkpoint", "sync",
                  "mount", "unmount", "cleanup")
@@ -95,6 +100,7 @@ class EnginePage(Gtk.Box):
         self.retry_source = 0
         self.generation = 0
         self.start_problem = None
+        self.kept = []                          # the keyboard's place while an action runs (act)
         self.stack = Gtk.Stack(hhomogeneous=False)
         self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
         self.stack.set_transition_duration(100)
@@ -139,6 +145,7 @@ class EnginePage(Gtk.Box):
             if generation != self.generation or not self.on_screen:
                 return
             self.client = client
+            self.ctx.tell(on=True)
             self.listen()
             self.refresh()
 
@@ -155,12 +162,13 @@ class EnginePage(Gtk.Box):
 
     def show_unavailable(self, error):
         self.spinner.stop()
+        self.ctx.tell(on=False)
         for child in self.state_holder.get_children():
             self.state_holder.remove(child)
         button = None
         if getattr(error, "fuse", False):
             # the home folder is on overlayfs (a live session): Podman needs fuse-overlayfs
-            button = Gtk.Box(spacing=8)
+            button = kiteui.Wrap(spacing=8)
             fuse = kiteui.pill_button("Use FUSE storage", suggested=True)
             fuse.set_tooltip_text("Podman then layers images with fuse-overlayfs "
                                   "(~/.config/containers/storage.conf)")
@@ -294,15 +302,25 @@ class EnginePage(Gtk.Box):
             return False
         self.ctx.run(lambda: self.load(client), done, failed)
 
+    def tell_containers(self, api_rows):
+        """The side bar's foot hears how many run, from a page that asked for the containers anyway."""
+        self.ctx.tell(running=sum(1 for c in api_rows if (c.get("State") or "").lower() == "running"), total=len(api_rows), cpu=None)
+
     # ---- actions ----
     def act(self, work, done_words=None, widget=None, after=None):
         """WORK() in a thread; a toast with DONE_WORDS (or the error)."""
         if widget is not None:
+            self.kept = kiteui.focus_place(self.body)       # an insensitive button loses the keyboard
             widget.set_sensitive(False)
 
-        def done(result):
+        def ready():
             if widget is not None:
                 widget.set_sensitive(True)
+                if self.kept and widget.get_mapped() and self.ctx.window.get_focus() is None:
+                    widget.grab_focus()
+
+        def done(result):
+            ready()
             if done_words:
                 self.ctx.toast(done_words(result) if callable(done_words) else done_words)
             if after is not None:
@@ -310,12 +328,17 @@ class EnginePage(Gtk.Box):
             self.queue_refresh(100)
 
         def failed(error):
-            if widget is not None:
-                widget.set_sensitive(True)
+            ready()
             self.ctx.toast(words(error))
             self.queue_refresh(100)
             return False
         self.ctx.run(work, done, failed)
+
+    def place(self):
+        """Where the keyboard is in the list (or was, on a button that works now):
+        the list is about to be made again."""
+        kept, self.kept = self.kept, []
+        return kiteui.focus_place(self.body) or (kept if self.ctx.window.get_focus() is None else [])
 
     # ---- layout helpers ----
     def build_frame(self, title, subtitle_label, bar):
@@ -344,6 +367,40 @@ class EnginePage(Gtk.Box):
             child.destroy()
 
 
+class BulkBar(Gtk.Revealer):
+    """What can be done with the ticked lines, over the list: ACTIONS (id, words, icon)."""
+
+    def __init__(self, page, actions):
+        super().__init__(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN, transition_duration=120)
+        self.page = page
+        self.count = kiteui.label("", "kite-row-title")
+        bar = kiteui.Wrap(spacing=6, line_spacing=6)
+        kiteui.add_class(bar, "kite-machines-bulk")
+        bar.add(self.count)
+        self.buttons = {}
+        for key, text, icon in actions:
+            button = kiteui.pill_button(text, icon=icon, compact=True)
+            button.connect("clicked", lambda _b, k=key: page.on_bulk(k))
+            self.buttons[key] = button
+            bar.add(button)
+        clear = kiteui.pill_button("Clear", flat=True, compact=True)
+        clear.connect("clicked", lambda _b: page.table.check_all(False))
+        bar.add(clear)
+        self.add(bar)
+        self.set_no_show_all(True)
+        bar.show_all()
+
+    def show_for(self, n, fits, more=""):
+        self.count.set_text("%d selected%s" % (n, more))
+        for key, button in self.buttons.items():
+            button.set_sensitive(bool(fits.get(key, True)))
+        if n:
+            self.show()
+        self.set_reveal_child(n > 0)
+        if not n:
+            GLib.timeout_add(150, lambda: (self.set_visible(self.get_reveal_child()), False)[1])
+
+
 # ------------------------------------------------------------ compose run --
 def run_compose(ctx, client, title, argv, cwd, done=None):
     """Run a compose command with its output in a dialog (it can be closed
@@ -362,7 +419,7 @@ def run_compose(ctx, client, title, argv, cwd, done=None):
     status_box = Gtk.Box(spacing=8)
     spinner = Gtk.Spinner()
     spinner.start()
-    status = kiteui.label("Running %s…" % os.path.basename(argv[0]), "kite-muted", wrap=True)
+    status = kiteui.label("Running %s… It goes on when this is closed." % os.path.basename(argv[0]), "kite-muted", wrap=True)
     status_box.pack_start(spinner, False, False, 0)
     status_box.pack_start(status, True, True, 0)
     head.pack_start(status_box, False, False, 0)
@@ -423,6 +480,8 @@ def run_compose(ctx, client, title, argv, cwd, done=None):
             spinner.stop()
             spinner.hide()
             status.set_text("Done." if ok else "It failed (exit code %d). The output above says why." % code)
+        else:
+            ctx.toast("%s: %s" % (title, "done" if ok else "it failed (exit code %d)" % code))
         if done is not None:
             done(ok)
 
@@ -476,131 +535,166 @@ def choose_compose_file(parent):
 
 
 # ------------------------------------------------------------------- rows --
-class ContainerRow(Gtk.ListBoxRow):
-    def __init__(self, page, row, in_project=False):
-        super().__init__()
-        self.page = page
-        self.data = row
-        self.set_activatable(True)
-        self.set_selectable(False)
-        self.on_activate = lambda: page.open_detail(row["id"])
-        kiteui.add_class(self, "kite-machines-row")
-        box = Gtk.Box(spacing=12)
-        kiteui.add_class(box, "kite-row")
-        if in_project:
-            box.set_margin_start(28)
-        dot = state_dot(row["kind"])
-        dot.set_valign(Gtk.Align.START)          # on the name's line, also when the buttons wrap under
-        dot.set_margin_top(7)
-        box.pack_start(dot, False, False, 0)
-        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        text.set_valign(Gtk.Align.CENTER)
-        title = kiteui.label(row["name"], "kite-row-title", ellipsize=True)
-        title.set_width_chars(min(len(row["name"]), 14))
-        text.pack_start(title, False, False, 0)
-        sub = "%s · %s" % (row["status"], row["image"])
-        if row["service"] and in_project:
-            sub = "%s · %s" % (row["status"], row["image"])
-        subtitle = kiteui.label(sub, "kite-row-subtitle", ellipsize=True)
-        text.pack_start(subtitle, False, False, 0)
-        if row["ports"]:
-            ports = kiteui.Wrap(spacing=6, line_spacing=4)
-            for port in row["ports"][:6]:
-                # a link only while something answers on it
-                ports.add(port_link(page.ctx, port if row["running"] else dict(port, url=None)))
-            if len(row["ports"]) > 6:
-                ports.add(kiteui.label("+%d" % (len(row["ports"]) - 6), "kite-muted"))
-            text.pack_start(ports, False, False, 2)
-        actions = Gtk.Box(spacing=2)
-        actions.set_valign(Gtk.Align.CENTER)
-        actions.set_halign(Gtk.Align.END)
-        if row["running"] or row["paused"]:
-            stop = kiteui.round_button("media-playback-stop-symbolic", "Stop")
-            stop.connect("clicked", lambda b: page.container_action("stop", row, b))
-            actions.pack_start(stop, False, False, 0)
-        else:
-            start = kiteui.round_button("media-playback-start-symbolic", "Start")
-            start.connect("clicked", lambda b: page.container_action("start", row, b))
-            actions.pack_start(start, False, False, 0)
-        term = kiteui.round_button("utilities-terminal-symbolic", "Open in terminal")
-        term.set_sensitive(row["running"])
-        term.connect("clicked", lambda _b: page.open_detail(row["id"], tab="terminal"))
-        actions.pack_start(term, False, False, 0)
-        delete = kiteui.round_button("user-trash-symbolic", "Delete")
-        delete.connect("clicked", lambda b: page.delete_container(row, b))
-        actions.pack_start(delete, False, False, 0)
-        more = kiteui.round_button("view-more-symbolic", "More")
-        more.connect("clicked", lambda b: page.row_menu(b, row))
-        actions.pack_start(more, False, False, 0)
-        box.pack_start(kiteui.Reflow(text, actions, lead_room=200), True, True, 0)
-        self.add(box)
-
-
 def port_link(ctx, port):
     if port["url"]:
         text = GLib.markup_escape_text(port["text"])
-        link = Gtk.Label()
+        link = Gtk.Label(ellipsize=Pango.EllipsizeMode.END)
         link.set_markup('<a href="%s" title="%s">%s</a>' % (
             GLib.markup_escape_text(port["url"]), GLib.markup_escape_text("Open %s" % port["url"]), text))
         link.connect("activate-link", lambda _l, uri: (ctx.open_uri(uri), True)[1])
         kiteui.add_class(link, "kite-machines-port")
         return link
-    return kiteui.label(port["text"], "kite-machines-port", "kite-muted")
+    return kiteui.label(port["text"], "kite-machines-port", "kite-muted", ellipsize=True)
 
 
-class ProjectRow(Gtk.ListBoxRow):
-    def __init__(self, page, group, collapsed):
-        super().__init__()
-        self.set_activatable(True)
-        self.set_selectable(False)
-        self.on_activate = lambda: page.toggle_project(group["project"])
-        kiteui.add_class(self, "kite-machines-project")
-        box = Gtk.Box(spacing=12)
-        kiteui.add_class(box, "kite-row")
-        arrow = kiteui.icon_image("pan-end-symbolic" if collapsed else "pan-down-symbolic", 16)
-        arrow.set_valign(Gtk.Align.START)
-        arrow.set_margin_top(3)
-        box.pack_start(arrow, False, False, 0)
-        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        text.set_valign(Gtk.Align.CENTER)
-        title_line = Gtk.Box(spacing=8)
-        title = kiteui.label(group["project"], "kite-row-title", ellipsize=True)
-        title.set_width_chars(min(len(group["project"]), 14))
-        title_line.pack_start(title, False, False, 0)
-        title_line.pack_start(tag("Compose"), False, False, 0)
-        text.pack_start(title_line, False, False, 0)
-        running, total = group["running"], group["total"]
-        if running == total:
-            sub = "All %s running" % util.plural(total, "container") if total > 1 else "Running"
-        elif running == 0:
-            sub = "Stopped · %s" % util.plural(total, "container")
-        else:
-            sub = "%d of %s running" % (running, util.plural(total, "container"))
-        if group["working_dir"]:
-            sub += " · " + group["working_dir"].replace(os.path.expanduser("~"), "~", 1)
-        text.pack_start(kiteui.label(sub, "kite-row-subtitle", ellipsize=True), False, False, 0)
-        actions = Gtk.Box(spacing=2)
-        actions.set_valign(Gtk.Align.CENTER)
-        actions.set_halign(Gtk.Align.END)
-        if running:
-            stop = kiteui.round_button("media-playback-stop-symbolic", "Stop the project")
-            stop.connect("clicked", lambda b: page.project_action("stop", group, b))
-            actions.pack_start(stop, False, False, 0)
-        if running < total:
-            start = kiteui.round_button("media-playback-start-symbolic", "Start the project")
-            start.connect("clicked", lambda b: page.project_action("start", group, b))
-            actions.pack_start(start, False, False, 0)
-        restart = kiteui.round_button("view-refresh-symbolic", "Restart the project")
-        restart.connect("clicked", lambda b: page.project_action("restart", group, b))
-        actions.pack_start(restart, False, False, 0)
-        delete = kiteui.round_button("user-trash-symbolic", "Delete the project (compose down)")
-        delete.connect("clicked", lambda b: page.delete_project(group, b))
-        actions.pack_start(delete, False, False, 0)
-        more = kiteui.round_button("view-more-symbolic", "More")
-        more.connect("clicked", lambda b: page.project_menu(b, group))
-        actions.pack_start(more, False, False, 0)
-        box.pack_start(kiteui.Reflow(text, actions, lead_room=200), True, True, 0)
-        self.add(box)
+def ports_cell(ctx, row):
+    """The first port as a link, and the others behind a "+2"."""
+    box = Gtk.Box(spacing=4)
+    ports = [p if row["running"] else dict(p, url=None) for p in row["ports"]]      # a link while something answers
+    if ports:
+        box.pack_start(port_link(ctx, ports[0]), False, True, 0)
+    if len(ports) > 1:
+        more = Gtk.Button(label="+%d" % (len(ports) - 1))
+        kiteui.add_class(more, "flat", "kite-machines-more-ports")
+        more.set_valign(Gtk.Align.CENTER)
+        more.set_tooltip_text("All %d ports" % len(ports))
+        more.connect("clicked", lambda b: menu_at(b, [
+            (("Open %s" % p["url"]) if p["url"] else p["text"], lambda u=p["url"]: ctx.open_uri(u), bool(p["url"]), None)
+            for p in ports]))
+        box.pack_start(more, False, False, 0)
+    return box
+
+
+def busy_button():
+    """Where Start or Stop was while it is being done."""
+    spinner = Gtk.Spinner()
+    spinner.set_size_request(16, 16)
+    spinner.set_halign(Gtk.Align.CENTER)
+    spinner.set_valign(Gtk.Align.CENTER)
+    spinner.start()
+    return spinner
+
+
+COLUMNS = (
+    Column("short_id", "Container ID", 104, shown=False, keep=1),
+    Column("image", "Image", 150, keep=3),
+    Column("ports", "Ports", 110, keep=4),
+    Column("cpu", "Processor", 82, keep=6, right=True),
+    Column("mem", "Memory", 82, keep=5, right=True),
+    Column("started", "Last started", containers.when_width(), keep=2),
+)
+
+
+def container_line(page, table, row, in_project=False):
+    """A container's line, and how it is kept up to date."""
+    word = page.busy.get(row["id"])
+    name = name_cell(row["name"])
+    dot = state_dot("busy" if word else row["kind"])
+    numbers = page.numbers.get(row["id"])
+    cells = {
+        "short_id": text_cell(row["short_id"], "kite-mono"),
+        "image": text_cell(row["image"]),
+        "ports": ports_cell(page.ctx, row),
+        "cpu": text_cell(live.percent(numbers["cpu"]) if numbers else "", right=True),
+        "mem": text_cell(util.memory(numbers["mem"]) if numbers else "", right=True),
+        "started": text_cell(containers.when_words(row["started"]) if row["started"] else "Never"),
+    }
+    on = row["running"] or row["paused"]
+    if word:
+        first = busy_button()
+    elif row["paused"]:
+        first = kiteui.round_button("media-playback-start-symbolic", "Resume")
+        first.connect("clicked", lambda _b: page.do("unpause", [row]))
+    else:
+        first = kiteui.round_button("media-playback-stop-symbolic" if on else "media-playback-start-symbolic", "Stop" if on else "Start")
+        first.connect("clicked", lambda _b: page.do("stop" if on else "start", [row]))
+    term = kiteui.round_button("utilities-terminal-symbolic", "Open in terminal")
+    term.set_sensitive(row["running"])
+    term.connect("clicked", lambda _b: page.open_detail(row["id"], tab="terminal"))
+    delete = kiteui.round_button("user-trash-symbolic", "Delete")
+    delete.set_sensitive(not word)
+    delete.connect("clicked", lambda _b: page.delete_containers([row]))
+    more = kiteui.round_button("view-more-symbolic", "More")
+    more.connect("clicked", lambda b: page.row_menu(b, row))
+    line = Line(table, name, cells, check=table.new_check(row["name"]), lead=dot,
+                buttons=((first, True), (term, False), (delete, False), (more, True)), indent=22 if in_project else 0)
+    line.on_activate = lambda: page.open_detail(row["id"])
+
+    def columns(shown):
+        words = [word or row["status"]]
+        if row["restarts"] > 2 and row["kind"] in ("running", "busy") and time.time() - row["started"] < 600:
+            words.append("started again %d times" % row["restarts"])
+        if "image" not in shown:
+            words.append(row["image"])
+        if "ports" not in shown and row["ports"]:
+            words.append(", ".join(p["text"] for p in row["ports"][:2]))
+        set_sub(name, " · ".join(words))
+    line.on_columns = columns
+    columns({"image", "ports"})
+    return line
+
+
+def project_line(page, table, group, collapsed):
+    project, running, total = group["project"], group["running"], group["total"]
+    arrow = kiteui.round_button("pan-end-symbolic" if collapsed else "pan-down-symbolic",
+                                "Show its containers" if collapsed else "Hide its containers", compact=True)
+    arrow.connect("clicked", lambda _b: page.toggle_project(project))
+    if running == total:
+        words = "All %s running" % util.plural(total, "container") if total > 1 else "Running"
+    elif running == 0:
+        words = "Stopped · %s" % util.plural(total, "container")
+    else:
+        words = "%d of %s running" % (running, util.plural(total, "container"))
+    if group["working_dir"]:
+        words += " · " + short_path(group["working_dir"])
+    if any(m["id"] in page.busy for m in group["containers"]):
+        words = "Working…"
+    name = name_cell(project, words, tag("Compose"))
+    cells = {"cpu": text_cell("", right=True), "mem": text_cell("", right=True)}
+    if words == "Working…":
+        first = busy_button()
+    else:
+        first = kiteui.round_button("media-playback-stop-symbolic" if running else "media-playback-start-symbolic",
+                                    "Stop the project" if running else "Start the project")
+        first.connect("clicked", lambda _b: page.do("stop" if running else "start", group["containers"], project))
+    restart = kiteui.round_button("view-refresh-symbolic", "Restart the project")
+    restart.connect("clicked", lambda _b: page.do("restart", group["containers"], project))
+    restart.set_sensitive(any(m["running"] or m["paused"] for m in group["containers"]) and words != "Working…")
+    delete = kiteui.round_button("user-trash-symbolic", "Delete the project (compose down)")
+    delete.connect("clicked", lambda _b: page.delete_project(group))
+    more = kiteui.round_button("view-more-symbolic", "More")
+    more.connect("clicked", lambda b: page.project_menu(b, group))
+    line = Line(table, name, cells, check=table.new_check("the project " + project), lead=arrow,
+                buttons=((first, True), (restart, False), (delete, False), (more, True)))
+    line.on_activate = lambda: page.open_project(project)
+    return line
+
+
+def short_path(path):
+    home = os.path.expanduser("~")
+    return "~" + path[len(home):] if path == home or path.startswith(home + "/") else path
+
+
+def confirm_stop(ctx, rows, client):
+    """A container that was run to be deleted when it stops: stopping it deletes it. True to go on."""
+    if client.name != "podman":      # Docker's list does not say so: each is asked (the engine is on this computer)
+        for r in rows:
+            try:
+                r["auto_remove"] = bool((client.container(r["id"]).get("HostConfig") or {}).get("AutoRemove"))
+            except engine.EngineError:
+                pass
+    gone = [r["name"] for r in rows if r.get("auto_remove")]
+    return not gone or kiteui.confirm(
+        ctx.window, "Stop and delete %s?" % (gone[0] if len(gone) == 1 else "%d containers" % len(gone)),
+        "%s run to be deleted when %s: what %s wrote outside volumes, and volumes without a name, are gone then." % (
+            ("It was", "it stops", "it") if len(gone) == 1 else ("%s were" % ", ".join(gone[:6]), "they stop", "they")),
+        ok="Stop and delete", destructive=True)
+
+
+# what a button says when it is done, while it is done, and what the engine is asked
+VERBS = {"start": ("Started", "Starting…"), "stop": ("Stopped", "Stopping…"), "restart": ("Restarted", "Restarting…"),
+         "pause": ("Paused", "Pausing…"), "unpause": ("Resumed", "Resuming…"), "kill": ("Stopped", "Stopping…"),
+         "delete": ("Deleted", "Deleting…")}
 
 
 # ------------------------------------------------------------------- page --
@@ -611,7 +705,9 @@ class ContainersPage(EnginePage):
     def __init__(self, ctx):
         super().__init__(ctx)
         self.rows = []
-        self.signature = None
+        self.busy = {}                          # container id -> what is being done with it
+        self.numbers = {}                       # container id -> its processor and memory now
+        self.live = live.LiveStats(self.on_numbers)
         self.collapsed = set()
         self.detail = None
         self.want_detail = None
@@ -624,34 +720,56 @@ class ContainersPage(EnginePage):
         self.main.pack_start(self.view, True, True, 0)
         # build_frame packs into self.main: point it at the list view
         self.main, real_main = list_box, self.main
-        self.subtitle = kiteui.label("", "kite-subtitle")
+        self.subtitle = kiteui.label("", "kite-subtitle", wrap=True)
         self.search = kiteui.search_entry("Search containers")
-        self.search.set_size_request(260, -1)
+        self.search.set_size_request(220, -1)
         self.search.connect("search-changed", lambda *_: self.show_rows())
-        self.filter = kiteui.pill_group([("all", "All"), ("running", "Running")],
-                                        on_change=lambda *_: self.show_rows())
+        choices = [("all", "All"), ("running", "Running"), ("stopped", "Stopped")]
+        self.filter = kiteui.choice_or_list(kiteui.pill_group(choices, on_change=lambda *_: self.show_rows()), choices)
+        self.table = Table(COLUMNS, self, "containers", buttons=(2, 2))
+        self.table.on_menu = self.menu_for
+        self.table.on_delete = lambda idents: self.delete_containers(self.rows_of(idents))
+        self.table.on_checks = self.on_checks
+        self.table.on_closed_head = self.open_and_tick
+        columns = kiteui.round_button("kite-machines-columns-symbolic", "Columns", flat=False)
+        columns.connect("clicked", self.table.columns_menu)
         run = kiteui.pill_button("Run a container", icon="list-add-symbolic", suggested=True)
         run.connect("clicked", lambda *_: self.run_dialog())
         open_file = kiteui.pill_button("Open a compose file…", icon="document-open-symbolic")
         open_file.connect("clicked", lambda *_: self.open_compose_file())
-        self.build_frame("Containers", self.subtitle, toolbar(self.search, self.filter, open_file, run))
+        self.build_frame("Containers", self.subtitle, toolbar(self.search, self.filter, columns, open_file, run))
+        self.body.set_spacing(12)
+        self.totals = live.Totals()
+        self.tiles = live.Tiles(self.totals.cpu, self.totals.mem, most=2, width=140)
+        self.bulk = BulkBar(self, (("start", "Start", "media-playback-start-symbolic"), ("stop", "Stop", "media-playback-stop-symbolic"),
+                                   ("restart", "Restart", "view-refresh-symbolic"), ("pause", "Pause", "media-playback-pause-symbolic"),
+                                   ("delete", "Delete", "user-trash-symbolic")))
+        self.note = Gtk.Box()                   # what stands there instead of the list
+        for w in (self.tiles, self.bulk, self.table, self.note):
+            self.body.pack_start(w, False, False, 0)
         self.main = real_main
 
     # ---- the page contract ----
-    def open(self, container=None, tab=None, action=None, **_kw):
-        """container=ID: its detail page (tab="logs", "terminal", "stats",
-        "inspect", "mounts"); action="run": the Run a container dialog;
-        action="compose": the Open a compose file chooser."""
+    def open(self, container=None, tab=None, action=None, project=None, search=None, example=None, **_kw):
+        """container=ID: its detail page (tab="logs", "terminal", "stats", "inspect", "mounts", "files");
+        project=NAME: a compose project's; search=WORDS: the list with only these; action="run" (with
+        example=ID, a details.EXAMPLES one) or "compose": that dialog."""
+        if search is not None:
+            self.close_detail(animate=False)
+            self.search.set_text(search)
+            self.filter.set_active_id("all")
         if action in ("run", "compose"):
             if self.client is None:
-                self.want_action = action
+                self.want_action = (action, example)
             else:
-                GLib.idle_add(lambda: (self.do_action(action), False)[1])
-        if container:
+                GLib.idle_add(lambda: (self.do_action(action, example), False)[1])
+        if container or project:
             if self.client is None:
-                self.want_detail = (container, tab)
-            else:
+                self.want_detail = (container, tab, project)
+            elif container:
                 self.open_detail(container, tab=tab)
+            else:
+                self.open_project(project)
 
     def shown(self):
         super().shown()
@@ -660,8 +778,14 @@ class ContainersPage(EnginePage):
 
     def hidden(self):
         super().hidden()
+        self.live.stop()
         if self.detail is not None:
             self.detail.hidden()
+
+    def closing(self):
+        """The window closes: a terminal's shell does not stay in the container."""
+        if self.detail is not None:
+            self.detail.close()
 
     def event_seen(self, event):
         if self.detail is not None:
@@ -669,28 +793,75 @@ class ContainersPage(EnginePage):
 
     # ---- data ----
     def load(self, client):
-        return [containers.container_row(c) for c in client.containers(all=True)]
+        rows = [containers.container_row(c) for c in client.containers(all=True)]
+        if not self.totals.host:
+            self.totals.set_host(client.info())
+        return rows
 
     def show_data(self, rows):
         self.rows = rows
         running = sum(1 for r in rows if r["running"])
+        self.ctx.tell(running=running, total=len(rows))
         if rows:
             self.subtitle.set_text("%s · %d running · %s" % (
                 util.plural(len(rows), "container"), running, self.client.title))
         else:
             self.subtitle.set_text(self.client.title)
+        self.numbers = {i: n for i, n in self.numbers.items() if i in {r["id"] for r in rows if r["running"]}}
         self.show_rows()
+        self.follow_numbers()
+        if hasattr(self.detail, "rows_changed"):
+            self.detail.rows_changed()
         if self.want_detail:
-            ident, tab = self.want_detail
+            container, tab, project = self.want_detail
             self.want_detail = None
-            self.open_detail(ident, tab=tab)
+            if container:
+                self.open_detail(container, tab=tab)
+            else:
+                self.open_project(project)
         if self.want_action:
             action, self.want_action = self.want_action, None
-            GLib.idle_add(lambda: (self.do_action(action), False)[1])
+            GLib.idle_add(lambda: (self.do_action(*action), False)[1])
 
-    def do_action(self, action):
+    def follow_numbers(self):
+        """Processor and memory of what runs, while the list (not a detail page) is seen."""
+        if self.on_screen and self.client is not None and self.detail is None and any(r["running"] for r in self.rows):
+            self.live.start(self.client)
+        else:
+            self.live.stop()
+            if not any(r["running"] for r in self.rows):
+                self.totals.nothing()
+
+    def on_numbers(self, numbers):
+        self.ctx.sampled()
+        self.numbers = numbers
+        self.totals.take(numbers)
+        shared = {}
+        for row in self.rows:
+            n = numbers.get(row["id"])
+            self.table.cell(row["id"], "cpu", live.percent(n["cpu"]) if n else "")
+            self.table.cell(row["id"], "mem", util.memory(n["mem"]) if n else "")
+            if n and row["project"]:
+                got = shared.setdefault(row["project"], [0, 0])
+                got[0] += n["cpu"]
+                got[1] += n["mem"]
+        for project, (cpu, mem) in shared.items():
+            self.table.cell("project:" + project, "cpu", live.percent(cpu))
+            self.table.cell("project:" + project, "mem", util.memory(mem))
+        self.ctx.tell(cpu=details.totals(numbers)["cpu"], mem=details.totals(numbers)["mem"])
+        if self.table.sort_key in ("cpu", "mem"):
+            for item in getattr(self.table, "items", ()):
+                if item.sort.get("head"):
+                    cpu, mem = shared.get(item.group, (-1, -1))
+                    item.sort.update(cpu=cpu, mem=mem)
+                    continue
+                n = numbers.get(item.id)
+                item.sort.update(cpu=n["cpu"] if n else -1, mem=n["mem"] if n else -1)
+            self.table.arrange()
+
+    def do_action(self, action, example=None):
         if action == "run":
-            self.run_dialog()
+            self.run_dialog(preset=details.example(example))
         elif action == "compose":
             self.open_compose_file()
 
@@ -698,97 +869,164 @@ class ContainersPage(EnginePage):
         if self.client is None:
             return
         text = self.search.get_text()
-        only_running = self.filter.get_active_id() == "running"
-        rows = [r for r in self.rows if containers.matches(r, text) and (r["running"] or not only_running)]
-        signature = (tuple((r["id"], r["state"], r["status"], r["name"], tuple(p["text"] for p in r["ports"]))
-                           for r in rows), tuple(sorted(self.collapsed)), bool(self.rows), text, only_running)
-        if signature == self.signature and self.body.get_children():
-            return
-        self.signature = signature
-        adj = self.scroller.get_vadjustment()
-        where = adj.get_value()
-        self.clear_body()
+        which = self.filter.get_active_id()
+        rows = [r for r in self.rows if containers.matches(r, text) and
+                (which == "all" or (r["running"] or r["paused"]) == (which == "running"))]
+        for child in self.note.get_children():
+            child.destroy()
         if not self.rows:
-            self.body.pack_start(self.empty(), True, True, 0)
+            self.note.pack_start(self.empty(), True, True, 0)
         elif not rows:
-            self.body.pack_start(kiteui.empty_state(
+            self.note.pack_start(kiteui.empty_state(
                 "edit-find-symbolic", "Nothing matches",
-                "No container's name, image or port has “%s”." % text if text else "No container is running."),
-                False, False, 0)
+                "No container's name, image or port has “%s”." % text if text else
+                "No container is %s." % ("running" if which == "running" else "stopped")), True, True, 0)
+        self.note.show_all()
+        self.tiles.set_visible(bool(self.rows))
+        self.table.set_visible(bool(rows))
+        items = []
+        whole = {g["project"]: g for g in containers.group_rows(self.rows)}
         for group in containers.group_rows(rows):
-            card = kiteui.Card()
-            kiteui.add_class(card, "kite-machines-list")
-            if group["project"]:
-                collapsed = group["project"] in self.collapsed
-                card.add_row(ProjectRow(self, group, collapsed))
-                if not collapsed:
-                    for row in group["containers"]:
-                        card.add_row(ContainerRow(self, row, in_project=True))
-            else:
-                for row in group["containers"]:
-                    card.add_row(ContainerRow(self, row))
-            self.body.pack_start(card, False, False, 0)
-        self.body.show_all()
-        GLib.idle_add(lambda: (adj.set_value(min(where, adj.get_upper() - adj.get_page_size())), False)[1])
+            project = group["project"]
+            if project:
+                members, group = group["containers"], whole[project]    # its line speaks of all of it, whatever is searched for
+                collapsed = project in self.collapsed
+                sig = (collapsed, group["running"], group["total"], group["working_dir"],
+                       any(m["id"] in self.busy for m in group["containers"]))
+                items.append(Item("project:" + project, sig, lambda _i, g=group, c=collapsed: project_line(self, self.table, g, c),
+                                  group=project, sort=dict(self.shared(group), head=True, name=project.lower())))
+                if collapsed:
+                    continue
+            for row in members if project else group["containers"]:
+                sig = (row["state"], row["status"], row["name"], row["image"], tuple(p["text"] for p in row["ports"]),
+                       row["restarts"], self.busy.get(row["id"]))
+                n = self.numbers.get(row["id"])
+                sort = dict(row, name=row["name"].lower(), ports=row["ports"][0]["host"] if row["ports"] else 0,
+                            cpu=n["cpu"] if n else -1, mem=n["mem"] if n else -1)
+                items.append(Item(row["id"], sig, lambda _i, r=row, p=bool(project): container_line(self, self.table, r, p),
+                                  group=project, sort=sort))
+        self.table.set_rows(items)              # (what a search hides loses its tick: nobody sees it)
+
+    def shared(self, group):
+        """What a project's line is sorted by: what its containers take together."""
+        numbers = [self.numbers[m["id"]] for m in group["containers"] if m["id"] in self.numbers]
+        return {"cpu": sum(n["cpu"] for n in numbers) if numbers else -1, "mem": sum(n["mem"] for n in numbers) if numbers else -1,
+                "started": max(m["started"] for m in group["containers"]), "image": "", "short_id": "", "ports": 0}
+
+    def rows_of(self, idents):
+        idents = set(idents)
+        return [r for r in self.rows if r["id"] in idents]
+
+    def on_checks(self, idents):
+        rows = self.rows_of(idents)
+        self.bulk.show_for(len(rows), {
+            "start": any(not r["running"] for r in rows), "stop": any(r["running"] or r["paused"] for r in rows),
+            "restart": any(r["running"] for r in rows), "pause": any(r["running"] for r in rows), "delete": True})
+
+    def on_bulk(self, action):
+        rows = self.rows_of(self.table.checked())
+        if action == "delete":
+            self.delete_containers(rows)
+        else:
+            self.do(action, rows)
 
     def empty(self):
-        buttons = Gtk.Box(spacing=8)
-        buttons.set_halign(Gtk.Align.CENTER)
-        try_it = kiteui.pill_button("Try nginx, a web server", suggested=True)
-        try_it.connect("clicked", lambda b: self.try_nginx(b))
-        own = kiteui.pill_button("Run a container…")
-        own.connect("clicked", lambda *_: self.run_dialog())
-        buttons.pack_start(try_it, False, False, 0)
-        buttons.pack_start(own, False, False, 0)
-        return kiteui.empty_state(
-            self.ICON, "No containers yet",
-            "A container runs an app in a small system of its own, made from an image. "
-            "Try nginx: it is pulled from Docker Hub and opens in your browser on port 8080. "
-            "Or open a compose file to start a whole project.", buttons)
+        from . import ui_examples
+        return ui_examples.start_here(
+            self.ctx, self.ICON, "Run your first container",
+            "A container runs an app in a small system of its own, made from an image. Choose one of these: its "
+            "settings are filled in, and it is pulled from Docker Hub when you press Run.",
+            lambda example: self.run_dialog(preset=example),
+            (("Run another image…", lambda: self.run_dialog()), ("Open a compose file…", self.open_compose_file)))
 
     # ---- actions ----
-    def try_nginx(self, button):
+    def run_dialog(self, image="", preset=None):
         from . import ui_run
-        ui_run.quick_run(self.ctx, self.client, "nginx:alpine", name="hello-nginx",
-                         ports=[("", 8080, 80, "tcp")], widget=button,
-                         started=lambda _id: self.queue_refresh(100))
+        if self.client is not None:
+            ui_run.run_dialog(self.ctx, self.client, image, preset=preset)
 
-    def run_dialog(self, image=""):
-        from . import ui_run
-        if self.client is None:
-            return
-        ui_run.run_dialog(self.ctx, self.client, image)
+    def container_action(self, action, row, _widget=None):
+        self.do(action, [row])
 
-    def container_action(self, action, row, widget=None):
+    def do(self, action, rows, project=None):
+        """ACTION with each of ROWS that it fits, several at a time; each line shows that it is being done."""
         client = self.client
-        name = row["name"]
-        verbs = {"start": ("Started %s", client.start), "stop": ("Stopped %s", client.stop),
-                 "restart": ("Restarted %s", client.restart), "pause": ("Paused %s", client.pause),
-                 "unpause": ("Resumed %s", client.unpause), "kill": ("Stopped %s at once", client.kill)}
-        text, call = verbs[action]
+        fits = {"start": lambda r: not r["running"], "stop": lambda r: r["running"] or r["paused"], "restart": lambda r: r["running"] or r["paused"],
+                "pause": lambda r: r["running"], "unpause": lambda r: r["paused"], "kill": lambda r: r["running"] or r["paused"],
+                "delete": lambda r: True}[action]
+        rows = [r for r in rows if fits(r) and r["id"] not in self.busy]
+        if not rows or client is None or action in ("stop", "kill") and not confirm_stop(self.ctx, rows, client):
+            return
+
+        def stop(r):
+            if r["paused"]:                     # (Podman stops nothing that is paused)
+                client.unpause(r["id"])
+            client.stop(r["id"])
+        calls = {"start": lambda r: client.unpause(r["id"]) if r["paused"] else client.start(r["id"]),
+                 "stop": stop, "restart": lambda r: (r["paused"] and client.unpause(r["id"]), client.restart(r["id"])),
+                 "pause": lambda r: client.pause(r["id"]), "unpause": lambda r: client.unpause(r["id"]),
+                 "kill": lambda r: client.kill(r["id"]),
+                 "delete": lambda r: client.remove(r["id"], force=r["running"] or r["paused"])}
+        done_word, doing = VERBS[action]
+        for row in rows:
+            self.busy[row["id"]] = doing
+        self.show_rows()
+        if hasattr(self.detail, "rows_changed"):
+            self.detail.rows_changed()
+
+        def one(row):
+            try:
+                calls[action](row)
+            except engine.EngineError as e:
+                if e.status == 404 and action == "delete":
+                    return None                 # gone meanwhile (--rm, another window)
+                text = str(e)
+                if action in ("pause", "unpause") and ("crun" in text or "cgroup" in text.lower()):
+                    text = ("it cannot be paused: pausing needs the processor controls systemd gives your "
+                            "account (sign out and in again after installing Machines).")
+                return "%s: %s" % (row["name"], text)
+            return None
 
         def work():
-            try:
-                call(row["id"])
-            except engine.EngineError as e:
-                if action in ("pause", "unpause") and ("crun" in str(e) or "cgroup" in str(e).lower()):
-                    raise engine.EngineError(
-                        "%s cannot be paused: pausing needs the processor controls systemd gives your "
-                        "account (sign out and in again after installing Machines)." % name) from None
-                raise
-        self.act(work, text % name, widget)
+            import concurrent.futures
+            # a project is started in its own order (a database before what needs it), the rest side by side
+            with concurrent.futures.ThreadPoolExecutor(1 if project and action == "start" else 6) as pool:
+                return [p for p in pool.map(one, rows) if p]
 
-    def delete_container(self, row, widget=None):
-        running = row["running"] or row["paused"]
-        text = "The container is deleted with what it wrote outside its volumes. Its image and volumes are kept."
-        if running:
-            text = "It is running, so it is stopped first. " + text
-        if not kiteui.confirm(self.ctx.window, "Delete %s?" % row["name"], text, ok="Delete", destructive=True):
+        def done(problems):
+            for row in rows:
+                self.busy.pop(row["id"], None)
+            what = project or (rows[0]["name"] if len(rows) == 1 else util.plural(len(rows), "container"))
+            if problems:
+                self.ctx.toast("; ".join(problems[:3]) + (" … and %d more" % (len(problems) - 3) if len(problems) > 3 else ""))
+            else:
+                self.ctx.toast("%s %s" % (done_word, what) + (" at once" if action == "kill" else ""))
+            self.show_rows()
+            self.queue_refresh(50)
+        self.ctx.run(work, done, lambda e: done([words(e)]))
+
+    def delete_container(self, row, _widget=None):
+        self.delete_containers([row])
+
+    def delete_containers(self, rows):
+        if not rows:
             return
-        client = self.client
-        if self.detail is not None and self.detail.ident == row["id"]:
+        running = [r for r in rows if r["running"] or r["paused"]]
+        one = len(rows) == 1
+        text = ("%s deleted with what %s wrote outside %s volumes. Images and volumes are kept%s." % (
+            ("The container is", "it", "its") if one else ("They are", "they", "their")) + (
+            ", but for volumes without a name of those that were run to be deleted when they stop" if any(r.get("auto_remove") for r in rows) else "",))
+        if running:
+            text = ("It is running, so it is stopped first. " if one else
+                    "%d of them %s running and %s stopped first. " % (len(running), *(("is", "is") if len(running) == 1 else ("are", "are")))) + text
+        title = "Delete %s?" % rows[0]["name"] if one else "Delete %d containers?" % len(rows)
+        if not one:
+            text = "%s. %s" % (", ".join(r["name"] for r in rows[:6]) + (" and %d more" % (len(rows) - 6) if len(rows) > 6 else ""), text)
+        if not kiteui.confirm(self.ctx.window, title, text, ok="Delete", destructive=True):
+            return
+        if self.detail is not None and getattr(self.detail, "ident", None) in [r["id"] for r in rows]:
             self.close_detail()
-        self.act(lambda: client.remove(row["id"], force=running), "Deleted %s" % row["name"], widget)
+        self.do("delete", rows)
 
     def rename_container(self, row):
         name = kiteui.ask_text(self.ctx.window, "Rename %s" % row["name"], value=row["name"], ok="Rename")
@@ -802,32 +1040,58 @@ class ContainersPage(EnginePage):
         client = self.client
         self.act(lambda: client.rename(row["id"], name), "Renamed to %s" % name)
 
+    def menu_for(self, widget, ident):
+        if ident.startswith("project:"):
+            group = next((g for g in containers.group_rows(self.rows) if g["project"] == ident[8:]), None)
+            if group is not None:
+                self.project_menu(widget, group)
+            return
+        for row in self.rows_of([ident]):
+            self.row_menu(widget, row)
+
     def row_menu(self, button, row):
-        paused = row["paused"]
-        running = row["running"]
-        items = [
-            ("Logs", lambda: self.open_detail(row["id"], tab="logs"), True, "text-x-generic-symbolic"),
-            ("Open in terminal", lambda: self.open_detail(row["id"], tab="terminal"), running,
-             "utilities-terminal-symbolic"),
+        menu_at(button, self.menu_items(row))
+
+    def menu_items(self, row, here=False):
+        """What can be done with a container; HERE: its own page asks, which has the tabs."""
+        from . import ui_container_more as more
+        paused, running, busy = row["paused"], row["running"], row["id"] in self.busy
+        items = [] if here else [
+            ("View details", lambda: self.open_detail(row["id"], tab="logs"), True, "text-x-generic-symbolic"),
+            ("View files", lambda: self.open_detail(row["id"], tab="files"), True, "folder-symbolic"),
+            ("Open in terminal", lambda: self.open_detail(row["id"], tab="terminal"), running, "utilities-terminal-symbolic"),
             ("Stats", lambda: self.open_detail(row["id"], tab="stats"), running, None),
+            None]
+        if not here:
+            items.append(("Restart", lambda: self.do("restart", [row]), (running or paused) and not busy, "view-refresh-symbolic"))
+        items += [
+            ("Resume" if paused else "Pause", lambda: self.do("unpause" if paused else "pause", [row]),
+             (running or paused) and not busy, "media-playback-start-symbolic" if paused else "media-playback-pause-symbolic"),
+            ("Stop at once (kill)", lambda: self.do("kill", [row]), (running or paused) and not busy, None),
+            None]
+        for port in row.get("ports") or ():
+            if port["url"] and running:
+                items.append(("Open %s" % port["url"], lambda u=port["url"]: self.ctx.open_uri(u), True, "web-browser-symbolic"))
+        items += [
             None,
-            ("Restart", lambda: self.container_action("restart", row), running or paused, "view-refresh-symbolic"),
-            ("Resume" if paused else "Pause", lambda: self.container_action("unpause" if paused else "pause", row),
-             running or paused, "media-playback-pause-symbolic"),
-            ("Stop at once (kill)", lambda: self.container_action("kill", row), running, None),
+            ("Copy docker run", lambda: more.copy_run(self, row), True, "edit-copy-symbolic"),
+            ("Copy the ID", lambda: self.copy(row["id"]), True, None),
+            ("View its image", lambda: self.ctx.show_page("images", image=row.get("image_id") or row.get("image_full")),
+             bool(row.get("image_id") or row.get("image_full")), None),
             None,
             ("Rename…", lambda: self.rename_container(row), True, None),
-            ("Copy the ID", lambda: self.copy(row["id"]), True, "edit-copy-symbolic"),
+            ("Limits and restarts…", lambda: more.limits_dialog(self, row), running or self.client.name != "podman", None),
+            ("Save as an image…", lambda: more.commit_dialog(self, row), True, None),
+            ("Export its files…", lambda: more.export(self, row), True, None),
         ]
-        for port in row["ports"]:
-            if port["url"]:
-                items.append(("Open %s" % port["url"], lambda u=port["url"]: self.ctx.open_uri(u), True, None))
-        menu_at(button, items)
+        if not here:
+            items += [None, ("Delete…", lambda: self.delete_containers([row]), not busy, "user-trash-symbolic")]
+        return items
 
-    def copy(self, text):
+    def copy(self, text, said="Copied"):
         from gi.repository import Gdk
         Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(text, -1)
-        self.ctx.toast("Copied")
+        self.ctx.toast(said)
 
     # ---- projects ----
     def toggle_project(self, name):
@@ -837,32 +1101,24 @@ class ContainersPage(EnginePage):
             self.collapsed.add(name)
         self.show_rows()
 
-    def project_action(self, action, group, widget=None):
-        client = self.client
-        members = group["containers"]
+    def whole_project(self, project):
+        """The project with all its containers, whatever the list shows."""
+        return next((g for g in containers.group_rows(self.rows) if g["project"] == project), None)
 
-        def work():
-            problems = []
-            for m in members:
-                try:
-                    if action == "start" and not m["running"]:
-                        client.unpause(m["id"]) if m["paused"] else client.start(m["id"])
-                    elif action == "stop" and (m["running"] or m["paused"]):
-                        client.stop(m["id"])
-                    elif action == "restart":
-                        client.restart(m["id"])
-                except engine.EngineError as e:
-                    problems.append("%s: %s" % (m["name"], e))
-            if problems:
-                raise engine.EngineError("; ".join(problems))
-        done = {"start": "Started %s", "stop": "Stopped %s", "restart": "Restarted %s"}[action]
-        self.act(work, done % group["project"], widget)
+    def open_and_tick(self, ident):
+        """The tick of a project whose containers are hidden: they are shown, ticked."""
+        project = ident[len("project:"):]
+        if project in self.collapsed:
+            self.toggle_project(project)
+            self.table.set_ticks([i.id for i in self.table.items if i.group == project and not i.sort.get("head")], True)
 
-    def delete_project(self, group, widget=None):
+    def delete_project(self, group):
+        group = self.whole_project(group["project"]) or group
         if not kiteui.confirm(
                 self.ctx.window, "Delete the project %s?" % group["project"],
                 "Its %s and its network are deleted (compose down). Its volumes and images are kept, "
-                "and compose up starts it again." % util.plural(group["total"], "container"),
+                "and compose up starts it again." % (util.plural(group["total"], "container") + " (%s)" % ", ".join(
+                    m["service"] or m["name"] for m in group["containers"][:8]) + (" and more" if group["total"] > 8 else "")),
                 ok="Delete", destructive=True):
             return
         prog = compose.program()
@@ -871,21 +1127,24 @@ class ContainersPage(EnginePage):
                         compose.project_argv(prog, group, "down"), compose.cwd_for(group),
                         done=lambda _ok: self.queue_refresh(100))
             return
-        client = self.client
-        members = group["containers"]
-
-        def work():
-            for m in members:
-                client.remove(m["id"], force=True)
-        self.act(work, "Deleted %s" % group["project"], widget)
+        self.do("delete", group["containers"], group["project"])
 
     def project_menu(self, button, group):
+        group = self.whole_project(group["project"]) or group
         prog = compose.program()
         runnable = prog is not None and compose.can_run(group)
         folder = group["working_dir"] if group["working_dir"] and os.path.isdir(group["working_dir"]) else None
+        members, project, busy = group["containers"], group["project"], any(m["id"] in self.busy for m in group["containers"])
+        paused = [m for m in members if m["paused"]]
         items = [
-            ("Logs of every service", lambda: self.compose(group, "logs", "Logs of %s"), runnable,
-             "text-x-generic-symbolic"),
+            ("View details", lambda: self.open_project(project), True, "text-x-generic-symbolic"),
+            None,
+            ("Start", lambda: self.do("start", members, project), group["running"] < group["total"] and not busy, "media-playback-start-symbolic"),
+            ("Stop", lambda: self.do("stop", members, project), bool(group["running"] or paused) and not busy, "media-playback-stop-symbolic"),
+            ("Restart", lambda: self.do("restart", members, project), bool(group["running"] or paused) and not busy, "view-refresh-symbolic"),
+            ("Resume" if paused else "Pause", lambda: self.do("unpause" if paused else "pause", members, project),
+             bool(group["running"] or paused) and not busy, None),
+            None,
             ("Pull newer images", lambda: self.compose(group, "pull", "Pulling the images of %s"), runnable, None),
             ("Start again from its file (up)", lambda: self.compose(group, "up", "Starting %s"), runnable, None),
             None,
@@ -893,6 +1152,8 @@ class ContainersPage(EnginePage):
              "folder-open-symbolic"),
             ("Collapse" if group["project"] not in self.collapsed else "Expand",
              lambda: self.toggle_project(group["project"]), True, None),
+            None,
+            ("Delete…", lambda: self.delete_project(group), not busy, "user-trash-symbolic"),
         ]
         if prog is None:
             items.append(("No compose program is installed", lambda: None, False, None))
@@ -925,16 +1186,26 @@ class ContainersPage(EnginePage):
     def open_detail(self, ident, tab=None):
         from . import ui_container_detail
         if self.client is None:
-            self.want_detail = (ident, tab)
+            self.want_detail = (ident, tab, None)
             return
         if self.detail is not None and self.detail.ident == ident:
             if tab:
                 self.detail.show_tab(tab)
             self.view.set_visible_child_name("detail")
             return
+        self.show_detail(lambda: ui_container_detail.ContainerDetail(self.ctx, self.client, ident, self.close_detail,
+                                                                     tab=tab or "logs", page=self))
+
+    def open_project(self, project):
+        from . import ui_project
+        if self.detail is not None and self.detail.ident == "project:" + project:
+            return
+        self.show_detail(lambda: ui_project.ProjectDetail(self.ctx, self.client, project, self.close_detail, self))
+
+    def show_detail(self, make):
         self.close_detail(animate=False)
-        self.detail = ui_container_detail.ContainerDetail(self.ctx, self.client, ident, self.close_detail,
-                                                          tab=tab or "logs", page=self)
+        self.detail = make()
+        self.live.stop()
         self.view.add_named(self.detail, "detail")
         self.detail.show_all()
         self.view.set_visible_child(self.detail)
@@ -952,4 +1223,5 @@ class ContainersPage(EnginePage):
             GLib.timeout_add(150, lambda: (detail.destroy(), False)[1])
         else:
             detail.destroy()
+        self.follow_numbers()
         self.queue_refresh(50)

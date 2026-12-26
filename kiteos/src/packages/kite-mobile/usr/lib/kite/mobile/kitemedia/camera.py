@@ -61,7 +61,7 @@ def facing(cam):
 
 
 def make_sink():
-    """(element, sink, widget, "under") or None: then as on a laptop."""
+    """(element, sink, widget, "own") or None: then as on a laptop."""
     picture = under.Picture()
     if picture.sink is None:
         return None
@@ -71,7 +71,7 @@ def make_sink():
         chain.add(element)
     convert.link(picture.sink)
     chain.add_pad(Gst.GhostPad.new("sink", convert.get_static_pad("sink")))
-    return chain, picture.sink, picture, "under"
+    return chain, picture.sink, picture, "own"
 
 
 def phone_choice(choices, video=False):

@@ -12,6 +12,8 @@ are taken at once, anything else is asked about first.
 import os
 import shutil
 import signal
+import sys
+import tempfile
 
 import gi
 
@@ -20,7 +22,13 @@ from gi.repository import Gio, GLib, Gtk  # noqa: E402
 
 import kiteui  # noqa: E402
 
-from . import obex  # noqa: E402
+from . import obex, widgets  # noqa: E402
+from .formdialog import screen_height  # noqa: E402
+
+APPS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "apps")
+if APPS not in sys.path:
+    sys.path.append(APPS)
+from kiteapps import place  # noqa: E402
 
 OBEX = "org.bluez.obex"
 OBEX_PATH = "/org/bluez/obex"
@@ -96,8 +104,6 @@ class Service:
 def file_row(name, detail, icon="text-x-generic-symbolic"):
     """A row for one file: its name, a line of detail and a progress bar."""
     row = kiteui.Row(name, detail, icon=icon)
-    row.title.set_max_width_chars(34)              # a long name is cut, the window keeps its width
-    kiteui.tooltip_when_cut(row.title)             # ... and shown whole only while it is cut
     bar = Gtk.ProgressBar()
     kiteui.add_class(bar, "kite-meter")
     bar.set_size_request(140, -1)
@@ -107,21 +113,30 @@ def file_row(name, detail, icon="text-x-generic-symbolic"):
     return row
 
 
+def list_scroller(parent, card):
+    """CARD in a scroller as tall as its rows, up to what the screen leaves:
+    fifty files made the dialog taller than the screen."""
+    scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+    scroller.set_propagate_natural_height(True)
+    scroller.set_max_content_height(max(120, screen_height(parent) - 440))
+    scroller.add(card)
+    return kiteui.let_go(scroller)
+
+
 def base_dialog(parent, title, intro, close_label="Close"):
     dialog = Gtk.Dialog(title=title, transient_for=parent, modal=True)
-    dialog.set_default_size(460, -1)
     dialog.set_resizable(False)
     dialog.close_button = dialog.add_button(close_label, Gtk.ResponseType.CLOSE)
     area = dialog.get_content_area()
     area.set_border_width(0)
-    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+    box = widgets.DialogColumn(412, spacing=8)
     for side in ("top", "start", "end"):
         getattr(box, "set_margin_" + side)(20 if side == "top" else 24)
     box.set_margin_bottom(16)
     area.pack_start(box, True, True, 0)
-    box.pack_start(kiteui.label(title, "kite-dialog-title"), False, False, 0)
+    box.pack_start(kiteui.label(title, "kite-dialog-title", wrap=True), False, False, 0)
     dialog.intro = kiteui.label(intro, "kite-muted", wrap=True)
-    dialog.intro.set_max_width_chars(52)
+
     box.pack_start(dialog.intro, False, False, 0)
     dialog.box = box
     kiteui.dialog_look(dialog)
@@ -150,12 +165,13 @@ class Receiver:
         self.spinner = Gtk.Spinner()
         self.spinner.start()
         waiting.pack_start(self.spinner, False, False, 0)
-        self.status = kiteui.label("Waiting for files…", "kite-row-title")
-        waiting.pack_start(self.status, False, False, 0)
+        self.status = kiteui.label("Waiting for files…", "kite-row-title", wrap=True)
+        waiting.pack_start(self.status, True, True, 0)
         self.dialog.box.pack_start(waiting, False, False, 6)
         self.list = kiteui.Card()
-        self.list.set_no_show_all(True)
-        self.dialog.box.pack_start(self.list, False, False, 0)
+        self.scroller = list_scroller(parent, self.list)
+        self.scroller.set_no_show_all(True)
+        self.dialog.box.pack_start(self.scroller, False, False, 0)
         self.dialog.connect("response", lambda *_: self.close())
 
     def run(self):
@@ -233,12 +249,14 @@ class Receiver:
                                              ok="Accept"):
             invocation.return_dbus_error("org.bluez.obex.Error.Rejected", "Declined")
             return
+        if self.dialog is None:                     # closed while the question was up
+            invocation.return_dbus_error("org.bluez.obex.Error.Rejected", "Not now")
+            return
         self.count += 1
         temp = "kite-%d-%d-%s" % (os.getpid(), self.count, name)
         row = file_row(name, "From %s · waiting" % sender, icon="document-save-symbolic")
         self.list.add_row(row)
-        self.list.set_no_show_all(False)
-        self.list.show_all()
+        widgets.show(self.scroller)
         item = {"name": name, "row": row, "temp": temp, "from": sender, "size": size, "status": "queued",
                 "file": None}
         item["sid"] = self.service.watch_transfer(path, lambda changed: self.on_progress(path, changed))
@@ -322,11 +340,8 @@ class Sender:
                                   "device may ask whether to accept them.", close_label="Cancel")
         self.send_button = self.dialog.add_button("Send", Gtk.ResponseType.OK)
         kiteui.add_class(self.send_button, "suggested-action")
-        self.devices = Gtk.ComboBoxText()
-        kiteui.add_class(self.devices, "kite-drop")
-        for address, name in devices:
-            self.devices.append(address, name)
-        self.devices.set_active(0)
+        # (a long name is cut in the button, not wider than the window)
+        self.devices = widgets.speak(widgets.dropdown(devices, devices[0][0] if devices else None), "Send to")
         head = kiteui.label("Send to", "kite-field-label")
         head.set_margin_top(6)
         self.dialog.box.pack_start(head, False, False, 0)
@@ -337,7 +352,15 @@ class Sender:
         self.choose = choose
         self.dialog.box.pack_start(choose, False, False, 6)
         self.list = kiteui.Card()
-        self.dialog.box.pack_start(self.list, False, False, 0)
+        self.scroller = list_scroller(parent, self.list)
+        self.dialog.box.pack_start(self.scroller, False, False, 0)
+        self.folder = None              # copies that do not, while they are sent
+        self.no_place = Gtk.CheckButton()
+        self.no_place.add(kiteui.label("Leave out where the photos were taken", wrap=True))
+        self.no_place.get_child().show()
+        self.no_place.set_active(True)
+        self.no_place.set_no_show_all(True)
+        self.dialog.box.pack_start(self.no_place, False, False, 6)
         self.message = kiteui.label("", "kite-muted", wrap=True)
         self.message.set_no_show_all(True)
         self.dialog.box.pack_start(self.message, False, False, 0)
@@ -360,14 +383,21 @@ class Sender:
             row.size = size
             self.rows[path] = row
             self.list.add_row(row)
-        if self.files:
-            self.list.set_no_show_all(False)
-            self.list.show_all()
-        else:                                       # no empty frame before files are chosen
-            self.list.hide()
-            self.list.set_no_show_all(True)
+        widgets.show(self.scroller, bool(self.files))   # no empty frame before files are chosen
         self.send_button.set_sensitive(bool(self.files) and self.devices.get_active_id() is not None
                                        and not self.sending)
+        files = list(self.files)
+
+        def look():
+            return any(place.found(p) for p in files), [p for p in files if place.unsure(p)]
+
+        def looked(answer):
+            any_placed, unsure = answer
+            if self.dialog is not None and files == self.files:
+                self.no_place.set_visible(any_placed)
+                for path in unsure if not self.sending else ():
+                    self.rows[path].set_subtitle("%s · May say where it was taken: this kind cannot be checked" % obex.size_words(self.rows[path].size))
+        kiteui.run_async(look, looked, lambda _e: None)
 
     def say(self, text):
         self.message.set_text(text)
@@ -405,6 +435,7 @@ class Sender:
             self.failed("The session bus could not be reached: %s" % e.message)
             return
         self.queue = list(self.files)
+        self.no_place.set_sensitive(False)
         args = GLib.Variant("(sa{sv})", (address, {"Target": GLib.Variant("s", "opp")}))
         self.service.call(OBEX_PATH, "org.bluez.obex.Client1", "CreateSession", args, "(o)", self.on_session,
                           timeout=60000)
@@ -428,6 +459,29 @@ class Sender:
         path = self.queue.pop(0)
         self.current = path
         self.rows[path].set_subtitle("Waiting for the device to accept…")
+        if not self.no_place.get_active():
+            self.send(path, path)
+            return
+
+        def copy():
+            if not place.found(path):
+                return path
+            if self.folder is None:
+                parent = os.path.join(GLib.get_user_cache_dir(), "kite")
+                os.makedirs(parent, exist_ok=True)
+                self.folder = tempfile.mkdtemp(prefix="send-", dir=parent)
+            # two may have one name
+            return place.without(path, os.path.join(tempfile.mkdtemp(dir=self.folder), os.path.basename(path)))
+
+        def failed(error):
+            if self.dialog is not None:
+                self.rows[path].set_subtitle("Not sent: the place could not be left out (%s)" % (
+                    getattr(error, "strerror", None) or error))
+                self.next_file()
+        kiteui.run_async(copy, lambda made: self.dialog is not None and self.send(path, made), failed)
+
+    def send(self, path, what):
+        """WHAT: PATH itself, or the copy that is sent for it."""
 
         def sent(value, error):
             if self.dialog is None:
@@ -440,7 +494,7 @@ class Sender:
             self.transfer = transfer
             self.sid = self.service.watch_transfer(transfer, lambda changed: self.on_progress(path, changed))
 
-        self.service.call(self.session, "org.bluez.obex.ObjectPush1", "SendFile", GLib.Variant("(s)", (path,)),
+        self.service.call(self.session, "org.bluez.obex.ObjectPush1", "SendFile", GLib.Variant("(s)", (what,)),
                           "(oa{sv})", sent)
 
     def on_progress(self, path, changed):
@@ -478,6 +532,10 @@ class Sender:
         self.send_button.set_sensitive(bool(self.files))
 
     def end_session(self):
+        self.no_place.set_sensitive(True)
+        folder, self.folder = self.folder, None
+        if folder is not None:
+            shutil.rmtree(folder, ignore_errors=True)
         if self.service is not None and self.session:
             self.service.call(OBEX_PATH, "org.bluez.obex.Client1", "RemoveSession",
                               GLib.Variant("(o)", (self.session,)), None, lambda *_: None)
@@ -515,7 +573,7 @@ def clean(error):
 
 def open_uri(uri):
     try:
-        Gio.AppInfo.launch_default_for_uri(uri, None)
+        Gio.AppInfo.launch_default_for_uri(uri, kiteui.launch_context())
     except GLib.Error:
         pass
 

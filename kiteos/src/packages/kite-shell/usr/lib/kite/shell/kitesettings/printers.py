@@ -3,6 +3,7 @@
     parse_lpstat(text)    the text of `LC_ALL=C lpstat -l -p -d`
                           -> ([{"name", "state", "words", "description", "location", "reason"}], default name)
     read()                the same and whether CUPS is running
+    on_network(have)      the printers that only say on the network that they are there: [{"name", "words"}]
     set_default(name)     this account's default printer (lpoptions -d, no password)
 """
 import os
@@ -67,6 +68,26 @@ def read():
     # lpstat fails ("Scheduler is not running", on stderr) without CUPS;
     # with CUPS and no printer it says "no system default destination", 0
     return found, default, rc == 0 or bool(found)
+
+
+def parse_network(text, have=()):
+    """`lpstat -l -e`: "NAME network|permanent|temporary URI DEVICE" a line; those without a queue of HAVE's."""
+    known, out = {h.lower() for h in have}, []
+    for line in (text or "").splitlines():
+        parts = line.split()
+        if len(parts) < 2 or parts[1] not in ("network", "temporary") or parts[0].lower() in known:
+            continue
+        known.add(parts[0].lower())
+        out.append({"name": parts[0], "title": parts[0].replace("_", " ")})
+    return out
+
+
+def on_network(have=()):
+    """Asked for on the network, which takes some seconds. Print dialogs offer them as they are."""
+    if not available():
+        return []
+    rc, out = util.run(["lpstat", "-l", "-e"], timeout=20, env=dict(os.environ, LC_ALL="C"))
+    return parse_network(out, have) if rc == 0 else []
 
 
 def set_default(name):

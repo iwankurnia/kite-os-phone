@@ -484,12 +484,12 @@ def note_clickable(note):
 
 
 def note_buttons(note):
-    """The buttons a note in the list shows, [(key, label)], at most three:
-    none once its sender has finished with it (they would do nothing)."""
+    """The buttons a note in the list shows, [(key, label)], at most three
+    (a Reply counts, which goes before them): none once its sender has finished with it (they would do nothing)."""
     from .notify import finished
     if finished(note):
         return []
-    return [(k, t) for k, t in (note.get("actions") or []) if k != "default" and t][:3]
+    return [(k, t) for k, t in (note.get("actions") or []) if k != "default" and t][:2 if note.get("reply") else 3]
 
 
 def _make_calendar(app):
@@ -499,13 +499,18 @@ def _make_calendar(app):
     gi.require_version("Gtk", "3.0")
     gi.require_version("GdkPixbuf", "2.0")
     from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
-    from . import appicon, popup, tips
+    from . import appicon, popup, replybox, tips
 
     def image(name, size=16):
         img = Gtk.Image.new_from_icon_name(name, Gtk.IconSize.MENU)
         img.set_pixel_size(size)
         img.set_property("use-fallback", True)
         return img
+
+    def on_button(widget):
+        while widget is not None and not isinstance(widget, (Gtk.Button, Gtk.Entry)):
+            widget = widget.get_parent()
+        return widget is not None
 
     def note_icon(text, size=24):
         """A notification's icon: a name, a file or file:// address."""
@@ -575,6 +580,8 @@ def _make_calendar(app):
             self.month_slide, self.month_anim, self.month_tick = None, None, 0     # the month's slide (build_month)
             self.swiping, self.swiped = None, False
             self.rows = ROWS                    # how many of the list's rows are made
+            self.made = {}                      # note id -> (what its row says, the row)
+            self.unfolded = set()               # ids of the notes shown in full
             self.compact = False                # the portrait shade: only the week, until expanded
 
         def build(self):
@@ -1187,6 +1194,7 @@ def _make_calendar(app):
 
         # ---- opening and closing ----
         def shown(self):
+            popup.shade_toasts(True)               # the list is on show: cards would say it twice, over it
             try:
                 from . import shellconf
                 shellconf.watch(self.on_choices)
@@ -1243,6 +1251,7 @@ def _make_calendar(app):
             return False
 
         def hidden(self):
+            popup.shade_toasts(False)
             if self.shade_tick:
                 GLib.source_remove(self.shade_tick)
                 self.shade_tick = 0
@@ -1267,11 +1276,12 @@ def _make_calendar(app):
 
         # ---- the list ----
         def fill(self):
-            for child in self.list.get_children():
-                child.destroy()
+            """The list as the history is now. A row that says the same as
+            before is the same row: the button under the pointer stays."""
             from .notify import is_unread
             notes = self.history()
-            self.add_rows(notes[:self.rows])
+            self.unfolded &= {n.get("id") for n in notes}
+            self.show_rows(notes[:self.rows])
             self.scroller.set_visible(bool(notes))
             self.empty.set_visible(not notes)
             self.clear.set_visible(bool(notes))
@@ -1284,15 +1294,26 @@ def _make_calendar(app):
                 print("kiteshell.clock: notifications: %s" % e)
                 return []
 
-        def add_rows(self, notes):
-            """A row each for NOTES (newest first) at the list's end."""
+        def show_rows(self, notes):
+            """A row each for NOTES (newest first)."""
             settings = getattr(getattr(self.app, "parts", {}).get("panel"), "clock", None)
             twenty_four = settings.twenty_four() if settings is not None else True
             now = time.time()
-            for note in notes:
-                row = self.row(note, now, twenty_four)
-                self.list.pack_start(row, False, False, 0)
-                row.show_all()
+            old, made = self.made, {}
+            for position, note in enumerate(notes):
+                key = note.get("id")
+                said = {k: v for k, v in note.items() if k != "pixbuf"}, ago_text(note.get("time") or now, now, twenty_four)
+                # (the one an answer is typed in stays as it is, too)
+                row = old.pop(key)[1] if key in old and (old[key][0] == said or self.typed_in(old[key][1])) else None
+                if row is None:
+                    row = self.row(note, now, twenty_four)
+                    self.list.pack_start(row, False, False, 0)
+                    row.show_all()
+                self.list.reorder_child(row, position)
+                made[key] = said, row
+            for _said, row in old.values():
+                row.destroy()
+            self.made = made
 
         def on_list_scrolled(self, adjustment):
             """Near the end of the rows made so far: the next ROWS of them (a
@@ -1300,10 +1321,9 @@ def _make_calendar(app):
             page = adjustment.get_page_size()
             if adjustment.get_value() + 2 * page < adjustment.get_upper():
                 return
-            more = self.history()[self.rows:self.rows + ROWS]
-            if more:
+            if len(self.history()) > self.rows:
                 self.rows += ROWS
-                self.add_rows(more)
+                self.fill()
 
         def app_icon(self, note):
             """The sending app's own icon (16 px), from its desktop entry,
@@ -1361,18 +1381,25 @@ def _make_calendar(app):
             if body:
                 label = Gtk.Label(label=body, xalign=notify_xalign(body), wrap=True, lines=3,
                                   ellipsize=Pango.EllipsizeMode.END)
-                label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+                tips.long_words(label)
                 label.set_max_width_chars(34)
                 label.get_style_context().add_class("note-body")
                 text.pack_start(label, False, False, 0)
                 body_label = label
             # The note's own buttons, as on its pop-up (A2-7).
             actions = note_buttons(note)
-            if actions:
+            if actions or note.get("reply"):
                 row = Gtk.Box(spacing=6, margin_top=6)
+                if note.get("reply"):
+                    button = Gtk.Button(label="Reply")
+                    button.get_style_context().add_class("pill")
+                    button.connect("clicked", lambda _b, w=text, r=row: self.start_reply(note, w, r))
+                    row.pack_start(button, False, False, 0)
                 for key, title in actions:
                     button = Gtk.Button()
-                    button.add(Gtk.Label(label=title, ellipsize=Pango.EllipsizeMode.END, max_width_chars=14))
+                    words = Gtk.Label(label=title, ellipsize=Pango.EllipsizeMode.END, max_width_chars=14)
+                    button.add(words)
+                    tips.when_cut(button, words)
                     button.get_style_context().add_class("pill")
                     button.connect("clicked", lambda _b, i=note.get("id"), k=key: self.act(i, k))
                     row.pack_start(button, False, False, 0)
@@ -1380,6 +1407,8 @@ def _make_calendar(app):
             if summary_label is not None:
                 tips.when_cut(summary_label, summary_label)
             box.pack_start(text, True, True, 0)
+            if note.get("reply") and self.server.drafts.get(note.get("id")):
+                self.start_reply(note, text, row, focus=False)      # begun already
             close = Gtk.Button()
             close.get_style_context().add_class("note-close")
             close.get_style_context().add_class("note-delete")
@@ -1406,7 +1435,9 @@ def _make_calendar(app):
                 arrow = image("pan-down-symbolic", 12)
                 more.add(arrow)
                 more.set_tooltip_text("Show all")
-                more.connect("clicked", self.on_expand, body_label, arrow)
+                more.connect("clicked", self.on_expand, body_label, arrow, note.get("id"))
+                if note.get("id") in self.unfolded:
+                    self.unfold(more, body_label, arrow, True)
                 side.pack_start(more, False, False, 0)
             box.pack_end(side, False, False, 0)
             # A click on the note does what a click on its pop-up does: its
@@ -1419,10 +1450,47 @@ def _make_calendar(app):
                 events.get_style_context().add_class("note-click")
                 events.connect("button-release-event",
                                lambda _w, e, i=note.get("id"): e.button == 1 and
+                               not on_button(Gtk.get_event_widget(e)) and
                                not getattr(events, "kite_swiped", False) and
                                (self.act(i, "default") if opens else self.mark_read([i])))
                 return self.swipeable(events, note.get("id"))
             return self.swipeable(box, note.get("id"))
+
+        def typed_in(self, row):
+            window = row.get_toplevel()
+            focus = window.get_focus() if isinstance(window, Gtk.Window) else None
+            return isinstance(focus, Gtk.Entry) and focus.is_ancestor(row)
+
+        def start_reply(self, note, text, row, focus=True):
+            """The field in the place of the note's buttons (kiteshell.replybox).
+            What is typed is kept with the note until it is sent or given up."""
+            note_id, drafts = note.get("id"), self.server.drafts
+
+            def send(said):
+                field.get_toplevel().set_focus(None)        # the row may change now
+                self.server.reply(note_id, said)
+                if self.shade:
+                    self.close()
+
+            def cancel():
+                drafts.pop(note_id, None)
+                field.destroy()
+                row.show()
+            field = replybox.make(note.get("reply"), note.get("summary"), drafts.get(note_id), send, cancel)
+            field.set_margin_top(6)
+            field.entry.connect("changed", lambda e: drafts.__setitem__(note_id, e.get_text()))
+            row.set_no_show_all(True)
+            row.hide()
+            text.pack_start(field, False, False, 0)
+            field.show_all()
+            if focus:
+                field.entry.grab_focus_without_selecting()
+
+        def on_key(self, window, event):
+            focus = window.get_focus()
+            if isinstance(focus, Gtk.Entry):
+                return False                    # Escape gives up the answer first (replybox)
+            return super().on_key(window, event)
 
         def swipeable(self, widget, note_id):
             """A finger (or the mouse) swipes a notification sideways to
@@ -1475,8 +1543,12 @@ def _make_calendar(app):
             holder.kite_drag = drag                 # kept with the row
             return holder
 
-        def on_expand(self, button, label, arrow):
-            open_ = label.get_lines() != -1
+        def on_expand(self, button, label, arrow, note_id):
+            open_ = note_id not in self.unfolded
+            (self.unfolded.add if open_ else self.unfolded.discard)(note_id)
+            self.unfold(button, label, arrow, open_)
+
+        def unfold(self, button, label, arrow, open_):
             label.set_lines(-1 if open_ else 3)
             label.set_ellipsize(Pango.EllipsizeMode.NONE if open_ else Pango.EllipsizeMode.END)
             arrow.set_from_icon_name("pan-up-symbolic" if open_ else "pan-down-symbolic", Gtk.IconSize.MENU)

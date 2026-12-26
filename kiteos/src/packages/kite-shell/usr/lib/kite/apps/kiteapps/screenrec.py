@@ -58,6 +58,9 @@ DEFAULT_SOUND = SOUND_NONE
 SAVER_FPS = 30                  # Battery saver: at most this many frames a second
 SMALL = None                    # (width, frames a second) of a video where the processor is a phone's
 X264_PRESET = "veryfast"        # software only: little CPU for a file still small enough
+# wf-recorder's own way to yuv420p ("-x") keeps the full range and says nothing of
+# it, so players showed every recording too bright (found 2026-12-26).
+X264_COLOURS = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
 FALLBACK_SECONDS = 5            # a VA-API run that fails sooner is tried again in software
 STOP_TERM_SECONDS = 10          # after SIGINT: SIGTERM if it has not ended by then
 STOP_KILL_SECONDS = 5           # then SIGKILL after this many more
@@ -228,11 +231,11 @@ def recorder_command(out_path, geometry=None, va_device=None, audio=None, fps=No
     if va_device:
         cmd += ["-c", "h264_vaapi", "-d", va_device]
     else:
-        cmd += ["-c", "libx264", "-p", "preset=" + X264_PRESET, "-x", "yuv420p"]
-    if SMALL and not va_device:
-        cmd[cmd.index("preset=" + X264_PRESET)] = "preset=ultrafast"
-        cmd += ["-F", "scale=%d:-2" % SMALL[0]]
-        fps = min(fps or SMALL[1], SMALL[1])
+        cmd += ["-c", "libx264", "-p", "preset=" + ("ultrafast" if SMALL else X264_PRESET),
+                "-F", X264_COLOURS.replace("scale=", "scale=%d:-2:" % SMALL[0], 1) if SMALL else X264_COLOURS]
+        cmd += [w for name in ("colorspace=bt709", "color_primaries=bt709", "color_trc=bt709", "color_range=tv") for w in ("-p", name)]
+        if SMALL:
+            fps = min(fps or SMALL[1], SMALL[1])
     if fps:
         cmd += ["-r", str(int(fps))]
     if audio:

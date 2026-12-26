@@ -4,6 +4,9 @@ case "$1" in
     remove|purge)
         update-alternatives --remove default.plymouth /usr/share/plymouth/themes/kite/kite.plymouth >/dev/null 2>&1 || true
         rm -rf /usr/share/plymouth/themes/kite
+        # GRUB takes the small start-up image only while it is there (kite-small-start)
+        rm -f /boot/kite-small-*.img
+        if [ -L /etc/brave/policies/managed/kite-memory.json ]; then rm -f /etc/brave/policies/managed/kite-memory.json; fi
         # kite-power's boost drop-in for low-end CPUs (written at boot)
         rm -f /etc/tlp.d/61-kite-boost.conf
         # and its drop-in for the Balanced power mode (there while it is chosen)
@@ -20,6 +23,14 @@ case "$1" in
         fi
         ;;
 esac
+# Back to a kite-system from before kite-idle.cfg (kite-update --previous): its
+# words leave the boot line too, or going back would not undo them.
+if [ "$1" = upgrade ] && dpkg --compare-versions "${2:-0}" le 1.5.23 && [ -e /etc/default/grub.d/kite-idle.cfg ]; then
+    rm -f /etc/default/grub.d/kite-idle.cfg
+    if grep -q ' rcu_nocbs=all' /boot/grub/grub.cfg 2>/dev/null && command -v update-grub >/dev/null 2>&1; then
+        update-grub >/dev/null 2>&1 || true
+    fi
+fi
 # The generator (kite-timers) has gone with the package: Debian's own timer
 # times come back with the next reload instead of the next start.
 if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
@@ -27,11 +38,15 @@ if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
 fi
 if [ "$1" = purge ]; then
     # kite-power's record of what each sleep cost
+    rm -f /var/lib/kite/modem-by-hardware /etc/kite/small-start
+    rm -rf /var/lib/kite/small-start
     rm -f /var/lib/kite/sleep-log /var/lib/kite/sleep-pre
     # and the chosen charge limit (the laptop keeps its last setting)
     rm -f /var/lib/kite/charge-limit /var/lib/kite/charge-type-before
     # and the count of waiting updates (kite-updates-count)
     rm -f /var/lib/kite/updates.json
+    # and the proxy of Settings > Network
+    rm -f /etc/kite/proxy /etc/apt/apt.conf.d/62kite-proxy
     grub_dropin=/etc/default/grub.d/kite-resume.cfg
     had_dropin=
     [ -e "$grub_dropin" ] && had_dropin=1

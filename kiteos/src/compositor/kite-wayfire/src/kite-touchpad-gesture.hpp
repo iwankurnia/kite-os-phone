@@ -524,9 +524,12 @@ class longpress_t
         }
     }
 
-    /** A finger lifted. True when it is the held finger that never passed
-     *  the drag threshold: the right click is due now. */
-    bool up(int id)
+    /** A finger lifted at T, the touch screen's own time. True when it is the
+     *  held finger that never passed the drag threshold: the right click is
+     *  due now. A busy compositor's timer can run out before the lift is read:
+     *  the lift's time says whether the finger rested that long, so a short
+     *  tap stays one (T 0: not known). */
+    bool up(int id, uint32_t t = 0)
     {
         if (fingers > 0)
         {
@@ -534,7 +537,8 @@ class longpress_t
         }
 
         armed = false;
-        const bool menu = held_ && !dragged_ && (id == this->id);
+        const bool rested = !t || ((int32_t)(t - t0) >= (int32_t)delay_ms);
+        const bool menu   = held_ && rested && !dragged_ && (id == this->id);
         if ((id == this->id) || (fingers == 0))
         {
             held_ = dragged_ = false;

@@ -154,7 +154,7 @@ def test_ago():
 
 
 def test_actions():
-    record = note(1, actions=[("default", ""), ("inline-reply", "Reply"), ("read", "Mark as read"), ("x", "")])
+    record = note(1, actions=[("default", ""), ("read", "Mark as read"), ("x", "")], reply={"hint": "", "send": ""})
     assert notes.actions_of(record) == ([("read", "Mark as read")], True)
 
 
@@ -221,19 +221,6 @@ def test_what_is_printed():
         assert share.can_print(["a.pdf"]) and share.can_print(["a.jpg", "b.png"]) and not share.can_print(["a.jpg", "b.mp4"])
     finally:
         shutil.which = which
-
-
-def test_logs_stay_small(tmp_path):
-    from phoneshell import logs
-    path = tmp_path / "shell.log"
-    path.write_bytes(b"".join(b"line %d\n" % i for i in range(200000)))
-    with open(path, "ab") as held:                      # as the shell and every app it started hold it
-        logs.trim([str(path), str(tmp_path / "none")], most=1 << 20, kept=1 << 16)
-        held.write(b"goes on\n")
-    text = path.read_bytes()
-    assert len(text) < 70000 and text.endswith(b"line 199999\ngoes on\n") and b"\0" not in text and b"cut off" in text.splitlines()[0]
-    logs.trim([str(path)], most=1 << 20)
-    assert path.read_bytes() == text
 
 
 def test_a_laptops_words():

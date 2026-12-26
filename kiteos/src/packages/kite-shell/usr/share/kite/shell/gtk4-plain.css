@@ -43,11 +43,11 @@ headerbar button:not(.suggested-action):not(.destructive-action):checked { backg
 headerbar button:not(.titlebutton) { padding-top: 1px; padding-bottom: 1px; }      /* 28 px: see gtk-plain.css */
 button.suggested-action, button.default:not(.flat):not(.destructive-action) {
     background-color: @theme_selected_bg_color;
-    background-image: linear-gradient(to bottom, shade(@theme_selected_bg_color, 1.06), @theme_selected_bg_color);
+    background-image: linear-gradient(to bottom, @theme_selected_bg_color, shade(@theme_selected_bg_color, 0.95));
     color: @theme_selected_fg_color;
 }
-button.suggested-action:hover { background-image: linear-gradient(to bottom, @theme_selected_bg_color, shade(@theme_selected_bg_color, 0.95)); }
-button.suggested-action:active { background-image: linear-gradient(to bottom, shade(@theme_selected_bg_color, 0.94), shade(@theme_selected_bg_color, 0.90)); }
+button.suggested-action:hover { background-image: linear-gradient(to bottom, shade(@theme_selected_bg_color, 0.95), shade(@theme_selected_bg_color, 0.91)); }
+button.suggested-action:active { background-image: linear-gradient(to bottom, shade(@theme_selected_bg_color, 0.90), shade(@theme_selected_bg_color, 0.86)); }
 button.destructive-action { background-color: #c42b1c; background-image: linear-gradient(to bottom, shade(#c42b1c, 1.06), #c42b1c); color: #ffffff; }
 button.suggested-action:disabled, button.destructive-action:disabled { background-color: alpha(@theme_fg_color, 0.06); background-image: none; color: alpha(@theme_fg_color, 0.40); }
 button.link, button.link:hover { background: none; color: @theme_selected_bg_color; padding: 0 4px; }
@@ -164,5 +164,5 @@ popover > contents { border-radius: 8px; background-color: @kite_plain_raised; b
 popover.menu > contents { padding: 4px; }
 popover.menu modelbutton { min-height: 24px; padding: 3px 10px; border-radius: 4px; }
 popover.menu modelbutton:hover, popover.menu modelbutton:selected { background-color: alpha(@theme_fg_color, 0.08); color: @theme_fg_color; }
-popover.menu accelerator { color: alpha(@theme_fg_color, 0.62); margin-left: 24px; }
+popover.menu accelerator { color: alpha(@theme_fg_color, 0.70); margin-left: 24px; }
 popover.menu separator { margin: 4px 6px; background-color: alpha(@theme_fg_color, 0.12); }

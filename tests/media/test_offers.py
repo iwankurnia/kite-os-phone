@@ -140,11 +140,10 @@ def test_what_may_not_be_deleted_is_said(tmp_path, monkeypatch, asked):
 
 # ------------------------------------------------------------ the clock --
 def test_a_clock_with_twelve_hours(monkeypatch):
-    import kitemedia
-    from kiteapps import imglist, recorderdata
+    from kiteapps import common, imglist, recorderdata
     from kitefiles import names
     from kitemedia.files import data
-    monkeypatch.setattr(names, "clock", kitemedia.twelve)
+    monkeypatch.setattr(common.kitetime, "_twelve", True)
     now = time.mktime((2026, 12, 20, 17, 0, 0, 0, 0, -1))
     then = time.mktime((2026, 12, 20, 14, 5, 0, 0, 0, -1))
     night = time.mktime((2026, 12, 20, 0, 5, 0, 0, 0, -1))

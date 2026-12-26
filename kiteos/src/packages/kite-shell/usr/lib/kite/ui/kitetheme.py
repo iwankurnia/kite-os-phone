@@ -301,6 +301,39 @@ OWN_CLASS = "kite-own"
 _marked = False
 
 
+def name_file_dialogs(Gtk):
+    """GTK's dialog to open or save a file has a search button with a symbol and nothing for a screen
+    reader to say. It is made as the dialog comes on the screen."""
+    def on_map(dialog):
+        inside = [dialog]
+        while inside:
+            widget = inside.pop()
+            if isinstance(widget, Gtk.ToggleButton) and widget.get_accessible() and not (widget.get_accessible().get_name() or widget.get_label()):
+                image = widget.get_image() or widget.get_child()
+                if isinstance(image, Gtk.Image) and image.get_icon_name()[0] == "edit-find-symbolic":
+                    widget.get_accessible().set_name("Search")
+            if isinstance(widget, Gtk.Container):
+                widget.forall(inside.append)
+
+    def follow(dialog):
+        if not getattr(dialog, "kite_named", False):
+            dialog.kite_named = True
+            dialog.connect_after("map", on_map)
+    native = Gtk.FileChooserNative
+    made, made_dialog = native.__init__, Gtk.FileChooserDialog.__init__
+
+    def init(self, *args, **kwargs):
+        made(self, *args, **kwargs)
+        for window in Gtk.Window.list_toplevels():          # the dialog it keeps to itself
+            if isinstance(window, Gtk.FileChooserDialog):
+                follow(window)
+
+    def init_dialog(self, *args, **kwargs):
+        made_dialog(self, *args, **kwargs)
+        follow(self)
+    native.__init__, Gtk.FileChooserDialog.__init__ = init, init_dialog
+
+
 def mark_own():
     """Give every window this process makes (menus' own too) the style class
     "kite-own": the theme's controls for other people's apps
@@ -330,6 +363,7 @@ def mark_own():
         kind = getattr(Gtk, name, None)
         if kind is not None:
             wrap(kind)
+    name_file_dialogs(Gtk)
     for window in Gtk.Window.list_toplevels():
         window.get_style_context().add_class(OWN_CLASS)
 
@@ -422,7 +456,14 @@ class Follower:
             Gtk.StyleContext.add_provider_for_screen(self.screen, provider, priority)
         return provider
 
+    def high_contrast(self):
+        """An app while Settings > Accessibility > High contrast is on: GTK's
+        HighContrast theme is black on white and has no dark side here."""
+        name = self._settings.get_property("gtk-theme-name") if self._settings is not None else None
+        return self.scope == "app" and "highcontrast" in (name or "").lower()
+
     def _theme_changed(self):
+        self.apply()                # high contrast came or went
         # a new wallpaper accent (kite-accent's next theme copy); in light
         # mode nothing needs it until the mode changes
         if self.on:
@@ -452,7 +493,8 @@ class Follower:
 
     def apply(self):
         from gi.repository import Gtk
-        mode, shell = modes(self.values())
+        # dark mode's names on the high contrast theme gave black words on a dark page
+        mode, shell = ("light", "light") if self.high_contrast() else modes(self.values())
         state = (mode, shell)
         if state == self.state:
             return

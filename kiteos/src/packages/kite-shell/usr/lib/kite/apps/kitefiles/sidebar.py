@@ -15,6 +15,7 @@ from gi.repository import Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 import kiteui  # noqa: E402
 
 from . import drivetools, names, trash, udisks  # noqa: E402
+from .view import drop_operation, pointer_mods  # noqa: E402
 
 BOOKMARKS = os.path.expanduser("~/.config/gtk-3.0/bookmarks")
 PIN_EDGE = 6        # px at the top and bottom of a row where a drop bookmarks a folder
@@ -193,7 +194,7 @@ class Sidebar(Gtk.Box):
         self.list.connect("drag-leave", lambda *_: self._drag_off())
         self._pin_row = None
         scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
-        scroller.add(self.list)
+        kiteui.let_go(scroller).add(self.list)
         self.pack_start(scroller, True, True, 0)
         self.set_size_request(210, -1)
         self._current = None
@@ -226,6 +227,7 @@ class Sidebar(Gtk.Box):
         self.rebuild()
 
     def _destroyed(self, *_):
+        self.list.set_header_func(None)         # or GTK keeps this side bar, and with it its window
         if self._udisks is not None:
             self._udisks.unlisten(self._queue_rebuild)
             self._udisks = None
@@ -598,11 +600,7 @@ class Sidebar(Gtk.Box):
             return
         if not (row.location and row.location.startswith("/")):
             return
-        try:
-            same = os.lstat(paths[0]).st_dev == os.stat(row.location).st_dev
-        except OSError:
-            same = False
-        self.emit("dropped", paths, row.location, "move" if same else "copy")
+        self.emit("dropped", paths, row.location, drop_operation(paths, row.location, pointer_mods(self.list)))
 
 
 def _symbolic(gicon, fallback):

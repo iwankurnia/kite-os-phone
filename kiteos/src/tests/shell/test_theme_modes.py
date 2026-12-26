@@ -290,3 +290,21 @@ def test_css_parses_in_gtk():
                          (SHELL_CSS, "notify.css"), (SHELL_CSS, "start.css")):
         provider = Gtk.CssProvider()
         provider.load_from_path(os.path.join(folder, name))         # raises on a syntax error
+
+
+def test_high_contrast_is_light_for_apps_whatever_the_mode():
+    """Dark mode's colour names on GTK's black-on-white HighContrast theme
+    gave black words on a dark page."""
+    class Settings:
+        name = "HighContrast"
+
+        def get_property(self, _key):
+            return self.name
+
+    f = kt.Follower.__new__(kt.Follower)
+    f.scope, f._settings = "app", Settings()
+    assert f.high_contrast()
+    f.scope = "shell"
+    assert not f.high_contrast()
+    f.scope, f._settings.name = "app", "KiteOS-Accent-A"
+    assert not f.high_contrast()

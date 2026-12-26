@@ -69,3 +69,50 @@ def test_the_name_counts_for_web_apps_only():
         return None
     assert appicon.themed_name("/usr/share/icons/hicolor/48x48/apps/foo.png", look, "WhatsApp") is None
     assert asked == ["foo"]
+
+
+# ------------------------------------------------------------- the dock --
+def drawing(left, top, right, foot):
+    """load(size) of an icon that is one block, its edges in parts of its square."""
+    import gi
+    import pytest
+    pytest.importorskip("gi")
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+
+    def load(size):
+        picture = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, size, size)
+        picture.fill(0)
+        x, y = round(left * size), round(top * size)
+        picture.new_subpixbuf(x, y, round(right * size) - x, round(foot * size) - y).fill(0x336699ff)
+        return picture
+    return load
+
+
+def drawn(surface):
+    """(filled pixels, the block's edges) of a surface."""
+    data, stride, box = bytes(surface.get_data()), surface.get_stride(), surface.get_width()
+    dots = [(x, y) for y in range(box) for x in range(box) if data[y * stride + x * 4 + 3] > 12]
+    xs, ys = [d[0] for d in dots], [d[1] for d in dots]
+    return len(dots), (min(xs), min(ys), max(xs) + 1, max(ys) + 1)
+
+
+def test_the_docks_icons_are_of_one_size_to_the_eye():
+    whole, narrow = drawing(0, 0, 1, 1), drawing(.3, .15, .7, .85)
+    (large, edge), (small, inner) = drawn(appicon.balanced(whole, 36)), drawn(appicon.balanced(narrow, 36))
+    assert large < 36 * 36 * .85 and small > 36 * 36 * .28 * 1.15       # the one smaller, the other larger
+    assert edge[0] == 36 - edge[2] and edge[1] == 36 - edge[3]          # and both in the middle
+    assert abs(inner[0] - (36 - inner[2])) <= 1
+
+
+def test_an_icon_of_the_dock_is_never_cut_off():
+    for at in ((0, 0, .3, 1), (.7, 0, 1, 1), (0, .8, 1, 1), (.45, .45, .55, .55)):
+        dots, (left, top, right, foot) = drawn(appicon.balanced(drawing(*at), 36))
+        assert dots == (right - left) * (foot - top) and right - left >= round((at[2] - at[0]) * 36) - 1, at
+
+
+def test_the_dock_leaves_other_makers_icons_alone():
+    """They fill their square on purpose; and without a screen there is no theme at all."""
+    assert appicon.even(None, 36, 1) is None
+    code = open(os.path.join(os.path.dirname(appicon.__file__), "appicon.py"), encoding="utf-8").read()
+    assert '"/icons/KiteOS/" in' in code

@@ -130,8 +130,9 @@ class Mover:
                 data["image"] = image
             if colour:
                 data["colour"] = colour
-            answer = self.line.ask("kite-mobile/launch", data)
-            if answer is None:                  # it will be done; whether the app runs, the list of windows says as well
+            try:
+                answer = self.line.ask("kite-mobile/launch", data, timeout=0.7)
+            except wf.Error:                    # it will be done; whether the app runs, the list of windows says as well
                 return any(t.get("app_id") == app_id and t.get("view") and not t.get("kept") for t in self.state["tasks"])
             return bool(answer.get("running"))
         for task in self.state["tasks"]:

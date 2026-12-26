@@ -252,6 +252,11 @@ def draw_pdf_page(cr, path, index, scale, opener=None):
     return True
 
 
+# A notebook may come from anybody, and a picture of a few KB can say it is 60,000
+# pixels across and take all memory: larger than any camera's is not opened.
+PICTURE_PIXELS = 150_000_000
+
+
 def pixbuf(path, opener=None):
     _pixbufs = _caches()["pixbufs"]
     pb = _pixbufs.get(path)
@@ -264,14 +269,15 @@ def pixbuf(path, opener=None):
         try:
             gi.require_version("GdkPixbuf", "2.0")
             from gi.repository import GdkPixbuf
-            if data is not None:        # an encrypted picture: decoded in memory
+            if data is not None:        # an encrypted picture: decoded in memory (it was put there with the password)
                 loader = GdkPixbuf.PixbufLoader()
                 loader.write(data)
                 loader.close()
                 pb = loader.get_pixbuf()
             else:
-                pb = GdkPixbuf.Pixbuf.new_from_file(path)
-            pb = pb.apply_embedded_orientation() or pb
+                _fmt, w, h = GdkPixbuf.Pixbuf.get_file_info(path)
+                pb = GdkPixbuf.Pixbuf.new_from_file(path) if w * h <= PICTURE_PIXELS else None
+            pb = pb.apply_embedded_orientation() or pb if pb else None
         except Exception:               # noqa: BLE001  (an unreadable picture draws as a grey box)
             pb = None
         _pixbufs[path] = pb

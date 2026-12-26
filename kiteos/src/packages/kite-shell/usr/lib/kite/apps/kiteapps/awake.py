@@ -156,31 +156,31 @@ POWERD = ("org.kiteos.Power1", "/org/kiteos/Power1", "org.kiteos.Power1")
 
 
 class Work:
-    """Unseen work that must go on, a copy for one: on a phone the app is not
-    paused and the phone does not sleep until done() (kite-powerd's StayAwake,
-    docs/BACKGROUND.md there). Waits for nothing, and does nothing on a
-    computer without kite-mobile."""
+    """Work that must not stop because nobody touches the computer (a long
+    copy): kite-powerd's StayAwake until done(). The screen may go dark and
+    lock. Waits for nothing, and does nothing without kite-powerd."""
 
     def __init__(self, who, why):
-        self.cookie, self.over = 0, False
-        self.bus = None
-        if not os.path.isdir(os.path.join(os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile"), "kitelife")):
-            return
-        try:
-            from gi.repository import Gio, GLib
-            self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-            self.bus.call(*POWERD, "StayAwake", GLib.Variant("(ss)", (who, why)), GLib.VariantType.new("(u)"),
-                          Gio.DBusCallFlags.NO_AUTO_START, 5000, None, self._held)
-        except Exception:
-            self.bus = None
+        from gi.repository import Gio, GLib
+        self.cookie, self.over, self.bus = 0, False, None
 
-    def _held(self, bus, result):
-        try:
-            self.cookie = bus.call_finish(result).unpack()[0]
-        except Exception:
-            return
-        if self.over:
-            self.done()
+        def held(bus, result):
+            try:
+                self.cookie = bus.call_finish(result).unpack()[0]
+            except GLib.Error:
+                return
+            if self.over:
+                self.done()
+
+        def connected(_source, result):
+            try:
+                self.bus = Gio.bus_get_finish(result)
+            except GLib.Error:
+                return
+            if not self.over:
+                self.bus.call(*POWERD, "StayAwake", GLib.Variant("(ss)", (who, why)), GLib.VariantType.new("(u)"),
+                              Gio.DBusCallFlags.NO_AUTO_START, 5000, None, held)
+        Gio.bus_get(Gio.BusType.SESSION, None, connected)
 
     def done(self):
         self.over = True

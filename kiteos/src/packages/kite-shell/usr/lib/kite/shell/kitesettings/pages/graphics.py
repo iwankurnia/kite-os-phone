@@ -46,9 +46,9 @@ class Page(BasePage):
     def build(self):
         self.busy = False
         self.data = None
-        self.head = kiteui.label("", "kite-mode-title")
+        self.head = kiteui.label("", "kite-mode-title", wrap=True)
         self.line = kiteui.label("", "kite-muted", wrap=True)
-        self.spinner = Gtk.Spinner()
+        self.spinner = widgets.spinner()
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         text.pack_start(self.head, False, False, 0)
         text.pack_start(self.line, False, False, 0)
@@ -71,6 +71,7 @@ class Page(BasePage):
         self.password.set_input_purpose(Gtk.InputPurpose.PASSWORD)
         kiteui.add_class(self.password, "kite-field")
         self.password.set_width_chars(22)
+        widgets.speak(self.password, "A password for the next start")
         for part in (self.chip_section, self.app_section, self.nvidia_section):
             widgets.show(part, False)
         return widgets.column(self.summary, self.chip_section, self.app_section, self.nvidia_section)
@@ -81,6 +82,9 @@ class Page(BasePage):
         self.head.set_text("Looking at the graphics chips…")
         self.line.set_text("")
         self.spinner.start()
+        self.reread()
+
+    def reread(self):
         self.later(graphics.read_all, self.fill)
 
     # ----------------------------------------------------------------- showing --
@@ -93,7 +97,8 @@ class Page(BasePage):
 
         self.chips.clear()
         for chip in gpu["chips"]:
-            self.chips.add_row(kiteui.Row(chip.get("name", ""), graphics.chip_line(chip), icon="cpu-symbolic"))
+            line = graphics.chip_line(chip)
+            self.chips.add_row(kiteui.Row(chip.get("name", ""), line[:1].upper() + line[1:], icon="cpu-symbolic"))
         widgets.show(self.chip_section, bool(gpu["chips"]))
 
         self.apps.clear()
@@ -135,9 +140,11 @@ class Page(BasePage):
                     enrol = kiteui.pill_button("Enrol the key again")
                     enrol.connect("clicked", lambda _b: self.on_enrol())
                     controls.append(enrol)
+                box = kiteui.Wrap()                 # one under the other in a narrow window
+                for control in controls:
+                    box.pack_start(control)
                 self.nvidia.add_row(kiteui.Row("A password for the next start",
-                                               "You type it once more on the blue screen",
-                                               control=widgets.buttons(*controls)))
+                                               "You type it once more on the blue screen", control=box))
             if nv["live"]:
                 self.nvidia.add_row(kiteui.Row("Not in the live session", graphics.LIVE))
             if nv["restart"]:
@@ -158,8 +165,11 @@ class Page(BasePage):
         if self.busy:
             return
         self.busy = True
-        kiteui.run_async(lambda: util.run([graphics.gpu_tool(), "apps"] + list(args), timeout=30),
-                         lambda _r: self.done())
+
+        def work():
+            if util.run([graphics.gpu_tool(), "apps"] + list(args), timeout=30)[0] != 0:
+                raise OSError("The list of apps could not be changed (kite-gpu).")
+        kiteui.run_async(work, lambda _r: self.done(), lambda e: self.done(str(e)))
 
     def on_add(self):
         if self.data is None:
@@ -212,4 +222,5 @@ class Page(BasePage):
         def work():
             from .. import signin
             return signin.run_all(["pkexec", graphics.nvidia_tool(), command], timeout=3600, stdin=feed)
-        kiteui.run_async(work, lambda result: (self.password.set_text(""), self.done(result[1][-2500:])))
+        kiteui.run_async(work, lambda result: (self.password.set_text(""), self.done(result[1][-2500:])),
+                         lambda e: self.done("That did not work: %s" % e))

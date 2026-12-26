@@ -14,6 +14,8 @@ Grammar (lowest binding first):
 A percentage after a plus or minus is a share of the left side: 200 + 10% is
 220. On its own, 50% is 0.5.
 """
+import locale
+import re
 from decimal import Context, Decimal, DivisionByZero, InvalidOperation, Overflow, ROUND_HALF_EVEN
 
 CTX = Context(prec=40, rounding=ROUND_HALF_EVEN, Emax=999999, Emin=-999999)
@@ -32,6 +34,9 @@ _OPS = {"+": "+", "-": "-", "−": "-", "*": "*", "×": "*", "x": "*", "X": "*",
 def tokenize(text):
     """Return a list of (kind, value): ("num", Decimal), ("op", str), ("name", str)."""
     tokens = []
+    # 1,234.50, pasted; not 0,125, and nothing where the comma is the decimal mark
+    if locale.localeconv()["decimal_point"] != ",":
+        text = re.sub(r"(?<![\d.,])[1-9]\d{0,2}(?:,\d{3})+(?![\d,])", lambda m: m.group().replace(",", ""), text)
     i, n = 0, len(text)
     while i < n:
         c = text[i]
@@ -59,9 +64,12 @@ def tokenize(text):
             except InvalidOperation:
                 raise CalcError("Not a number: %s" % chunk)
             i = j
+        elif c == "π":
+            tokens.append(("name", "pi"))
+            i += 1
         elif c.isalpha() and c not in "xX" or (c in "xX" and i + 1 < n and text[i + 1].isalpha()):
             j = i
-            while j < n and text[j].isalpha():
+            while j < n and text[j].isalpha() and text[j] != "π":
                 j += 1
             name = text[i:j].lower()
             if name in ("sqrt", "ans", "pi"):
@@ -69,9 +77,6 @@ def tokenize(text):
             else:
                 raise CalcError("Unknown word: %s" % text[i:j])
             i = j
-        elif c == "π":
-            tokens.append(("name", "pi"))
-            i += 1
         elif c in _OPS:
             op = _OPS[c]
             tokens.append(("name", "sqrt") if op == "sqrt" else ("op", op))

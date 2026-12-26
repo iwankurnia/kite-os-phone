@@ -392,6 +392,30 @@ check "... and those installed for another computer, switched off here" \
 out=$(KITE_QUIRKS_BIN=/nonexistent kd)
 check "no fix package installed (or no kite-quirks): kite-drivers says nothing about fixes" bash -c "! grep -q Fixes <<<\"\$1\"" _ "$out"
 
+echo "== kite-drivers: amplifiers of the speakers that play without their firmware"
+amp() { KITE_SYS="$H/ampsys" KITE_KMSG="$H/kmsg" KITE_AMPLIFIERS="$H/run/amplifiers" python3 "$KD" amplifiers; }
+rm -rf "$H/ampsys" "$H/run/amplifiers"; mkdir -p "$H/ampsys/bus/i2c/drivers/cs35l41-hda"
+: > "$H/kmsg"
+check "no such amplifier: no note" bash -c "$(declare -f amp); H='$H' KD='$KD'; amp && [ ! -e '$H/run/amplifiers' ]"
+for i in 0 1; do ln -s /nonexistent "$H/ampsys/bus/i2c/drivers/cs35l41-hda/i2c-CSC3551:00-cs35l41-hda.$i"; done
+cat > "$H/kmsg" <<'KMSG'
+4,900,5000000,-;cs35l41-hda i2c-CSC3551:00-cs35l41-hda.0: Falling back to default firmware.
+ SUBSYSTEM=i2c
+6,901,5100000,-;cs35l41-hda i2c-CSC3551:00-cs35l41-hda.0: Firmware Loaded - Type: spk-prot, Gain: 17
+6,902,5200000,-;cs35l41-hda i2c-CSC3551:00-cs35l41-hda.1: Firmware Loaded - Type: spk-prot, Gain: 17
+KMSG
+out=$(amp; KITE_AMPLIFIERS="$H/run/amplifiers" kd)
+check "found under its second name: nothing amiss (a false alarm would make good speakers quieter)" bash -c \
+    "grep -q '\"bare\": \[\]' '$H/run/amplifiers' && ! printf '%s' \"\$1\" | grep -q 'has not found its firmware'" _ "$out"
+for line in 'cs35l41-hda i2c-CSC3551:00-cs35l41-hda.1: Unable to find firmware and tuning' \
+            'cs35l56-hda spi0-0: .bin file required but not found' 'tas2781-hda i2c-TIAS2781:00: dspfw load TAS2XXX38A7.bin error'; do
+    echo "4,903,5200000,-;$line" > "$H/kmsg"
+    out=$(amp; KITE_AMPLIFIERS="$H/run/amplifiers" kd)
+    check "said for Settings > Drivers: ${line%% *}" bash -c "printf '%s' \"\$1\" | grep -q '^The amplifier of the built-in speakers has not found its firmware (${line%% *}: '" _ "$out"
+done
+check "looked at only where such a driver takes a device: the udev rule and the drivers' names are the same as in kite-drivers and kite-speaker" bash -c \
+    "for d in cs35l41-hda cs35l56-hda tas2781-hda; do for f in kite-system/usr/lib/udev/rules.d/90-kite-amplifiers.rules kite-system/usr/sbin/kite-drivers kite-shell/usr/lib/kite/shell/kite-speaker; do grep -q \"\$d\" '$REPO/packages/'\$f || exit 1; done; done; grep -q 'ExecStart=/usr/sbin/kite-drivers amplifiers' '$REPO/packages/kite-system/usr/lib/systemd/system/kite-amplifiers.service'"
+
 echo "== boot files: Secure Boot on or off"
 FI=$REPO/live/config/includes.chroot/usr/lib/kite/installer/finish-install
 efi() { rm -rf "$H/efi"; mkdir -p "$H/efi/$1"; echo grub > "$H/efi/$1/grubx64.efi"; }

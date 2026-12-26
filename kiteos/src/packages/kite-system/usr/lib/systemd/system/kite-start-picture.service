@@ -1,0 +1,18 @@
+# The start-up image has a copy of the start-up picture: made anew once after an
+# update that changed it (kite-system's postinst asks). At work when everything
+# else rests; switched off in the middle, it is done at the next start.
+[Unit]
+Description=KiteOS: the new start-up picture into the start-up image
+Documentation=file:/usr/lib/kite/kite-start-picture
+ConditionPathExists=/var/lib/kite/new-start-picture
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/kite/kite-start-picture
+Nice=19
+IOSchedulingClass=idle
+TimeoutStartSec=20min
+
+[Install]
+WantedBy=graphical.target

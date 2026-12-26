@@ -40,6 +40,10 @@ on screen: those call hold(reason, True) and hold(reason, False).
                              pop-up) leave free at the bottom: the bar's
                              height while it has given its place up, else 0
                              (the bar's exclusive zone keeps them above it)
+    autohide.taken()         px of the screen's height that the bar, the
+                             on-screen keyboard under it and the tablet
+                             layout's status bar take: a card fits in what is
+                             left
     autohide.hold(reason, on)
     autohide.reveal_by_touch()  True when a hidden bar came up for a finger
 
@@ -52,6 +56,7 @@ KEY = "taskbar_autohide"
 DOCK_KEY = "dock_autohide"
 KEYS = (KEY, DOCK_KEY)
 HEIGHT = 40                 # the bar's height now (panel.size_dock: Taskbar size, or the dock's with its gap)
+KEYBOARD = 0                # the on-screen keyboard's height while it is up (set_keyboard)
 TRIGGER = 2                 # px of the bottom edge that bring the bar back
 TRIGGER_SHARED = 8          # the same where another screen lies below: the pointer does not stop there,
 DWELL_MS = 120              # and has to stay this long (going down to that screen it only passes)
@@ -66,6 +71,7 @@ _handler = None
 _revealer = None
 _zone = None                # the bar's exclusive zone as it last set it (None: no bar)
 _holds = set()
+taken_changed = []          # called when taken() changes: an open card fits itself in again
 _docked = False             # the bar is the tablet layout's dock (panel.set_dock)
 
 
@@ -109,6 +115,22 @@ def room():
     if _zone is not None and _zone > 0:
         return 0                # "maximized" with nothing filling the screen: the zone keeps them up
     return HEIGHT
+
+
+def taken():
+    if _docked:
+        from . import statusbar             # the dock's layout has a bar at the top too
+        return HEIGHT + KEYBOARD + statusbar.HEIGHT
+    return HEIGHT + KEYBOARD
+
+
+def set_keyboard(px):
+    """The bar says how tall the on-screen keyboard under it is (0: none)."""
+    global KEYBOARD
+    if px != KEYBOARD:
+        KEYBOARD = px
+        for call in list(taken_changed):
+            call()
 
 
 def zone(mode_, filled):

@@ -13,6 +13,11 @@ import os
 PEN_COLOURS = ("#1b1b1f", "#1d3a8a", "#c62828", "#2e7d32", "#ef6c00", "#7b1fa2")
 HIGHLIGHTER_COLOURS = ("#ffd600", "#7cf27c", "#ff80ab", "#80d8ff", "#ffab40")
 TEXT_COLOURS = PEN_COLOURS
+# what the colours above and the covers' (model.COVERS) are called
+COLOUR_NAMES = {"#1b1b1f": "Black", "#1d3a8a": "Dark blue", "#c62828": "Red", "#2e7d32": "Green", "#ef6c00": "Orange",
+                "#7b1fa2": "Purple", "#ffd600": "Yellow", "#7cf27c": "Light green", "#ff80ab": "Pink",
+                "#80d8ff": "Light blue", "#ffab40": "Light orange", "#2f6fde": "Blue", "#e8890c": "Orange",
+                "#2e9e5b": "Green", "#9b3fc4": "Purple", "#d6336c": "Pink", "#0f9aa8": "Turquoise", "#6b7280": "Grey"}
 PEN_WIDTHS = (30, 50, 90)               # model units (0.30, 0.50, 0.90 mm)
 SHAPE_KINDS = (("line", "Line", "kite-notes-line-symbolic"),
                ("arrow", "Arrow", "kite-notes-arrow-symbolic"),

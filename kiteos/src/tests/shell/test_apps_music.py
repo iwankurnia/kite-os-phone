@@ -316,3 +316,10 @@ def test_a_long_scan_keeps_what_it_has():
     with open(os.path.join(PKG, "usr", "lib", "kite", "apps", "kite-music"), encoding="utf-8") as f:
         app = f.read()
     assert "GLib.idle_add(part, dict(keep))" in app and "SCAN_STEP" in app
+
+
+def test_a_name_that_is_no_utf8_can_be_shown_and_played():
+    path = "/m/caf\udce9 01 - na\udcefve.mp3"
+    track = music.make_track(path, {})
+    track["title"].encode("utf-8")
+    assert track["path"] == path and music.path_of_uri(music.file_uri(path)) == path

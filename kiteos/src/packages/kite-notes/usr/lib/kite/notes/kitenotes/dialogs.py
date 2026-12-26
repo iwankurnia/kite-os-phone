@@ -7,7 +7,7 @@ from gi.repository import Gdk, GLib, Gtk
 
 import kiteui
 
-from . import model, render
+from . import model, prefs, render
 
 PATTERN_NAMES = (("blank", "Blank"), ("lined", "Lined"), ("grid", "Squared"), ("dotted", "Dotted"))
 PAPER_COLOUR_NAMES = (("white", "White"), ("cream", "Cream"), ("grey", "Grey"), ("dark", "Dark"))
@@ -18,7 +18,7 @@ def colour_dot(colour, chosen, callback, size=26):
     """A round button showing COLOUR, ringed when CHOSEN."""
     button = Gtk.Button()
     kiteui.add_class(button, "kite-notes-dot", "flat")
-    button.set_tooltip_text(colour)
+    button.set_tooltip_text(prefs.COLOUR_NAMES.get(colour, colour))
     area = Gtk.DrawingArea()
     area.set_size_request(size, size)
     rgb = render.hex_rgb(colour)
@@ -55,10 +55,16 @@ def _dialog(parent, title, width=460):
     kiteui.dialog_look(dialog)
     dialog.set_default_size(width, -1)
     dialog.set_resizable(False)
-    area = dialog.get_content_area()
-    area.set_spacing(12)
+    area = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
     for m in ("top", "bottom", "start", "end"):
         getattr(area, "set_margin_" + m)(20)
+    # on a small screen, or with large text, the fields scroll and the buttons stay in sight
+    room = kiteui.let_go(Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER))
+    room.set_propagate_natural_width(True)
+    room.set_propagate_natural_height(True)
+    room.set_max_content_height(max(200, kiteui.fit_to_screen(width, 2000, parent)[1] - 120))
+    room.add(area)
+    dialog.get_content_area().pack_start(room, True, True, 0)
     area.pack_start(kiteui.label(title, "kite-dialog-title"), False, False, 0)
     return dialog, area
 
@@ -66,6 +72,7 @@ def _dialog(parent, title, width=460):
 def _field(label_text, widget):
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
     box.pack_start(kiteui.label(label_text, "kite-notes-field-label"), False, False, 0)
+    widget.get_accessible().set_name(label_text)
     box.pack_start(widget, False, False, 0)
     return box
 
@@ -339,7 +346,7 @@ def export_dialog(parent, nb, chosen=None):
     scroll.set_min_content_height(170)
     scroll.set_max_content_height(260)
     scroll.set_propagate_natural_height(True)
-    scroll.add(flow)
+    kiteui.let_go(scroll).add(flow)
     area.pack_start(scroll, False, False, 0)
 
     pattern = Gtk.CheckButton(label="Include the paper's lines, squares or dots")
@@ -363,6 +370,7 @@ def export_dialog(parent, nb, chosen=None):
     dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
     ok = dialog.add_button("Export…", Gtk.ResponseType.OK)
     kiteui.add_class(ok, "suggested-action")
+    dialog.set_default_response(Gtk.ResponseType.OK)
     dialog.show_all()
     refresh()
     while True:
@@ -435,11 +443,14 @@ def export_dialog(parent, nb, chosen=None):
             return [target]
         return export.export_png(own, pages, target, dpi=resolution, pattern=with_pattern)
 
+    parent._say_working("Exporting…")
+
     def done(files):
-        where = target if kind == "pdf" or len(pages) == 1 else target
-        _notify_exported(parent, files, where)
+        parent._show_sync()
+        _notify_exported(parent, files, target)
 
     def failed(e):
+        parent._show_sync()
         kiteui.message(parent, "Couldn't export", str(e), error=True)
     kiteui.run_async(work, done, failed)
     return target
@@ -447,8 +458,7 @@ def export_dialog(parent, nb, chosen=None):
 
 def _notify_exported(parent, files, where):
     count = len(files)
-    words = "Exported %d page%s" % (count, "" if count == 1 else "s") if where.endswith(".png") or \
-        os.path.isdir(where) else "Exported"
+    words = "Exported" if where.lower().endswith(".pdf") else "Exported %d page%s" % (count, "" if count == 1 else "s")
     from gi.repository import Gio
     note = Gio.Notification.new(words)
     note.set_body(os.path.basename(where.rstrip(os.sep)) or where)

@@ -170,6 +170,8 @@ class InfoCard(Gtk.Grid):
             key.set_valign(Gtk.Align.START)
         else:
             value = row.control
+            if isinstance(value, (Gtk.ComboBox, Gtk.Entry)):
+                value.get_accessible().set_name(row.title)
             key.set_valign(Gtk.Align.CENTER if row.note is None else Gtk.Align.START)
             if row.note:
                 col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
@@ -268,7 +270,7 @@ class Properties(Gtk.Dialog):
             scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,
                                           propagate_natural_height=True, max_content_height=PAGE_HEIGHT)
             p.box.set_margin_end(4)
-            scroller.add(p.box)
+            kiteui.let_go(scroller).add(p.box)
             self.stack.add_named(scroller, p.id)
         if len(self.pages) > 1:
             tabs = kiteui.pill_group([(p.id, p.title) for p in self.pages], self.stack.set_visible_child_name,
@@ -1260,7 +1262,7 @@ def pick_icon(parent, context, current):
     stack = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
     stack.pack_start(grid, False, False, 0)
     stack.pack_start(none, True, True, 0)
-    scroller.add(stack)
+    kiteui.let_go(scroller).add(stack)
     area.pack_start(kiteui.card_box(scroller, 4), True, True, 0)
     picture = kiteui.pill_button("Choose a picture…", icon="image-x-generic-symbolic", flat=True)
     picture.set_halign(Gtk.Align.START)

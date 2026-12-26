@@ -64,7 +64,7 @@ class NoteBody(Gtk.Box):
     def __init__(self, shell, record, on_open, on_reply_field=None, lines=3):
         super().__init__(spacing=16)
         self.shell, self.record = shell, record
-        self.reply_box = None
+        self.reply_box = self.refused = None
         context = self.get_style_context()
         context.add_class("ms-note")
         if record.get("read"):
@@ -137,7 +137,16 @@ class NoteBody(Gtk.Box):
         if text:
             self.reply_box.entry.set_text("")           # nothing to be kept any more: the list may change
             self.reply_box.entry.set_sensitive(False)
-            self.shell.notes.reply(self.record["id"], text)
+            if not self.shell.notes.reply(self.record["id"], text):
+                # its app has ended while this was typed: the words are not lost, and nothing pretends that they went
+                self.reply_box.entry.set_text(text)
+                self.reply_box.entry.set_sensitive(True)
+                if self.refused is None:
+                    self.refused = words("%s takes no answer here any more. Open it to write there."
+                                         % (self.record.get("app_name") or "The app"), "ms-body", lines=3)
+                    self.column.pack_start(self.refused, False, False, 0)
+                    self.refused.show()
+                return
             self.on_open(False)
 
     def answering(self):

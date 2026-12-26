@@ -143,18 +143,21 @@ def test_parts_of_a_phone(tmp_path, monkeypatch):
 
 # ----------------------------------------------------- mobile data, by app --
 def test_scopes_and_the_rule(tmp_path, monkeypatch):
-    from kitefirewall import config, mobile, rules
-    assert mobile.app_of(r"app-kite-brave\x2dbrowser-812.scope") == "brave-browser"
-    assert mobile.app_of("app-flatpak-org.example.Drive-4711.scope") == "org.example.Drive"
-    assert mobile.app_of("app-org.example.Drive-4711.scope") == "org.example.Drive"
-    assert mobile.app_of("session.slice") is None
+    from kitefirewall import config, metered, rules
+    assert metered.app_of(r"app-kite-brave\x2dbrowser-812.scope") == "brave-browser"
+    assert metered.app_of("app-flatpak-org.example.Drive-4711.scope") == "org.example.Drive"
+    assert metered.app_of("app-org.example.Drive-4711.scope") == "org.example.Drive"
+    assert metered.app_of("session.slice") is None
     slice_ = tmp_path / "user.slice/user-1000.slice/user@1000.service/app.slice"
     for name in ("app-flatpak-org.example.Drive-1.scope", "app-kite-other-2.scope"):
         (slice_ / name).mkdir(parents=True)
-    assert mobile.scopes(["org.example.Drive"], str(tmp_path)) == [
+    assert metered.scopes(["org.example.Drive"], str(tmp_path)) == [
         "user.slice/user-1000.slice/user@1000.service/app.slice/app-flatpak-org.example.Drive-1.scope"]
     conf = config.clean({"wifi_only": ["org.example.Drive", 'bad" name', 7, "../x"]})
     assert conf["wifi_only"] == ["org.example.Drive"]
+    monkeypatch.setattr(config, "_MOBILE", str(tmp_path / "none"))
+    assert "rmnet" not in rules.build(conf, [], ["wlan0"])           # a laptop: NetworkManager's word alone
+    monkeypatch.setattr(config, "_MOBILE", str(tmp_path))
     script = rules.build(conf, [])
     assert 'oifname "rmnet*" socket cgroupv2 level 5 @wifi_only reject' in script and "chain input" in script
     off = rules.build(dict(conf, enabled=False), [])
@@ -164,9 +167,9 @@ def test_scopes_and_the_rule(tmp_path, monkeypatch):
 
 
 def test_a_new_scope_is_heard(tmp_path):
-    from kitefirewall import mobile
+    from kitefirewall import metered
     (tmp_path / "user.slice").mkdir()
-    ear = mobile.Scopes(str(tmp_path))
+    ear = metered.Scopes(str(tmp_path))
     assert ear.new() == []
     user = tmp_path / "user.slice/user-1000.slice"
     user.mkdir()
@@ -184,11 +187,11 @@ def test_a_new_scope_is_heard(tmp_path):
 
 def test_a_name_with_a_line_end_is_none():
     """In Python "$" also matches before a last line end: such a name would go into the rules."""
-    from kitefirewall import config, mobile, rules
+    from kitefirewall import config, metered, rules
     assert config.valid_app("org.example.Drive") and not config.valid_app("org.example.Drive\n")
     assert config.valid_uuid("1" * 8) and not config.valid_uuid("1" * 8 + "\n")
     assert rules.valid_ifname("wlan0") and not rules.valid_ifname("wlan0\n")
-    assert mobile.app_of("app-kite-x-1.scope\n") is None
+    assert metered.app_of("app-kite-x-1.scope\n") is None
 
 
 def test_two_changes_at_once_both_count():
@@ -201,22 +204,36 @@ def test_two_changes_at_once_both_count():
 
     def helper(*words):
         return subprocess.Popen([sys.executable, os.path.join(FIREWALL, "kite-firewall-helper"), *words], env=env, **root)
-    running = [helper("mobile", "org.example.App%d" % i, "off") for i in range(12)] + [helper("apply") for _ in range(4)]
+    running = [helper("metered", "org.example.App%d" % i, "off") for i in range(12)] + [helper("apply") for _ in range(4)]
     assert [p.wait() for p in running] == [0] * 16
     assert len(config.load(folder + "/firewall.json")["wifi_only"]) == 12
     shutil.rmtree(folder, ignore_errors=True)
 
 
-def test_a_vpn_over_the_modem_is_mobile_data_too():
-    from kitefirewall import config, rules
-    conf = config.clean({"wifi_only": ["org.example.Drive"]})
-    modem_, vpn = {"kind": "mobile", "device": "rmnet0"}, {"kind": "vpn", "device": "wg0"}
-    wifi = {"kind": "wifi", "device": "wlan0", "profile": "public"}
-    assert 'oifname "wg0"' in rules.build(conf, [modem_, vpn])
-    assert 'oifname "wg0"' in rules.build(dict(conf, enabled=False), [modem_, vpn])
-    assert 'oifname "wg0"' in rules.build(conf, [modem_, vpn, dict(wifi, profile="shared")])     # the hotspot is no way out
-    assert 'oifname "wg0"' not in rules.build(conf, [modem_, vpn, wifi]) and 'oifname "wg0"' not in rules.build(conf, [vpn])
-    assert "bad" not in rules.build(conf, [modem_, {"kind": "vpn", "device": 'bad" x'}])
+def test_a_vpn_over_the_modem_is_mobile_data_too(tmp_path, monkeypatch):
+    """Also with an unlimited plan, when "Save mobile data" is off (METERED: no)."""
+    from kitefirewall import config, network
+    monkeypatch.setattr(config, "_MOBILE", str(tmp_path))
+    monkeypatch.setattr(network, "NM_RUN", str(tmp_path))
+    fake = tmp_path / "nmcli"
+    monkeypatch.setattr(network, "NMCLI", str(fake))
+
+    def device(name, kind, metered="no", state="100 (connected)"):
+        return "GENERAL.DEVICE:%s\nGENERAL.TYPE:%s\nGENERAL.IP-IFACE:%s\nGENERAL.METERED:%s\nGENERAL.STATE:%s\n" % (
+            name, kind, name, metered, state)
+
+    def paid(*devices, shared=()):
+        (tmp_path / "devices").write_text("\n".join(devices))
+        fake.write_text("#!/bin/sh\ncat %s/devices\n" % tmp_path)
+        fake.chmod(0o755)
+        return network.metered(shared)
+    modem_, vpn, wifi = device("rmnet0", "gsm"), device("wg0", "wireguard"), device("wlan0", "wifi")
+    assert paid(modem_, vpn) == ["rmnet0", "wg0"]
+    assert paid(modem_, vpn, wifi, shared=["wlan0"]) == ["rmnet0", "wg0"]       # the hotspot is no way out
+    assert paid(modem_, vpn, wifi) == ["rmnet0"] and paid(vpn) == []
+    assert paid(device("wlan0", "wifi", "yes"), vpn) == ["wg0", "wlan0"]        # "Save data here" on a Wi-Fi
+    monkeypatch.setattr(config, "_MOBILE", str(tmp_path / "none"))
+    assert paid(modem_, vpn) == []                                              # a laptop goes by the settings
 
 
 def test_the_name_of_a_network_is_not_read_as_a_connection(tmp_path, monkeypatch):
@@ -230,6 +247,7 @@ def test_the_name_of_a_network_is_not_read_as_a_connection(tmp_path, monkeypatch
                     "*--active*) echo %s:802-11-wireless:wlan0 ;;\nesac\n" % (here, trusted, here, trusted, here))
     fake.chmod(0o755)
     monkeypatch.setattr(network, "NMCLI", str(fake))
+    monkeypatch.setattr(network, "NM_RUN", str(tmp_path))
     assert network.active() == [{"uuid": here, "name": "x", "kind": "wifi", "device": "wlan0"}]
     used = network.with_profiles({"networks": {trusted: "private"}}, network.active())
     assert [c["profile"] for c in used] == ["public"]
@@ -248,8 +266,8 @@ def test_what_was_cleared_before_a_restart_says_nothing_after_it(tmp_path, monke
 
 def test_scopes_are_heard_when_nobody_is_signed_in_yet(tmp_path):
     """kite-firewall-watch starts with the phone: user.slice may come after it."""
-    from kitefirewall import mobile
-    ear = mobile.Scopes(str(tmp_path))
+    from kitefirewall import metered
+    ear = metered.Scopes(str(tmp_path))
     (tmp_path / "system.slice").mkdir()
     scope = tmp_path / "user.slice/user-1000.slice/user@1000.service/app.slice/app-kite-first-1.scope"
     scope.mkdir(parents=True)
@@ -260,7 +278,7 @@ def test_scopes_are_heard_when_nobody_is_signed_in_yet(tmp_path):
     import struct
     os.close(ear.fd)
     ear.fd, end = os.pipe()
-    os.write(end, struct.pack("iIII", -1, mobile.IN_Q_OVERFLOW, 0, 0))
+    os.write(end, struct.pack("iIII", -1, metered.IN_Q_OVERFLOW, 0, 0))
     follow, ear._follow = ear._follow, lambda folder: None
     assert len(ear.new()) == 2
     os.close(ear.fd)
@@ -271,7 +289,7 @@ def test_only_an_app_of_its_own_can_be_kept_off_mobile_data(monkeypatch):
     appinfo = pytest.importorskip("phonesettings.appinfo")
 
     class Firewall:
-        offered = staticmethod(lambda: True)
+        modem = staticmethod(lambda: True)
         allowed = staticmethod(lambda app: True)
     monkeypatch.setattr(appinfo, "_firewall", lambda: Firewall)
     assert appinfo.mobile_data("org.example.Drive") is True and appinfo.mobile_data("kite-browser") is True

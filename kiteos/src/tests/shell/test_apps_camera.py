@@ -476,3 +476,14 @@ def test_a_new_photo_is_whole_and_takes_nobodys_place(tmp_path):
 def test_camera_saves_that_way():
     app = read(SHELL, "usr", "lib", "kite", "apps", "kite-camera")
     assert "common.write_new(" in app and "photo.wait(5)" in app
+
+
+def test_the_lock_screen_ends_the_picture():
+    """The window goes on being painted under it: the camera, and its light, would stay on."""
+    with open(os.path.join(os.path.dirname(os.path.dirname(cd.__file__)), "kite-camera"), encoding="utf-8") as f:
+        text = f.read()
+    assert 'LOCK_NAME = "org.kiteos.Lock"' in text and 'self._reason("locked", True)' in text
+    vis = cd.Visibility()
+    vis.set("unmapped", False)
+    assert vis.set("locked", True) and not vis.visible
+    assert vis.set("locked", False) and vis.visible

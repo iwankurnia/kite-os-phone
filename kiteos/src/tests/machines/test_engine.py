@@ -322,6 +322,8 @@ def test_exec_argv_and_env(tmp):
     argv = client.exec_argv("abc")
     assert argv[:3] == ["docker", "exec", "-it"] and "abc" in argv
     assert argv[-3:-1] == ["sh", "-c"] and "bash" in argv[-1]
+    marked = client.exec_argv("abc", mark="7-1")
+    assert marked[marked.index("abc") - 1] == "KITE_TERMINAL=7-1"       # end_terminal finds the shell by it
     env = client.cli_env()
     assert env["DOCKER_HOST"] == "unix://" + os.path.join(tmp, "d.sock")
 
@@ -351,3 +353,39 @@ podman.service: Failed with result 'exit-code'."""
     assert 'mount_program = "/usr/bin/fuse-overlayfs"' in text and 'driver = "overlay"' in text
     with open(conf + ".kite-backup") as f:
         assert "vfs" in f.read()
+
+
+def test_docker_is_told_the_login_with_a_pull(tmp):
+    import base64
+    before = os.environ.get("DOCKER_CONFIG")
+    os.environ["DOCKER_CONFIG"] = tmp
+    try:
+        docker, podman = engine.Client("docker", "/x"), engine.Client("podman", "/x")
+        assert docker._pull_headers("ghcr.io/me/app:1") is None                 # nobody is signed in there
+        with open(os.path.join(tmp, "config.json"), "w", encoding="utf-8") as f:
+            json.dump({"auths": {"ghcr.io": {"auth": base64.b64encode(b"me:not-a-real-one").decode()}}}, f)
+        said = json.loads(base64.urlsafe_b64decode(docker._pull_headers("ghcr.io/me/app:1")["X-Registry-Auth"]))
+        assert said["username"] == "me" and docker._pull_headers("nginx") is None
+        assert podman._pull_headers("ghcr.io/me/app:1") is None                 # it looks for itself
+    finally:
+        os.environ["DOCKER_CONFIG"] = before or ""
+
+
+def test_a_stopper_closes_what_waits_and_what_comes_late():
+    class Wait:
+        closed = False
+
+        def close(self):
+            self.closed = True
+    first, late, box = Wait(), Wait(), engine.Stopper()
+    box.append(first)
+    box.check()
+    box.stop()
+    box.append(late)
+    assert first.closed and late.closed
+    for step in (box.check, box.hold):
+        try:
+            step()
+            raise AssertionError("went on")
+        except engine.Stopped:
+            pass

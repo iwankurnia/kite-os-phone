@@ -1,0 +1,85 @@
+name: Films of the compositor
+
+# KiteOS's Wayfire and plug-ins with an account's settings, in a headless
+# compositor drawn in software: a client in plain colours does what each scene
+# says, every frame is kept and checked by number (compositor/kite-wayfire/
+# tests/film). The contact sheets are the artifacts. It proves behaviour, never
+# speed. Publishes nothing.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'compositor/**'
+      - 'patches/wayfire/**'
+      - 'scripts/build-patched.sh'
+      - 'packages/kite-shell/usr/bin/kite-shell-config'
+      - 'packages/kite-shell/usr/share/kite/shell/wayfire*.ini'
+      - '.github/workflows/films.yml'
+  workflow_dispatch:
+    inputs:
+      only: {description: 'Only these scenes, NAME*30 thirty times (blank: all)', default: ''}
+concurrency:
+  group: films-${{ github.ref }}
+  cancel-in-progress: true
+permissions: {contents: read}
+env:
+  FILM: compositor/kite-wayfire/tests/film
+
+jobs:
+  films:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: films, scale: 1, seeds: 4, own: 1}
+          - {name: at-125, scale: 1.25, seeds: 2, own: 1}
+          # The same with the address sanitiser: a use after free ends the session on a laptop.
+          - {name: sanitiser, scale: 1, seeds: 12, own: 1, asan: 1,
+             scenes: 'windows_move task_view task_view_lives cards snapped locked lock_page_dies copies_wait hostile'}
+          # Proof that a fault is found: Debian's own Wayfire has these, and has to be caught with each.
+          - {name: caught, scale: 1, seeds: 1, scenes: 'locked lock_page_dies dark_screen field_kinds sandboxed minimised_video', fails: 6}
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/image.tar.zst
+          key: films-image-${{ hashFiles('compositor/kite-wayfire/tests/film/Dockerfile') }}
+      - name: Image
+        run: |
+          if [ -s /tmp/image.tar.zst ]; then zstd -dc /tmp/image.tar.zst | docker load
+          else docker build -q -t kite-films "$FILM" && docker save kite-films | zstd -T0 -3 > /tmp/image.tar.zst; fi
+      - name: Graphics node (a screen in software, drawn by llvmpipe), and sandboxes in the container
+        run: |
+          sudo modprobe vkms || { sudo apt-get update -q; sudo apt-get install -y -q "linux-modules-extra-$(uname -r)"; sudo modprobe vkms; }
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo chmod a+rw /dev/dri/*; ls -l /dev/dri
+      - uses: actions/cache@v4
+        if: matrix.own
+        id: own
+        with:
+          path: debs
+          key: kite-wayfire-${{ hashFiles('patches/wayfire/**', 'scripts/build-patched.sh') }}
+      - name: KiteOS's Wayfire
+        if: matrix.own && steps.own.outputs.cache-hit != 'true'
+        run: docker run --rm -v "$PWD:/repo:ro" -v "$PWD/debs:/debs" debian:trixie bash /repo/scripts/build-patched.sh /debs
+      - name: Films
+        run: |
+          mkdir -p out debs
+          [ -n "${{ matrix.own }}" ] || rm -rf debs/*
+          run() {
+              docker run --rm --shm-size=2g --cap-add SYS_PTRACE --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+                  --security-opt systempaths=unconfined $(printf -- '--device %s ' /dev/dri/card* /dev/dri/render* | sed 's/--device [^ ]*\*//g') \
+                  -e FILM_USER="$(id -u):$(id -g)" -e WLR_RENDER_DRM_DEVICE="$(ls /dev/dri/card* | head -n1)" \
+                  -e FILM_SCALE=${{ matrix.scale }} -e SEEDS=${{ matrix.seeds }} -e ASAN=${{ matrix.asan }} \
+                  -v "$PWD:/repo:ro" -v "$PWD/out:/out" -v "$PWD/debs:/debs:ro" kite-films "/repo/$FILM/container.sh" /out "$@"
+          }
+          set -o pipefail
+          if [ -z "${{ matrix.fails }}" ]; then run ${{ inputs.only || matrix.scenes }}
+          elif run ${{ matrix.scenes }} | tee out/said.txt; then echo "nothing was found"; exit 1
+          else test "$(grep -c '^BAD' out/said.txt)" = ${{ matrix.fails }}; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'films-${{ matrix.name }}', path: out, retention-days: 7, if-no-files-found: ignore}

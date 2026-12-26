@@ -1,5 +1,6 @@
 """Small things every app needs: the JSON settings file (written whole, then
 renamed into place) and the import path of the shared toolkit."""
+import errno
 import json
 import os
 import sys
@@ -7,6 +8,11 @@ import tempfile
 
 UI_DIR = os.environ.get("KITE_UI_DIR", "/usr/lib/kite/ui")
 APPS_CSS = os.environ.get("KITE_APPS_CSS", "/usr/share/kite/apps/apps.css")
+_UI = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "ui")
+if _UI not in sys.path:
+    sys.path.append(_UI)         # the toolkit beside these apps; use_toolkit() puts the chosen one first
+
+import kitetime  # noqa: E402, F401  (common.kitetime: the clock of 12 or 24 hours for every app)
 
 
 def config_dir():
@@ -18,6 +24,20 @@ def use_toolkit():
     """Put the shared toolkit on the import path (call before `import kiteui`)."""
     if UI_DIR not in sys.path:
         sys.path.insert(0, UI_DIR)
+
+
+def on_phone():
+    """kitemobile.active(), where the phone's package is installed."""
+    folder = os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile")
+    if not os.path.isdir(folder):
+        return False
+    if folder not in sys.path:
+        sys.path.append(folder)
+    try:
+        import kitemobile
+        return kitemobile.active()
+    except ImportError:
+        return False
 
 
 def phone(module):
@@ -41,6 +61,19 @@ def phone(module):
         traceback.print_exc()
         print("%s: no phone screens: %s" % (module, e))
         return None
+
+
+def launch_context(widget):
+    """kiteui.launch_context: an app that is opened gets a scope of its own."""
+    import kiteui
+    return kiteui.launch_context(widget)
+
+
+def own_scope(pid, app):
+    """The same for process PID, started without Gio; APP names it."""
+    import kiteui
+    scope = kiteui.appscope()
+    return scope.move(pid, app) if scope is not None else False
 
 
 def write_new(choose, write):
@@ -79,6 +112,34 @@ def write_new(choose, write):
     return path
 
 
+def write_over(path, write):
+    """WRITE(tmp) a file next to PATH, then rename it over PATH (keeping PATH's
+    permissions), so a failed write never leaves half a file, nor a power cut
+    none (it is on the disk before it takes the old one's place). A link stays
+    one: what it leads to is written. A file marked read-only stays as it is:
+    the rename would not have asked."""
+    path = os.path.realpath(path)
+    if os.path.exists(path) and not os.access(path, os.W_OK):
+        raise PermissionError(errno.EACCES, "The file is protected (read-only). Save it as a copy, or take the protection off in "
+                              "Files." if on_phone() else "The file is read-only. Save it as a copy, or change that in its "
+                              "Properties in Files.", path)
+    fd, tmp = tempfile.mkstemp(prefix=".kite-save-", suffix=os.path.splitext(path)[1], dir=os.path.dirname(path) or ".")
+    os.close(fd)
+    try:
+        write(tmp)
+        try:
+            os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+        except OSError:
+            os.chmod(tmp, 0o644)
+        with open(tmp, "rb") as f:
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
 def load_json(path, default=None):
     try:
         with open(path, encoding="utf-8") as f:
@@ -88,8 +149,9 @@ def load_json(path, default=None):
         return {} if default is None else default
 
 
-def save_json(path, data):
-    """Write DATA to PATH by writing a temporary file next to it and renaming."""
+def save_json(path, data, sync=False):
+    """Write DATA to PATH by writing a temporary file next to it and renaming.
+    SYNC: on the disk before the old one goes (a power cut leaves one of them)."""
     folder = os.path.dirname(path) or "."
     os.makedirs(folder, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".kite-", dir=folder)
@@ -97,6 +159,9 @@ def save_json(path, data):
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, sort_keys=True)
             f.write("\n")
+            if sync:
+                f.flush()
+                os.fsync(f.fileno())
         os.replace(tmp, path)
     except BaseException:
         try:
@@ -104,3 +169,32 @@ def save_json(path, data):
         except OSError:
             pass
         raise
+
+
+def to_trash(window, path, what, failed="It could not be moved to the Trash"):
+    """Move PATH to the Trash, or, where there is none or the drive is too full for it, delete it for ever once
+    the person says so. WHAT: its name in the question. True when it has gone."""
+    import shutil
+
+    from gi.repository import Gio, GLib
+
+    import kiteui
+    try:
+        Gio.File.new_for_path(path).trash(None)
+        return True
+    except GLib.Error as e:
+        # (the note of where it came from is written with GLib's own file functions, which have errors of their own)
+        full = e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.NO_SPACE) or e.matches(GLib.file_error_quark(), GLib.FileError.NOSPC)
+        if not full and not e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.NOT_SUPPORTED):
+            kiteui.message(window, failed, e.message, error=True)
+            return False
+    if not kiteui.confirm(window, "Delete “%s” for ever?" % what,
+                          ("The drive is full, so nothing can go to its Trash." if full else "This drive has no Trash.") + " This cannot be undone.",
+                          ok="Delete for ever", destructive=True):
+        return False
+    try:
+        shutil.rmtree(path) if os.path.isdir(path) and not os.path.islink(path) else os.unlink(path)
+        return True
+    except OSError as e:
+        kiteui.message(window, "It could not be deleted", e.strerror or str(e), error=True)
+        return False

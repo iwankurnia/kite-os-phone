@@ -13,6 +13,9 @@ echo 'CHASSIS=handset' > /etc/machine-info
 sh kite-mobile/DEBIAN/postinst triggered
 grep -vE '^#|^$' /etc/pam.d/common-auth /etc/pam.d/common-password
 status=0
+grep -q kite-password-guard /etc/pam.d/common-auth && { echo "FAIL the laptops' counter counts as well"; status=1; } || echo "ok   one counter"
+DEBIAN_FRONTEND=noninteractive pam-auth-update --package                # another package is installed later
+grep -q kite-password-guard /etc/pam.d/common-auth && { echo "FAIL the laptops' counter came back"; status=1; } || echo "ok   and it stays the only one"
 useradd --create-home sam && echo 'sam:204118' | chpasswd
 cat > /tmp/try.py <<'P'
 import os, sys, time

@@ -419,6 +419,7 @@ def _make_card(app):
             foot = Gtk.Box(spacing=4)
             self.name_label = Gtk.Label(xalign=0)
             self.name_label.set_ellipsize(Pango.EllipsizeMode.END)
+            self.name_label.set_max_width_chars(1)      # a long name made the card wider
             self.name_label.get_style_context().add_class("emoji-name")
             foot.pack_start(self.name_label, True, True, 0)
             self.tone_buttons = []

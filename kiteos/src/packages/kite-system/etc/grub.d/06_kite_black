@@ -1,0 +1,16 @@
+#!/bin/sh
+# KiteOS (kite-system): GRUB's menu is black, as the start screen after it.
+# Debian draws it white on blue. It shows beside another system (Windows) and
+# after a start that failed. A picture, a theme or colours of your own in
+# /etc/default/grub (GRUB_BACKGROUND, GRUB_THEME, GRUB_COLOR_NORMAL) go before.
+set -e
+if [ -n "${GRUB_BACKGROUND:-}${GRUB_THEME:-}${GRUB_COLOR_NORMAL:-}${GRUB_COLOR_HIGHLIGHT:-}" ]; then
+    exit 0
+fi
+cat <<'GRUBCFG'
+# kite-black 1
+set color_normal=light-gray/black
+set color_highlight=white/black
+set menu_color_normal=light-gray/black
+set menu_color_highlight=black/light-gray
+GRUBCFG

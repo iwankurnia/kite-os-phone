@@ -39,6 +39,30 @@ def wanted(removable, can_eject, should_automount, already_mounted):
     return bool(should_automount and (removable or can_eject) and not already_mounted)
 
 
+UNLOCKED_S = 3
+LOCK = "org.kiteos.Lock"                        # on the bus while the lock screen is there
+
+
+def locked():
+    try:
+        return Gio.bus_get_sync(Gio.BusType.SESSION, None).call_sync(
+            "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner", GLib.Variant("(s)", (LOCK,)),
+            GLib.VariantType.new("(b)"), Gio.DBusCallFlags.NONE, 1000, None).unpack()[0]
+    except GLib.Error:
+        return False
+
+
+def is_encrypted(device):
+    """What udev says of DEVICE ("/dev/sdb1")."""
+    try:
+        number = os.stat(device).st_rdev
+        with open("/run/udev/data/b%d:%d" % (os.major(number), os.minor(number)), encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except (OSError, TypeError):
+        return False
+    return "E:ID_FS_USAGE=crypto\n" in text or "E:ID_FS_TYPE=BitLocker\n" in text
+
+
 def file_manager():
     for name in FILES:
         path = GLib.find_program_in_path(name)
@@ -54,6 +78,8 @@ class Drives:
         self.monitor.connect("volume-added", self.on_volume_added)
         self.monitor.connect("mount-added", self.on_mount_added)
         self.announce = set()                     # volume ids we mounted ourselves
+        self.later = {}                           # plugged in while the screen was locked
+        Gio.bus_watch_name(Gio.BusType.SESSION, LOCK, Gio.BusNameWatcherFlags.NONE, None, self.unlocked)
         action = Gio.SimpleAction.new("open-location", GLib.VariantType.new("s"))
         action.connect("activate", lambda _a, uri: self.open(uri.get_string()))
         app.add_action(action)
@@ -75,15 +101,53 @@ class Drives:
         key = volume.get_identifier("unix-device") or volume.get_name()
         if not quiet:
             self.announce.add(key)
+        if locked():                            # plugged in by somebody else, perhaps: when its owner is back
+            self.later[key] = (volume, quiet)
+            return
         volume.mount(Gio.MountMountFlags.NONE, None, None, self.mounted, key)
+
+    def unlocked(self, *_args):
+        """The lock screen's name has gone from the bus; one that died comes back within a second or two."""
+        if self.later:
+            GLib.timeout_add_seconds(UNLOCKED_S, self.open_later)
+
+    def open_later(self):
+        """What was plugged in while the screen was locked."""
+        if locked():
+            return False                        # (it was the lock screen starting again)
+        later, self.later = self.later, {}
+        there = {v.get_identifier("unix-device") or v.get_name() for v in self.monitor.get_volumes()}
+        for key, (volume, quiet) in later.items():
+            if key in there:
+                self.consider(volume, quiet)
+        return False
 
     def mounted(self, volume, result, key):
         try:
             volume.mount_finish(result)
         except GLib.Error as e:
+            said = key in self.announce
             self.announce.discard(key)
-            if not e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.ALREADY_MOUNTED):
-                print("kiteshell.drives: %s: %s" % (key, e.message))
+            if e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.ALREADY_MOUNTED):
+                return
+            print("kiteshell.drives: %s: %s" % (key, e.message))
+            if said:
+                self.say_why(volume, key)
+
+    def say_why(self, volume, key):
+        """It could not be opened: locked with a password (Files asks for it), or damaged."""
+        name = volume.get_name() or "The drive"
+        locked_one = volume.get_identifier("class") == "device" and is_encrypted(volume.get_identifier("unix-device"))
+        note = Gio.Notification.new("%s is locked" % name if locked_one else "%s could not be opened" % name)
+        note.set_category("x-kite.answer")
+        note.set_body("It is encrypted. Open it in Files and type its password." if locked_one else
+                      "It may be damaged, or have a format that this computer does not know. Files can check it.")
+        icon = volume.get_symbolic_icon()
+        if icon is not None:
+            note.set_icon(icon)
+        note.add_button_with_target("Open Files", "app.open-location", GLib.Variant("s", "computer:"))
+        note.set_default_action_and_target("app.open-location", GLib.Variant("s", "computer:"))
+        self.app.send_notification("drive-" + key, note)
 
     def on_volume_added(self, _monitor, volume):
         self.consider(volume)

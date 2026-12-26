@@ -43,7 +43,7 @@ PLAY_VIDEO = 1                  # playbin's flag for the picture
 
 def make_sink():
     picture = under.Picture()
-    return (picture.sink, picture, "under") if picture.sink is not None else None
+    return (picture.sink, picture, "own") if picture.sink is not None else None
 
 
 def videos_below(folders, cancel=None, limit=5000):
@@ -341,7 +341,7 @@ def window(Base, videodata):                    # noqa: N803 - a class
             page.on_left = lambda: self._left(page)
             page.pack_start(self.stack, True, True, 0)
             self.phone.push(page)
-            light(self, self.sink_kind == "under", "kk-see-through")
+            light(self, self.sink_kind == "own", "kk-see-through")
 
         def _left(self, page):
             self.remember(save=True)
@@ -363,7 +363,7 @@ def window(Base, videodata):                    # noqa: N803 - a class
             super()._build_pipeline(kind)
             self.picture = self.area.get_children()[0]
             if self.shown:
-                light(self, self.sink_kind == "under", "kk-see-through")
+                light(self, self.sink_kind == "own", "kk-see-through")
 
         def open_path(self, path, **how):
             self._enter()
