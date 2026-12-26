@@ -70,10 +70,13 @@ Beside the numbers:
 | `kiteos/src/packages/kite-browser` | the package: `kitebrowser/` in Python on the kit (`kitemobile`) |
 | `engine.py` | WebKit set up; a tab; no widgets. `memory.py` which tab gives way; `filters.py` the lists; `address.py` addresses; `store.py` what is kept; `ime.py` the keyboard |
 | `ui.py`, `pages.py`, `sheets.py`, `app.py` | the screens and the program |
-| `share/page.js`, `signin.js`, `reader.js` | run beside a page in a world of their own |
+| `printing.py`, `downloads.py`, `fraud.py` | the sheet that prints; files coming in, and the list of them; pages known for fraud |
+| `shut.py` | the microphone, the sound chips and the cameras, kept from pages |
+| `share/page.js`, `signin.js`, `reader.js` | run beside a page in a world of their own; `player.js` in YouTube's pages only, among their scripts |
 | `vault.py`, `keys.py`, `csvfile.py` | saved passwords: the file, its key in the keyring, other browsers' files. No widgets |
 | `signin.py`, `keeper.py`, `passpages.py` | what a page says of a sign-in, checked; the row, the card, the PIN and the clipboard; the pages in Settings |
-| `kiteos/src/browser/extension` (C, 67 kB) | the part inside each tab's process: counts what was blocked, cleans addresses |
+| `kiteos/src/browser/extension` (C, 67 kB) | the part inside each tab's process: counts what was blocked, cleans addresses, shuts the cameras away |
+| `kiteos/src/browser/sound` (Rust, nothing but its own code) | stands between pages and the sound server |
 | `kiteos/src/browser/filters` (Rust, 2.6 MB) | turns the lists into WebKit's rules with Brave's `adblock-rust`. Runs for seconds when lists are new, then ends |
 | `scripts/build-browser.sh`, `fetch-browser-lists.sh` | before `build-packages.sh` |
 
@@ -98,14 +101,16 @@ On for every site, off for one by the switch in the Shields sheet.
 | Clear browsing data | for an hour, a day, a week or all. WebKitGTK cannot tell how old a cookie is; for a time all cookies of the sites used in it go, older ones of theirs too |
 | Private tabs | in memory only, no history, cookies or site settings on the disk |
 
-**What the translation loses:** 1,157 rules of 150,000 (redirects to harmless scripts, page scripts, rules for "google.*"). So adverts inside a video stream, as YouTube's, are not all
-blocked where Brave's scripts do it.
+| Adverts inside YouTube's films | `player.js`, 30 lines of our own: the player is told of its adverts in one answer, and they are taken out of it. In YouTube's pages only |
+| Pages known for fraud | a warning before them, looked up on this phone in a list that is fetched once a day; "Fraud" below |
+
+**What the translation loses:** 1,157 rules of 150,000 (redirects to harmless scripts, page scripts, rules for "google.*").
 
 **Missing against Brave, in plain words:**
-- Its extra lists (uBlock's filters and its own), and the scripts and stand-ins they put into pages: adverts in YouTube's films, "please switch off your ad blocker", some newspapers.
+- Its extra lists (uBlock's filters and its own), and the scripts and stand-ins they put into pages: "please switch off your ad blocker", adverts in the films of other sites than YouTube, some newspapers. Why not: below.
 - Trackers that hide behind a name of the site itself (CNAME): WebKit tells nobody where a name leads.
 - Disguise of canvas, WebGL, fonts, sound and screen size. A site that wants to can still tell this phone from others.
-- A warning before known dangerous sites (Safe Browsing). Neither lists nor certificates replace it: read the address.
+- Safe Browsing as Google runs it, minutes fresh and with millions of addresses. What is here is a list of yesterday (below). Read the address.
 - One store of cookies for each pair of sites: we refuse the cookies of others altogether, which is stricter and breaks a few embedded sign-ins; Shields do not change that.
 
 Of `adblock-rust`'s translation four things were mended: `||t.co^` also blocked t.com, exceptions to hiding had no effect, every rule stood alone, and
@@ -116,6 +121,23 @@ pictures only (`tests/browser/probe/hiding.py`). And WebKit went through all rul
 **Lists stay fresh** from their makers over https, at most once a day, while the browser is in use, on an unmetered connection; no timer. The makers sign nothing and publish no checksums (looked for on
 25 December 2026). So each new list must be from the same place, have the same title, not be older and not have lost half its rules; compiled rules take over only when all worked. A bad list
 could at worst hide or let through too much: it cannot run anything. The lists in the package come with KiteOS's own checksums.
+
+### Why the lists bring no scripts
+Decided on 27 December 2026, after looking at uBlock Origin's lists of that day (10,827 rules that put a script into pages).
+- **They would run foreign code in pages, unchecked.** 428 of the rules are of the "trusted" kind and 149 more replace words in a page's own scripts by words that stand in the list: whoever can change the
+  list writes code into YouTube, or into a bank. The makers sign nothing. Without those kinds what is left can still set any value, cookie or stored word of any page; that is enough to break a sign-in or to end one.
+- **And without those kinds YouTube's own rules are half.** For its desktop site 15 rules are trusted ones, and they change weekly.
+- For the page a phone gets (`m.youtube.com`) the working part is one thing: leave `adPlacements`, `adSlots` and `playerAds` out of what the player is told. That is `player.js`: ours, reviewed, in the package, renewed with KiteOS and by no list. It runs in four
+  hosts and nowhere else, so no other page is slower or can tell. When YouTube changes the names adverts are back until an update; when it refuses to play, Shields off for that site takes the script away.
+- uBlock's scripts are under the GPL, version 3; nothing of theirs is copied here.
+- The other sites stay as they were: a wall that asks to switch the blocker off is passed by the switch in the Shields sheet, for that site.
+
+### Fraud
+`fraud.py`, on unless Settings > "Warn of known fraud" is switched off. The list is malware-filter's Phishing URL Blocklist (CC BY-SA 4.0; from OpenPhish, PhishTank and IPThreat, without hosts that very many people use): 38,000 hosts and single pages.
+Fetched with the other lists, once a day at most, not on a metered connection, and checked like them; it is not in the package, as one of last month would be worthless. **No address leaves the phone.** Of each entry eight bytes of a hash are kept,
+sorted, in a file of 300 kB that is mapped: a look takes 0.1 ms, and no tab gets larger. A known page does not come; "Go back" is the large button, "Open it all the same" asks once more and counts for the host until the browser ends.
+**Most such pages live for hours**, so many are not in it. Others were looked at: Phishing Army (not for commercial use), HaGeZi's (125,000 hosts, trackers and malware among them: a warning before those would teach to pass warnings), Safe Browsing (needs a
+key and an account with Google, and each hit is asked there).
 
 **Left out:** Rewards, Wallet, Leo, News (Brave's services), VPN and Tor (a system's job), sync (needs a server; bookmarks go by file), Widevine (not for this engine: **no Netflix, Disney+ or
 Spotify**), extensions.
@@ -141,9 +163,16 @@ place on the page and form text, never passwords. Coming back, the picture stand
 ## Security
 - Each tab's process sits in WebKit's sandbox (bubblewrap: own files, processes and users, no network; seccomp). Checked in CI by trying: it can write nothing that anybody else reads, and sees neither history, cookies nor
   the cache.
-- **What a page that has taken over its process still gets** (WebKitGTK gives it to every page, and there is no switch): the sound server, and through it **the microphone and what other apps play**; the video devices, which it
-  needs for the film decoder; the graphics chip; a window of its own on the screen. Of the compositor's protocols only those an app in a sandbox may have (kite-wayfire knows it by `/.flatpak-info`): no pictures of the screen, no
-  keyboard, no clipboard in the background. A page that has not found a hole in the engine gets none of this without the question. Worth doing in KiteOS's sound settings: no recording for such clients unless the browser was allowed to.
+- **The microphone, the sound chips and the cameras** WebKitGTK gives to the process of every page, and it has no switch for it (`BubblewrapLauncher.cpp`: the sound server's socket, `/dev/snd`, every `/dev/videoN` and `/dev/mediaN`). An
+  ordinary page never got near them without a question; one that had taken over its process did. Since 27 December 2026 it does not (`tests/browser/apart_test.py` runs an intruder in the page's own process and lets it try):
+  - **Sound:** a page gets a socket of ours in place of the server's. `kite-browser-sound` stands behind it, knows from the kernel which process has connected, and hands on what is needed to play. To record (the microphone, or what other apps play) is refused
+    unless somebody has said yes to the page in that very process, and only until the page has gone; lists of other programs, their streams and volumes are refused, too. A rule in PipeWire or WirePlumber would not hold: its Pulse server
+    takes what a client says of itself over what it has found out (`message.c`, `read_props`), so a page could call itself what it likes. It costs a copy of what is played, no timer, and less than a megabyte.
+  - **Cameras and chips:** the part inside the process gives up the right to open them before the first page is in it (Landlock, which no process can take back). The chip's film decoder is a "video device" as well: the browser asks each what it is and
+    lets that one stay. On the phone this needs `CONFIG_SECURITY_LANDLOCK` (`kernel/config/base.config`); with a kernel that has none it says so in the log and is as before.
+  - **The portal**, by which a page gets the camera, remembers one "yes" for the whole browser, for good. It is told "yes" while a page films with consent, "no" at all other times. While one page films another that has taken over its process could.
+- **What such a page still gets:** the graphics chip; the film decoder; a window of its own on the screen. Of the compositor's protocols only those an app in a sandbox may have (kite-wayfire knows it by `/.flatpak-info`): no pictures of the screen, no
+  keyboard, no clipboard in the background.
 - **Each site has a process of its own, checked, not assumed.** WebKitGTK does this only when it is asked to in this API. `tests/browser/engine_test.py` walks one tab between sites (typed, link, redirect of the page and of
   the server, back, forward, let go and brought back, restored from the last start, a shared process) and writes down for every process which sites it has shown in its life: never more than one.
 - **The price against Chromium, in plain words.** If a page finds a hole in the engine and takes over its process, it can reach everything in that process. In Chromium that is one site. Here it is also
@@ -159,7 +188,8 @@ place on the page and form text, never passwords. Coming back, the picture stand
 - Something without encryption on an https page takes the sign of the secure connection away.
 - Downloads get a harmless name, are never opened by themselves; programs, by name or by what is in the file, are not opened from the browser at all. The file remembers the site it is from, not the
   address (WebKit would write the whole of it there), and nothing when it is from a private tab.
-- Private tabs: no history, cookies, answers, icons or allowed hosts on the disk, no notifications, "Private tab" as the window's title. What remains: the files somebody saves, and Task view's picture
+- Private tabs: no history, cookies, answers, icons, downloads or allowed hosts on the disk, no notifications, "Private tab" as the window's title. What plays in one is on neither the lock screen nor in the shade: WebKit 2.54 tells the
+  system nothing of a private session (looked for with a film, with and without a name of its own), and so there are no buttons for it there either. What remains: the files somebody saves, and Task view's picture
   of the page while the window is open.
 - A web app has no bars on its own site only; anywhere else, or without encryption, its window says where one is, like the browser.
 - **`~/.cache` stays out.** WebKitGTK (2.52, 2.54 and its newest source on 25 December 2026) means to share the list of codecs (`~/.cache/gstreamer-1.0`) with every page, for writing, and shares the folder above it (`BubblewrapLauncher.cpp`, `bindGStreamerData`): all of
@@ -249,7 +279,7 @@ for the list of tabs. **Left over:** a password in a page's text, such as a mail
 
 ### What it does not handle
 - Sign-ins without a password: passkeys and security keys (WebKitGTK has none), one-time codes (neither kept nor made), links by mail.
-- The browser's own box for names and passwords (HTTP sign-in), http sites and devices of the house.
+- http sites and devices of the house. (The box of HTTP itself offers what is saved for the very host, over https; a tap fills the box, and "Sign in" sends it.)
 - A name and a password in fields a site has made of something else than `<input>`; fields in closed shadow trees, drawn on a canvas, or split into one box for each sign; three or more things asked at once (a bank's branch, account and PIN: the name nearest to the password is taken).
 - A name that is asked for in the page and the password in a frame of another site.
 - Pages that write themselves anew when they have loaded (`document.open`), an old habit: our part of the page is gone with it.
@@ -274,6 +304,20 @@ Passwords come with the "hidden, sensitive" hints. **Not there:** `enterkeyhint`
 GStreamer decodes; when the phone's decoder is switched on (`VIDEO.md`) `v4l2h264dec` is there for it, untried. Drawing goes to the graphics chip; `KITE_BROWSER_SOFTWARE=1` draws without.
 **No video calls:** Debian builds WebKitGTK without WebRTC.
 
+The list of codecs is made with the package (`DEBIAN/postinst`, and again when a plug-in is updated), so that a film in the first seconds of a new phone does not wait for it either; the browser makes one of its own when the chip has a decoder,
+which was not there when the image was built.
+
+## Printing, files, sharing
+- **Print** (menu, or a page's own button; `printing.py`): WebKit makes the pages as a PDF in the sign-in's memory folder, the sheet shows them, one at a time. Printers are those Settings has, and those that say on the Wi-Fi that they are there (five
+  seconds); the one used last is chosen the next time. Or a PDF in Downloads. GTK's own dialogue is a laptop's and would stand still until CUPS answers. What was printed stays with CUPS for a day, for root's eyes.
+- **A page wants a photo:** Camera, the photos on the phone (by month, to look at) or files. Camera then has a window of its own that asks "Use this photo?" (`kite-camera --for`); what it takes lies in the folder of things that are only there to be handed on, not among
+  one's photos, and goes after a day. `capture` is not told by WebKit; `page.js` does, and the sheet says so.
+- **Downloads** are listed again after a restart (`browser.db`; 200, half a year, not the private ones, and of what has come only the site it is from). One the end of the browser has cut off says so, its beginnings are gone, and a tap tries again: from the
+  start, WebKit cannot go on in the middle. What a form has sent, or a page made itself, cannot be asked for again. "Clear browsing data" clears the list with the history.
+- **What opens what:** as in Files (`kitemedia/launch.py`): the usual app, archives in Files, else a sheet with the way to App Centre. `image/check-rootfs.sh` asks the image for 40 kinds. Nobody here opens Word's, Excel's and PowerPoint's files, e-books and
+  MIDI. An app that is opened from here lives in a scope of its own.
+- **Share** is the shell's sheet, by the call every app uses (`kite-share --text`).
+
 ## Tests
 `.github/workflows/browser.yml`, arm64, on every push that touches the browser:
 
@@ -281,6 +325,9 @@ GStreamer decodes; when the phone's decoder is switched on (`VIDEO.md`) `v4l2h26
 |---|---|
 | Addresses, memory plan, store, a full disk | `tests/browser/test_address.py` (runs anywhere) |
 | The engine against servers with made-up sites and certificates: blocking, https, cookies, processes and sites, pausing, letting go, crashes, 50 tabs, sandbox, address bar | `tests/browser/engine_test.py` |
+| What a page's process is kept from, tried from inside it, with a real PipeWire; what plays, on the lock screen | `tests/browser/apart_test.py`, `taken_over.c` |
+| Printing to a real CUPS and a printer that is a program, photos, downloads, sharing, the box of HTTP, fraud, YouTube's player | `tests/browser/phone_test.py` |
+| A chat as a web app: paused by KiteOS, a message, the check-in, its notification, a finger on that | `kiteos/src/tests/life/vm`, `test_web_chat` (`life.yml`) |
 | Fields and KiteOS's keyboard, with a finger | `tests/browser/ime.py` |
 | Saved passwords: the file, a power cut after each step, a full disk, other browsers' files | `tests/browser/test_passwords.py` |
 | ... in the whole program, with a finger and a real keyring, on honest and hostile pages | `tests/browser/passwords_test.py`, `signin_pages.py` |
@@ -300,9 +347,6 @@ the laptop; all pictures at once and the fields need more memory than a test may
 3. Leave the browser for a minute, come back; open 20 tabs of ordinary sites; `kite-life status`.
 
 ## Not done
-- Camera as a source for a file upload (only files); printing; the list of downloads after a restart (the files stay).
-- The name of a film in a private tab stands on the lock screen while it plays: WebKit tells the system itself.
-- KiteOS's share sheet: asked for as `org.kiteos.Share1`, `ShareText(title, address)`; until the shell offers it, a sheet of our own.
 - A key of the owner's could sign lists that KiteOS itself collects. Not needed for safety as said above; it would hide from the lists' makers which phones ask.
 
 ## Audits

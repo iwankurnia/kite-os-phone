@@ -7,7 +7,9 @@
 //!
 //! This program stands in between. It listens on a socket of the browser's own, the only one that is put into a page's
 //! sandbox (PULSE_SERVER), knows from the kernel which process has connected, and hands on what is needed to play. To
-//! record is refused unless the browser has named that very process, which it does after somebody has said yes.
+//! record is refused unless the browser has named that very process, which it does after somebody has said yes. And it
+//! tells the server the true number of that process, which inside its sandbox believes to be number 2: by it KiteOS knows
+//! that the browser plays, and does not pause it.
 //!
 //!     kite-browser-sound SERVER_SOCKET       descriptor 3: the socket it listens on (made by the browser)
 //!     stdin, a line each:   +PID  this process may record      -PID  no more: a recording that runs is ended
@@ -37,6 +39,8 @@ const CREATE_PLAYBACK: u32 = 3;
 const CREATE_RECORD: u32 = 5;
 const DELETE_RECORD: u32 = 6;
 const AUTH: u32 = 8;
+const SET_CLIENT_NAME: u32 = 9;
+const UPDATE_CLIENT: u32 = 82;
 const GET_SINK_INPUT: u32 = 29;
 const SET_SINK_INPUT_VOLUME: u32 = 37;
 const SET_SINK_INPUT_MUTE: u32 = 69;
@@ -46,7 +50,7 @@ const EVENT: u32 = 66;
 /// programs and their streams, volume and choice of devices, samples, modules, ending or moving what is not one's own.
 fn harmless(command: u32) -> bool {
     matches!(command,
-        CREATE_PLAYBACK | 4 | DELETE_RECORD | AUTH | 9 | 10 | 11 | 12 | 13 | 14     // streams, sign in, name, look up, drain, state
+        CREATE_PLAYBACK | 4 | DELETE_RECORD | AUTH | SET_CLIENT_NAME | 10 | 11 | 12 | 13 | 14     // streams, sign in, name, look up, drain, state
         | 20..=24                                                                   // the server, its outputs and inputs
         | 35 | 41..=43 | 46 | 47 | 57..=60 | 72..=75 | 80..=85)                     // events, own streams: cork, flush, name, buffer, rate
 }
@@ -69,6 +73,22 @@ fn word(head: &[u8], n: usize) -> u32 {
     u32::from_be_bytes([head[4 * n], head[4 * n + 1], head[4 * n + 2], head[4 * n + 3]])
 }
 
+/// What a program says of itself ends with an empty name: before that, two lines that count more than those before them.
+fn truly(frame: &mut Vec<u8>, pid: i32) {
+    if frame.pop_if(|last| *last == b'N').is_none() {
+        return; // (an old client, which says only its name)
+    }
+    for (name, value) in [("application.process.id", pid.to_string()), ("application.id", "org.kiteos.Browser".to_owned())] {
+        let length = (value.len() as u32 + 1).to_be_bytes();
+        for part in [b"t" as &[u8], name.as_bytes(), b"\0L", &length, b"x", &length, value.as_bytes(), b"\0"] {
+            frame.extend_from_slice(part);
+        }
+    }
+    frame.push(b'N');
+    let length = (frame.len() - HEAD) as u32;
+    frame[..4].copy_from_slice(&length.to_be_bytes());
+}
+
 fn refusal(tag: u32, out: &mut Vec<u8>) {
     for n in [15, CONTROL, 0, 0, 0] {
         out.extend_from_slice(&n.to_be_bytes());
@@ -82,6 +102,7 @@ fn refusal(tag: u32, out: &mut Vec<u8>) {
 /// From the page: TO_SERVER is handed on, BACK answers the page itself.
 #[derive(Default)]
 struct Asked {
+    pid: i32,
     waiting: Vec<u8>,
     through: usize, // so much of a frame with sound is still to come
 }
@@ -153,6 +174,9 @@ impl Asked {
         }
         if known.playing.len() + known.recording.len() + known.own.len() > 4096 {
             return Err("too many streams");
+        }
+        if matches!(command, SET_CLIENT_NAME | UPDATE_CLIENT) {
+            truly(&mut self.waiting, self.pid);
         }
         to_server.extend_from_slice(&self.waiting);
         Ok(())
@@ -245,7 +269,7 @@ struct Guard {
 
 impl Guard {
     fn asks(&self, c: &Connection) {
-        let (mut asked, mut to_server, mut back, mut buffer) = (Asked::default(), Vec::new(), Vec::new(), vec![0u8; 1 << 16]);
+        let (mut asked, mut to_server, mut back, mut buffer) = (Asked { pid: c.pid, ..Default::default() }, Vec::new(), Vec::new(), vec![0u8; 1 << 16]);
         while let Ok(n @ 1..) = (&c.page).read(&mut buffer) {
             let allowed = || lock(&self.may_record).contains(&c.pid);
             if let Err(why) = asked.feed(&buffer[..n], &allowed, &mut lock(&c.known), &mut to_server, &mut back) {
@@ -435,6 +459,20 @@ mod tests {
         let mut shared: Vec<u8> = [8u32, 0, 0, 0, 0x8000_0000].iter().flat_map(|n| n.to_be_bytes()).collect();
         shared.extend_from_slice(&[0; 8]);
         assert!(Asked::default().feed(&shared, &|| true, known, &mut vec![], &mut vec![]).is_err());
+    }
+
+    #[test]
+    fn it_is_known_by_its_true_number() {
+        let mut said = frame(SET_CLIENT_NAME, 1, &[]);
+        said.extend_from_slice(b"Pt" as &[u8]);
+        said.extend_from_slice(b"application.process.id\0L\0\0\0\x02x\0\0\0\x022\0N");
+        let length = (said.len() - HEAD) as u32;
+        said[..4].copy_from_slice(&length.to_be_bytes());
+        let (mut asked, mut out) = (Asked { pid: 4711, ..Default::default() }, vec![]);
+        asked.feed(&said, &|| false, &mut Known::default(), &mut out, &mut vec![]).unwrap();
+        assert_eq!(word(&out, 0) as usize, out.len() - HEAD);
+        let text = String::from_utf8_lossy(&out).into_owned();
+        assert!(text.rfind("4711") > text.find("x\0\0\0\x022") && text.contains("org.kiteos.Browser\0") && out.ends_with(b"N"), "{text:?}");
     }
 
     #[test]

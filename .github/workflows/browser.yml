@@ -9,7 +9,7 @@ on:
     inputs:
       parts: {description: 'only these parts of tests/browser/all.sh, e.g. "apart phone=print,share"; empty: everything', default: ''}
 concurrency:
-  group: browser-${{ github.ref }}
+  group: browser-${{ github.ref }}-${{ inputs.parts }}
   cancel-in-progress: true
 permissions: {contents: read}
 jobs:

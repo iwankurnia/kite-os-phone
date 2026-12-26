@@ -151,6 +151,8 @@ def inside():
         check("nor the same one when it has gone on", got.get("microphone") == "refused", got.get("microphone"), page.process, e.sound.may)
         other.close()
 
+    with open("/proc/%s/smaps_rollup" % e.sound.child.get_identifier(), encoding="ascii") as f:
+        print("     what stands between takes", next(line.split()[1] for line in f if line.startswith("Pss:")), "kB")
     # the helper falls over
     os.kill(int(e.sound.child.get_identifier()), 9)
     until(lambda: False, 2.5)
@@ -177,6 +179,12 @@ def inside():
             until(lambda: False, 1)
             now = listen.current()
             print("     %s%s: %s" % ("private " if private else "", path, now and {k: now[k] for k in ("title", "artist", "album", "art", "status")}), flush=True)
+            if path == "/plays":                # KiteOS pauses no app that plays (kitelife): it has to know whose sound this is
+                e.facts()
+                sys.path[:0] = [REPO + "/kiteos/src/packages/kite-mobile/usr/lib/kite/mobile"]
+                from kitelife import activity
+                playing = activity.streams(subprocess.run(["pw-dump"], capture_output=True, text=True, check=False).stdout) or []
+                check("its sound is known as this page's" + (", in a private tab" if private else ""), [s[1] for s in playing if s[0] == "sound"] == [tab.pid], playing, tab.pid)
             if not private:
                 check("what plays has its name" + path[6:], now and now["title"] in ("The secret film", "The secret song", "news.test"), now, players(), tab.title)
             else:                               # (WebKit names nothing of a private session, and so tells of no player at all)
