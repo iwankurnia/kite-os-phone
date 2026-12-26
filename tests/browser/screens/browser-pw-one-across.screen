@@ -1,0 +1,9 @@
+setup = sh /repo/tests/browser/saved.sh
+run = /repo/tests/browser/shown.py list https://club.test/
+size = 740x360
+settle = 4000
+variants = light
+step = drag 300 300 300 100
+step = wait 700
+step = tap club.test, anna@example.org
+step = wait 900

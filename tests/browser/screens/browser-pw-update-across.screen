@@ -1,0 +1,5 @@
+setup = sh /repo/tests/browser/saved.sh
+run = /repo/tests/browser/shown.py update https://example.org/other
+size = 740x360
+settle = 3500
+variants = light

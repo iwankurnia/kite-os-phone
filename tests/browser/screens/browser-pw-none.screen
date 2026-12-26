@@ -1,0 +1,14 @@
+setup = sh /repo/tests/browser/saved.sh none
+run = /repo/tests/browser/shown.py plain https://club.test/
+settle = 1500
+variants = light text160
+step = tap Menu
+step = wait 500
+step = drag 180 600 180 200
+step = wait 600
+step = tap Settings
+step = wait 700
+step = drag 180 600 180 200
+step = wait 600
+step = tap Passwords
+step = wait 900

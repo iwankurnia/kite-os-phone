@@ -10,7 +10,7 @@ import kiteui  # noqa: E402
 from kitemobile import glass  # noqa: E402
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango, WebKit2  # noqa: E402
 
-from . import address, choose, engine, reader, sheets  # noqa: E402
+from . import address, choose, engine, keeper, reader, sheets  # noqa: E402
 
 add_class = kiteui.add_class
 from kitemobile.metrics import GAP, HAIR, MARGIN, MINOR, SMALL, TILE, WIDE, text_scale  # noqa: E402
@@ -269,6 +269,7 @@ class Browse(Gtk.Overlay):
         self.set_overlay_pass_through(self.progress, True)
         self.find, self._tinted = None, ""
         self.chooser = None                     # while words of the page are chosen
+        self.filling = self.offer = None        # keeper.py: the row that fills in, the card that asks whether to save
         self.foot.connect("size-allocate", lambda _w, a: self.progress.set_margin_bottom(a.height))
 
     # --- room ---------------------------------------------------------------------------
@@ -282,7 +283,7 @@ class Browse(Gtk.Overlay):
         self.status.set_visible(not self.full)
         self.foot.set_visible(not self.full)
         home = bool(self.web_app) and self.at_home()
-        busy = self.finding or self.chooser is not None
+        busy = self.finding or self.chooser is not None or self.filling is not None
         self.bar.set_visible(self.bars and not busy and not home)
         self.strip.set_visible(not self.bars and not busy and not home)
         self.foot.set_margin_bottom(0)
@@ -294,6 +295,10 @@ class Browse(Gtk.Overlay):
             self.find.set_margin_bottom(add)
         if self.chooser is not None:
             self.chooser.bar.set_margin_bottom(add)
+        if self.filling is not None:
+            self.filling.set_margin_bottom(add)
+        if self.offer is not None:
+            self.offer.give_way(self.window_.kite_phone.keyboard_up)
 
     def set_bars(self, shown):
         if shown != self.bars and not (self.finding and not shown):
@@ -330,6 +335,9 @@ class Browse(Gtk.Overlay):
             self.app.keep_awake(False)
         self.end_find()
         self.end_choosing()
+        self.end_filling()
+        if old is not None and old is not tab and old.opener is not tab:
+            self.end_offer()                    # (a window that somebody has signed in with leaves its question behind)
         tab.on = lambda name, *args: self.event(tab, name, *args)
         if old is not None and old is not tab:
             old.photograph()                    # (asked for while it is still on screen; it comes when it comes)
@@ -424,6 +432,7 @@ class Browse(Gtk.Overlay):
         self.stage.set_visible_child(holder)
 
     def go(self, url, guessed=False):
+        self.end_offer()
         if self.tab.view is None and not self.tab.url:
             self.tab.url = address.cleaned(url)
             self.tab.guessed = address.host_of(url) if guessed else None
@@ -467,6 +476,8 @@ class Browse(Gtk.Overlay):
 
     def _on_bars(self, _tab, front, shown):
         if front and not self.full:
+            if not shown:                       # the row gives way as the bar would: a page that scrolls by a script
+                self.end_filling()              # could else tell the one from the other by its own height
             self.set_bars(shown)
 
     def _on_typing(self, _tab, front):
@@ -569,6 +580,55 @@ class Browse(Gtk.Overlay):
             chooser.end()
             self.fit()
             self.refresh()
+
+    # --- saved passwords (keeper.py) ----------------------------------------------------------
+    def _on_signin_field(self, tab, front, ask):
+        """Whatever is done here has to look the same to the page whether there is something for it or not."""
+        if not front or self.finding or self.chooser is not None or self.full:
+            return ask.answer()
+        self.set_bars(True)
+        if self.web_app and self.at_home():     # no bar whose place a row could take: so there is always one
+            self.show_filling(ask, "Passwords", "For %s" % keeper.shown_place(ask.place), self.app.show_passwords)
+        return self.app.keeper.field(self, tab, ask)
+
+    def show_filling(self, ask, title, second, act):
+        self.end_filling(keep=True)
+        self.filling = keeper.Filling(self, ask, title, second, act)
+        self.foot.pack_start(self.filling, False, False, 0)
+        self.filling.show_all()
+        self.fit()
+
+    def end_filling(self, keep=False):
+        """KEEP: a sheet goes on with the question."""
+        if self.filling is not None:
+            row, self.filling = self.filling, None
+            if not keep:
+                row.ask.answer()
+            row.destroy()
+            self.fit()
+
+    def _on_signin_left(self, _tab, front):
+        if front:
+            self.end_filling()
+
+    def _on_signed_in(self, tab, _front, attempt):
+        if not tab.private:
+            self.app.keeper.signed_in(self, attempt)
+
+    def _on_signin_made(self, tab, _front, attempt):
+        if not tab.private:
+            self.app.keeper.made(self, attempt)
+
+    def show_offer(self, offer):
+        self.end_offer()
+        self.offer = offer
+        self.over.add_overlay(offer)
+        offer.give_way(self.window_.kite_phone.keyboard_up)
+
+    def end_offer(self):
+        if self.offer is not None:
+            offer, self.offer = self.offer, None
+            offer.destroy()
 
     def _on_field_held(self, tab, front):
         if front:

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- The browser asks for the PIN before it shows, saves to a file or (when so chosen) fills in a saved password. Each
+     time anew: how long an answer counts is the browser's (kitebrowser/keeper.py). It opens no lock by itself: the
+     passwords are the person's own files, see docs/BROWSER.md. -->
+<policyconfig>
+  <vendor>KiteOS</vendor>
+  <action id="org.kiteos.browser.passwords">
+    <description>Show saved passwords</description>
+    <message>Authentication is required to show your saved passwords</message>
+    <icon_name>web-browser</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_self</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

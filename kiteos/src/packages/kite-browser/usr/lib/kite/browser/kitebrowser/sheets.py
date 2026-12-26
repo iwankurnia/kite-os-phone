@@ -388,7 +388,12 @@ def other_app(window, tab, scheme, uri):
 def field_held(browse, tab):
     """A finger that stays on a text field: WebKit's own small menu, at a size one can hit."""
     def edit(command):
-        return lambda: tab.view is not None and tab.view.execute_editing_command(command)
+        def go():
+            if tab.view is not None:
+                if command == "Paste" and tab.ime is not None:
+                    tab.ime.written()
+                tab.view.execute_editing_command(command)
+        return go
     can_paste = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).wait_is_text_available()
     km.ActionSheet(browse.window_, "Text", [
         ("edit-paste-symbolic", "Paste", edit("Paste"), None if can_paste else "off"),
