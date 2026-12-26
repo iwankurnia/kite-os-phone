@@ -36,17 +36,23 @@ def ways(s):
         out[name] = max(worst(s).values(), default=0)
     one("sideways", lambda: s.drag(60, 736, 300, 736, ms=220))
     one("and back", lambda: s.drag(300, 736, 60, 736, ms=220))
-    one("Back", lambda: s.drag(2, 300, 40, 300, ms=120))
+
+    def halfway():                              # Back, taken back
+        for x in (*range(2, 150, 8), *range(150, 3, -8)):
+            s.touch(x, 300)
+            time.sleep(1 / 60)
+        s.lift()
+    one("Back", halfway)
 
     def tasks():
-        s.touch(180, 736)
         for i in range(24):
-            time.sleep(1 / 60)
             s.touch(180, 736 - 11 * i)
+            time.sleep(1 / 60)
         time.sleep(.3)
         s.lift()
-    one("Task view", tasks, 1)
-    one("a card", lambda: s.tap(270, 330))
+        time.sleep(.8)
+        s.tap(95, 330)
+    one("Task view and a card", tasks, 1)
     one("Home", lambda: s.drag(180, 736, 184, 400, ms=160))
     one("an app again", lambda: s.call("kite-mobile/open", task=s.call("kite-mobile/state")["tasks"][0]["task"]))
     return out
