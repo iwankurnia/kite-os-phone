@@ -94,12 +94,15 @@ PAGES.update({
     "/written": "<button id=go onclick=\"const w=open('');w.document.write(`" + FORM.replace('"', "'") + "`)\">Open</button>",
     "/empty-frame": "<iframe id=frame src='data:text/html,<input id=user><input type=password>' style='width:100%;height:300px;border:0'></iframe>",
     "/looks-new": FORM + "<script>history.pushState({},'','/bank.evil.test/login')</script>",
+    "/names": FORM + "".join("<form name=%s></form>" % n for n in ("createTreeWalker", "querySelector", "querySelectorAll", "activeElement", "elementFromPoint", "body", "documentElement"))
+              + "<button id=eye type=button onclick=\"pass.type=pass.type==='text'?'password':'text'\">Show</button>",
     "/asks-code": "<form method=post action=/coded>" + NAME + WORD + IN + "</form>",
     "/coded": "<h1 id=hello>One more step</h1><div style='height:52vh'></div><input id=code inputmode=numeric autocomplete=one-time-code placeholder='Six digits'><button>Go on</button>",
 })
 EVIL = {
     "/around": "<iframe id=frame src='https://example.org/login' style='width:100%;height:300px;border:0'></iframe>",
     "/example.org/login": LOGIN,
+    "/opens": "<h1>Win a kite</h1><button id=go onclick=\"window.open('https://example.org/login','_blank','noopener')\">Sign in with Example</button>",
     "/login": LOGIN,
 }
 

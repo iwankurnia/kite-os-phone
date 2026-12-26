@@ -271,7 +271,7 @@ class One(Shown):
             card.add_row(km.Row("Name", address.safe_text(login["name"]), chevron=False, lines=4,
                                 control=km.IconButton("edit-copy-symbolic", "Copy the name", lambda: sheets.copy(window, login["name"]))))
         self.row = km.Row("Password", HIDDEN, chevron=False, lines=12,
-                          control=km.IconButton("edit-copy-symbolic", "Copy the password", lambda: self.keeper.copy(window, login["secret"])))
+                          control=km.IconButton("edit-copy-symbolic", "Copy the password", lambda: self._with_pin(lambda: self.keeper.copy(window, login["secret"]))))
         self.row.subtitle.get_accessible().set_name("Hidden")
         card.add_row(self.row)
         self.eye = km.Row("Show the password", icon="view-reveal-symbolic", on_activate=self._show, chevron=False)
@@ -287,7 +287,7 @@ class One(Shown):
 
     def cover(self):
         if self.seen:
-            self._show()
+            self._turn()
 
     def _before(self):
         was = self.login()["was"]
@@ -296,14 +296,24 @@ class One(Shown):
         return km.choose(self.window_, "Which one before?", [(n, "In use until %s" % GLib.DateTime.new_from_unix_local(w["until"]).format("%-d %B, %H:%M"))
                                                               for n, w in enumerate(was)], None, self._go_back)
 
+    def _with_pin(self, act):
+        """The PIN that opened this page counts for two minutes, however long it stays open."""
+        self.keeper.gate.ask(self.window_, lambda: self.login() and self.keeper.ready(self.window_, act))
+
     def _go_back(self, which):
         def go():
             if self.keeper.kept(self.window_, lambda: self.keeper.vault.go_back(self.ident, which), "The one before is in use again"):
                 self.fill_card()
         if km.confirm(self.window_, "Use the password before again?", "The two change places: the one now is kept as the one before.", ok="Use it"):
-            self.keeper.ready(self.window_, go)
+            self._with_pin(go)
 
     def _show(self):
+        if self.seen:
+            self._turn()
+        else:
+            self._with_pin(self._turn)
+
+    def _turn(self):
         self.seen = not self.seen
         self.row.set_subtitle(self.login()["secret"] if self.seen else HIDDEN)
         self.row.subtitle.get_accessible().set_name(self.login()["secret"] if self.seen else "Hidden")
@@ -316,7 +326,7 @@ class One(Shown):
             image.set_from_icon_name(icon, Gtk.IconSize.LARGE_TOOLBAR)
 
     def _edit(self):
-        self.window_.push(Edit(self.list, self.ident, self.fill_card))
+        self._with_pin(lambda: self.window_.push(Edit(self.list, self.ident, self.fill_card)))
 
     def _delete(self):
         window, keep, page = self.window_, self.keeper, self.list

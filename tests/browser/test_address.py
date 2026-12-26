@@ -15,6 +15,14 @@ SEARCH = "https://find.example/?q=%s"
 
 
 class Typed(unittest.TestCase):
+    def test_whose_words_go_back_where(self):
+        """What was typed on a page comes back only on the same server, and never with less protection."""
+        for before, now, good in (("https://example.org", "https://example.org/login?x", True), ("http://example.org", "https://example.org/", True),
+                                  ("https://example.org", "http://example.org/", False), ("https://example.org", "https://evil.test/", False),
+                                  ("https://example.org", "https://www.example.org/", False), ("https://example.org", "https://example.org:8443/", False),
+                                  ("file://", "file:///home/kite/a.html", True), ("https://example.org", "about:blank", False), (None, "https://example.org/", False)):
+            self.assertEqual(address.goes_on(before, now), good, (before, now))
+
     def test_who_is_behind_it(self):
         self.assertEqual(address.host_of("blob:https://shop.test/0a-1b"), "shop.test")
         self.assertEqual(address.shown("blob:https://www.shop.test/0a-1b", "shop.test"), ("www.", "shop.test", ""))

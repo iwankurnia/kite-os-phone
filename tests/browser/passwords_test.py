@@ -12,6 +12,7 @@ import struct
 import subprocess
 import sys
 import time
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -477,6 +478,20 @@ def inside():
         until(lambda: browse.filling is not None, 4)
         fill()
         check("and the right one does", pins == [1, 1] and values() == ["anna", RIGHT], pins, values())
+        keep.gate.end()
+        go(B + "/login")
+        at("user")
+        until(lambda: browse.filling is not None, 4)
+        late, stand_in = [], keeper.Gate._question
+        keeper.Gate._question = staticmethod(late.append)
+        fill()
+        js("user.blur();user.focus();''")       # (the card has gone, the page has the focus again, and the answer is still on its way)
+        spend(0.5)
+        keeper.Gate._question = stand_in
+        for answered in late:
+            answered(True)
+        spend(0.4)
+        check("also when the page has the focus back before the PIN's answer is here", len(late) == 1 and values() == ["anna", RIGHT], values())
         store_pin("pin before filling", False)
         keep.gate.end()
         a.new_tab(B + "/login", private=True)
@@ -771,6 +786,94 @@ def inside():
         spend(5)
         check("a page cannot fill the list of passwords", len(saved()) <= 1, len(saved()))
 
+    # ================================================================== a third auditor's
+    if section("another process"):
+        # A page whose process somebody has taken over says whatever it likes to the browser. It has opened the true site in
+        # a window that knows nothing of it, which WebKit gives a process of its own, and speaks in that window's name.
+        start(MINE)
+        go("https://evil.test/opens")
+        evil, think = browse.tab, a.engine.think
+        a.engine.think = lambda *_: None        # (a page out of sight is stopped after 20 s, at once where memory is short: here it has its 20 s)
+        at("go")
+        until(lambda: browse.tab is not evil and browse.tab.there == B + "/login" and not browse.tab.loading and browse.tab.process)
+        spend(0.5)
+        check("(the window has a process of its own)", browse.tab.process and evil.process and browse.tab.process != evil.process, browse.tab.process, evil.process)
+        lie = {"kind": "field", "origin": B, "chain": [], "for": "login", "name": True, "secret": True, "number": 1, "action": [B]}
+        for name, chain, more in (("as the page itself", [], {}), ("as a frame of it", [B], {}), ("with the number of the field one is in", [], {"frame": "x"})):
+            if more:
+                at("user")
+            else:
+                at("go", dy=90)                 # (somewhere on the page: a finger has to have been there just now)
+            js("globalThis.got='';webkit.messageHandlers.kitesignin.postMessage(%s).then(v=>{got=String(v)});''" % json.dumps(json.dumps(dict(lie, chain=chain, **more))), "kite", evil)
+            until(lambda: browse.filling is not None, 4)
+            shown = browse.filling is not None
+            if shown:
+                fill()
+            spend(0.5)
+            got = js("got", "kite", evil)
+            check("a password does not go to another process, " + name, shown and got is not None and RIGHT not in got, shown, got)
+            browse.end_filling()
+        go(B + "/login")
+        at("user")
+        until(lambda: browse.filling is not None, 4)
+        if browse.filling:
+            fill()
+        check("the true page gets it all the same", values() == ["anna", RIGHT], values())
+        a.engine.think = think
+        a.close_tab(browse.tab)
+        spend(0.5)
+
+    if section("names of the page's own"):
+        start(MINE)
+        go(B + "/names")
+        at("user")
+        until(lambda: browse.filling is not None, 4)
+        if browse.filling:
+            fill()
+        check("a page that calls its things like the page's own parts", js("JSON.stringify([user.value,pass.value])") == json.dumps(["anna", RIGHT]).replace(", ", ","),
+              js("JSON.stringify([user.value,pass.value])"))
+        at("eye")
+        spend(0.5)
+        check("and what can be read there is noticed", bool(browse.tab.signin.shown))
+
+    if section("words for another site"):
+        start()
+        go("https://evil.test/login")
+        at("user")
+        write("half a letter")
+        left = json.loads(js("kite.state()", "kite"))
+        go(B + "/login")
+        browse.tab.left = left
+        go(B + "/login?2")
+        spend(0.5)
+        check("what was typed on one site does not go into another's page, which the first has sent us on to", values() == ["", ""], values())
+        browse.tab.left = left
+        go("https://evil.test/login?2")
+        spend(0.5)
+        check("and comes back on its own", values() == ["half a letter", ""], values())
+
+    if section("a new password that cannot be kept"):
+        for name, broken in (("a full phone", lambda: mock.patch.object(keep.vault, "_write", side_effect=vault.Problem("The phone's storage is full."))),
+                             ("no answer from the keyring", lambda: mock.patch.object(keep.vault, "ready", side_effect=lambda done: done(vault.NONE)))):
+            start()
+            go(B + "/new")
+            at("window['pass']")
+            until(lambda: browse.filling is not None, 4)
+            fill()
+            made, told = by_id().get("pass"), []
+            with broken(), mock.patch.object(keeper.km, "message", lambda _w, title, *x, **y: told.append(title)):
+                at("user")
+                write("anna")
+                at("go")
+                until(lambda: browse.offer is not None, 5)
+            check("%s: the strong password is not lost, the card stands there until it is saved" % name, made and browse.offer is not None and saved() == [], words(), told)
+            if browse.offer:
+                browse.offer.give_way(False)
+                browse.offer.since -= 1
+                browse.offer._save()
+            spend(0.5)
+            check("and then it is", saved() == [("example.org", "anna", made)] and browse.offer is None, saved())
+
     if section("a code after the password"):
         start()
         go(B + "/asks-code")
@@ -1044,6 +1147,20 @@ def inside():
         spend(0.6)
         one = window.kite_phone.stack.top_page()
         check("the right one does, and the password is still hidden", isinstance(one, passpages.One) and RIGHT not in " ".join(words(one)) and "anna" in words(one), words(one))
+        keep.gate.until = 0.0                   # two minutes later, and the page is still open
+        pins_right[0] = False
+        pins.clear()
+        one._show()
+        copied = []
+        with mock.patch.object(keep.clip, "put", copied.append):
+            [b for b in _all(one, km.IconButton) if b.get_accessible().get_name() == "Copy the password"][0].clicked()
+        one._edit()
+        spend(0.6)
+        check("after its two minutes an open page asks for the PIN again", len(pins) == 3 and not copied and RIGHT not in " ".join(words(one))
+              and window.kite_phone.stack.top_page() is one, pins, len(copied))
+        while window.kite_phone.stack.top_page() is not one:
+            window.kite_phone.stack.pop(one)
+        pins_right[0] = True
         one._show()
         spend(0.2)
         check("Show shows it", RIGHT in words(one), words(one))

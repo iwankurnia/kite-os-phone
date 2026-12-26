@@ -72,6 +72,12 @@ def place_of(url):
     return parts.hostname.lower() + (":%d" % parts.port if parts.port and parts.port != usual else "")
 
 
+def goes_on(before, now):
+    """Is the page at NOW still that of BEFORE's server, and as safe? What somebody has typed goes back to nobody else."""
+    old, new = split(before or ""), split(now)
+    return bool(old and new) and place_of(before) == place_of(now) and new.scheme in (old.scheme, "https")
+
+
 def without_login(url):
     """The address without a name and password in it, as it is written down."""
     parts = split(url)

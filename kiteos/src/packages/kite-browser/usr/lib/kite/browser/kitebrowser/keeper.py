@@ -25,6 +25,7 @@ DAY = 86400
 LONGEST_HOST = 60               # letters of a host that are shown
 WHY = {vault.NONE: "This phone's keyring does not answer, and without it no password can be kept safely. Restarting the phone often helps.",
        vault.DAMAGED: "The file with the saved passwords is damaged, and so is the copy of it.",
+       vault.UNREAD: "The file with the saved passwords cannot be read just now. Nothing of it is lost: try again in a moment.",
        vault.LOST: "The key of the saved passwords is not in this phone's keyring any more."}
 
 
@@ -242,6 +243,12 @@ class Keeper:
 
     def made(self, browse, attempt):
         """The strong password is on its way to the site: it is kept now, or nobody would ever know it again."""
+        def not_kept(why, logins=()):
+            """The site has it, and nobody else knows it: the question stays over the page until it is saved."""
+            browse.show_offer(Offer(browse, attempt, list(logins)))
+            km.message(browse.window_, "The new password is not saved yet", "%s The site may have it already, and it is written down nowhere else: "
+                       "Save it with the button over the page before you go on." % why)
+
         def keep():
             before = attempt.made and attempt.made["id"] and self.vault.get(attempt.made["id"])
             if before and before["secret"] == attempt.secret:
@@ -252,18 +259,24 @@ class Keeper:
             what, logins = self.vault.judge(attempt.place, attempt.name, attempt.secret, attempt.old)
             if what == "same":
                 return
-            done = []
-            if what == "update" and len(logins) == 1:       # (the one before stays with it, should the site not take the new one)
-                fine = self.kept(browse.window_, lambda: self.vault.change(logins[0]["id"], secret=attempt.secret, **self._name(logins[0], attempt)))
-                done = logins
-            else:
-                fine = self.kept(browse.window_, lambda: done.append(self.vault.add(attempt.place, attempt.name, attempt.secret)))
-            if fine:
-                if attempt.made:
-                    attempt.made["id"] = done[0]["id"]
-                browse.window_.snack(("The new password for %s is saved, the one before it is kept" if done is logins else "The new password for %s is saved")
-                                     % shown_place(attempt.place))
-        self.ready(browse.window_, keep)
+            old = logins[0] if what == "update" and len(logins) == 1 else None      # (it stays with the new one, should the site not take that)
+            try:
+                if old:
+                    self.vault.change(old["id"], secret=attempt.secret, **self._name(old, attempt))
+                else:
+                    old, logins = None, [self.vault.add(attempt.place, attempt.name, attempt.secret)]
+            except vault.Problem as why:
+                return not_kept(why, logins if what == "update" else ())
+            if attempt.made:
+                attempt.made["id"] = logins[0]["id"]
+            browse.window_.snack(("The new password for %s is saved, the one before it is kept" if old else "The new password for %s is saved")
+                                 % shown_place(attempt.place))
+
+        def opened(state):
+            if state == vault.OPEN:
+                return self.ready(browse.window_, keep)
+            return not_kept(WHY.get(state, "The saved passwords are shut."))
+        self.vault.ready(opened)
 
     def _other_name(self, login, attempt):
         if not login.get("was"):
@@ -351,7 +364,7 @@ class Keeper:
             if not ask.open:
                 return browse.window_.snack("The page has changed. Tap the field once more")
             tab.signin.filled = time.monotonic()
-            ask.answer({"name": login["name"]} if ask.only_name else {"name": login["name"], "secret": login["secret"]})
+            tab.signin.give(ask, {"name": login["name"]} if ask.only_name else {"name": login["name"], "secret": login["secret"]})
             if ask.only_name:
                 tab.signin.fill_named(ask.place, login["name"])
             if not tab.private and time.time() - login.get("used", 0) > DAY and self.vault.get(login["id"]):

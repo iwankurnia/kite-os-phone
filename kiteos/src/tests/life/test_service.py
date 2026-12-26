@@ -240,6 +240,48 @@ class Service(unittest.TestCase):
         self.assertFalse(self.life.pausing() or self.app("two").paused)
         self.life.stop()
 
+    def test_heard_again_but_not_looked_yet(self):
+        """The compositor that has cut us off is a busy one: until it has said how things stand, what came in front
+        meanwhile still counts as off the screen, and must not be paused."""
+        self.show("one", "two")
+        self.app("two").left = self.life.clock() - 60
+        closing, later, busy = [], [], [True]
+
+        class Watch:
+            sock = 1
+
+            def __init__(self, callback, events=None, method=None, on_close=None):
+                closing.append(on_close)
+
+            def close(self):
+                pass
+
+        class Busy(OSError):
+            pass
+
+        def call(method, data=None, timeout=0):
+            if busy[0]:
+                raise Busy("no time")
+            if method == "window-rules/list-views":
+                return [view(11, "two", 100), view(10, "one", 99)]
+            return OUT if method == "window-rules/list-outputs" else {"base": "app"}
+        self.life.wf.Watch, self.life.wf.Busy, self.life.wf.call = Watch, Busy, call
+        self.keep(service.GLib, "timeout_add", lambda _ms, then: later.append(then) or len(later))
+        self.keep(service.GLib, "source_remove", lambda _n: None)
+        inspected = []
+        self.life.inspect = lambda app: inspected.append(app.name)
+        self.life.listen_to("kite-rest/watch")
+        closing[0]()
+        for then in [later.pop() for _ in range(len(later))]:
+            then()                                      # connected again; what it is asked it has no time for
+        self.assertFalse(self.life.pausing() or inspected)
+        busy[0] = False
+        while not self.life.pausing() and later:
+            later.pop(0)()
+        self.assertTrue(self.life.pausing() and self.app("two").shown and not self.app("one").shown)
+        self.assertNotIn("two", inspected)
+        self.life.stop()
+
     def test_a_watch_that_is_cut_off(self):
         """The real wf.Watch on a real socket: half a message, then the next one."""
         import socket
