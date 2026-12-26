@@ -31,20 +31,30 @@ class Mover:
     def connect(self):
         """Listen to the compositor; tried again a few times when it does not
         answer yet, then left alone."""
-        try:
-            self.plugin = "kite-mobile/watch" in wf.methods()
-        except Exception:
-            self.plugin = False
+        known = wf.knows("kite-mobile/watch")
+        if known is None:                       # busy: a phone has the plug-in, and orders wait for their turn (wf.Line)
+            log("the compositor is busy; asked again")
+            self.plugin = True
+            wf.when_known("kite-mobile/watch", lambda _yes: self.connect())
+            return
+        self.plugin = known
         if self.plugin:
-            self.watch = wf.Watch(self._event, method="kite-mobile/watch",
-                                  again=lambda: self._take(self._call("kite-mobile/state") or {}))
-            self._take(self._call("kite-mobile/state") or {})
+            self.watch = wf.Watch(self._event, method="kite-mobile/watch", again=self._ask_state)
+            self._ask_state()
         else:
             self.watch = wf.Watch(lambda _e: self._soon(), EVENTS, again=self._soon)
             self._soon()
         if self.watch.sock is None and self._tries < 5:
             self._tries += 1
             GLib.timeout_add_seconds(self._tries, lambda: self.connect() and False)
+
+    def _ask_state(self):
+        """No answer in time is not "Home, and nothing open": it comes later."""
+        state = self._call("kite-mobile/state")
+        if state is not None:
+            self._take(state)
+        else:
+            self.line.order("kite-mobile/state", then=lambda late: late and self._take(late))
 
     @staticmethod
     def _call(method, **data):

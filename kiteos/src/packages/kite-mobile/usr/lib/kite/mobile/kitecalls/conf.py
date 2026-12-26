@@ -8,6 +8,7 @@ import json
 import os
 import pwd
 import subprocess
+import time
 
 DEFAULTS = {
     "ring_mode": "ring",            # ring, vibrate, silent
@@ -22,7 +23,6 @@ DEFAULTS = {
     "replies": ["I'll call you back.", "In a meeting. What's up?", "On my way.", "Can't talk now, please write."],
     "bluetooth_first": False,       # calls go to a Bluetooth headset by themselves; learnt from what is chosen in a call
     "block_hidden": False,
-    "delivery_reports": False,
 }
 MODES = ("ring", "vibrate", "silent")
 LEVELS = {"call": 70, "ring": 60, "alarm": 80}
@@ -92,6 +92,25 @@ def region(settings):
 
 
 # ------------------------------------------- shared with the volume panel --
+_formats = []
+
+
+def twelve():
+    """Settings > Region, Time format: 12 hours."""
+    if not _formats:
+        from gi.repository import Gio
+        source = Gio.SettingsSchemaSource.get_default()
+        there = source is not None and source.lookup("org.gnome.desktop.interface", True) is not None
+        _formats.append(Gio.Settings.new("org.gnome.desktop.interface") if there else None)
+    return _formats[0] is not None and _formats[0].get_string("clock-format") == "12h"
+
+
+def clock(seconds):
+    """"14:05", or "2:05 pm" as on the lock screen."""
+    t = time.localtime(seconds)
+    return "%d:%02d %s" % (t.tm_hour % 12 or 12, t.tm_min, "am" if t.tm_hour < 12 else "pm") if twelve() else "%02d:%02d" % (t.tm_hour, t.tm_min)
+
+
 def _shell_ini():
     return os.path.join(folder(), "shell.ini")
 

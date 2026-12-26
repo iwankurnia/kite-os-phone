@@ -3,6 +3,7 @@ people, lists that build only what is near the screen, and "this did not work" i
 words with a next step."""
 import datetime
 import os
+import sqlite3
 import subprocess
 import sys
 
@@ -14,7 +15,7 @@ km.PhoneWindow                                          # loads GTK and the tool
 import kiteui  # noqa: E402
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango  # noqa: E402
 
-from . import client, numbers  # noqa: E402
+from . import client, conf, numbers  # noqa: E402
 
 RUN_APP = "/usr/lib/kite/shell/kite-run-app"
 CSS = os.path.normpath(os.path.join(HERE, "..", "..", "..", "..", "share", "kite", "mobile", "calls.css"))
@@ -30,7 +31,7 @@ def local(ms):
 
 
 def clock(ms):
-    return local(ms).strftime("%H:%M")
+    return conf.clock(ms / 1000.0)
 
 
 def day(ms, today=None):
@@ -51,7 +52,7 @@ def brief(ms):
     when, today = local(ms), datetime.date.today()
     back = (today - when.date()).days
     if back == 0:
-        return when.strftime("%H:%M")
+        return clock(ms)
     if back == 1:
         return "Yesterday"
     if 1 < back < 7:
@@ -514,6 +515,18 @@ class App(kiteui.Application):
         super().__init__(application_id=app_id, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
         self.make, self.window = make, None
         GLib.set_prgname(name)
+        before, sys.excepthook = sys.excepthook, lambda *what: (before(*what), self.no_room(what[1]))
+
+    def no_room(self, error):
+        """A button that writes something and could not: said here for all of them, for a full storage
+        strikes anywhere."""
+        if not isinstance(error, sqlite3.OperationalError) or self.window is None:
+            return
+        if client.stores.busy(error):
+            self.window.snack("That did not work just now. Try again.")
+        else:
+            tell(self.window, "Not saved", "The phone's storage may be full. Free some space, then try again.",
+                 ("Storage", lambda: start(["kite-settings", "storage"])))
 
     def do_command_line(self, line):
         arguments = line.get_arguments()[1:]

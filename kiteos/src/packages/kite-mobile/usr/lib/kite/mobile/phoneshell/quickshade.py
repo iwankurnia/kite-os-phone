@@ -11,6 +11,7 @@ from gi.repository import GLib, Gtk  # noqa: E402
 
 import kitemobile as km  # noqa: E402
 from kitemobile.haptics import haptic  # noqa: E402
+from phonesettings.words import phone_words  # noqa: E402
 
 from . import device, look, tiles  # noqa: E402
 from .media import MediaCard  # noqa: E402
@@ -52,7 +53,7 @@ class Level(Gtk.Box):
         if self.due or self.slider.get_state_flags() & Gtk.StateFlags.ACTIVE:
             return                              # the finger knows better
         self.busy = True
-        self.slider.set_value(self.source.percent)
+        self.slider.set_value(0 if self.source.muted else self.source.percent)
         self.busy = False
 
     def _moved(self, _value):
@@ -61,7 +62,10 @@ class Level(Gtk.Box):
 
     def _send(self):
         self.due = 0
-        self.source.set_percent(int(self.slider.get_value()))
+        value = int(self.slider.get_value())
+        if self.source.muted and value > 0:     # (brightness is never muted)
+            self.source.toggle_mute()
+        self.source.set_percent(value)
         return False
 
 
@@ -218,11 +222,11 @@ class QuickShade(Surface):
             foot.pack_end(km.IconButton(icon, name, call, size=24), False, False, 0)
         self.card.pack_start(foot, False, False, 0)
 
-    def _fill_tiles(self):
+    def _fill_tiles(self, order=None):
         from kiteshell import shellconf
         for child in self.grid.get_children():
             child.destroy()
-        self.order = tiles.chosen(shellconf.get("phone_tiles"))
+        self.order = order or tiles.chosen(shellconf.get("phone_tiles"))
         # 328 = 16 + 88 + 16 + 88 + 16 + 88 + 16; the ones with two halves: 16 + 140 + 16 + 140 + 16
         columns = 2 if look.text_scale() > 1.45 else 3
         self.tiles = []
@@ -255,11 +259,27 @@ class QuickShade(Surface):
         self.power_box.set_visible(stop is not None)
         if stop is not None and self.modes.get_active_id() != str(stop):
             self.modes.set_active_id(str(stop))
-        from kiteshell import shellconf
-        auto = shellconf.get_bool("auto_brightness", True)
+        from kiteshell import autobright, shellconf
+        there = autobright.available()                  # no light sensor: nothing to follow
+        auto = there and shellconf.get_bool("auto_brightness", True)
+        self.auto.set_sensitive(there)
+        self._hotspot_came()
         context = self.auto.get_style_context()
         (context.add_class if auto else context.remove_class)("on")
-        self.auto.get_accessible().set_name("Automatic brightness, %s" % ("on" if auto else "off"))
+        self.auto.get_accessible().set_name("Automatic brightness, %s" % ("on" if auto else "off" if there else "not available"))
+
+    hotspot_asked = False           # switched on with its tile, and not yet there
+
+    def _hotspot_came(self):
+        """It has a name and a password that nobody may have seen yet: they were made up when it started first."""
+        spot = self.device.status.hotspot
+        if not self.hotspot_asked or spot is None:
+            return
+        on = spot.view()["phase"] == "on"
+        self.hotspot_asked = not on and not getattr(spot, "error", "")
+        if on:
+            self.kite_phone.snack("“%s” is on. Others need its password." % spot.view()["ssid"], action="Show it",
+                                  on_action=lambda: self.shell.settings("hotspot"))
 
     # -- doing
     def press(self, name):
@@ -267,9 +287,12 @@ class QuickShade(Surface):
         if self.device.face(name).get("locked"):        # the SIM card wants its PIN: its page asks for it
             self.shell.settings("mobile")
             return
+        was_on = self.device.face(name)["on"]
         question = self.device.press(name)
-        if question and km.confirm(self, "Turn on the hotspot?", question, ok="Turn on"):
+        if question and km.confirm(self, "Turn on the hotspot?", phone_words(question), ok="Turn on"):
             self.device.status.hotspot.toggle(True)
+        if name == "hotspot":
+            self.hotspot_asked = not was_on
         GLib.idle_add(lambda: self.refresh() and False)
 
     def settings_of(self, name):
@@ -313,7 +336,6 @@ class QuickShade(Surface):
 
         def keep(order):
             self.order = order
-            device.set_choice("phone_tiles", ",".join(order))
             fill()
 
         def move(name, by):
@@ -322,15 +344,16 @@ class QuickShade(Surface):
         def drop(name):
             keep([n for n in self.order if n != name])
         fill()
-        sheet.add(card)
-        sheet.on_closed = lambda _r: self._reorder()
-        sheet.open()
+        before = list(self.order)
 
-    def _reorder(self):
-        order = self.order
-        self._fill_tiles()
-        if self.order != order:                 # the file has not arrived yet
-            GLib.timeout_add(400, lambda: self._fill_tiles() and False)
+        def over(_reason):
+            """Written once, at the end: several writers at a time would end in any order."""
+            if self.order != before:
+                device.set_choice("phone_tiles", ",".join(self.order))
+                self._fill_tiles(self.order)
+        sheet.add(card)
+        sheet.on_closed = over
+        sheet.open()
 
     # -- the pages behind tiles
     def open_page(self, name):

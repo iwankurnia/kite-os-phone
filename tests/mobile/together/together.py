@@ -4,7 +4,7 @@ Wayfire: a finger opens and closes everything, a picture after each step, and
 what must be true is checked (state of the compositor, not pixels). At the end:
 memory of the shell with everything ready, and its wake-ups while nothing happens.
 
-    together.py OUT"""
+    together.py OUT [again]"""
 import os
 import re
 import signal
@@ -24,15 +24,16 @@ failed = []
 
 
 class Run:
-    def __init__(self, out):
+    def __init__(self, out, stop=0):
         self.out = out
         self.s = inside.Session()
         self.s.settings("light", 1.0)
         self.number = 0
         self.names = []
-        self.shell = self.s.start(["python3", "/repo/tests/mobile/shell/demo.py", "together"], KITE_KEYBOARD_LOG="1",
+        env = {"KITE_DEMO_STOP": "%d:%d" % (self.s.wayfire.pid, stop)} if stop else {}
+        self.shell = self.s.start(["python3", "/repo/tests/mobile/shell/demo.py", "together"], KITE_KEYBOARD_LOG="1", **env,
                                   **({"WAYLAND_DEBUG": "client"} if os.environ.get("KITE_DEBUG") else {}))
-        self.s.wait(lambda: "demo: ready" in self.s.log_text(), 30, "the shell did not come up")
+        self.s.wait(lambda: "demo: ready" in self.s.log_text(), 120 if stop else 30, "the shell did not come up")
         self.s.wait(lambda: self.s.ask_keyboard("org.freedesktop.DBus.Peer.Ping") == 0, 20, "the shell did not start the keyboard")
         time.sleep(1.2)
 
@@ -273,6 +274,8 @@ def go(r):
     time.sleep(.8)
     r.check("a swipe up too, and Start stays away", not r.there("kite-power-menu") and r.state()["panel"] == "", str(r.state()))
 
+    asked_again(r)
+    safety(r)
     s.touch(180, 330)                           # a long press on the wallpaper
     time.sleep(.75)
     s.lift()
@@ -327,6 +330,124 @@ def go(r):
     r.check("and the compositor goes on", r.state()["base"] == "home", str(r.state()))
 
 
+def busy_start(out, seconds):
+    """The compositor stands still for SECONDS each time a part of the shell asks it something for the first time: nothing may
+    be missing afterwards (docs/FUNCTIONS.md)."""
+    before = os.environ.get("KITE_DEMO_SERVICES")
+    os.environ["KITE_DEMO_SERVICES"] = "power hang stickykeys"
+    r = Run(out, stop=seconds)
+    name = "after a start with a compositor that stood still for %d s at each question: " % seconds
+    s = r.s
+    try:
+        def parts():
+            r.action("demo-parts")
+            time.sleep(.3)
+            found = re.findall(r"demo: (power .*)", s.log_text())
+            return found[-1] if found else ""
+        try:
+            s.wait(lambda: "False" not in (parts() or "False"), 90, "")
+        except RuntimeError:
+            pass
+        r.check(name + "power key, hung apps, sticky keys, gestures", parts() == "power True, hang True, sticky True, gestures True", parts())
+        r.check(name + "it stood still", s.log_text().count("the compositor stops as") >= 4, str(re.findall("stops as (.*) asks", s.log_text())))
+        r.action("task-view")
+        time.sleep(1.5)
+        r.check(name + "Task view by order", r.state()["base"] == "tasks", r.state()["base"])
+        r.action("home")
+        time.sleep(1)
+        s.tap(48, 540)
+        time.sleep(2.5)
+        r.check(name + "an app out of its icon", r.state()["base"] == "app", r.state()["base"])
+        s.touch(180, 736)
+        for i in range(36):
+            s.touch(180, 736 - i * 8)
+            time.sleep(.012)
+        for _i in range(12):
+            s.touch(180, 448)
+            time.sleep(.03)
+        s.lift()
+        time.sleep(1.2)
+        r.check(name + "Task view by a finger", r.state()["base"] == "tasks", r.state()["base"])
+        r.action("home")
+        time.sleep(1)
+        r.check(name + "Home, and never by the way without the plug-in", r.state()["base"] == "home" and "No such method" not in s.log_text())
+        import power
+        button = power.Button(r)
+        button.press()
+        r.check(name + "the power key darkens the screen", button.until(True, 6) is not None)
+        r.check(name + "and locks", s.wait(lambda: subprocess.run(["pgrep", "-f", "kite-lock"], stdout=subprocess.DEVNULL).returncode == 0, 6, "") or False)
+    except RuntimeError as e:
+        r.check(name + "%s" % e, False, s.log_text()[-600:])
+    finally:
+        s.close()
+        subprocess.run(["pkill", "-f", "kite-lock"], check=False)
+        if before is None:
+            os.environ.pop("KITE_DEMO_SERVICES", None)
+        else:
+            os.environ["KITE_DEMO_SERVICES"] = before
+
+
+def asked_again(r):
+    """An app that is open behind Home and is asked for once more from somewhere else (a notification of a service, a link):
+    it comes to the front, with the page that was asked for. Nobody gives the second process a token of the first touch."""
+    s = r.s
+
+    def front():
+        state = r.state()
+        return state["app_id"] if state["base"] == "app" else state["base"]
+    for command, app_id in ((["kite-calc"], "kite-calc"), (["kite-settings", "about"], "kite-settings"), (["kite-files"], "kite-files")):
+        for time_ in ("opens", "comes forward when it is asked for again"):
+            r.action("home")
+            time.sleep(1)
+            s.caught_up()
+            s.start(command, DISPLAY="", XDG_ACTIVATION_TOKEN="", DESKTOP_STARTUP_ID="")
+            try:
+                s.wait(lambda: front() == app_id, 15, "")
+                there = True
+            except RuntimeError:
+                there = False
+            r.check("%s %s" % (app_id, time_), there, front())
+            time.sleep(1)
+    r.action("home")
+    time.sleep(.8)
+
+
+def safety(r):
+    """"Hold Power and Volume up for 4 seconds", says the power menu, "even when the phone does not answer": the shell stands still here."""
+    s = r.s
+
+    def keys(down, *names):
+        for name in names:
+            s.call("stipc/feed_key", key=name, state=down)
+    keys(True, "KEY_POWER", "KEY_VOLUMEUP")
+    time.sleep(2)
+    keys(False, "KEY_VOLUMEUP", "KEY_POWER")
+    os.kill(r.pid(), signal.SIGSTOP)
+    try:
+        time.sleep(3)
+        r.check("two seconds are no four", not r.there("kite-safety"))
+        keys(True, "KEY_POWER", "KEY_VOLUMEUP")
+        time.sleep(4.3)
+        try:
+            s.wait(lambda: r.there("kite-safety"), 8, "")
+            came = True
+        except RuntimeError:
+            came = False
+        keys(False, "KEY_VOLUMEUP", "KEY_POWER")
+        time.sleep(1)
+        r.shot("safety")
+        r.check("Power and Volume up open the safety options, without the shell", came)
+        if came:
+            s.tap(180, 652)                     # Cancel
+            time.sleep(1)
+            r.check("and Cancel closes them", not r.there("kite-safety"))
+    finally:
+        os.kill(r.pid(), signal.SIGCONT)
+    time.sleep(1)
+    r.action("home")
+    time.sleep(.8)
+
+
 def real(out):
     """The shell as a phone starts it, with all of KiteOS's services: none may
     be left out for a reason of ours (there is no battery, Wi-Fi or sound here)."""
@@ -357,6 +478,12 @@ def real(out):
 def main():
     out = os.path.abspath(sys.argv[1])
     r = Run(out)
+    if sys.argv[2:] == ["again"]:               # this part alone
+        asked_again(r)
+        r.s.close()
+        for seconds in (4, 10):
+            busy_start(out, seconds)
+        return 1 if failed else 0
     try:
         go(r)
         import power
@@ -384,6 +511,8 @@ def main():
         sheet.paste(picture, ((i % columns) * 278, (i // columns) * 563))
     sheet.save(os.path.join(out, "sheet.webp"), quality=88)
     r.s.close()
+    for seconds in (4, 10):
+        busy_start(out, seconds)
     real(out)
     import locks
     locks.both(out, r.check)

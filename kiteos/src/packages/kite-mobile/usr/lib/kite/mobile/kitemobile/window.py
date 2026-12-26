@@ -10,6 +10,8 @@
 
 A page change is drawn once; the compositor moves it (motion.py).
 """
+import sys
+
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -803,6 +805,38 @@ class Frame:
         self.layers.add_overlay(bar)
         bar.show()
         return bar
+
+
+# ---------------------------------------------------------------- to the front --
+FORWARD_MS = 150
+
+
+def _forward(window):
+    """An app that is open behind Home or another one is asked for again: by a notification, by a service, by a second start. GTK
+    asks the compositor only with a token from the touch that led here, and those have none: nothing was to be seen."""
+    if window.get_mapped() and not window.is_active():
+        mine = getattr(window, "kite_app_id", None) or GLib.get_prgname()          # (a web app's window has a name of its own)
+
+        def ask():
+            if kiteui.SHELL_LIB not in sys.path:
+                sys.path.append(kiteui.SHELL_LIB)
+            from kiteshell import wf
+            state = wf.call("kite-mobile/state", timeout=2)
+            there = state.get("app_id") if state.get("base") == "app" else ""
+            typing = there and state.get("keyboard")        # nobody's letters land in another app (kite-motion-phone, interrupts)
+            if there != mine and not typing and any(t.get("app_id") == mine for t in state.get("tasks", ())):
+                wf.call("kite-mobile/open", {"app_id": mine}, timeout=2)
+        kiteui.run_async(ask, lambda _r: None, lambda _e: None)     # no such plug-in: as before
+    return False
+
+
+def _present(window, _own=Gtk.Window.present):
+    _own(window)
+    if window.get_window_type() == Gtk.WindowType.TOPLEVEL and window.get_transient_for() is None:
+        GLib.timeout_add(FORWARD_MS, _forward, window)
+
+
+Gtk.Window.present = _present           # each of an app's ways to say so ends there
 
 
 class PhoneWindow(Gtk.ApplicationWindow):

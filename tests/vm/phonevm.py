@@ -24,6 +24,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "../../kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kitemobile"))
 import keymodel as K  # noqa: E402  (where the phone's keyboard has its keys)
 import encryption  # noqa: E402
+import otherwise  # noqa: E402
 import nap  # noqa: E402
 
 WIDTH, HEIGHT, SCALE = 1080, 2220, 3
@@ -36,7 +37,7 @@ SHELL = "/usr/lib/kite/mobile/kite-mobile-shell"
 class VM:
     running = None
 
-    def __init__(self, folder, out, name, extra="", keyboard=False, initramfs="initramfs"):
+    def __init__(self, folder, out, name, extra="", keyboard=False, initramfs="initramfs", disk=None):
         self.out, self.name = out, name
         self.qmp_path = os.path.join(folder, name + ".qmp")
         self.shell_path = os.path.join(folder, name + ".shell")
@@ -49,7 +50,7 @@ class VM:
                 "-smp", "4", "-m", "3072", "-display", "none", "-no-user-config", "-nodefaults",
                 "-kernel", os.path.join(folder, "kernel"), "-initrd", os.path.join(folder, initramfs),
                 "-append", "console=ttyAMA0 console=tty0 loglevel=7 vt.global_cursor_default=0 " + extra,
-                "-drive", "if=none,id=disk,format=raw,cache=unsafe,discard=unmap,file=" + os.path.join(folder, "disk.img"),
+                "-drive", "if=none,id=disk,format=%s,cache=unsafe,discard=unmap,file=%s" % ("qcow2" if disk else "raw", disk or os.path.join(folder, "disk.img")),
                 "-device", "virtio-blk-pci,drive=disk",
                 "-drive", "if=none,id=card,format=raw,cache=unsafe,file=" + os.path.join(folder, "card.img"),
                 "-device", "qemu-xhci,id=usb", "-device", "usb-storage,bus=usb.0,drive=card,removable=on",
@@ -370,6 +371,13 @@ def power_cut(folder, out, r):
     with open(vm.log, encoding="utf-8", errors="replace") as f:
         done = "kite-init: not used yet" in f.read()
     r.check("a power cut while the partition is filled", ok and not done, "too late" if done else "")
+
+
+def otherwise_done(folder, out, r):
+    """Before all others: it leaves the storage as it was, and they write on it."""
+    def signed_in(vm):
+        vm.wait(otherwise.owner("kite-wf call kite-cover/state") + " | grep -q '\"active\": *false'", "the sign-in's picture gone", 70)
+    otherwise.first_start(VM, folder, out, r, signed_in)
 
 
 def first_start(folder, out, r):
@@ -1126,9 +1134,9 @@ def main():
     os.makedirs(out, exist_ok=True)
     r = Report(os.path.join(out, "report.md"))
     # A third argument: only that part (and what has to come before it)
-    parts = (power_cut, first_start, second_start, damaged, kernel_update, faults, charging)
+    parts = (otherwise_done, power_cut, first_start, second_start, damaged, kernel_update, faults, charging)
     if len(sys.argv) > 3 and sys.argv[3]:
-        parts = [p for p in parts if p is first_start or p.__name__ == sys.argv[3]]
+        parts = [p for p in parts if p.__name__ == sys.argv[3] or p is first_start and sys.argv[3] != "otherwise_done"]
     for part in parts:
         try:
             part(folder, out, r)

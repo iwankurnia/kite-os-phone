@@ -9,6 +9,7 @@ desk = desktop.module("pages.appearance")
 widgets = desktop.module("widgets")
 util = desktop.module("util")
 desk.THUMB = (88, 132)           # upright, as the phone shows them
+FONT = "Inter 10"                # as kite-shell-init writes it
 LEFT_OUT = ("screen", "taskbar-align", "taskbar-size", "autohide", "dock-autohide", "dock-size", "taskbar-desktops",
             "cursor-theme", "cursor-size", "text-size", "document-font", "fonts", "fit",
             "slideshow")                # Home shows one picture; nothing on a phone changes it
@@ -39,7 +40,10 @@ class Page(desk.Page):
         sections = {row: self.anchors[row] for row in ("wallpaper", "accent", "icons", "font", "motion", "reset")}
         reset = self.anchors["reset"]
         reset.title.set_text("Reset the look")
-        reset.set_subtitle("Wallpaper, colours, icons and Start as KiteOS sets them up")
+        reset.set_subtitle("Mode, wallpaper, colours, icons and letters as KiteOS sets them up")
+        sections["font"].set_subtitle("Of menus, buttons and titles in apps")
+        for row in (reset, sections["font"]):           # as it is read out
+            km.set_name(row, "%s, %s" % (row.title.get_text(), row.subtitle.get_text()))
         look = km.Card()
         for key in ("icons", "font"):
             look.add_row(host.out(sections[key]))
@@ -60,9 +64,9 @@ class Page(desk.Page):
         return child
 
     def on_reset(self, _button):
-        if not km.confirm(self.window, "Reset the look?", "The wallpaper, the colours, the icons and the apps pinned in Start "
-                          "go back to how KiteOS sets them up. Home, your files and your apps stay as they are. The screen "
-                          "starts again, which takes a moment.", ok="Reset", danger=True):
+        if not km.confirm(self.window, "Reset the look?", "The light mode, the wallpaper, the colours, the icons and the letters are again as "
+                          "KiteOS sets them up, and high contrast is off. The size of text, the places on Home, your files and your "
+                          "apps stay as they are. Home starts again, which takes a moment.", ok="Reset", danger=True):
             return
 
         def done(ok):
@@ -70,7 +74,20 @@ class Page(desk.Page):
                 self.snack("Not everything could be reset")
             elif self.on_screen:
                 self.shown()
-        kiteui.run_async(lambda: util.run([util.shell_config(), "reset-desktop"], timeout=60)[0] == 0, done)
+
+        def work():
+            """What is the laptop's part of it, and what it leaves out there: the letters, and that apps are told of high contrast."""
+            shown = util.wf_get("kite-shell", "battery_percentage")
+            fine = util.run([util.shell_config(), "reset-desktop"], timeout=60)[0] == 0
+            if shown is not None:                   # it stands in Battery, and nothing here speaks of it
+                util.wf_set("kite-shell", "battery_percentage", shown)
+            return fine
+        contrast = host.gsettings("org.gnome.desktop.a11y.interface")
+        if contrast is not None:
+            contrast.reset("high-contrast")
+        if self.settings is not None:
+            self.settings.set_string("font-name", FONT)
+        kiteui.run_async(work, done)
 
     def snack(self, text):
         if self.on_screen:

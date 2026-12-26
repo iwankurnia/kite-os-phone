@@ -125,7 +125,7 @@ class Front:
     MINE = "kite-call-screen"
 
     def __init__(self):
-        self.before, self.timer, self.tries = None, 0, 0
+        self.before, self.timer, self.tries, self.there = None, 0, 0, False
 
     def state(self):
         """(the task in front or None, is it ours, the whole answer); None without the plug-in."""
@@ -139,12 +139,30 @@ class Front:
         """Before it is shown."""
         there = self.state()
         self.stop()
+        self.there = False
         if there is None:
             return
         if not there[1]:
             self.before = there[0]
+        self.wait()
+
+    def ask(self):
+        """Somebody wants to see it again, from wherever they are now."""
+        self.stop()
+        if call("kite-mobile/open", app_id=self.MINE) is not None:
+            self.wait()
+
+    def wait(self):
         self.tries = 25
         self.timer = GLib.timeout_add(400, self.look)
+
+    def away(self, state):
+        return state.get("base") != "app" or state.get("app_id") != self.MINE
+
+    def arrived(self, state):
+        """It has been in front since it came: only then it can have been left."""
+        self.there = self.there or not self.away(state)
+        return self.there
 
     def look(self):
         there = self.state()

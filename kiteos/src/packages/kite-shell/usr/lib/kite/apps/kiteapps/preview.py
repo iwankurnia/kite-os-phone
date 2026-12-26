@@ -1276,7 +1276,7 @@ def header_subtitle(bits, budget):
 def describe_time(ts):
     if not ts or ts <= 0:
         return None
-    return time.strftime("%-d %B %Y, %H:%M", time.localtime(ts))
+    return imglist.describe_date(ts)
 
 
 # ------------------------------------------------------------------ EXIF --
@@ -1420,8 +1420,9 @@ def describe_exif(exif):
     taken = exif.get("taken") or exif.get("datetime")
     if isinstance(taken, str) and len(taken) >= 16:
         try:
+            from kitefiles import names
             t = time.strptime(taken[:19], "%Y:%m:%d %H:%M:%S")
-            rows.append(("Taken", time.strftime("%-d %B %Y, %H:%M", t)))
+            rows.append(("Taken", "%s, %s" % (time.strftime("%-d %B %Y", t), names.clock(t))))
         except ValueError:
             pass
     exp = _ratio(exif.get("exposure"))

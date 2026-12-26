@@ -1,0 +1,3 @@
+// Downloaded packages are of no use once they are installed, and a phone runs for months: thrown away every week
+// (kite-update keeps what it can go back to in a folder of its own).
+APT::Periodic::CleanInterval "7";

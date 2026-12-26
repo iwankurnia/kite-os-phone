@@ -363,7 +363,7 @@ class Note:
 
     def __init__(self, app="", summary="", body="", icon="", actions=(), urgency=NORMAL,
                  expire=-1, image=None, image_path="", desktop_entry="", resident=False,
-                 transient=False, tag="", value=None, when=None, file="", quiet=False):
+                 transient=False, tag="", value=None, when=None, file="", quiet=False, category=""):
         self.id = 0
         self.app = app
         self.summary = summary
@@ -381,6 +381,9 @@ class Note:
         self.value = value                    # 0-100: a bar under the text
         self.file = file                      # x-kite-file: the shell opens it itself
         self.quiet = quiet                    # x-kite-quiet: the list only, no card
+        # an alarm or a call: its sender rings until the card is answered or closed
+        self.category = category
+        self.ringing = urgency >= CRITICAL and category.startswith(("x-kite.clock", "call"))
         self.count = 0                        # > 0: a summary card for this many (a burst)
         self.members = []                     # the ids a summary card stands for
         self.time = time.time() if when is None else when
@@ -400,7 +403,7 @@ class Note:
                 "actions": ([("default", "")] if has_default else []) + others,
                 "image": self.image_path or None, "pixbuf": None,
                 "desktop_entry": self.desktop_entry, "urgency": self.urgency,
-                "file": self.file, "resident": self.resident, "read": False, "opened": False,
+                "file": self.file, "resident": self.resident, "read": False, "opened": False, "category": self.category,
                 # the names of the first version, kept for whoever reads them
                 "app": self.app, "icon": self.image_path or self.icon}
 
@@ -447,6 +450,11 @@ class Store:
         self.last_id = 0
         self.absorbed = []                    # ids the last add() folded into a summary
         self.summary = None                   # the summary card the last add() changed
+
+    def begin_ids(self, now=None):
+        """Numbers no earlier session gave out, also when its list was cleared: senders keep theirs over a restart, and an
+        answer to a chat app's notification went to whoever had the same number before (as a text message, on a phone)."""
+        self.last_id = max(self.last_id, int(time.time() if now is None else now) - 1735689600)       # seconds since 2025
 
     def new_id(self):
         self.last_id = self.last_id % 0xFFFFFFFF + 1         # never 0
@@ -1315,6 +1323,7 @@ def _make_server(app):
                     except GLib.Error:
                         rec["picture"] = ""
             self.store.restore(records)
+            self.store.begin_ids()
 
         def save_soon(self):
             if not self.save_due:
@@ -1412,12 +1421,13 @@ def _make_server(app):
                         resident=hint_bool(hints, "resident"), transient=hint_bool(hints, "transient"),
                         tag=hint_text(hints, "x-canonical-private-synchronous", "x-dunst-stack-tag"),
                         value=hint_number(hints, "value"), file=hint_text(hints, FILE_HINT),
-                        quiet=hint_bool(hints, QUIET_HINT), when=hint_time(hints))
+                        quiet=hint_bool(hints, QUIET_HINT), when=hint_time(hints),
+                        category=hint_text(hints, "category"))
             note.private = hint_bool(hints, "x-kite-private")
             key = notifyprefs.app_key(note.app, note.desktop_entry)
             if key:
                 self.remember_app(key, note.icon or note.desktop_entry)
-            if key in self.off:
+            if key in self.off and not note.ringing:
                 # Switched off in Settings: not shown, not kept; over for the sender.
                 note_id = replaces_id.get_uint32() or self.store.new_id()
                 GLib.idle_add(self.emit_closed, note_id, EXPIRED)

@@ -132,6 +132,8 @@ def pretend(shell, what):
         spot = type("Spot", (), {"phase": "off", "view": lambda self: {
             "phase": "off", "ssid": "Phone", "available": True, "reason": ""}, "toggle": lambda self, *a: None})()
         device.status.hotspot = spot
+        from kiteshell import autobright, tablet
+        autobright.available = tablet.available = lambda: True          # as if it had the sensors
     device.tell()
 
 
@@ -356,6 +358,8 @@ def main():
     import phoneshell                       # noqa: F401  (its paths)
     from gi.repository import GLib
     from phoneshell import app
+    if os.environ.get("KITE_DEMO_STOP"):
+        stop_the_compositor(*os.environ["KITE_DEMO_STOP"].split(":"))
     shell = app.Shell() if what == "real" else app.Shell(services=tuple(os.environ.get("KITE_DEMO_SERVICES", "").split()))
     if what not in ("real", "together"):        # the harness starts one where a picture wants it
         from phoneshell import keys
@@ -381,11 +385,39 @@ def main():
     if what == "together":
         count_calls()
         from gi.repository import Gio
+        parts = Gio.SimpleAction.new("demo-parts", None)
+
+        def tell(*_a):
+            from kiteshell import hang, stickykeys
+            button = shell.parts.get("power")
+            print("demo: power %s, hang %s, sticky %s, gestures %s" % tuple(bool(v) for v in (
+                button and button.keys and button.keys.plugin, hang._part and hang._part.watch, stickykeys._part and stickykeys._part.watch,
+                shell.mover.plugin and shell.mover.watch and shell.mover.watch.sock)), flush=True)
+        parts.connect("activate", tell)
+        shell.add_action(parts)
         for name in ("password", "zoom"):       # shown when the test asks
             action = Gio.SimpleAction.new("demo-" + name, None)
             action.connect("activate", lambda _a, _p, n=name: open_at(shell, n))
             shell.add_action(action)
     return shell.run([])
+
+
+def stop_the_compositor(pid, seconds):
+    """It stands still for SECONDS each time a part of the shell asks it for the first time what it offers."""
+    import signal
+    import subprocess
+    from kiteshell import power, wf
+    seen = set()
+
+    def stop(who):
+        if who not in seen:
+            seen.add(who)
+            print("demo: the compositor stops as %s asks" % who, flush=True)
+            os.kill(int(pid), signal.SIGSTOP)
+            subprocess.Popen(["sh", "-c", "sleep %s; kill -CONT %s" % (seconds, pid)])
+    knows, start = wf.knows, power.KeyWatch.start
+    wf.knows = lambda method, *a, **k: (stop(method), knows(method, *a, **k))[1]
+    power.KeyWatch.start = lambda watch: (stop("the power key"), start(watch))[1]
 
 
 def GLib_variant(kind, value):
@@ -502,9 +534,13 @@ def open_at(shell, what):
         shell.access._call(None, None, None, None, None, GLib_variant("(osssssa{sv})", (
             "/a", "whatsapp", "", "Allow WhatsApp to use the camera?", "Pictures and videos can be taken while it is open.",
             "", {})), None)
-    elif what == "share":
+    elif what in ("share", "share-text"):
         path = os.path.join(os.environ["HOME"], "Kite festival.jpg")
         shutil.copy("/usr/share/backgrounds/kite/kites.jpg", path)
+        if what == "share-text":
+            path = os.path.join(os.environ["HOME"], "Weekend plans.md")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("Take the string.\n")
         shell.share([path])
     elif what == "zoom":
         shell.zoom.follow({"fitted": True, "base": "app", "keyboard": False, "panel": "", "app_id": "kite-paint",

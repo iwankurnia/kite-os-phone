@@ -150,11 +150,13 @@ def _make(widget, shape, width, height, spot, scale):
         cr.set_source(pattern)
         cr.paint()
         cr.restore()
-    cr.set_source_rgba(colour.red, colour.green, colour.blue, part if picture is not None else 1.0)
+    from .look import high_contrast
+    clear = high_contrast()                     # words stand on one colour, not on a picture
+    cr.set_source_rgba(colour.red, colour.green, colour.blue, part if picture is not None and not clear else 1.0)
     cr.paint()
     if glass and shape.edge:
         cr.reset_clip()
-        cr.set_source_rgba(*EDGE[dark])
+        cr.set_source_rgba(*((1, 1, 1, 1) if dark else (0, 0, 0, 1)) if clear else EDGE[dark])
         cr.set_line_width(1)
         out = 1 if shape.foot == 0 else 0       # a sheet goes from side to side: its lines there are the screen's edge
         outline(cr, 0.5 - out, 0.5, width - 1 + 2 * out, height - 1 + 2 * out, shape.top - 0.5, max(0, shape.foot - 0.5))

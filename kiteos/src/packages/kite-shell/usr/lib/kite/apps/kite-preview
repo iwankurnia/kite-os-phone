@@ -1368,6 +1368,7 @@ def make_app():
         def set_reorderable(self, on):
             self.reorderable = bool(on)
             if on:
+                kitetouch.safe_drag(self.view)
                 self.view.enable_model_drag_source(Gdk.ModifierType.BUTTON1_MASK,
                                                    [Gtk.TargetEntry.new(PAGE_TARGET, Gtk.TargetFlags.SAME_WIDGET, 0)],
                                                    Gdk.DragAction.MOVE)

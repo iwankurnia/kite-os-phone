@@ -38,17 +38,28 @@ class Key:
         return "Key(%s %r)" % (self.kind, self.text or self.label)
 
 
-# Held letters: the digit over the top row first, then what the languages of
-# the Latin alphabet put on it, the commoner first.
-MORE = {"q": "1", "w": "2ŵ", "e": "3éèêëēęė", "r": "4ř", "t": "5ťþ", "y": "6ýÿ", "u": "7üúùûūůű", "i": "8íìîïīį", "o": "9öóòôõøōœő",
-        "p": "0", "a": "áàâäãåāæą", "s": "ßśš", "d": "đďð", "g": "ğ", "l": "łľ", "z": "žźż", "c": "çćč", "n": "ñńň",
+# Held letters: what the languages of the Latin alphabet put on it, the commoner first. The top row has the digits
+# before them (_row).
+MORE = {"w": "ŵ", "e": "éèêëēęė", "r": "ř", "t": "ťþ", "y": "ýÿ", "u": "üúùûūůű", "i": "íìîïīį", "o": "öóòôõøōœő",
+        "a": "áàâäãåāæą", "s": "ßśš", "d": "đďð", "g": "ğ", "l": "łľ", "z": "žźż", "c": "çćč", "n": "ñńň",
         ".": "…,?!:;", ",": ";'\"", "-": "–—_", "'": "’‘\"", "\"": "“”„", "$": "€£¥₹", "/": "\\|", "&": "§", "?": "¿", "!": "¡",
         "0": "°", "1": "½¼", "+": "±", "=": "≈≠", "*": "×"}
 
 
-def _row(text, width=1.0, digits=True):
-    return [Key(CHAR, c, width=width, more=MORE.get(c, "") if digits else MORE.get(c, "").lstrip("0123456789"))
-            for c in text]
+# The rows of letters, by the first layout that is chosen in Settings > Keyboard (xkb's names). All others: QWERTY.
+QWERTY, QWERTZ, AZERTY = ("qwertyuiop", "asdfghjkl", "zxcvbnm"), ("qwertzuiop", "asdfghjkl", "yxcvbnm"), \
+    ("azertyuiop", "qsdfghjklm", "wxcvbn")
+BY_LAYOUT = {**dict.fromkeys(("de", "at", "ch", "li", "lu", "cz", "sk", "hu", "si", "hr", "ba", "me", "al"), QWERTZ),
+             **dict.fromkeys(("fr", "be"), AZERTY)}
+
+
+def letters_for(layouts):
+    """The rows for "de,us" (Wayfire's xkb_layout)."""
+    return BY_LAYOUT.get((layouts or "").split(",")[0].strip().lower(), QWERTY)
+
+
+def _row(text, width=1.0, digits=""):
+    return [Key(CHAR, c, width=width, more=digits[i:i + 1] + MORE.get(c, "")) for i, c in enumerate(text)]
 
 
 def _foot(first, page, purpose):
@@ -73,11 +84,11 @@ def first_page(purpose):
     return PAD if is_pad(purpose) else LETTERS
 
 
-def layout(page, purpose=NORMAL):
-    """The rows of PAGE for a field of PURPOSE."""
+def layout(page, purpose=NORMAL, letters=QWERTY):
+    """The rows of PAGE for a field of PURPOSE; LETTERS: letters_for()."""
     if page == PAD:
         side = {NUMBER: "-,.", PHONE: "+*#", DATE: "/-.", TIME: ":.-", DATETIME: "/: "}.get(purpose)
-        digits = [_row(r, digits=False) for r in ("123", "456", "789")]
+        digits = [_row(r) for r in ("123", "456", "789")]
         for row in digits:
             for key in row:
                 key.more = ""
@@ -95,7 +106,7 @@ def layout(page, purpose=NORMAL):
         return [_row("[]{}#%^*+="), _row("_\\|~<>€£¥•"),
                 [Key(PAGE, label="123", width=1.5, page=NUMBERS), *_row(".,?!'", 1.4), Key(BACK, width=1.5)],
                 _foot("ABC", LETTERS, purpose)]
-    return [_row("qwertyuiop"), _row("asdfghjkl"), [Key(SHIFT, width=1.5), *_row("zxcvbnm"), Key(BACK, width=1.5)],
+    return [_row(letters[0], digits="1234567890"), _row(letters[1]), [Key(SHIFT, width=1.5), *_row(letters[2]), Key(BACK, width=1.5)],
             _foot("?123", NUMBERS, purpose)]
 
 

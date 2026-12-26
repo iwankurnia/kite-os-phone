@@ -203,9 +203,14 @@ class Session:
         raise RuntimeError(what)
 
     def call(self, method, **data):
+        self.send(method, **data)
+        return self.answer(method)
+
+    def send(self, method, **data):
         message = json.dumps({"method": method, "data": data}).encode()
         self.ipc.sendall(struct.pack("<I", len(message)) + message)
 
+    def answer(self, method):
         def read(n):
             out = b""
             while len(out) < n:
@@ -280,6 +285,17 @@ class Session:
         time.sleep(rest / 1000.0)
         self.lift()
 
+    def swipe(self, x0, y0, x1, y1, ms=250):
+        """As drag(), by a finger that waits for nobody: while the compositor is busy its way queues up, as a touch screen's
+        does in the kernel. (drag() waits for each answer, and rests meanwhile: a long press.)"""
+        steps = max(2, ms // 8)
+        for i in range(steps + 1):
+            self.send("stipc/touch", finger=0, x=x0 + (x1 - x0) * i / steps, y=y0 + (y1 - y0) * i / steps)
+            time.sleep(0.008)
+        self.send("stipc/touch_release", finger=0)
+        for _i in range(steps + 2):
+            self.answer("a swipe")
+
     def back(self):
         """The Back gesture; without the plug-in the key."""
         if self.motion:
@@ -337,7 +353,11 @@ class Session:
 
     def app(self, command, env=None):
         """Start COMMAND (a Python program is given the probe) -> App."""
-        return App(self, command, {k: v.replace("$HOME", self.home) for k, v in (env or {}).items()})
+        ready = self.log_text().count("demo: ready")
+        app = App(self, command, {k: v.replace("$HOME", self.home) for k, v in (env or {}).items()})
+        if "shell/demo.py" in command and not re.search(r"demo\.py (lock|login|setup)", command):         # its parts come one after the other: a settle time is a guess
+            self.wait(lambda: self.log_text().count("demo: ready") > ready or app.child.poll() is not None, 40, "the shell did not come up")
+        return app
 
     def close(self):
         self.ipc.close()
@@ -412,7 +432,7 @@ class App:
             time.sleep(0.5)
             raise RuntimeError("the program did not answer %r in 25 s" % word) from None
         if not line:
-            raise RuntimeError("the program ended while it was asked for %s" % word)
+            raise RuntimeError("the program ended (%s) while it was asked for %s" % (self.child.wait(5), word))
         answer = json.loads(line)
         if "error" in answer:
             raise RuntimeError("%s: %s" % (word, answer["error"]))
@@ -427,7 +447,8 @@ class App:
         views = [v for v in self.session.call("window-rules/list-views") if v.get("pid") == tree["pid"] and v.get("mapped")]
         for window in tree["windows"]:
             for view in views:
-                if view["title"] == window["title"] and view["geometry"]["width"] == window["width"]:
+                # a surface of the shell has its name as its app-id
+                if window["title"] in (view["title"], view.get("app-id")) and view["geometry"]["width"] == window["width"]:
                     window["at"] = [view["geometry"]["x"], view["geometry"]["y"]]
         return tree
 
@@ -480,7 +501,7 @@ def step(session, app, line):
         time.sleep(0.7)
         session.lift()
     elif word == "drag":
-        session.drag(*(float(v) for v in rest.split()), ms=250)
+        session.swipe(*(float(v) for v in rest.split()))
     elif word == "key":
         session.key(rest)
     elif word == "type":
@@ -579,7 +600,7 @@ def shoot(screen, out):
                 break
         text = session.log_text()
         result["log"] = [line for line in text.splitlines()
-                         if re.search(r"Traceback|Error|CRITICAL|Gtk-WARNING|kitemobile:|^\s+File|^\w*Exception|^kite-\w+: |^kitemedia: ", line)][:30]
+                         if re.search(r"Traceback|Fatal Python error|Error|CRITICAL|Gtk-WARNING|kitemobile:|^\s+File|^\w*Exception|^kite-\w+: |^kitemedia: ", line)][:30]
     except Exception as e:
         result["error"] = "%s: %s" % (type(e).__name__, e)
         if session is not None:

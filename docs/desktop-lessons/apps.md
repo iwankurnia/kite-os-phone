@@ -119,3 +119,18 @@ Also worth it for laptops: Share could offer to leave out where a photo was take
 - Music and films go on through the speakers when headphones are pulled out. The phone pauses (`kitemedia/plug.py`, one
   waiting `pactl` while something plays); laptops usually do not: owner's taste.
 - Music's clock ticks once a second while its window cannot be seen. `hidden()` can look at that.
+
+## From the last audit, 26 December 2026 (functions/apps.md)
+- **A full disk and the trash.** Deleting needs a few bytes for the note of where a file came from; with none left Files, Preview and the others only say that there is
+  no space. Checked in our copy of kite-os (`kitefiles/trash.py`, `put`). The phone asks whether to delete for good (`kitemedia/away.py`, small, `kite-shell`). To check: fill a small
+  ext4 stick as an ordinary user and delete from it.
+- **AVIF is promised and cannot be read.** `kite-preview.desktop` and `mimeapps.list` name `image/avif`; no reader is in `live/config/package-lists`. `libavif-gdk-pixbuf` (71 KB) and
+  `heif-gdk-pixbuf` (44 KB, photos of iPhones) are in Debian 13. To check: open one of each.
+- **App Centre with another language.** What went wrong is found by looking for English words in the output of apt and Flatpak; the steps run in the person's language.
+  `LC_ALL=C.UTF-8` for the step mends it (pkexec hands it on). To check: `LANG=de_DE.UTF-8`, a full disk.
+
+## A zip with a password keeps a processor busy
+- **What:** "Extract" on a locked zip asks `bsdtar`, which finds nobody to ask and tries an empty passphrase some 10,000 times for each file inside: eight seconds of a whole processor each on this laptop, then its own words.
+- **Evidence:** measured on 26 December 2026 with a zip of one file (AES-256).
+- **In kite-os today:** the same `kitefiles/archive.py`.
+- **Change:** kite-shell, small: `--passphrase none` in the three commands (it is refused at once), and a sentence (`why()`). A field for the password would be the better answer, with the same option.

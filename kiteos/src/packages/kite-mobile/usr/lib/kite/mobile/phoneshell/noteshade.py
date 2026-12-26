@@ -9,6 +9,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import GdkPixbuf, GLib, Gtk, Pango  # noqa: E402
 
 import kitemobile as km  # noqa: E402
+from kiteshell import clock as laptop_clock  # noqa: E402
 
 from . import glance, look, notes  # noqa: E402
 from .surface import Surface  # noqa: E402
@@ -134,8 +135,15 @@ class NoteBody(Gtk.Box):
     def send(self, text):
         text = text.strip()
         if text:
+            self.reply_box.entry.set_text("")           # nothing to be kept any more: the list may change
+            self.reply_box.entry.set_sensitive(False)
             self.shell.notes.reply(self.record["id"], text)
             self.on_open(False)
+
+    def answering(self):
+        """Somebody types an answer here, or is about to."""
+        entry = self.reply_box.entry if self.reply_box is not None else None
+        return entry is not None and entry.get_sensitive() and (bool(entry.get_text()) or entry.is_focus())
 
 
 class Group(look.Glass):
@@ -150,7 +158,7 @@ class Group(look.Glass):
         rows = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         rows.get_style_context().add_class("ms-notes")
         for record in shown[:20]:
-            body = NoteBody(shade.shell, record, lambda leave, r=record: shade.done_with(r, leave), shade.typing)
+            body = NoteBody(shade.shell, record, lambda leave, r=record: shade.done_with(r, leave))
             gone = [record["id"]] if opened or len(found) == 1 else self.ids
             row = km.SwipeRow(body, left=("edit-delete-symbolic", "Clear", lambda g=gone: shade.clear(g)),
                               right=("edit-delete-symbolic", "Clear", lambda g=gone: shade.clear(g)))
@@ -265,11 +273,13 @@ class NoteShade(Surface):
         head.pack_end(turn, False, False, 0)
         inner.pack_start(head, False, False, 0)
         grid = Gtk.Grid(column_homogeneous=True, row_spacing=0)
-        first = today - datetime.timedelta(days=today.weekday())
+        def begins(day):                        # Monday, or Sunday where the region has it so
+            return day - datetime.timedelta(days=(day.weekday() - laptop_clock.first_weekday()) % 7)
+        first = begins(today)
         weeks = 1
         if self.month:
             start = today.replace(day=1)
-            first = start - datetime.timedelta(days=start.weekday())
+            first = begins(start)
             end = (start + datetime.timedelta(days=32)).replace(day=1)
             weeks = ((end - first).days + 6) // 7
         for i in range(7):
@@ -342,6 +352,9 @@ class NoteShade(Surface):
         records = self.shell.notes.history()
         if self.built is not None and notes.same_list(records, self.built):
             return
+        if self.built is not None and {r["id"] for r in self.built} <= {r["id"] for r in records} and \
+                any(body.answering() for body in _notes_in(self.list)):
+            return                                      # what came in meanwhile stands there once the answer is sent, or next time
         self.built = records
         for child in self.list.get_children():
             child.destroy()
@@ -363,7 +376,9 @@ class NoteShade(Surface):
         self.update()
 
     def clear(self, ids):
-        gone = [r for r in self.shell.notes.history() if r["id"] in set(ids)]
+        gone = [r for r in self.shell.notes.history() if r["id"] in set(ids) and not self.shell.notes.is_ringing(r["id"])]
+        if not gone:                                    # what rings stays until it is answered
+            return
         self.shell.notes.dismiss(ids)
         self.kite_phone.snack("Cleared" if len(gone) == 1 else "%d cleared" % len(gone),
                               undo=lambda: self.shell.notes.restore(gone))
@@ -372,13 +387,14 @@ class NoteShade(Surface):
         self.clear([r["id"] for r in self.shell.notes.history()])
 
     def open_note(self, record):
-        self.shell.notes.invoke(record["id"])
-        self.shell.show_app_of(record)
+        self.shell.show_app_of(record, self.shell.notes.invoke(record["id"]))
         self.put_away()
 
     def done_with(self, _record, leave):
         if leave:
             self.put_away()
+        else:
+            self.update()
 
     def menu(self, record):
         app = self.shell.apps.for_note(record)
@@ -390,9 +406,6 @@ class NoteShade(Surface):
                           lambda: self.shell.settings("notifications")))
         items.append(("edit-delete-symbolic", "Clear", lambda: self.clear([record["id"]])))
         km.ActionSheet(self, record.get("app_name") or "Notification", items).open()
-
-    def typing(self):
-        """A field for an answer opened: the list stays as it is meanwhile."""
 
     # -- in and out
     def arriving(self):
@@ -406,11 +419,16 @@ class NoteShade(Surface):
         self.scroller.get_vadjustment().set_value(0)
         for sheet in list(self.kite_phone.sheets):
             sheet.dismissed("back")
-        if self.opened or self.month:
+        for body in _notes_in(self.list):
+            if body.reply_box is not None:              # not sent: it goes with the shade, and the list is as it is again
+                body.reply_box.entry.set_text("")
+                self.built = None
+        if self.opened or self.month or self.built is None:
             self.opened.clear()
             self.month = False
             self.built = None
             self._week(datetime.date.today())
+            self.set_focus(None)
             self.update()
         self.set_focus(None)
 

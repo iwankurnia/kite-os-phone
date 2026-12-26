@@ -31,7 +31,7 @@ dpkg -x "$plugins" "$root"
 # KiteOS: the daemon and its helpers. The shell itself is not here, so what is
 # tested is the service, not the screens.
 mkdir -p "$root/usr/lib/kite/shell" "$root/usr/lib/kite/apps"
-cp -r "$SRC"/packages/kite-shell/usr/lib/kite/shell/{kiteshell,kite-powerd,kite-autostart,kite-run-app} "$root/usr/lib/kite/shell/"
+cp -r "$SRC"/packages/kite-shell/usr/lib/kite/shell/{kiteshell,kitelock,kite-powerd,kite-autostart,kite-run-app} "$root/usr/lib/kite/shell/"
 cp "$SRC"/packages/kite-shell/usr/bin/kite-shell-config "$root/usr/bin/"
 cp -r "$SRC"/packages/kite-mobile/usr "$root/"
 mkdir -p "$root/test" "$root/usr/lib/systemd/user/kite-powerd.service.d"

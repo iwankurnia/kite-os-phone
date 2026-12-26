@@ -51,7 +51,6 @@ class Feed:
                 invocation.return_value(None)
                 record = next((r for r in self.shell.notes.history() if r["id"] == note_id), None)
                 if record is not None:
-                    self.shell.notes.invoke(note_id)
-                    self.shell.show_app_of(record)
+                    self.shell.show_app_of(record, self.shell.notes.invoke(note_id))
         except Exception as e:
             invocation.return_dbus_error("org.kiteos.PhoneShell1.Failed", str(e))

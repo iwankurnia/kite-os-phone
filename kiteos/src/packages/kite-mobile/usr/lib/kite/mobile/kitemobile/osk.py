@@ -328,9 +328,7 @@ def listen(board):
     """Taps and the window in front, over Wayfire's IPC socket."""
     from kiteshell import wf
     keep = []
-    try:
-        wf.call("kite-keyboard/state")
-
+    def heard_of():
         def heard(event):
             if event.get("event") == "kite-keyboard/tap":
                 tell("a tap on %s", event.get("app-id"))
@@ -339,10 +337,24 @@ def listen(board):
                 board.field_tapped()
             else:
                 tell("no tap: %s", event.get("why"))
-        keep.append(wf.Watch(heard, method="kite-keyboard/taps"))
-        board.wish.taps = True
-    except Exception as e:                              # a compositor without it: every field opens the keyboard
-        log("no taps (%s)" % e)
+        return heard
+
+    def taps(yes=True):
+        """A compositor that has no time to answer has them all the same; asked again until it says so."""
+        if yes:
+            try:
+                wf.call("kite-keyboard/state")
+                watch = wf.Watch(heard_of(), method="kite-keyboard/taps")
+                if watch.sock is None:
+                    raise wf.Busy("no time for it")
+                keep.append(watch)
+            except wf.Busy:
+                wf.when_known("kite-keyboard/taps", taps)
+            except Exception as e:                      # a compositor without it: every field opens the keyboard
+                log("no taps (%s)" % e)
+                yes = False
+        board.wish.taps = yes
+    taps()
 
     def focused(event):
         view = event.get("view") if isinstance(event, dict) else None
@@ -350,10 +362,15 @@ def listen(board):
             board.wish.look_at(view.get("id"))
             if view.get("type") == "toplevel":
                 board.set_deaf(False)                   # until a tap says otherwise
-    try:
-        keep.append(wf.Watch(focused, ["view-focused"]))
-    except Exception as e:
-        log("no windows (%s)" % e)
+    def windows(yes=True, tries=6):
+        watch = wf.Watch(focused, ["view-focused"])
+        if watch.sock is not None:
+            keep.append(watch)
+        elif yes and tries:
+            wf.when_known("window-rules/events/watch", lambda there: windows(there, tries - 1))
+        else:
+            log("no windows")
+    windows()
     return keep
 
 

@@ -47,9 +47,14 @@ login screen's picture (one person); Graphics (one chip); Firmware (fwupd knows 
 | Ringing | `~/.config/kite/calls.json` | the calls service; the section shows only when it is installed |
 | Brightness by itself, rotation | `shell.ini`: `auto_brightness`, `rotation_unlocked` | the shell |
 | Screen off, lock | `idle.conf` | kite-powerd |
+| Text size, letters, high contrast | GSettings `org.gnome.desktop.interface` | GTK; for the compositor's words and Qt apps the shell passes them on (`phoneshell/looks.py`). High contrast has two sides, GTK's `HighContrast` and `HighContrastInverse`; `kite-accent` changes them with the mode, the kit adds its own greys (`kitemobile/look.py`) |
+| Proxy | GSettings `org.gnome.system.proxy` | GLib, only under a desktop called GNOME: the browser and the portal (apps from Flathub) carry that name beside KiteOS's |
+| Memory cards | nowhere | the shell opens them, after a start and an unlock too (`phoneshell/cardslot.py`), never the phone's own storage (`ownstorage.py`, and a udev rule) |
+| Printers | `~/.cups/lpoptions` (the first) | CUPS, which looks around when the page is opened (`lpstat -e`); a public network hides them |
 
 **No switch that does nothing.** Three of the laptop's switches are not here because the phone's shell and keyboard do not follow them: the clipboard's history, the sound of keys and the
-wallpaper's slideshow. "Show battery percentage" is on unless it was switched off (`battery_percentage`, on a laptop the other way round); it, "Index files" and "Back up automatically" are followed by the shell of `wip/mobile-shell`. App info offers only what is enforced: pausing (the kernel), notifications (the shell), mobile data (the firewall,
+wallpaper's slideshow. Night light is offered only where the display has a gamma table (`phonesettings/gamma.py`): the A8's driver has none. The layouts of the Keyboard page are a connected keyboard's; the one on
+the screen has its own letters. Every control and where its effect was seen: [functions/settings.md](functions/settings.md). "Show battery percentage" is on unless it was switched off (`battery_percentage`, on a laptop the other way round); it, "Index files" and "Back up automatically" are followed by the shell of `wip/mobile-shell`. App info offers only what is enforced: pausing (the kernel), notifications (the shell), mobile data (the firewall,
 only for apps with a process of their own), and for apps from Flathub network, files, devices, and sound with the microphone (Flatpak's box). Folders an
 app may use without a switch are named; where an app can start programs outside its box, or write to its own rights, the page says that the switches hold back
 only an honest one. An app from Debian runs with the rights of its user; the page says so and shows no camera switch. The fingerprint reader says what is true today: not yet. Encryption: [ENCRYPTION.md](ENCRYPTION.md). KiteOS's updates and the kernel: `UPDATES.md`.

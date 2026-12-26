@@ -471,6 +471,13 @@ case "$*" in
 esac""")
     program("parec", "exec sleep 600")
     program("wlsunset", "exec sleep 600")
+    # CUPS: one printer with a queue, one that only says on the Wi-Fi that it is there
+    program("lpstat", '''case "$*" in
+*-e*) echo "Hall_printer permanent ipp://localhost/printers/Hall_printer ipps://hall.example/ipp/print"
+      [ -n "$KITE_NO_PRINTER" ] || echo "Study_LaserJet network none ipps://study.example/ipp/print" ;;
+*) printf 'printer Hall_printer is idle.  enabled since Mon\\n\\tDescription: Hall printer\\n\\tLocation: Hall\\nsystem default destination: Hall_printer\\n' ;;
+esac''')
+    program("lpoptions", 'echo "lpoptions $*" >> "$HOME/fake/asked.log"')
 
 
 def program(name, script):

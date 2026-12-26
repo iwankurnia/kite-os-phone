@@ -10,6 +10,7 @@ jumps to), and here also
     host            the km.Page it is in (host.set_state("offline") ...)
 """
 import importlib
+import time
 import traceback
 
 import kitemobile as km
@@ -63,6 +64,14 @@ def gsettings(schema):
     from gi.repository import Gio
     source = Gio.SettingsSchemaSource.get_default()
     return Gio.Settings.new(schema) if source is not None and source.lookup(schema, True) is not None else None
+
+
+def clock(moment):
+    """An hour of the day as the person wants it read: 21:45, or 9:45 pm."""
+    settings, t = gsettings("org.gnome.desktop.interface"), time.localtime(moment)
+    if settings is not None and settings.get_string("clock-format") == "12h":
+        return "%d:%02d %s" % (t.tm_hour % 12 or 12, t.tm_min, "am" if t.tm_hour < 12 else "pm")
+    return "%02d:%02d" % (t.tm_hour, t.tm_min)
 
 
 class Broken(PhonePage):

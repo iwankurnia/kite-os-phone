@@ -138,12 +138,13 @@ rm -f "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/kite/locked"      # an earlier ses
 session_log="$log/session.log"
 (: >"$session_log") 2>/dev/null || session_log=/dev/null
 if mkfifo -m 600 "$pipe" 2>/dev/null && command -v grep >/dev/null 2>&1; then
-    # (cat: a grep that ends, on a full disk, must leave a reader, else SIGPIPE ends every program that prints)
-    { grep --line-buffered -v -E "$noise" >"$session_log"; cat >/dev/null; } <"$pipe" &
+    # (cat: a grep that ends, on a full disk, must leave a reader, else SIGPIPE ends every program that prints;
+    # >>: a phone's shell shortens the log in its place, phoneshell/logs.py)
+    { grep --line-buffered -v -E "$noise" >>"$session_log"; cat >/dev/null; } <"$pipe" &
     exec >"$pipe" 2>&1
     rm -f "$pipe"
 else
-    exec >"$session_log" 2>&1
+    exec >>"$session_log" 2>&1
 fi
 
 # Settings a few graphics chips need, by the chip's driver (kite-gpu-quirks,

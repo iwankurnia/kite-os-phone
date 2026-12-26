@@ -1,7 +1,10 @@
 #!/usr/bin/python3
 """Does a control do what it says? does.py OUT: taps through Settings, App Centre, the Firewall and Task Manager
 as a finger would and reads what the made-up services of data/phone.py were asked for, and what would have
-run as root (HOME/fake/asked.log).
+run as root (HOME/fake/asked.log). Phone, Messages, Contacts and Clock: does_calls.py, with what is kept afterwards;
+the media apps and tools: does_apps.py.
+
+    does.py OUT [WORDS ...]         only the cases with one of WORDS in their name or screen
 
 Many of these go through a form, a page of its own over the one that asks: what the asking page needs
 for the answer must still be there when it comes."""
@@ -16,6 +19,8 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from inside import SILK, Session, make_look, read_screens, step  # noqa: E402
+from does_calls import CALLS, ENV, kept  # noqa: E402
+import does_apps  # noqa: E402
 from soak import prepared  # noqa: E402
 
 CASES = (                       # (name, screen whose data and program it has, steps, what must have been asked, in this order)
@@ -71,6 +76,33 @@ CASES = (                       # (name, screen whose data and program it has, s
      [r"kite-firewall-helper allow udp 8080 private Garden camera", r'firewall.json .*"8080"']),
     ("ping is answered no more", "fw-settings", ["tap Answer ping"], [r"kite-firewall-helper option ping off"]),
     ("a task is ended", "tasks-processes", ["wait 3500", "tap nightjob", "wait 500", "tap End task"], [r"nightjob was asked to end"]),
+    ("high contrast", "set-page-accessibility", ["tap High contrast"], [r"gtk-theme='HighContrast'"]),
+    ("the text size", "set-text-size", ["drag 91 321 320 321"], [r"text-scaling-factor=1\.[4-6]"]),
+    ("the look goes back", "set-page-appearance", ["wait 1500", "tap Dunes", "wait 500", "tap Reset the look", "wait 500", "tap Reset"],
+     [r'"wallpaper": "[^"]*bloom.jpg"']),
+    ("a printer that is only on the Wi-Fi is printed to first", "set-page-printers", ["wait 500", "tap Study LaserJet"],
+     [r"lpoptions -d Study_LaserJet"]),
+    ("a VPN is switched on with its row's switch", "set-page-vpn", ["tap Office"], [r"ActivateConnection \("]),
+    ("the time zone", "set-page-datetime", ["tap Time zone", "wait 600", "tap Search for a city or country", "type Tokyo", "wait 400", "tap Tokyo (Asia)  ·  Asia/Tokyo"], [r"SetTimezone \('Asia/Tokyo'"]),
+    ("the clock's twelve hours", "set-page-region", ["tap Time format", "wait 500", "tap 12-hour (1:00 pm)"], [r"clock-format='12h'"]),
+    ("the screen goes off sooner", "set-page-display", ["tap Screen off after", "wait 500", "tap 30 seconds"],
+     [r"SCREEN_OFF_ON_BATTERY=30"]),
+    ("the power button does nothing", "set-page-battery", ["tap When I press the power button", "wait 500", "tap Do nothing"],
+     [r"POWER_BUTTON=nothing"]),
+    ("what the lock screen says", "set-page-notifications", ["tap On the lock screen", "wait 500", "tap Not at all"],
+     [r"lock_notifications *= *none"]),
+    ("an app's notifications", "set-page-notifications", ["tap Mail"], [r"off\tMail"]),
+    ("dark mode", "set-page-appearance", ["tap Dark"], [r"theme_mode *= *dark"]),
+    ("a wallpaper", "set-page-appearance", ["wait 1500", "tap Dunes"], [r'"wallpaper": "[^"]*dunes']),
+    ("an accent of one's own", "set-page-appearance", ["tap Red"], [r'"accent": "#']),
+    ("less movement", "set-page-gestures", ["tap Reduce motion"], [r"reduce_motion *= *true.*enable-animations=false"]),
+    ("the screen turns with the phone", "set-page-sensors", ["tap Turn the screen with the phone"], [r"rotation_unlocked *= *true"]),
+    ("the keyboard does not open by itself", "set-page-keyboard", ["tap Open it by itself"], [r"osk_auto *= *false"]),
+    ("a network that costs money", "set-network-one", ["tap Save data here"], [r"Update2? .*'metered': 1"]),
+    ("the network is forgotten, once it was asked", "set-network-one", ["tap Forget this network", "wait 500", "tap Forget"], [r"Delete"]),
+    ("Wi-Fi goes off", "set-page-network", ["tap Wi-Fi"], [r"set WirelessEnabled False"]),
+    ("a proxy", "set-page-network", ["tap Proxy", "wait 600", "tap Use a proxy", "wait 500", "tap Manual", "wait 500",
+                                     "tap Proxy server", "type proxy.example", "tap Save"], [r"host='proxy.example'"]),
     ("the mobile network page lives through a restart of its service", "set-page-mobile",
      ["services stop", "wait 900", "services start", "wait 2500", "tap Network type", "wait 500", "tap 2G only"],
      [r"SetCurrentModes \(\(2, 0\),\)"]),
@@ -82,17 +114,53 @@ CASES = (                       # (name, screen whose data and program it has, s
     ("and what decides about sleep", "set-battery-sleep", ["services stop", "wait 900", "services start", "wait 2500", "tap Rarely"],
      [r"SetSetting \('checkins', 'rarely'\)"]),
 )
+# The shell. (A fifth entry: what nobody may have asked for.)
+NOTIFY = ("run gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications "
+          "--method org.freedesktop.Notifications.Notify %s >/dev/null")
+CASES += (
+    ("the data tile, off: the modem stays on, or nobody could call", "shell-quick-live", ["tap Mobile data"],
+     [r"Update2? .*'autoconnect': False.*'gsm'"], r"WwanEnabled"),
+    ("a tile that goes away stays away", "shell-quick-live", ["tap Edit tiles", "wait 600", "tap Take Torch away", "tap Close"],
+     [r"phone_tiles *= *wifi,bluetooth,data,dnd,rotate"]),
+    ("a tile's page in Settings", "shell-quick-live", ["long Do not disturb, off"], [r"ran kite-settings notifications"]),
+    ("a hotspot that cannot start says why", "shell-quick-live", ["tap Hotspot, off", "read cannot share the Wi-Fi network"], [], r"Activate"),
+    ("Enter in Start: what stands first, a setting", "shell-search-enter", ["tap Search apps", "type hotspot", "wait 900", "key KEY_ENTER"],
+     [r"ran kite-settings hotspot"]),
+    ("a notification that has nothing to open opens its app", "shell-notes-live",
+     [NOTIFY % "Mail 0 '' 'Three new' 'Words' [] \"{'desktop-entry': <'kite-mail'>}\" -- -1", "wait 900", "drag 200 84 200 84"], [r"ran true"]),
+    ("an answer that is typed outlives the next message", "shell-notes-live",
+     ["run gdbus monitor --session --dest org.kiteos.Shell >> $HOME/fake/asked.log 2>&1 &",
+      NOTIFY % "WhatsApp 0 '' Rina 'Lunch?' \"['inline-reply', 'Reply']\" \"{'desktop-entry': <'whatsapp'>}\" -- -1", "wait 900", "tap Reply",
+      "wait 300", "type On my way", NOTIFY % "Mail 0 '' 'Newsletter' 'Kites' [] {} -- -1", "wait 900", "key KEY_ENTER"],
+     [r"NotificationReplied .*'On my way'"], r"ActionInvoked"),
+    ("a card's button is that button, and not the card", "shell-notes-live",
+     ["run gdbus monitor --session --dest org.kiteos.Shell >> $HOME/fake/asked.log 2>&1 &",
+      NOTIFY % "Mail 0 '' Ticket 'Friday' \"['default', '', 'archive', 'Archive']\" {} -- -1", "wait 900", "tap Archive"],
+     [r"ActionInvoked .*'archive'"], r"'default'"),
+    ("nor in the shade", "shell-shade-live",
+     ["run gdbus monitor --session --dest org.kiteos.Shell >> $HOME/fake/asked.log 2>&1 &", "wait 300", "tap Mark as read"],
+     [r"ActionInvoked .*'read'"], r"'default'"),
+)
+KEPT = ("kite/shell.ini", "kite/desktop.json", "kite/idle.conf", "kite/buttons.conf", "kite/notifications.conf",
+        "glib-2.0/settings/keyfile")
 RUNS = {"a task is ended": ["fake/bin/nightjob"]}            # what runs beside the app
 
 
 def case(what):
-    name, screen, steps, wanted = what
+    (name, screen, steps, wanted), media = what[:4], what in does_apps.CASES
+    look = what[4] if media and len(what) > 4 else None         # where the effect is (does_apps.py)
+    never = what[4] if not media and len(what) > 4 else None
     session = Session()
     try:
         source = SCREENS[screen]
-        env = prepared(session, source)
-        log = os.path.join(session.home, "fake", "asked.log")
+        env = dict(prepared(session, source) if "setup" in source or not media else {}, **ENV.get(name, {}))
+        if media:
+            if "setup" not in source:
+                session.settings("light", 1.0)
+            does_apps.stand_ins(session.home, screen)
         fake = os.path.join(session.home, "fake")
+        os.makedirs(fake, exist_ok=True)
+        log = os.path.join(fake, "asked.log")
         for key, value in (("PATH", fake + "/bin:/usr/sbin:/usr/bin:/sbin:/bin"), ("KITE_FIREWALL_RUN", fake + "/firewall"),
                            ("KITE_NMCLI", fake + "/nmcli")):
             env.setdefault(key, value)
@@ -100,14 +168,27 @@ def case(what):
         if name in RUNS:
             session.start([os.path.join(session.home, *RUNS[name])])
         app = session.app(source["run"], env)
+        app.front = source.get("window")
         app.quiet(int(source.get("settle", 0)))
         for line in source["steps"]:
             step(session, app, line)
-        begun = os.path.getsize(log) if os.path.exists(log) and "Discoverable" not in wanted[0] and "Claim" not in wanted[0] else 0
+        begun = os.path.getsize(log) if os.path.exists(log) and "Discoverable" not in "".join(wanted) and "Claim" not in "".join(wanted) else 0
         for line in steps:
-            if line == "services stop":         # as when they crash
+            if line.startswith("run "):
+                subprocess.run(line[4:].replace("$HOME", session.home), shell=True, check=True, env=session.env, cwd=session.home, timeout=20)
+            elif line.startswith("read "):      # it says so, somewhere on the screen
+                session.wait(lambda: any(line[5:] in (w.get("text") or "") for v in app.tree()["windows"] for w in v["widgets"]), 6,
+                             "nothing says %r" % line[5:])
+            elif line == "services stop":       # as when they crash
                 with open(os.path.join(fake, "services.pid"), encoding="ascii") as f:
                     os.kill(int(f.read()), signal.SIGKILL)
+            elif line == "front":               # another app comes in front of this one
+                session.app("kite-mobile-gallery page").quiet()
+            elif line.startswith("ask "):
+                subprocess.run(line[4:], shell=True, check=True, env=session.env, stdout=session.log, stderr=session.log)
+            elif line.startswith("over "):      # typed over what is chosen, as the keyboard does
+                app.ask("type", text=line[5:], over=True)
+                app.quiet()
             elif line == "services start":
                 subprocess.run(source["setup"], shell=True, check=True, env=session.env, cwd=session.home, stdout=session.log,
                                stderr=session.log)
@@ -118,11 +199,21 @@ def case(what):
             with open(log, encoding="utf-8") as f:
                 f.seek(begun)
                 asked = f.read()
-            try:                                # what is kept in a file of the shell's
-                with open(os.path.join(session.home, ".config/kite/shell.ini"), encoding="utf-8") as f:
-                    asked += f.read()
-            except OSError:
-                pass
+            for name_ in KEPT:                  # what is kept in a file of the shell's, the desktop's or an app's
+                try:
+                    with open(os.path.join(session.home, ".config", name_), encoding="utf-8") as f:
+                        asked += "%s\n%s\n" % (os.path.basename(name_), f.read())
+                except OSError:
+                    pass
+            asked += kept(session.home)
+            if never and re.search(never, asked):
+                return name, "somebody asked for %s" % never, "\n".join(asked.splitlines()[-12:])
+            if look == "screen":
+                asked = "\n".join(w.get("text") or "" for v in app.tree()["windows"] for w in v["widgets"])
+            elif look:
+                shown = subprocess.run(look, shell=True, env=dict(session.env, **env), cwd=session.home, capture_output=True, text=True,
+                                       timeout=20, errors="replace")
+                asked = shown.stdout + shown.stderr
             if re.search(".*".join(wanted), asked, re.S):
                 return name, "", ""
             if time.monotonic() > end:
@@ -144,14 +235,22 @@ SCREENS = {}
 
 def main():
     make_look(("light", SILK))
-    SCREENS.update({s["name"]: s for s in read_screens([])})
-    bad = 0
-    with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        for name, fault, more in pool.map(case, CASES):
-            print("%s %s%s" % ("FAIL" if fault else "ok  ", name, ": " + fault if fault else ""))
-            if fault:
-                bad += 1
-                print("\n".join("       " + line[:300] for line in more.splitlines()))
+    SCREENS.update({s["name"]: s for s in read_screens([]) + read_screens(["does", "files", "media", "tools"])})
+    bad, words = 0, sys.argv[2:]
+    cases = [c for c in CASES + CALLS + does_apps.CASES if not words or any(w.lower() in (c[0] + " " + c[1]).lower() for w in words)]
+    # Where the processor draws (GitHub), four at once keep the compositor busy for most of a second while a finger moves
+    with concurrent.futures.ThreadPoolExecutor(4 if os.environ.get("KITE_TEST_GPU") else 2) as pool:
+        said = list(zip(cases, pool.map(case, cases)))
+    for what, (name, fault, more) in said:
+        again = ""
+        if fault:                               # once more, alone: a fault of ours is there then, too
+            print("     %s: %s; once more, alone" % (name, fault), flush=True)
+            name, fault, more = case(what)
+            again = " (at the second try)"
+        print("%s %s%s" % ("FAIL" if fault else "ok  ", name, ": " + fault if fault else again), flush=True)
+        if fault:
+            bad += 1
+            print("\n".join("       " + line[:300] for line in more.splitlines()))
     return 1 if bad else 0
 
 

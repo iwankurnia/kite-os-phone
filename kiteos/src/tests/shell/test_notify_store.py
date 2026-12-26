@@ -409,3 +409,17 @@ def test_kept_pictures_tidied(tmp_path):
     old.write_bytes(b"x")
     notify.tidy_pictures([{"id": 1, "picture": str(keep)}], str(folder))
     assert keep.exists() and not old.exists()
+
+
+def test_numbers_are_not_given_twice_over_a_restart():
+    old = notify.Store()
+    old.begin_ids(1800000000)
+    first = [old.new_id() for _i in range(5)]
+    new = notify.Store()                        # the list was cleared: nothing is restored
+    new.restore([])
+    new.begin_ids(1800000060)
+    assert new.new_id() not in first and 0 < new.new_id() < 1 << 32
+    late = notify.Store()                       # a clock that wakes in 1970
+    late.restore([dict(id=9)])
+    late.begin_ids(0)
+    assert late.new_id() == 10

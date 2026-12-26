@@ -145,8 +145,9 @@ def run(windowed):
         # no settings file; it takes the scale over the output protocol.
         if os.access(SCALE, os.X_OK):
             try:
-                subprocess.run([SCALE, "--greeter"], timeout=10, stdin=subprocess.DEVNULL,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                # (longer than that it is not waited for, but it goes on: a sign-in at a quarter of its size cannot be read)
+                subprocess.Popen([SCALE, "--greeter"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL).wait(10)
             except (OSError, subprocess.SubprocessError):
                 pass
         # The greeter's user has no settings of its own: the KiteOS look,

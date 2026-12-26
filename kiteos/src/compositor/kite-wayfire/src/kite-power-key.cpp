@@ -46,9 +46,13 @@
 //                              by the idle timer shows again
 //   kite-power-key/state       {}: {"screen_off": bool (any screen in DPMS), "down": bool}
 //
+// The power key and Volume up, both held for 4 s, run the command in the option both_held (a phone: the
+// safety screen; empty, as on a laptop: nothing). By the compositor alone, so that it works while the
+// shell does not answer. Volume up does nothing else while the power key is down.
+//
 // Cost: one comparison per key event; a handler for seat activity only while
 // a screen this plug-in switched off is off; a look at the outputs and the
-// input devices when the output layout changes (rare). No timer.
+// input devices when the output layout changes (rare). A timer only while both of those keys are held.
 #include <wayfire/core.hpp>
 #include <wayfire/input-device.hpp>
 #include <wayfire/nonstd/wlroots-full.hpp>
@@ -92,6 +96,7 @@ class kite_power_key_t : public wf::plugin_interface_t
         }
 
         on_key.disconnect();
+        both_timer.disconnect();
         on_activity.disconnect();
         on_device_added.disconnect();
         on_layout_changed.disconnect();
@@ -247,6 +252,16 @@ class kite_power_key_t : public wf::plugin_interface_t
     wf::signal::connection_t<wf::input_event_signal<wlr_keyboard_key_event>> on_key =
         [this] (wf::input_event_signal<wlr_keyboard_key_event> *ev)
     {
+        if (ev->event && (ev->event->keycode == KEY_VOLUMEUP) && !both_held().empty())
+        {
+            volume_down = ev->event->state == WL_KEYBOARD_KEY_STATE_PRESSED;
+            count_both();
+            if (volume_down && state.is_down())
+            {
+                ev->mode = wf::input_event_processing_mode_t::IGNORE;
+            }
+        }
+
         if (!ev->event || (ev->event->keycode != KEY_POWER))
         {
             return;
@@ -265,12 +280,52 @@ class kite_power_key_t : public wf::plugin_interface_t
             event["held_ms"] = state.release(ev->event->time_msec);
         }
 
+        count_both();
+
         if (!watchers.empty())
         {
             send(event);
             ev->mode = wf::input_event_processing_mode_t::IGNORE;
         }
     };
+
+    // ----------------------------------------------- the way out of a stuck shell --
+
+    both_keys_t both;
+    bool volume_down = false;
+    wf::wl_timer<false> both_timer;
+
+    // Looked up when needed: an option_wrapper_t for an option Wayfire never read (a plug-in newer than the
+    // session) ends the compositor.
+    static std::string both_held()
+    {
+        auto option = wf::get_core().config.get_option<std::string>("kite-power-key/both_held");
+        return option ? option->get_value() : "";
+    }
+
+    void count_both()
+    {
+        switch (both.change(state.is_down(), volume_down))
+        {
+          case both_keys_t::clock_t::start:
+            both_timer.set_timeout(both_keys_t::LONG_MS, [] ()
+            {
+                auto command = both_held();
+                if (!command.empty())
+                {
+                    wf::get_core().run(command);
+                }
+            });
+            break;
+
+          case both_keys_t::clock_t::stop:
+            both_timer.disconnect();
+            break;
+
+          default:
+            break;
+        }
+    }
 
     // ------------------------------------------------------ the screen off --
 

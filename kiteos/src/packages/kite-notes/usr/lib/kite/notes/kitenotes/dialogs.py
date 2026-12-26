@@ -202,6 +202,7 @@ def notebook_dialog(parent, nb):
 
 # ---------------------------------------------------------------- passwords --
 MIN_PASSWORD = 8
+PLACE = "this computer"                 # where the notes are, in words (a phone has its own: kitemedia/notes.py)
 FORGOTTEN = ("If you forget the password, nobody can open this notebook again: "
              "there is no way to recover it.")
 
@@ -265,8 +266,8 @@ def _password_pair(area):
 def new_password(parent, title, change=False, synced=False):
     """A new password for a notebook (to encrypt it, or to change it), or None."""
     dialog, area = _dialog(parent, ("New password for “%s”" if change else "Encrypt “%s”") % title, width=460)
-    words = ("Its pages, title, pictures and PDFs are encrypted with this password, on this computer "
-             "and in your repository." if not change else
+    words = ("Its pages, title, pictures and PDFs are encrypted with this password, on %s "
+             "and in your repository." % PLACE if not change else
              "The notebook is encrypted again with the new password; the old one stops working.")
     area.pack_start(kiteui.label(words, wrap=True), False, False, 0)
     value, fields = _password_pair(area)

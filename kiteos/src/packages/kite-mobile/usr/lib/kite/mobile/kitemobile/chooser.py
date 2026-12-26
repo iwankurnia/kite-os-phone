@@ -66,7 +66,9 @@ class _Folder(window.Page):
         self.chooser, self.path = chooser, path
         actions = [widgets.IconButton("folder-new-symbolic", "New folder", self.new_folder)] \
             if chooser.action != Gtk.FileChooserAction.OPEN else []
-        super().__init__(shown(os.path.basename(path.rstrip("/")) or path), actions=actions, foot=chooser.make_foot())
+        # (the person's own folder is called as in the list of places, not by the name of the account)
+        name = "Home" if os.path.realpath(path) == os.path.realpath(os.path.expanduser("~")) else os.path.basename(path.rstrip("/"))
+        super().__init__(shown(name or path), actions=actions, foot=chooser.make_foot())
         self.on_shown = None
         self.load()
 
@@ -82,7 +84,8 @@ class _Folder(window.Page):
         only_folders = self.chooser.action == Gtk.FileChooserAction.SELECT_FOLDER
         self.entries = [e for e in entries if e[0] or not only_folders and self.chooser.fits(self.path, e[1])]
         if not self.entries:
-            self.set_state("empty", "No folders in here" if only_folders else "Nothing to choose in here")
+            self.set_state("empty", "No folders in here" if only_folders else "Nothing in here yet" if self.chooser.action ==
+                           Gtk.FileChooserAction.SAVE else "Nothing to choose in here")
             return
         self.set_state("ready")
         self.card = widgets.Card()
@@ -263,7 +266,7 @@ class FileChooser(Gtk.Window):
         if self.folder and os.path.isdir(self.folder):
             self.open_folder(self.folder)
         elif self.action == Gtk.FileChooserAction.SAVE:     # a name can only be given in a folder
-            self.open_folder(places[1][1] if len(places) > 1 else home)
+            self.open_folder(dict((p[0], p[1]) for p in places).get("Documents", home))
 
     def _place(self, name, path, icon):
         return widgets.Row(name, icon=icon, icon_size=metrics.PICTURE, on_activate=lambda: self.open_folder(path))

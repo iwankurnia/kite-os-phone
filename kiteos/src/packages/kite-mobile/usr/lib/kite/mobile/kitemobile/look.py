@@ -10,7 +10,32 @@ from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 FLOOR = 4.7
 PRIORITY = Gtk.STYLE_PROVIDER_PRIORITY_USER + 5
+CLEAR = 7.0                     # the same while High contrast is on
 _state = {"done": False, "words": None, "colour": None}
+# High contrast (Settings > Accessibility): the phone's greys at full strength on black or white, every line drawn.
+CONTRAST = """@define-color theme_fg_color %(ink)s;
+@define-color theme_text_color %(ink)s;
+@define-color kite_page %(paper)s;
+@define-color kite_surface %(paper)s;
+@define-color km_second %(ink)s;
+@define-color kite_muted %(ink)s;
+@define-color km_line %(ink)s;
+@define-color kite_line %(ink)s;
+@define-color km_press alpha(%(ink)s, 0.25);
+@define-color kite_fill alpha(%(ink)s, 0.14);
+@define-color kite_fill_hover alpha(%(ink)s, 0.18);
+@define-color kite_fill_active alpha(%(ink)s, 0.30);
+.km-window, .km-window.background, .km-sheet, .km-sheet.background, .ms-surface, .ms-surface.background,
+.km-window list, .km-window row, .km-sheet list, .km-sheet row, .ms-surface list, .ms-surface row { color: %(ink)s; }
+.km-window button.km-big, .km-sheet button.km-big { box-shadow: inset 0 0 0 1px %(ink)s; }
+.km-window list.kite-card > row.km-chosen { box-shadow: inset 0 0 0 2px %(ink)s; }
+"""
+
+
+def high_contrast():
+    """GTK's own HighContrast theme is in use (its other name is the dark one)."""
+    settings = Gtk.Settings.get_default()
+    return settings is not None and "highcontrast" in (settings.get_property("gtk-theme-name") or "").lower()
 
 
 def readable(accent, grounds, floor=FLOOR):
@@ -66,6 +91,9 @@ def app_css(path):
 
 def follow():
     import kitetheme as kt
+    clear = high_contrast()
+    if _state["colour"] and _state["colour"].get("clear") != clear:
+        _state["words"].load_from_data(b"")             # else its own colours would be read below
     context = Gtk.StyleContext()
     context.set_screen(Gdk.Screen.get_default())
     path = Gtk.WidgetPath()
@@ -78,15 +106,25 @@ def follow():
     accent, page, card = colour("kite_accent"), colour("kite_page"), colour("kite_surface")
     if None in (accent, page, card):
         return False
-    dark = kt.luminance(page) < 0.18
+    dark = is_dark(kt, page, clear)
+    if clear:
+        page = card = (0, 0, 0) if dark else (255, 255, 255)
     # glass: a card's colour over the brightest or darkest wallpaper there may be
     pane = kt.mix(card, (255, 255, 255) if dark else (0, 0, 0), 0.12)
     grounds = [page, card, *(kt.over(accent, 0.16, ground) for ground in (card, page, pane))]
-    names = {"km_accent_words": kt.hexc(readable(accent, grounds)),
+    names = {"km_accent_words": kt.hexc(readable(accent, grounds, CLEAR if clear else FLOOR)),
              "km_raised": "#4b4b4b" if dark else kt.hexc(card),
              "km_snack": "#ededed" if dark else "#2e2e2e", "km_on_snack": "#1b1b1b" if dark else "#ffffff",
              "km_success": "#6ccb5f" if dark else "#0f7b0f"}
-    if names != _state["colour"]:
-        _state["colour"] = names
-        _state["words"].load_from_data("".join("@define-color %s %s;\n" % n for n in names.items()).encode())
+    if dict(names, clear=clear) != _state["colour"]:
+        _state["colour"] = dict(names, clear=clear)
+        text = "".join("@define-color %s %s;\n" % n for n in names.items())
+        if clear:
+            text += CONTRAST % ({"ink": "#ffffff", "paper": "#000000"} if dark else {"ink": "#000000", "paper": "#ffffff"})
+        _state["words"].load_from_data(text.encode())
     return False
+
+
+def is_dark(kt, page, clear):
+    """High contrast has colours of its own, so only the mode says whether it is dark."""
+    return kt.is_dark() if clear else kt.luminance(page) < 0.18

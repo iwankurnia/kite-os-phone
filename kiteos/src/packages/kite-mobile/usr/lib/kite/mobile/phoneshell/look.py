@@ -234,8 +234,18 @@ def turned():
     return width > height
 
 
+CLEAR = ("shade", "start", "card", "panel")              # what has words on it: one colour while High contrast is on
+
+
+def clear(kind):
+    from kitemobile.look import high_contrast
+    return kind in CLEAR and high_contrast()
+
+
 def tint(cr, kind, part=1.0):
     r, g, b, a = TINTS[kind][1 if dark() else 0]
+    if clear(kind):
+        r, g, b, a = (0, 0, 0, 1) if dark() else (1, 1, 1, 1)
     cr.set_source_rgba(r, g, b, a * part)
     cr.paint()
 
@@ -252,7 +262,7 @@ def glass(cr, kind, x, y, w, h, radius, at):
     edge = EDGES.get(kind)
     if edge:
         rounded(cr, x + .5, y + .5, w - 1, h - 1, radius - .5)
-        cr.set_source_rgba(*edge[1 if dark() else 0])
+        cr.set_source_rgba(*((1, 1, 1, 1) if dark() else (0, 0, 0, 1)) if clear(kind) else edge[1 if dark() else 0])
         cr.set_line_width(1)
         cr.stroke()
 

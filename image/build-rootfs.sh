@@ -35,7 +35,7 @@ mkdir "$REPO"
 cp "$T"/out/kiteos/*.deb "$T"/out/kiteos-native/*.deb "$T"/out/packages/*.deb "$REPO/"
 [ -n "${KITE_DEV:-}" ] || rm -f "$REPO"/kite-device-phone-dev_*.deb
 (cd "$REPO" && apt-ftparchive packages . > Packages)
-OURS="kite-system kite-shell kite-storage kite-mobile kite-firewall kite-browser kite-wayfire kite-cage kite-wayfire-plugins kite-qt-style"
+OURS="kite-system kite-shell kite-storage kite-mobile kite-firewall kite-browser kite-notes kite-wayfire kite-cage kite-wayfire-plugins kite-qt-style"
 # and everything in out/packages: the device's, the kernel's, a modem's
 for deb in "$T"/out/packages/*.deb; do
 	name=$(dpkg-deb -f "$deb" Package)

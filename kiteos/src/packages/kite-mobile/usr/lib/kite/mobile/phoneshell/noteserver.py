@@ -50,7 +50,13 @@ class NoteServer:
             action.change_state(GLib.Variant.new_boolean(bool(on)))
 
     def invoke(self, note_id, key="default"):
+        """-> False: it says nowhere what a tap opens (Shell.show_app_of then opens its app)."""
+        note = self.server.store.find(note_id)
+        says = note is None or bool(note.file) or key in note.actions[::2]      # (one that is only in the list: notify sees to it)
+        if key == "default" and not says and note.ringing:
+            return True                                 # nothing to open: the tap must not take away the only way to stop it
         self.server.invoke(note_id, key)
+        return says
 
     def reply(self, note_id, text):
         """Send TEXT to the app that asked for an answer (as KDE and GNOME's
@@ -58,8 +64,16 @@ class NoteServer:
         self.server.emit_dbus("NotificationReplied", GLib.Variant("(us)", (note_id, text)))
         self.server.mark_read([note_id])
 
+    def rings(self):
+        """The newest that rings (an alarm, a call), or None. It goes when its sender takes it back, by no other way."""
+        return next((n.record() for n in reversed(self.server.store.shown) if n.ringing), None)
+
+    def is_ringing(self, note_id):
+        note = self.server.store.find(note_id)
+        return note is not None and note.ringing
+
     def dismiss(self, ids):
-        self.server.dismiss_many(list(ids))
+        self.server.dismiss_many([n for n in ids if not self.is_ringing(n)])
 
     def restore(self, records):
         """Undo of dismiss: back into the list (their senders have been told

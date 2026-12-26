@@ -179,9 +179,9 @@ def test_notifyprefs_parse_is_forgiving():
 
 def test_notify_server_drops_apps_that_are_off():
     source = read(os.path.join(SHELL, "kiteshell", "notify.py"))
-    assert "if key in self.off:" in source and "notifyprefs.read()" in source
+    assert "if key in self.off and not note.ringing:" in source and "notifyprefs.read()" in source
     # it is looked at before the store (no card, no history)
-    assert source.index("if key in self.off:") < source.index("what = self.store.add(")
+    assert source.index("if key in self.off") < source.index("what = self.store.add(")
 
 
 # ------------------------------------------------------------------ VPN tile --

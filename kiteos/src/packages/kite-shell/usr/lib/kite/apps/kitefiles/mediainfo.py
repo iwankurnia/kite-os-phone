@@ -10,6 +10,8 @@ import time
 
 import gi
 
+from . import names
+
 TAG_FIELDS = (("title", "Title"), ("artist", "Contributing artists"), ("albumartist", "Album artist"),
               ("album", "Album"), ("date", "Year"), ("tracknumber", "#"), ("genre", "Genre"))
 
@@ -170,7 +172,8 @@ def _pdf(path):
     rows.append(("Pages", "%d" % doc.get_n_pages()))
     made = doc.get_creation_date()
     if made and made > 0:
-        rows.append(("Content created", time.strftime("%-d %b %Y, %H:%M", time.localtime(made))))
+        rows.append(("Content created", "%s, %s" % (time.strftime("%-d %b %Y", time.localtime(made)),
+                                                 names.clock(time.localtime(made)))))
     for words, value in (("Program name", doc.get_creator()), ("PDF producer", doc.get_producer()),
                          ("PDF version", doc.get_pdf_version_string())):
         if value:

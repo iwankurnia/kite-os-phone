@@ -927,7 +927,8 @@ class Screen(Gtk.Overlay):
                           GLib.Variant("(u)", (self.after,)), None, Gio.DBusCallFlags.NO_AUTO_START, 2000, None, None)
         elif self.after:
             try:
-                GLib.spawn_async([self.after], flags=GLib.SpawnFlags.SEARCH_PATH)
+                # in a scope of its own, as from Home: what stays in the desktop's is never paused
+                GLib.spawn_async(["/usr/lib/kite/shell/kite-run-app", "--id", self.after, "--", self.after], flags=GLib.SpawnFlags.SEARCH_PATH)
             except GLib.Error as e:
                 phoneshell.log("%s: %s" % (self.after, e.message))
 
@@ -1113,11 +1114,13 @@ class Screen(Gtk.Overlay):
         box.set_margin_bottom(40)
         for side in ("start", "end"):
             getattr(box, "set_margin_" + side)(16)
-        from kitelock import system
+        from phoneshell import ending
+        refused = label("", "ms-lock-error", lines=4)
+        box.pack_start(refused, False, False, 0)
         pair = Gtk.Box(spacing=12, homogeneous=True)
         for icon, words, action in (("system-shutdown-symbolic", "Shut down", "shutdown"),
                                     ("system-reboot-symbolic", "Restart", "restart")):
-            pair.pack_start(PowerMenu.tile(icon, words, None, lambda a=action: system.do(a, lambda _e: None)), True, True, 0)
+            pair.pack_start(PowerMenu.tile(icon, words, None, lambda a=action: ending.end(a, refused.set_text)), True, True, 0)
         box.pack_start(pair, False, False, 0)
         call = km.BigButton("Emergency call", self.show_emergency, "call-start-symbolic", "danger")
         box.pack_start(call, False, False, 0)

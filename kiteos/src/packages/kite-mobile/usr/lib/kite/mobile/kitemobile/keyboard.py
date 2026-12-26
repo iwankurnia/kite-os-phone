@@ -44,6 +44,25 @@ TOOLS = (("paste", "edit-paste-symbolic", "Paste"), ("Left", "go-previous-symbol
          ("Right", "go-next-symbolic", "Cursor right"), ("away", "pan-down-symbolic", "Put the keyboard away"))
 
 
+def chosen_layouts():
+    """"de,us": Settings > Keyboard's list for whoever is signed in, else the phone's own (as kite-shell-config takes it)."""
+    config = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    for path, section, key in ((os.path.join(config, "kite", "shell.ini"), "[input]", "xkb_layout"), ("/etc/default/keyboard", "", "XKBLAYOUT")):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                inside = not section
+                for line in f:
+                    line = line.strip()
+                    if section and line.startswith("["):
+                        inside = line == section
+                    name, sign, value = line.partition("=")
+                    if inside and sign and name.strip() == key:
+                        return value.strip().strip("\"'")
+        except OSError:
+            continue
+    return ""
+
+
 class _Finger:
     def __init__(self, spot, x, y):
         self.spot = spot                        # (row, column), or a tool's name
@@ -65,6 +84,7 @@ class Keys(Gtk.DrawingArea):
         self.on_height = None                   # told when the board gets lower or higher
         self.purpose, self.hints, self.action = K.NORMAL, 0, ""
         self.page = K.LETTERS
+        self.letters = K.letters_for(chosen_layouts())
         self.shift = K.Shift()
         self.last = ""                          # the letter before, for the likelier key
         self.fingers = {}
@@ -112,6 +132,8 @@ class Keys(Gtk.DrawingArea):
         if fresh:
             self.last = ""
             self.shift = K.Shift()
+            letters = K.letters_for(chosen_layouts())       # Settings may have another one by now
+            same, self.letters = same and letters == self.letters, letters
         if K.secret(purpose, hints):
             self.last = None
         elif self.last is None:
@@ -183,7 +205,7 @@ class Keys(Gtk.DrawingArea):
     # -- the picture of the whole board
     def _lay(self, width):
         self.wide = width
-        self.board = K.places(K.layout(self.page, self.purpose), width, self.low)
+        self.board = K.places(K.layout(self.page, self.purpose, self.letters), width, self.low)
         self.picture = None
 
     def _tool_boxes(self):

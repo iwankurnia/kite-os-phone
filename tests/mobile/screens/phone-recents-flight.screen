@@ -1,0 +1,2 @@
+run = kite-calls
+setup = kite-shell-config set kite-shell flight_mode true; python3 /repo/kiteos/src/tests/calls/scene.py flight

@@ -1208,6 +1208,8 @@ class Desktop:
                 return True
         if ident is not None and (self.press_touch or
                                   kitetouch.beyond_drag(self.area, x0, y0, event.x, event.y, False)):
+            if kitetouch.pointer_nowhere(event):        # Start or a card opens just now: at the next movement
+                return True
             self.drag_ids = self.selection()
             self.press = (x0, y0, ident, False, start)
             self.area.drag_begin_with_coordinates(self.targets,

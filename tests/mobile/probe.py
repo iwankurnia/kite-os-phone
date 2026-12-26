@@ -352,6 +352,8 @@ def answer(request):
             not w.is_active(), not isinstance(w.get_focus(), (Gtk.Editable, Gtk.TextView))))       # a sheet has one of its own
         focus = windows[0].get_focus() if windows else None
         if isinstance(focus, Gtk.Editable):
+            if request.get("over"):
+                focus.delete_selection()
             focus.set_position(focus.insert_text(request["text"], focus.get_position()))      # the cursor goes along, as when typed
         elif isinstance(focus, Gtk.TextView):
             focus.get_buffer().insert_at_cursor(request["text"])

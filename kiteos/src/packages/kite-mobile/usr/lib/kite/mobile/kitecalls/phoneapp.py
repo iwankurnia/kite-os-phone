@@ -284,7 +284,9 @@ class VoicemailPage(km.Page):
     @staticmethod
     def ask_number(window):
         number = km.ask_text(window, "Voicemail number", value=window.phone.Settings.get("voicemail") or "", ok="Save", purpose="phone")
-        if number is not None:
+        if number and not ui.numbers.dialable(number):
+            window.snack("That is not a number to call")
+        elif number is not None:
             window.phone.set("voicemail", ui.numbers.dialable(number))
             window.phone.tell("Settings")
 
@@ -318,6 +320,8 @@ class BlockedPage(km.Page):
         number = km.ask_text(self.of, "Block a number", ok="Block", purpose="phone", placeholder="0812 …")
         if number and ui.numbers.dialable(number):
             block(self.of, ui.numbers.dialable(number), True)
+        elif number:
+            self.of.snack("That is not a number")
 
 
 class SettingsPage(km.Page):
@@ -360,8 +364,6 @@ class SettingsPage(km.Page):
                                  lambda on: put("flip_silences", on))),
             km.Section("Texts"),
             km.Card(km.SwitchRow("Sound for texts", active=s.get("text_sound", True), on_change=lambda on: put("text_sound", on)),
-                    km.SwitchRow("Ask for delivery reports", "Some operators charge for them", s.get("delivery_reports", False),
-                                 lambda on: put("delivery_reports", on)),
                     km.Row("Answers for calls you decline", icon="chat-message-new-symbolic", on_activate=lambda: self.of.push(RepliesPage(self.of)))),
             km.Section("Line"),
             km.Card(km.Row("Blocked numbers", icon="action-unavailable-symbolic", on_activate=lambda: self.of.push(BlockedPage(self.of))),
@@ -399,13 +401,15 @@ class SettingsPage(km.Page):
 
 class RepliesPage(km.Page):
     def __init__(self, window):
-        super().__init__("Answers by text", actions=[km.IconButton("list-add-symbolic", "Add an answer", lambda: self.edit(None))])
+        self.add_button = km.IconButton("list-add-symbolic", "Add an answer", lambda: self.edit(None))
+        super().__init__("Answers by text", actions=[self.add_button])
         self.of, self.phone = window, window.phone
         self.build()
 
     def build(self):
         self.clear()
         replies = self.phone.Settings.get("replies") or []
+        self.add_button.set_sensitive(len(replies) < 8)
         card = km.Card(*[km.Row(words, menu=lambda i=i: self.menu(i), on_activate=lambda i=i: self.edit(i), lines=3, chevron=False)
                          for i, words in enumerate(replies)])
         if replies:

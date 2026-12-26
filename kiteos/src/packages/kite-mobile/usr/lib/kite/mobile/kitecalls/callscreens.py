@@ -15,7 +15,7 @@ import sys
 import time
 
 from . import pad, ui
-from .screen import Front
+from .screen import Front, Watch
 from .ui import FAR, GAP, GLib, Gdk, Gtk, HAIR, MARGIN, PICTURE, SMALL, WIDE, add_class, claim, km
 
 QUIET_START = 500               # ms no touch counts after something new appears under a finger
@@ -316,7 +316,8 @@ class CallView(Gtk.Box):
         soft.set_halign(Gtk.Align.CENTER)
         if call["number"]:
             for icon, name, lower in (("chat-message-new-symbolic", "Message", "answers"), ("alarm-symbolic", "Remind me", "remind")):
-                soft.pack_start(self.pill(icon, name, lambda w=lower: self.turn(w)), True, True, 0)
+                if lower != "answers" or self.phone.Settings.get("replies"):
+                    soft.pack_start(self.pill(icon, name, lambda w=lower: self.turn(w)), True, True, 0)
             box.pack_start(soft, False, False, 0)
         answer = self.phone.do
         if other is None:
@@ -475,7 +476,7 @@ class CallView(Gtk.Box):
         def say(text):
             self.lower = "main"
             self.phone.do("Decline", "(us)", call["id"], text)
-        return self.choices([(None, r, lambda r=r: say(r), False) for r in (self.phone.Settings.get("replies") or [])[:5]],
+        return self.choices([(None, r, lambda r=r: say(r), False) for r in self.phone.Settings.get("replies") or []],
                             "Decline and send a text")
 
     def lower_remind(self, call, _other):
@@ -843,23 +844,50 @@ class CallScreen(km.PhoneWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Call")
         self.leaving = 0
+        self.left, self.watch = False, None             # before `over`: it calls come() at once when it rings already
         self.front = Front()
         self.over = CallOverlay(self.come)
         self.over.quiet_back = True
         # what rings is answered, not swept away; a call that goes on may be left
         self.over.on_back = lambda: bool(ui.client.get().Alarm) or any(c["ringing"] for c in ui.client.get().Calls)
         self.push(self.over)
-        ui.client.get().follow(lambda what: what == "show" and self.present(), self)
+        ui.client.get().follow(self.heard, self)
+        self.connect("destroy", lambda *_: self.watch_out(False))
+
+    def heard(self, what):
+        if what == "show" and self.over.is_shown:       # a present() alone stays behind the app in front
+            self.show()
+            self.present()
+            self.front.ask()
+
+    def watch_out(self, on):
+        """Somebody goes Home or to another app while it rings, or comes back: whoever rings has to know, a card leads back."""
+        if on and self.watch is None:
+            self.watch = Watch("kite-mobile/watch", self.moved)
+        elif not on and self.watch is not None:
+            self.watch.close()
+            self.watch = None
+
+    def moved(self, state):
+        if state.get("what") != "state" or not self.get_visible() or not self.front.arrived(state):
+            return
+        away = self.front.away(state)
+        if away != self.left:
+            self.left = away
+            ui.client.get().do("Away", "(b)", away)
 
     def come(self, yes):
         if yes:
             if self.leaving:
                 GLib.source_remove(self.leaving)
                 self.leaving = 0
+            self.left = False
             self.front.comes()
+            self.watch_out(True)
             self.show()
             self.present()
         else:
+            self.watch_out(False)
             if self.get_visible():
                 self.front.goes()
             self.hide()

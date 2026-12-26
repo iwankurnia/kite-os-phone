@@ -953,6 +953,8 @@ class AppButton:
         # (Taskbar.move_over / finish_move). Only after the pointer moved a
         # few pixels, so a click stays a click.
         from gi.repository import Gdk
+        import kitetouch                        # (app.py has put the ui folder on the path)
+        kitetouch.safe_drag(self.button)
         self.button.drag_source_set(Gdk.ModifierType.BUTTON1_MASK,
                                     [Gtk.TargetEntry.new(MOVE_TARGET, Gtk.TargetFlags.SAME_APP, 0)],
                                     Gdk.DragAction.MOVE)

@@ -83,6 +83,18 @@ class Start(Surface):
         look.veil(cr, "start", at, height, box.get_allocated_width(), height - self.FADE, up=False)
         return False
 
+    def _show_face(self):
+        """The person's picture, or the first letter of the name; made again only when it is another one."""
+        found = people.my_picture()
+        if found == self.face_shown:
+            return
+        self.face_shown = found
+        for child in self.face.get_children():
+            child.destroy()
+        import kiteui
+        self.face.add(kiteui.Avatar(40, found[0]) if found[0] else km.Avatar(people.my_name(), 40))
+        self.face.show_all()
+
     def _account_row(self):
         row = Gtk.Box()
         row.set_margin_start(16)
@@ -92,7 +104,9 @@ class Start(Surface):
         person.get_style_context().add_class("ms-plain")
         person.get_style_context().add_class("ms-person")
         inside = Gtk.Box(spacing=12)
-        inside.pack_start(km.Avatar(name, 40), False, False, 0)
+        self.face, self.face_shown = Gtk.Box(), None
+        inside.pack_start(self.face, False, False, 0)
+        self._show_face()
         inside.pack_start(km.Label(name.split()[0] if name.split() else name), False, False, 0)
         person.add(inside)
         person.get_accessible().set_name("Account: %s" % name)
@@ -210,7 +224,7 @@ class Start(Surface):
             return
         if not words or not self.words:
             self.found = {"people": None, "files": None}
-        self.words = words                      # (people and files of the letters before stay until the new ones are known)
+        self.words, self.entered = words, None  # (people and files of the letters before stay until the new ones are known)
         self.kite_phone.back_changed()
         self.asked += 1
         self.answered = set()
@@ -231,6 +245,8 @@ class Start(Surface):
                     self.found[kind] = rows
                     self.answered.add(kind)
                     self.fill()
+                    if self.entered == self.words:
+                        self.open_first()
             return take
         kiteui.run_async(lambda: people.search(words, 4), came("people"), lambda _e: came("people")([]))
         kiteui.run_async(lambda: find_files(words, 6), came("files"), lambda _e: came("files")([]))
@@ -254,7 +270,10 @@ class Start(Surface):
             return km.Card(km.Row("Search the web for “%s”" % words, icon="system-search-symbolic", on_activate=self.search_web))
 
         def nothing():
-            return km.StateView("empty", "Nothing found", "No app, person, setting or file is called “%s”." % self.words,
+            from kiteshell import shellconf
+            files = shellconf.get_bool("search_index", True)
+            return km.StateView("empty", "Nothing found", ("No app, person, setting or file is called “%s”." if files else
+                                                           "No app, person or setting is called “%s”. Files are left out: Settings, Search.") % self.words,
                                 icon="system-search-symbolic", button=("Search the web", self.search_web))
         if apps:
             groups.append(("Apps", apps, apps_grid))
@@ -298,17 +317,35 @@ class Start(Surface):
 
     def _person_row(self, person):
         return km.Row(person["name"], person.get("number") or person.get("mail"), icon=km.Avatar(person["name"], 40),
-                      on_activate=lambda: (self.put_away(), self.shell.open_uri(person["uri"])))
+                      on_activate=lambda: self.open_person(person))
 
     # -- doing
     def open_first(self):
+        """Enter: what stands first in the list; nothing found, the web. People and files may still be on their way."""
         apps = self.apps.search(self.words) if self.words else []
+        self.entered = self.words
+        settings = self.shell.settings_found(self.words)
         if apps:
             self.launch(next((c for c in self.cells if c.item == apps[0]), None), apps[0])
+        elif "people" in self.answered and self.found["people"]:
+            self.open_person(self.found["people"][0])
+        elif self.words and "people" not in self.answered:
+            return                                      # _ask() comes here again with the answer
+        elif settings:
+            self.settings(settings[0][0])
         elif "files" in self.answered and self.found["files"]:
             self.open_file(self.found["files"][0]["path"])
-        elif self.words:
+        elif self.words and "files" in self.answered:
             self.search_web()
+        else:
+            return
+        self.entered = None
+
+    entered = None                  # Enter was pressed on these words, and not everything has answered
+
+    def open_person(self, person):
+        self.put_away()
+        self.shell.open_uri(person["uri"])
 
     found = {"people": None, "files": None}
     answered = frozenset()
@@ -349,6 +386,7 @@ class Start(Surface):
 
     # -- in and out
     def arriving(self):
+        self._show_face()
         if not self.words and (self.stale or self.apps.recents(self.columns) != self.shown_recent):
             self.fill()
 

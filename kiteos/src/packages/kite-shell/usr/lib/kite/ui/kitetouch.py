@@ -631,6 +631,33 @@ def watch_cancels():
         pass
 
 
+def pointer_nowhere(event):
+    """The pointer of EVENT is over no window of this program just now, though
+    a button is down: a pop-up came or went under it. GTK 3 takes the window
+    a drag starts from out of that and hands the compositor nothing, which
+    ends the whole program ("Error 22 dispatching to Wayland display"): the
+    shell went that way when an icon was dragged as Start opened. A drag has
+    to wait for the next movement."""
+    try:
+        device = event.get_device()
+        return device is not None and device.get_window_at_position()[0] is None
+    except (AttributeError, TypeError):
+        return False
+
+
+def _hold_back(_widget, event):
+    return event.type == Gdk.EventType.MOTION_NOTIFY and bool(event.motion.state & Gdk.ModifierType.BUTTON1_MASK) \
+        and pointer_nowhere(event)
+
+
+def safe_drag(widget):
+    """Call before WIDGET.drag_source_set(): GTK's own start of a drag then
+    does not see a movement over no window ("event" comes before the signals
+    it listens to)."""
+    widget.connect("event", _hold_back)
+    return widget
+
+
 def current_event():
     """The event GTK is handling now (Gtk.get_current_event), or None."""
     try:

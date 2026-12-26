@@ -14,7 +14,7 @@ import kiteui  # noqa: E402
 from kitemobile import metrics  # noqa: E402
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2  # noqa: E402
 
-from . import FOR_PAGES, address, engine, filters  # noqa: E402
+from . import DESKTOP, FOR_PAGES, address, engine, filters  # noqa: E402
 
 add_class = kiteui.add_class
 TOO_SOON = 0.6
@@ -32,6 +32,7 @@ def other_program():
     context = Gdk.Display.get_default().get_app_launch_context()
     for name in FOR_PAGES:
         context.unsetenv(name)
+    context.setenv("XDG_CURRENT_DESKTOP", DESKTOP)
     return context
 
 

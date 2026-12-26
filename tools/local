@@ -160,7 +160,7 @@ case $what in
 	lint) # what the Image workflow looks at first; a style fault in a script stops an image there
 		turn quick
 		box -v "$REPO:/repo:ro" -w /repo "$IMAGE-kiteos" bash -c '
-			grep -rlE "^#!/bin/(ba|busybox )?sh" --exclude-dir=.git --exclude="*.patch" --exclude="*.yml" . | grep -v "^./kernel/\|^./kiteos/src/\|initramfs/init" | sort |
+			grep -rlE "^#!/bin/(ba|busybox )?sh" --exclude-dir=.git --exclude-dir=__pycache__ --exclude="*.patch" --exclude="*.yml" . | grep -v "^./kernel/\|^./kiteos/src/\|initramfs/init" | sort |
 				xargs shellcheck -x -P SCRIPTDIR -P . -e SC2015,SC2016 || bad=1
 			shellcheck -s dash -e SC2012,SC2013,SC2086 image/initramfs/init || bad=1
 			python3 -B tests/test-firmware.py && python3 -B tests/test-memory.py || bad=1

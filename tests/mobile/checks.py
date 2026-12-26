@@ -4,6 +4,8 @@ Rules: docs/PHONE-UX.md. A finding fails the run; a note is only written
 down. An `allow = WORDS` line in the .screen file turns the findings that
 contain WORDS into notes; say why beside it.
 """
+import re
+
 OFTEN = ("ListBoxRow", "Row", "SwitchRow", "SliderRow", "SwipeRow", "BigButton", "Fab")
 CORNER = 24                     # a target this near to two edges of the screen stands in a corner
 
@@ -93,6 +95,8 @@ def look(tree, picture, scale, size, variant, allow, lines=None, front=None):
                     findings.append("%s ends at %d of %d and nothing scrolls there" % (say(w), y + oy + height, size[1]))
             if w.get("text") and w.get("words"):
                 text(w, i, widgets, window, normal, findings, notes)
+                if LAPTOP.search(w["text"]):
+                    findings.append("words of a laptop: '%s'" % w["text"][:90])
                 # only what is on top can be judged by the picture
                 if window is top and (not layers or w["layer"] in layers or any(w["layer"].startswith(n) for n in layers)) \
                         and not covered(w, widgets):
@@ -265,7 +269,7 @@ def rows(widgets, findings, marks, off):
             if not tall and not any(w["type"] == "KiteReflow" or w["type"] == "Reflow" for w in inside_):
                 off(row, "has below its words %.0f and above" % foot, top, foot, 1.5)
             ends = [w for w in inside_ if (w["type"] == "Switch" or has(w, "km-row-value")) and w.get("shown")[2] > 0]
-            arrow = [w for w in inside_ if has(w, "km-chevron")]
+            arrow = [w for w in inside_ if has(w, "km-chevron", "km-row-more")]
             if ends and not arrow:
                 last = max(w["rect"][0] + w["rect"][2] for w in ends)
                 off(row, "ends, from the card's edge,", cx + cw - last, MARGIN)
@@ -460,6 +464,11 @@ def descends(widgets, j, i):
     while j > i:
         j = widgets[j]["parent"]
     return j == i
+
+
+# What nobody has here (docs/FUNCTIONS.md). Not "computer" alone: files come from one, and "this laptop" may be a device's name
+LAPTOP = re.compile(r"\b(?:[Tt]his|[Tt]he) (?:computer|PC)\b(?! or)|\b(?:[Mm]ouse|[Tt]askbar|[Tt]rackpad|(?:[Rr]ight-|[Dd]ouble-)?[Cc]lick(?:ed|ing)?|the lid|Windows key|[Ss]ign(?:ed)? out)\b|"
+                    r"\b(?:Ctrl|Alt|Super) ?\+")
 
 
 def text(w, i, widgets, window, normal, findings, notes):

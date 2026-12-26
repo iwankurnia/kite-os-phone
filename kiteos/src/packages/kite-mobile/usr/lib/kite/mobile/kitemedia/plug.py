@@ -47,8 +47,9 @@ class Plug:
     def watch(self, playing):
         if playing and self.process is None:
             try:
-                self.process = Gio.Subprocess.new(["pactl", "subscribe"], Gio.SubprocessFlags.STDOUT_PIPE |
-                                                  Gio.SubprocessFlags.STDERR_SILENCE)
+                launcher = Gio.SubprocessLauncher.new(Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE)
+                launcher.setenv("LC_ALL", "C", True)            # in German it says „change“ with other marks
+                self.process = launcher.spawnv(["pactl", "subscribe"])
             except GLib.Error:                  # no sound server's tools: nothing to listen to
                 return
             self.lines = Gio.DataInputStream.new(self.process.get_stdout_pipe())

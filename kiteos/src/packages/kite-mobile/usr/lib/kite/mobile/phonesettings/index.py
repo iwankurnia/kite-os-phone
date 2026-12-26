@@ -23,7 +23,7 @@ GROUPS = (
         _e("printers", "Printers", "printer-symbolic", "print cups"))),
     ("Screen and sound", (
         _e("display", "Display", "smartphone-symbolic",
-           "screen brightness night light text size font scale timeout screen off dim warm"),
+           "screen brightness text size font scale timeout screen off dim"),
         _e("sound", "Sound and vibration", "audio-speakers-symbolic",
            "volume ring ringtone vibrate silent mute microphone headphones output input"),
         _e("notifications", "Notifications", "notifications-symbolic", "do not disturb banners badges quiet"))),
@@ -31,12 +31,12 @@ GROUPS = (
         _e("appearance", "Appearance", "applications-graphics-symbolic",
            "dark light mode theme wallpaper background accent colour color icons font"),
         _e("accessibility", "Accessibility", "preferences-desktop-accessibility-symbolic",
-           "contrast reduce motion screen reader orca large text magnifier vision"))),
+           "contrast reduce motion screen reader orca large text vision sticky keys"))),
     ("Battery and touch", (
         _e("battery", "Battery", "battery-symbolic",
            "power battery saver balanced performance charge limit sleep screen off health use usage lock"),
         _e("keyboard", "Keyboard", "input-keyboard-symbolic",
-           "typing on-screen layout language"),
+           "typing on-screen layout connected"),
         _e("gestures", "Gestures", "input-touchpad-symbolic", "swipe back home edge navigation"),
         _e("sensors", "Rotation and sensors", "rotation-allowed-symbolic",
            "rotate turn landscape light nearby proximity compass motion auto brightness"))),
