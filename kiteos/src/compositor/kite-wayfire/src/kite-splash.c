@@ -946,22 +946,22 @@ static int show(struct screen screen, const struct kite_cover *cover, int active
 			draw(&screen, cover, frame, words.head->x, words.head->y, words.head->w, words.head->h);
 		}
 
-		if (!whole && !asked && (now - drawn >= COPIED))
-		{
-			asked = 1;
-			ask_for_it(screen.fd);
-		}
-
-		/* (a driver may take over nothing any more once the console is quiet: Linux 6.18 without our patch) */
-		if (hush && !whole && asked && !console_quiet(state_fd, 1))
+		if (hush && !whole && !console_quiet(state_fd, 1))
 		{
 			hush = 0;
 		}
 
-		if (!settled && !whole && asked)
+		if (!settled && !whole)
 		{
 			settled = 1;               /* a line the console has written meanwhile may be where nobody looks */
 			whole   = *quiet;
+		}
+
+		/* Only when the console is quiet: a mode that is set is its time to clear the screen (image test, 2026-12-26) */
+		if (!whole && !asked && (now - drawn >= COPIED))
+		{
+			asked = 1;
+			ask_for_it(screen.fd);
 		}
 
 		if ((*ready_fd >= 0) && !whole && asked && probes_right(&probes, &screen))

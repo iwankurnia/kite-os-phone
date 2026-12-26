@@ -3,7 +3,19 @@
 Read "The start screen" in `docs/IMAGE.md` first: who draws it when, the words, the tests. The owner's wish and choice: `image/start/README.md`.
 
 ## State
-RESULTS
+Merged into main (6c7f30fa); two mends after that are on the branch: the driver is asked for its mode only once the console is quiet
+(asked before, it cleared the screen: black for 0.4 s in the film of run 51891229116), and the test of a forgotten PIN no longer takes the start screen for the pad.
+
+| Run | Shows |
+|---|---|
+| Kernel 51885551885, Kernel boot 51885555384 | green. uniLoader and the phone's own kernel in QEMU: 76 looks at the framebuffer, nothing but the start screen after the logo |
+| Image 51882434270, 51891229116 (stopped after its 65 minutes) | first start, start, switching off: the start screen and nothing in between, but for the black moment above. The fault pages as before |
+
+| | Before | After |
+|---|---|---|
+| boot image | 19 429 376 bytes | 19 685 376 (uniLoader's picture 31 082, the start-up image's part 149 613) |
+| two kernels in one, without start-up images | 25 843 712 | 25 944 064 of 33 554 432 |
+| start until greetd, emulated, twice each | 43.4 and 44.4 s (`kite.picture=off`) | 44.2 and 45.3 s |
 
 ## Worth knowing
 - **A quiet console and the damage worker.** `fb0/state = 1` keeps fbcon off the picture. Linux after 6.12 sends nothing to the panel then either

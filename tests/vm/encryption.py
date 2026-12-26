@@ -83,7 +83,8 @@ def forgotten(vm, r, account, pin, lit):
     _code, key = vm.run("printf '%s\\n' | kite-crypt recovery %s 2>/dev/null" % (pin, account), 60)
     vm.wait("pgrep -f shell/kite-greeter$", "the login page", 240)
     end = time.time() + 90 * SLOW               # a careful start draws with the processor: the pad may take its time
-    while not lit(vm) and time.time() < end:
+    # (the start screen is lit as well, and black at its edge)
+    while max(vm.point(8, 300)) < 24 and time.time() < end:
         time.sleep(2)
     time.sleep(12 * SLOW)
     for _try in range(2):                       # digits that came before the pad did are taken away again
