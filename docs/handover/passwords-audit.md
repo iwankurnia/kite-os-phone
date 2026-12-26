@@ -6,7 +6,7 @@ Every fault below was seen in a test on the code of before (main 8a0f9b06) and i
 ## 1. Saved passwords
 | | Fault, and how one gets there | What it meant | Now | Test |
 |---|---|---|---|---|
-| **high** | **A file that could not be opened for a moment counted as an empty one** (`vault._read`: too many open files, no memory; many tabs are enough for the first). The older copy only helps once | fifty passwords, two sign-ins saved: two left, in the older copy too, for good. Done with the old code | "cannot be read just now", nothing is offered or saved; a broken place on the storage (EIO) counts as damage and the copy is used, which it was not said to be | `test_passwords.py`: three |
+| **high** | **A file that could not be opened for a moment counted as an empty one** (`vault._read`: too many open files, no memory; brought about in the test, not seen in use). The older copy only helps once | fifty passwords, two sign-ins saved: two left, in the older copy too, for good. Done with the old code | "cannot be read just now", nothing is offered or saved; a broken place on the storage (EIO) counts as damage and the copy is used, which it was not said to be | `test_passwords.py`: three |
 | **high** | **A page could ask in another site's name.** A window a page has opened (`noopener`) has its own process, but WebKit goes on with the opener's content manager, so both speak to us through one door and the browser took every word for the front page's. Needs a taken-over process, and one tap by somebody who sees the true site and the true name | the password went to the process behind: the wall between sites did not count here. BROWSER.md said that only a shared process gets it | the page in front is asked whether the question is its own before anything is handed over (`SignIn.give`, `kiteSignin.asks`): some ms after the tap | "another process" |
 | medium | A strong password that could not be kept (full phone, keyring that does not answer): "Not saved. Nothing was changed" | the site had it, nobody else did: locked out | says so, and "Save the password?" stays over the page until it is saved | "a new password that cannot be kept" |
 | medium | What was typed on a page that was let go went into whatever page came when it was opened again: field by field, by name and place | the first site sends one on to another (or its name leads elsewhere by now), and that one reads a half-written letter, a name, a card's address. Never a password | the same server only, and never without encryption where there was some (`address.goes_on`) | "words for another site", `test_address.py` |
@@ -15,6 +15,7 @@ Every fault below was seen in a test on the code of before (main 8a0f9b06) and i
 | low | A page with forms called `createTreeWalker`, `querySelector`, `activeElement`: our part of the page stopped (the page's names stand before the document's own, also in our script world) | nothing filled in; and a password one could read there was not noticed, so a picture of it was kept for the list of tabs | asked past what the page has named | "names of the page's own" |
 
 **Second round, over these changes:** the message about the unsaved password held up WebKit's own call while it stood there: it comes a moment later now. Nothing else.
+In the tests: "engine" left its proxy behind, so that "passwords" after it in the same container got no page (`engine_test.py` tidies up now).
 
 Looked at without a finding, by reading and by the tests that were there: the file (nonces, the key's name inside what is authenticated, cut short, a power cut and a full disk at any step); `xn--`, dots at the end, ports, `blob:`,
 `about:blank`, `data:`, frames in frames; http by a redirect; leaving between question and tap, during the list and during the PIN; private tabs; web apps (always a row); the clipboard's mark and its 45 seconds over a sleep; tracebacks (they
@@ -36,8 +37,8 @@ Read against Wayfire 0.9 and wlroots 0.18.2: `kite-rest.cpp`, `kite-thaw.hpp`, `
 | (mine) | first mend: when a window came before the answer about Home, nothing was looked at any more until something happened | apps ran on | the second half of that test |
 
 `kite-rest.cpp`: nothing found. Checked in the sources: who else listens to an inhibitor's end when `take_over` has Wayfire drop its own; what is freed in which order when one ends, the plug-in goes or the program dies; that wlroots looks at `accept`,
-not at the whole table, before it trusts a source whose `send` is ours; the second `keep()` of the same source; process numbers of Flatpaks. `cgroups.same_app`: nothing. A number that comes round again could join two apps, but numbers go to four
-million here before they do.
+not at the whole table, before it trusts a source whose `send` is ours; the second `keep()` of the same source; process numbers of Flatpaks. `cgroups.same_app`: nothing. A process number that comes round again could join two apps; with systemd's limit of four
+million (read, not looked at on our kernel) that does not come up in the life of a phone.
 
 ## 3. The rescue mode
 **It stays as it is.** What somebody with the phone in hand gets from it, next to TWRP and Download mode, what they can plant, and what the owner does after the phone was in other hands: [../ENCRYPTION.md](../ENCRYPTION.md), "What it is worth".
