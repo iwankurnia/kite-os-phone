@@ -12,6 +12,7 @@ over its process never came near them without a question; one that has now does 
 """
 import contextlib
 import fcntl
+import functools
 import os
 import socket
 import struct
@@ -28,11 +29,15 @@ M2M = 0x8000 | 0x4000                           # V4L2_CAP_VIDEO_M2M, ..._M2M_MP
 
 
 def decoders(folder="/dev"):
-    """The video devices that are codecs. Asking a camera what it is does not switch it on."""
+    """The video devices that are codecs."""
+    return list(_codecs(folder, tuple(sorted(name for name in os.listdir(folder) if name.startswith("video")))))
+
+
+@functools.lru_cache
+def _codecs(folder, names):
+    """Each of NAMES is asked once what it is, and again only when there are others: to open a camera can wake it."""
     found = []
-    for name in sorted(os.listdir(folder)):
-        if not name.startswith("video"):
-            continue
+    for name in names:
         try:
             fd = os.open(os.path.join(folder, name), os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC)
         except OSError:
@@ -45,7 +50,7 @@ def decoders(folder="/dev"):
             pass
         finally:
             os.close(fd)
-    return found
+    return tuple(found)
 
 
 class Sound:
