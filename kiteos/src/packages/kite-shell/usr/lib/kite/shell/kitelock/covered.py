@@ -21,8 +21,9 @@ the events and runs the LIMIT timer.
 It also keeps the note that the screen is locked (note_locked, left_locked):
 a lock screen that is gone, its watcher too (`killall kite-lock`, an
 out-of-memory kill), leaves the compositor locked with nothing to type the
-password into. kite-powerd then starts kite-lock again. The note names the
-session, so one left by another session means nothing.
+password into. kite-powerd then starts kite-lock again. kite-session takes a
+note away that an earlier session left. (It names no session: on a phone
+kite-powerd is a unit of systemd, which knows no XDG_SESSION_ID.)
 """
 import fcntl
 import os
@@ -102,7 +103,7 @@ def note_locked(on):
         if on:
             os.makedirs(os.path.dirname(_path("locked")), exist_ok=True)
             with open(_path("locked"), "w", encoding="utf-8") as f:
-                f.write(os.environ.get("XDG_SESSION_ID", ""))
+                f.write("")
         else:
             os.unlink(_path("locked"))
     except OSError:
@@ -111,11 +112,7 @@ def note_locked(on):
 
 def left_locked():
     """Is this session locked with no watcher (kite-lock: hold_watch_lock) left to bring its lock screen back?"""
-    try:
-        with open(_path("locked"), encoding="utf-8") as f:
-            if f.read() != os.environ.get("XDG_SESSION_ID", ""):
-                return False
-    except (OSError, ValueError):
+    if not os.path.exists(_path("locked")):
         return False
     try:
         with open(_path("lock-watch.lock"), "rb") as f:

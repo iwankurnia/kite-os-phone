@@ -208,8 +208,9 @@ def test_a_lock_screen_that_is_gone_for_good_is_noticed(tmp_path, monkeypatch):
         fcntl.flock(watcher, fcntl.LOCK_EX)
         assert not covered.left_locked()                    # its watcher brings it back
     assert covered.left_locked()
-    monkeypatch.setenv("XDG_SESSION_ID", "4")
-    assert not covered.left_locked()                        # a note of another session
-    monkeypatch.setenv("XDG_SESSION_ID", "3")
+    monkeypatch.delenv("XDG_SESSION_ID")                    # kite-powerd on a phone: a unit of systemd
+    assert covered.left_locked()
+    with open(os.path.join(os.path.dirname(covered.__file__), "..", "kite-session"), encoding="utf-8") as f:
+        assert '/kite/locked"' in f.read()                  # a new session begins without an old one's note
     covered.note_locked(False)
     assert not covered.left_locked()
