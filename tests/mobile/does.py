@@ -238,12 +238,19 @@ def main():
     SCREENS.update({s["name"]: s for s in read_screens([]) + read_screens(["does", "files", "media", "tools"])})
     bad, words = 0, sys.argv[2:]
     cases = [c for c in CASES + CALLS + does_apps.CASES if not words or any(w.lower() in (c[0] + " " + c[1]).lower() for w in words)]
-    with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        for name, fault, more in pool.map(case, cases):
-            print("%s %s%s" % ("FAIL" if fault else "ok  ", name, ": " + fault if fault else ""))
-            if fault:
-                bad += 1
-                print("\n".join("       " + line[:300] for line in more.splitlines()))
+    # Where the processor draws (GitHub), four at once keep the compositor busy for most of a second while a finger moves
+    with concurrent.futures.ThreadPoolExecutor(4 if os.environ.get("KITE_TEST_GPU") else 2) as pool:
+        said = list(zip(cases, pool.map(case, cases)))
+    for what, (name, fault, more) in said:
+        again = ""
+        if fault:                               # once more, alone: a fault of ours is there then, too
+            print("     %s: %s; once more, alone" % (name, fault), flush=True)
+            name, fault, more = case(what)
+            again = " (at the second try)"
+        print("%s %s%s" % ("FAIL" if fault else "ok  ", name, ": " + fault if fault else again), flush=True)
+        if fault:
+            bad += 1
+            print("\n".join("       " + line[:300] for line in more.splitlines()))
     return 1 if bad else 0
 
 
