@@ -148,7 +148,7 @@ address sanitiser (`tests/drivers/bluetooth.c`: each part fails with the former 
 | Medium | Wi-Fi: where a sent frame goes was read back from the descriptor in shared memory; the same for the length of its IP header | a taken-over chip has a frame, up to 64 KB of it, written behind the shared memory, or a checksum taken over 4 GB | 0511 |
 | Medium | Sound DSP: the list of its controls was checked where it lies and used from there for ever | names, limits and numbers changed after the check | 0512 |
 | Low | Bluetooth: an event handed out early was remembered beyond the end of the service | an event of the next start swallowed: a start that does not answer | 0510 |
-| Low | Wi-Fi: an interface used after the lock that keeps it was let go, for a frame given back while a hotspot ends; a descriptor at the very end of the memory; a segment lost; a lock released twice on an error path | use after free in a window of microseconds | 0511 |
+| Low | Wi-Fi: an interface used after the lock that keeps it was let go, for a frame given back while a hotspot ends; a descriptor at the very end of the memory; a segment lost; a lock released twice on an error path; a mutex waited for inside an RCU section when the self-test reports | use after free in a window of microseconds | 0511, 0514 |
 | Low | Power firmware: channels and plug-ins followed without a look whether they lie in its SRAM | with another firmware than the one Samsung's kernel knows, a bus error before the screen comes. The stock kernel of March 2026 has the same address, so nothing of the kind is expected | 0513 |
 | Low | Every Wi-Fi network saw the factory's address | places that share what they see can follow the phone | `60-kite-phone.conf`: an address of its own for each network, the same each time |
 | Low | Raw values of the movement sensors readable by all | typing can be guessed from them, and reading switches the sensor on | `81-kite-jackpotlte-sensors.rules`: for root; programs ask iio-sensor-proxy |
@@ -233,7 +233,7 @@ shared memory.
 
 ## Not read
 
-- Wi-Fi: `src_sink.c` in full and debug code (test functions behind `/dev/s5n2560udi0`, which only root can open; `fw_test.c` was read and is
+- Wi-Fi: debug code (test functions behind `/dev/s5n2560udi0`, which only root can open; `fw_test.c` was read and is
   reached that way only). The core's log ring is not in the build at all, nor are its collector and `mxlogger.c`: the messages
   go to the kernel log. The rest of what is built was read, in the three rounds together.
 - ABOX: its compressed playback (not built), its dump and effect files (not built), and the route tables, which a script compared.

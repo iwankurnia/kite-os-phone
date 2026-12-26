@@ -1,0 +1,97 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] wifi: scsc: do not wait for a mutex inside an RCU section
+
+The reports of the data path's self-test took a mutex while RCU kept the
+interface. The firmware can send them without a test. The mutex keeps the
+interface as well.
+
+---
+diff --git a/drivers/net/wireless/scsc/sap_dbg.c b/drivers/net/wireless/scsc/sap_dbg.c
+index d564a9f..19ef4d0 100644
+--- a/drivers/net/wireless/scsc/sap_dbg.c
++++ b/drivers/net/wireless/scsc/sap_dbg.c
+@@ -96,28 +96,24 @@ static int slsi_rx_dbg_sap(struct slsi_dev *sdev, struct sk_buff *skb)
+ 		break;
+ 	case DEBUG_PKT_SINK_REPORT_IND:
+ 		{
+-			rcu_read_lock();
+-			dev = slsi_get_netdev_rcu(sdev, vif);
+-			if (!dev) {
+-				rcu_read_unlock();
++			SLSI_MUTEX_LOCK(sdev->netdev_add_remove_mutex);
++			dev = vif <= CONFIG_SCSC_WLAN_MAX_INTERFACES ? slsi_get_netdev_locked(sdev, vif) : NULL;
++			if (dev)
++				slsi_rx_sink_report(sdev, dev, skb);
++			else
+ 				slsi_kfree_skb(skb);
+-				break;
+-			}
+-			slsi_rx_sink_report(sdev, dev, skb);
+-			rcu_read_unlock();
++			SLSI_MUTEX_UNLOCK(sdev->netdev_add_remove_mutex);
+ 			break;
+ 		}
+ 	case DEBUG_PKT_GEN_REPORT_IND:
+ 		{
+-			rcu_read_lock();
+-			dev = slsi_get_netdev_rcu(sdev, vif);
+-			if (!dev) {
+-				rcu_read_unlock();
++			SLSI_MUTEX_LOCK(sdev->netdev_add_remove_mutex);
++			dev = vif <= CONFIG_SCSC_WLAN_MAX_INTERFACES ? slsi_get_netdev_locked(sdev, vif) : NULL;
++			if (dev)
++				slsi_rx_gen_report(sdev, dev, skb);
++			else
+ 				slsi_kfree_skb(skb);
+-				break;
+-			}
+-			slsi_rx_gen_report(sdev, dev, skb);
+-			rcu_read_unlock();
++			SLSI_MUTEX_UNLOCK(sdev->netdev_add_remove_mutex);
+ 			break;
+ 		}
+ 	default:
+diff --git a/drivers/net/wireless/scsc/src_sink.c b/drivers/net/wireless/scsc/src_sink.c
+index 7e7559c..2da0db3 100755
+--- a/drivers/net/wireless/scsc/src_sink.c
++++ b/drivers/net/wireless/scsc/src_sink.c
+@@ -375,6 +375,7 @@ long slsi_src_sink_cdev_ioctl_cfg(struct slsi_dev *sdev, unsigned long arg)
+ 	return r;
+ }
+ 
++/* both with netdev_add_remove_mutex held */
+ void slsi_rx_sink_report(struct slsi_dev *sdev, struct net_device *dev, struct sk_buff *skb)
+ {
+ 	struct netdev_vif              *ndev_vif = netdev_priv(dev);
+@@ -382,7 +383,6 @@ void slsi_rx_sink_report(struct slsi_dev *sdev, struct net_device *dev, struct s
+ 
+ 	SLSI_DBG3(sdev, SLSI_SRC_SINK, "RX debug_pkt_sink_report_ind\n");
+ 
+-	SLSI_MUTEX_LOCK(sdev->netdev_add_remove_mutex);
+ 	memset(report, 0, sizeof(struct unifiio_src_sink_report));
+ 	report->duration            = fapi_get_u32(skb, u.debug_pkt_sink_report_ind.duration);
+ 	report->count               = fapi_get_u32(skb, u.debug_pkt_sink_report_ind.received_packets);
+@@ -392,7 +392,6 @@ void slsi_rx_sink_report(struct slsi_dev *sdev, struct net_device *dev, struct s
+ 	report->interrupt_latency   = fapi_get_u16(skb, u.debug_pkt_sink_report_ind.int_latency);
+ 	report->free_kbytes         = fapi_get_u16(skb, u.debug_pkt_sink_report_ind.free_kbytes);
+ 	report->timestamp           = jiffies_to_msecs(jiffies);
+-	SLSI_MUTEX_UNLOCK(sdev->netdev_add_remove_mutex);
+ 	slsi_kfree_skb(skb);
+ }
+ 
+@@ -403,7 +402,6 @@ void slsi_rx_gen_report(struct slsi_dev *sdev, struct net_device *dev, struct sk
+ 
+ 	SLSI_DBG3(sdev, SLSI_SRC_SINK, "RX debug_pkt_gen_report_ind\n");
+ 
+-	SLSI_MUTEX_LOCK(sdev->netdev_add_remove_mutex);
+ 	memset(report, 0, sizeof(struct unifiio_src_sink_report));
+ 	report->duration          = fapi_get_u32(skb, u.debug_pkt_gen_report_ind.duration);
+ 	report->count             = fapi_get_u32(skb, u.debug_pkt_gen_report_ind.received_packets);
+@@ -414,6 +412,5 @@ void slsi_rx_gen_report(struct slsi_dev *sdev, struct net_device *dev, struct sk
+ 	report->interrupt_latency = fapi_get_u16(skb, u.debug_pkt_gen_report_ind.int_latency);
+ 	report->free_kbytes       = fapi_get_u16(skb, u.debug_pkt_gen_report_ind.free_kbytes);
+ 	report->timestamp         = jiffies_to_msecs(jiffies);
+-	SLSI_MUTEX_UNLOCK(sdev->netdev_add_remove_mutex);
+ 	slsi_kfree_skb(skb);
+ }
