@@ -550,9 +550,9 @@ class Browse(Gtk.Overlay):
             request.cancel()
         return True
 
-    def _on_files(self, _tab, front, request):
+    def _on_files(self, tab, front, request):
         if front:
-            sheets.files(self.window_, request)
+            sheets.files(self, request, tab.wants_camera())
         else:
             request.cancel()
         return True

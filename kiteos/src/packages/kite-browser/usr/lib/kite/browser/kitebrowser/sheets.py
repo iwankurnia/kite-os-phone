@@ -3,6 +3,7 @@
 A question always names the site that asks, in our own words, and "no" is as
 easy as "yes": closing a sheet in any way is a no.
 """
+import shutil
 import time
 
 import gi
@@ -350,11 +351,67 @@ def pick_file(window, title, answer, accept="Choose", multiple=False, only=None)
     chooser.show()
 
 
-def files(window, request):
-    """A page wants files: the person picks them, the page gets those and learns no path."""
-    many = request.get_select_multiple()
-    pick_file(window, "Choose files" if many else "Choose a file", lambda paths: request.select_files(paths) if paths else request.cancel(),
-              multiple=many, only=request.get_mime_types_filter() if request.get_mime_types() else None)
+def media():
+    """KiteOS's own Camera and photos (kitemedia), or None."""
+    try:
+        from kitemedia import pick
+        return pick
+    except ImportError:
+        return None
+
+
+def files(browse, request, capture=False):
+    """A page wants files: the person picks them, the page gets those and learns no path. Where a picture or a film will
+    do, one can be taken now, or be chosen by looking at it. CAPTURE: the page wants it from the camera (the web's
+    `capture`): that comes first, and is still a question."""
+    window, app = browse.window_, browse.app
+    many, kinds = request.get_select_multiple(), [k.lower() for k in request.get_mime_types() or []]
+    done = []
+
+    def answer(paths):
+        if not done:
+            done.append(True)
+            app.on_errand(False)
+            request.select_files(paths) if paths else request.cancel()
+
+    def from_files():
+        pick_file(window, "Choose files" if many else "Choose a file", answer, multiple=many,
+                  only=request.get_mime_types_filter() if kinds else None)
+    still, film = (any(k.startswith(kind) for k in kinds) for kind in ("image/", "video/"))
+    pick = media() if still or film else None
+    app.on_errand(True)                         # (the page waits for this: Camera in front is not leaving the browser)
+    if pick is None:
+        return from_files()
+
+    def camera():
+        context = other_program()
+        env = {**dict.fromkeys(FOR_PAGES), "PULSE_SERVER": None, "XDG_CURRENT_DESKTOP": DESKTOP}
+        info = Gio.DesktopAppInfo.new("kite-camera.desktop") if shutil.which(pick.CAMERA) else None
+        if info is not None:
+            env["XDG_ACTIVATION_TOKEN"] = context.get_startup_notify_id(info, [])
+        if not pick.camera(answer, video=film, still=still, env=env):
+            answer([])
+            window.snack("Camera did not start")
+    chosen = []
+
+    def go(act):
+        def tapped():
+            chosen.append(True)
+            act()
+        return tapped
+    take = ("camera-photo-symbolic", "Take a photo" if not film else "Record a video" if not still else "Take a photo or video", go(camera))
+    look = ("image-x-generic-symbolic", "Choose from photos", go(lambda: pick.photos(window, answer, many))) if still else None
+    rest = ("folder-symbolic", "Choose from files", go(from_files))
+    sheet = km.ActionSheet(window, "Add a photo" if still and not film else "Add a video" if not still else "Add a photo or video",
+                           [a for a in (take, look, rest) if a], text="%s asks for the camera." % _host(browse.tab) if capture else None)
+    before = sheet.on_closed
+
+    def closed(why):
+        if before:
+            before(why)
+        GLib.timeout_add(400, lambda: not chosen and answer([]) and False)      # (what was tapped comes a moment later)
+    sheet.on_closed = closed
+    return sheet.open()
 
 
 def hangs(window, tab, over):
@@ -444,32 +501,12 @@ def copy(window, text, words="Copied"):
     window.snack(words)
 
 
-def _send(title, body):
-    """The ways out of this browser for a few words: [(icon, words, act)]."""
-    from urllib.parse import quote
-    found = []
-    for scheme, words, icon, uri in (("mailto", "Send by mail", "mail-unread-symbolic", "mailto:?subject=%s&body=%s" % (quote(title), quote(body))),
-                                     ("sms", "Send as a message", "phone-symbolic", "sms:?body=%s" % quote(body))):
-        app = Gio.AppInfo.get_default_for_uri_scheme(scheme)
-        if app is not None:
-            found.append((icon, words, lambda a=app, u=uri: a.launch_uris([u], other_program())))
-    return found
-
-
 def share_words(browse, words):
-    """Words chosen on a page."""
-    window, words = browse.window_, words.strip()[:20000]
-    km.ActionSheet(window, "Share", [("edit-copy-symbolic", "Copy", lambda: copy(window, words)), *_send("", words)],
-                   text=address.safe_text(words)[:160]).open()
+    """Words chosen on a page, or a link: to KiteOS's share sheet, as every app of KiteOS shares."""
+    from kitemedia import share as sharing
+    sharing.text(browse.window_, words.strip()[:20000])
 
 
 def share(browse, url, title):
-    """KiteOS's share sheet when the shell has one, else what can be done from here."""
-    url, window = address.cleaned(url), browse.window_
-    if browse.app.share_with_shell(url, title):
-        return
-    actions = [("edit-copy-symbolic", "Copy the address", lambda: copy(window, url)), *_send(title, url)]
-    for info in Gio.AppInfo.get_all_for_type("x-scheme-handler/https"):
-        if info.get_id() and not info.get_id().startswith("org.kiteos.Browser"):
-            actions.append(("web-browser-symbolic", "Open in %s" % info.get_name(), lambda i=info: i.launch_uris([url], other_program())))
-    km.ActionSheet(window, "Share", actions, text=address.safe_text(url)[:160]).open()
+    url, title = address.cleaned(url), address.safe_text(title or "").strip()[:300]
+    share_words(browse, "%s\n%s" % (title, url) if title and title != url else url)

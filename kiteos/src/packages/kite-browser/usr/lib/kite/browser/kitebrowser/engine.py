@@ -25,7 +25,7 @@ gi.require_version("WebKit2", "4.1")
 gi.require_version("Soup", "3.0")
 from gi.repository import Gio, GLib, Soup, WebKit2  # noqa: E402
 
-from . import CACHE, FOR_PAGES, LIB, SHARE, address, ime, memory, signin  # noqa: E402
+from . import CACHE, FOR_PAGES, LIB, SHARE, address, ime, memory, shut, signin  # noqa: E402
 
 VERSION = "%d.%d" % (WebKit2.get_major_version(), WebKit2.get_minor_version())
 AGENT = "Mozilla/5.0 (X11; Linux %s) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 %sSafari/605.1.15"
@@ -195,6 +195,8 @@ class Engine:
         for folder in (data_dir, cache_dir):
             os.makedirs(folder, mode=0o700, exist_ok=True)
             os.chmod(folder, 0o700)
+        self.sound = shut.Sound()
+        self.sound.start()                      # (before the first page: what is not there then no page gets)
         self.data = WebKit2.WebsiteDataManager(base_data_directory=data_dir, base_cache_directory=cache_dir)
         # WebKit reads the cache model when it makes a context, and one can only be set on a context: so the first
         # is thrown away. Without this it keeps the processes of up to 30 pages one has left, measured: ten sites
@@ -221,8 +223,8 @@ class Engine:
         # Pages kept whole for "back" cost a page each: on a phone they are loaded again from the cache.
         context.set_cache_model(MODEL)
         context.set_web_extensions_directory(os.path.join(LIB, "extension"))
-        context.set_web_extensions_initialization_user_data(GLib.Variant("(asas)", (
-            sorted(address.TRACKING), list(address.TRACKING_START))))
+        context.set_web_extensions_initialization_user_data(GLib.Variant("(asasbas)", (
+            sorted(address.TRACKING), list(address.TRACKING_START), data.is_ephemeral(), shut.decoders())))
         languages = [n.split(".")[0].replace("_", "-") for n in GLib.get_language_names() if n != "C" and "." not in n]
         context.set_preferred_languages(languages[:1] or ["en"])            # one: a list tells people apart
         context.set_spell_checking_enabled(False)
@@ -353,6 +355,7 @@ class Engine:
         self.watcher.close()
         for tab in list(self.tabs):
             tab.close()
+        self.sound.close()
 
     def is_strict(self, host, private, answer):
         """ANSWER(True) when HOST has told this phone, on an earlier visit, to accept nothing but a good connection
@@ -506,6 +509,7 @@ class Tab:
         self.opener = None                                  # the tab that opened it: Back goes there, and it may close itself
         self.signin = signin.SignIn(self)
         self.lately = []                                    # the last addresses it was on its way to
+        self.listens = self.films = None                    # its process while somebody has let this page have the microphone; the camera
         self.telltale = set()                               # addresses with a password in them: its history is not written down
         engine.tabs.append(self)
 
@@ -675,6 +679,7 @@ class Tab:
 
     def _end(self):
         self.signin.end()
+        self._shut()
         view, self.view, self.content, self.ime = self.view, None, None, None
         if self in self.family:
             self.family.remove(self)
@@ -882,6 +887,8 @@ class Tab:
             self.on("chosen", value if good else None)
         elif kind in ("there", "drawn"):
             self.on(kind)
+        elif kind == "capture":
+            self.capture_at = time.monotonic()
 
     # --- what WebKit says ---------------------------------------------------------------------
     def _load_changed(self, view, event):
@@ -898,6 +905,7 @@ class Tab:
             self._apply_filters(uri)
         elif event == WebKit2.LoadEvent.COMMITTED:
             self.url = self.typed = self.there = uri
+            self._shut()
             self.blocked, self.blocked_count, self.dialogs, self.saved, self.told, self.refused = [], 0, 0, 0, 0, 0
             self.typing_in.clear()
             known, _certificate, errors = view.get_tls_info()
@@ -1025,6 +1033,12 @@ class Tab:
         self.engine.is_strict(address.host_of(uri), self.private, strict)
         return True
 
+    capture_at = -10.0
+
+    def wants_camera(self):
+        """The file that is asked for just now is wanted from the camera (<input capture>): WebKit does not say, page.js does."""
+        return time.monotonic() - self.capture_at < 2
+
     asked_http = guessed = None
     opened_at = -10.0
 
@@ -1054,6 +1068,7 @@ class Tab:
             return
         self.pid, self.paused, self.loading, self.process = None, False, False, None
         self.signin.end()
+        self._shut()
         self.typing_in.clear()
         if not self.in_sight:                   # nobody saw it: it loads again when it is opened
             view = self.view
@@ -1163,7 +1178,7 @@ class Tab:
             return True
         known = self.answer_for(what)
         if known is not None:
-            (request.allow if known else request.deny)()
+            self._open(what, request.allow) if known else request.deny()
             return True
         host = self.there
 
@@ -1173,11 +1188,31 @@ class Tab:
             if always and not self.private:
                 for part in what.split(" and ") if what.startswith("camera") else [what]:
                     self.engine.store.set_site(address.place_of(host), part, bool(allowed))
-            (request.allow if allowed else request.deny)()
+            self._open(what, request.allow) if allowed else request.deny()
         if what == "other site's data":         # here the one that asks is a frame, not the page
             return self.on("permission", what, answer, address.shown_host(request.get_requesting_domain() or "")) or True
         self.on("permission", what, answer)
         return True
+
+    def _open(self, what, then):
+        """Somebody has said yes: the way to the microphone or camera is opened for this page (shut.py), for as long as it
+        is there. WebKit asks once for each page, not once for each use."""
+        steps, pid = [then], memory.processes().get(self.process)
+        if "camera" in what:
+            self.films = pid or True
+            steps.append(lambda: shut.camera(True, steps.pop()))
+        if "microphone" in what and pid:
+            self.listens = pid
+            steps.append(lambda: self.engine.sound.allow(pid, steps.pop()))
+        steps.pop()()
+
+    def _shut(self):
+        """The page that was let near them has gone. (Tabs of one site can share a process.)"""
+        (listens, self.listens), (films, self.films) = (self.listens, None), (self.films, None)
+        if listens and not any(t.listens == listens for t in self.engine.tabs):
+            self.engine.sound.refuse(listens)
+        if films and not any(t.films for t in self.engine.tabs):
+            shut.camera(False)
 
     def answer_for(self, what):
         if self.private or not self.engine.store:

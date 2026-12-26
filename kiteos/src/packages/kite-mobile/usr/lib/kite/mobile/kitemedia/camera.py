@@ -18,7 +18,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gst", "1.0")
 import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
-from gi.repository import Gdk, Gio, GLib, Gst, Gtk  # noqa: E402
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gst, Gtk  # noqa: E402
 
 from kiteapps import awake  # noqa: E402
 from kitemobile import metrics  # noqa: E402
@@ -97,7 +97,25 @@ def record_size(width, height, longest=VIDEO_LONG):
     return int(width * k) // 2 * 2, int(height * k) // 2 * 2
 
 
-def window(Base, cd, _gst):                     # noqa: N803 - a class
+def window(Base, cd, _gst, handing=None):       # noqa: N803 - a class
+    """HANDING: ("photo" | "video" | "both", folder): what is taken is for another app (pick.py)."""
+    only = handing[0] if handing and handing[0] != "both" else None
+    if handing:
+        cd.special_dir = lambda *_a, **_k: handing[1]
+
+        class Prefs(cd.Prefs):
+            """Photo or video, as it was asked for; what one likes for oneself stays as it was."""
+            mode = cd.VIDEO if only == "video" else cd.PHOTO
+
+            def get(self, name):
+                return self.mode if name == "mode" else super().get(name)
+
+            def set(self, name, value):
+                if name == "mode":
+                    self.mode = value
+                else:
+                    super().set(name, value)
+        cd.Prefs = Prefs
     cd.STANDARD_SIZES = SIZES                   # what is offered where a camera takes any size
 
     class PhoneCamera(Base):
@@ -128,6 +146,8 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
 
         def _find_last_capture(self):
             """The last photo or video, looked for off the main loop."""
+            if handing:
+                return
             from kitefiles import thumbs
             from .video import still
 
@@ -382,7 +402,7 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
                 slot.set_opacity(0.0 if broken else 1.0)
                 slot.set_sensitive(not broken)
             self.mic_button.set_sensitive(not busy)
-            self.modes.set_visible(not busy and not self.count_id and state in (cd.STARTING, cd.LIVE, cd.PAUSED))
+            self.modes.set_visible(only is None and not busy and not self.count_id and state in (cd.STARTING, cd.LIVE, cd.PAUSED))
             self.switch_slot.set_visible_child_name("button")       # with one camera it is grey: the place is not empty
             self.switch_button.set_sensitive(not busy and len(getattr(getattr(self, "cameras", None), "list", ())) > 1)
             if not self.recording:
@@ -457,10 +477,11 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
                                  active=bool(self.prefs.get("mirror_saved")), on_change=lambda on: self.prefs.set("mirror_saved", on))
             for row in (mirror, saved):
                 row.set_sensitive(not busy)
-            sheet.add(km.Card(mirror, saved),
-                      km.Card(km.Row(*(("Videos", "Videos › Camera") if self.modes.get_active_id() == cd.VIDEO else
-                                       ("Photos", "Pictures › Camera")),
-                                     on_activate=lambda: (sheet.close(), self.open_folder()))))
+            sheet.add(km.Card(mirror, saved))
+            if not handing:
+                sheet.add(km.Card(km.Row(*(("Videos", "Videos › Camera") if self.modes.get_active_id() == cd.VIDEO else
+                                           ("Photos", "Pictures › Camera")),
+                                         on_activate=lambda: (sheet.close(), self.open_folder()))))
             sheet.open()
 
         def _menu_changed(self):
@@ -469,6 +490,10 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
         def open_last(self):
             from . import launch
             path = self.last_path
+            if handing:
+                if path and os.path.exists(path):
+                    self._hand_over(path, self.last_pixbuf)
+                return
             if path and os.path.exists(path):
                 launch.open_files([path], self)
                 return
@@ -484,6 +509,59 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
         def _set_last(self, path, pixbuf):
             super()._set_last(path, pixbuf)
             self._name_thumb()
+            if handing and os.path.dirname(path) == handing[1]:
+                self._hand_over(path, pixbuf)
+
+        def _write_thumbnail(self, path, pixbuf):
+            if not handing:                     # (a small picture of it for Files would outlive it)
+                super()._write_thumbnail(path, pixbuf)
+
+        def _hand_over(self, path, pixbuf):
+            """What was taken, large, and whether it is the one."""
+            film, side = cd.capture_kind(path) == cd.VIDEO, 320 * self.get_scale_factor()
+            chosen = []
+
+            def closed(_why):
+                if chosen:
+                    print(path, flush=True)
+                    self.get_application().quit()
+                    return
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
+                self.last_path = self.last_pixbuf = None
+                self._name_thumb()
+            sheet = km.Sheet(self, "Use this %s?" % ("video" if film else "photo"), close_button=False, on_closed=closed)
+            area = Gtk.DrawingArea()
+            area.set_size_request(-1, 320 if self.get_allocated_height() > 480 else 140)
+            area.picture = None
+
+            def draw(area, cr):
+                if area.picture is None:
+                    return
+                from kitemobile import glass
+                width, height = area.get_allocated_width(), area.get_allocated_height()
+                w, h = area.picture.get_width(), area.picture.get_height()
+                k = min(width / w, height / h)
+                cr.translate((width - w * k) / 2, (height - h * k) / 2)
+                glass.outline(cr, 0, 0, w * k, h * k, metrics.ROUND, metrics.ROUND)
+                cr.clip()
+                cr.scale(k, k)
+                Gdk.cairo_set_source_pixbuf(cr, area.picture, 0, 0)
+                cr.paint()
+
+            def there(picture):
+                area.picture = picture
+                area.queue_draw()
+            area.connect("draw", draw)
+            kiteui.run_async(lambda: pixbuf if film else GdkPixbuf.Pixbuf.new_from_file_at_scale(path, side, side, True), there, lambda _e: None)
+            sheet.add(area)
+            row = Gtk.Box(spacing=metrics.GAP, homogeneous=True)
+            row.pack_start(km.BigButton("Take another", sheet.close, kind="plain"), True, True, 0)
+            row.pack_start(km.BigButton("Use it", lambda: (chosen.append(path), sheet.close())), True, True, 0)
+            sheet.set_foot(row)
+            sheet.open()
 
         def _name_thumb(self):
             kind = cd.capture_kind(self.last_path) if self.last_path else None

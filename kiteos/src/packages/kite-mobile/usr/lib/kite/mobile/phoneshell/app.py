@@ -292,6 +292,7 @@ class Shell(Gtk.Application):
         add("brightness-down", lambda: self.device.light().step(-5))
         add("screenshot", self.screenshot)
         add("share", self.share, "as")
+        add("share-text", self.share_text, "s")
         add("restart", self.on_restart)
         add("power-menu", self.power_menu)      # kite-shell's power service puts its own in this place
         add("torch", lambda: self.device.press("torch"))
@@ -871,6 +872,10 @@ class Shell(Gtk.Application):
     def share(self, paths):
         from . import share
         share.ShareSheet(self, paths).open()
+
+    def share_text(self, words):
+        from . import share
+        share.ShareSheet(self, words=words).open()
 
     def emergency(self):
         from . import emergency

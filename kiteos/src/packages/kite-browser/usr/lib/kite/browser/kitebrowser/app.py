@@ -16,7 +16,7 @@ gi.require_version("WebKit2", "4.1")
 import kitemobile as km  # noqa: E402
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
-from . import CACHE, SHARE, address, downloads, engine, filters, keeper, memory, pages, passpages, store, ui, webapps  # noqa: E402
+from . import CACHE, SHARE, address, downloads, engine, filters, keeper, memory, pages, passpages, shut, store, ui, webapps  # noqa: E402
 
 APP_ID = "org.kiteos.Browser"
 SAVE_AFTER = 5
@@ -34,7 +34,7 @@ class App(km.Application):
         self._saving = self._blocked = 0
         self._awake = None
         self._told_unsaved = False
-        self._leaving = 0
+        self._leaving = self._errands = 0
         self.told = {}                  # notifications of sites that stand in the shade: {name: (tab, notification)}
         for name, act in (("site-told", self._told_tapped), ("downloads", lambda *_: self.show_downloads())):
             action = Gio.SimpleAction.new(name, GLib.VariantType("s") if name == "site-told" else None)
@@ -73,6 +73,7 @@ class App(km.Application):
         self.store.tidy()
         self.filters.update()
         engine.media_register()
+        shut.camera(False)                      # (after a crash with a camera in use)
         return False
 
     def _filters_changed(self):
@@ -155,7 +156,7 @@ class App(km.Application):
             GLib.source_remove(self._leaving)
             self._leaving = 0
         if not any(w.is_active() for w in Gtk.Window.list_toplevels()):
-            if self.keeper.gate.asking:         # the shell's card with the PIN has the focus, for us
+            if self.keeper.gate.asking or self._errands:        # the shell's card with the PIN has the focus, for us; or Camera
                 return
             self._leaving = GLib.timeout_add_seconds(LEFT_AFTER, self._left)
             return
@@ -174,6 +175,12 @@ class App(km.Application):
     def pin_asked(self):
         """The card with the PIN has gone. If another app came in front meanwhile, we have been left after all."""
         GLib.timeout_add(500, lambda: self.keeper is not None and self._front_changed() and False)
+
+    def on_errand(self, begins):
+        """Another program works for a page here (Camera takes the picture it wants), or has done so."""
+        self._errands += 1 if begins else -1
+        if not self._errands:
+            self.pin_asked()
 
     def _browse_in_front(self):
         window = next((w for w in Gtk.Window.list_toplevels() if w.is_active()), None)
@@ -504,18 +511,6 @@ class App(km.Application):
             self._awake = None
         if on and self.window is not None:
             self._awake = self.inhibit(self.window, Gtk.ApplicationInhibitFlags.IDLE, "A video fills the screen")
-
-    def share_with_shell(self, url, title):
-        """KiteOS's own share sheet, when the shell offers one."""
-        bus = self.get_dbus_connection()
-        if bus is None:
-            return False
-        try:
-            bus.call_sync("org.kiteos.Share1", "/org/kiteos/Share1", "org.kiteos.Share1", "ShareText", GLib.Variant("(ss)", (title or "", url)),
-                          None, Gio.DBusCallFlags.NO_AUTO_START, 500, None)
-            return True
-        except GLib.Error:
-            return False
 
     def is_default(self):
         info = Gio.AppInfo.get_default_for_uri_scheme("https")

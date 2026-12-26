@@ -41,12 +41,12 @@ def main():
         film = f.read()
     page = engine_test.page
 
-    def answer(host, path, headers):
+    def answer(host, path, headers, form=None):
         if path.startswith("/film.webm"):
             return film, [("Content-Type", "video/webm")], 200
         if path.startswith("/page-"):
             return "<!doctype html><meta charset=utf-8><title>x</title><h1>x</h1>" + PAGES[path[6:].split("?")[0]].replace("%%", "%") + DONE, [], 200
-        return page(host, path, headers)
+        return page(host, path, headers, form)
     engine_test.page = answer
     engine_test.servers()
     screen = wayfire.Wayfire(sys.argv[1] + "/wayfire.log")

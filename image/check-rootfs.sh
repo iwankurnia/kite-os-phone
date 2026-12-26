@@ -105,7 +105,7 @@ for f in "$R"/etc/pam.d/*; do
 		if [ "$word" = @include ] && [ ! -f "$R/etc/pam.d/$file" ]; then fault "${f#"$R"} includes $file, which is not there"; fi
 	done < "$f"
 done
-for f in kite-browser-filters extension/kite-web.so; do
+for f in kite-browser-filters kite-browser-sound extension/kite-web.so; do
 	[ -s "$R/usr/lib/kite/browser/$f" ] || fault "the browser has no $f"
 done
 [ -s "$R/usr/share/kite/browser/lists/easylist.txt" ] || fault "the browser has no ad-blocking lists"

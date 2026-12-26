@@ -51,8 +51,8 @@ class MessagesApp(ui.Window):
             self.open(int(thread))
         elif number:
             self.to(number, words or "")
-        elif "--new" in arguments:
-            self.new()
+        elif words or "--new" in arguments:     # (shared words have nobody yet: to whom?)
+            self.new(words or "")
 
     def open_part(self, command):
         if command[0] == "kite-messages":

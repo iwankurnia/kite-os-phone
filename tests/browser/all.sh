@@ -1,11 +1,11 @@
 #!/bin/bash
 # The browser's tests in its container, as root, one after the other (tools/local browser; the workflow does the
-# same in steps of its own).   all.sh OUT [build] [engine] [screens[=NAME,NAME]] [passwords[=PART]] [pin] [fields]      without a word: all of them
+# same in steps of its own).   all.sh OUT [build] [engine] [apart] [screens[=NAME,NAME]] [passwords[=PART]] [pin] [fields]      without a word: all of them
 set -uo pipefail
 cd /repo || exit 1
 out=$1
 shift
-[ $# -gt 0 ] || set -- engine screens passwords fields pin
+[ $# -gt 0 ] || set -- engine apart screens passwords fields pin
 export KITE_BROWSER_SOFTWARE=${KITE_BROWSER_SOFTWARE-1}
 IN=kiteos/src/packages/kite-browser/usr
 bad=0
@@ -20,6 +20,7 @@ for part in "$@"; do
     case $part in
         build) ;;
         engine) timeout 1700 python3 tests/browser/engine_test.py "$out" || bad=1 ;;
+        apart) python3 -u tests/browser/apart_test.py "$out" || bad=1 ;;
         screens) mkdir -p "$out/screens"; chmod 777 "$out/screens"; bash tests/browser/screens.sh "$out/screens" || bad=1 ;;
         screens=*) mkdir -p "$out/screens"; chmod 777 "$out/screens"          # some of them: screens=held,across
                    IFS=, read -ra names <<< "${part#screens=}"; bash tests/browser/screens.sh "$out/screens" "${names[@]}" || bad=1 ;;

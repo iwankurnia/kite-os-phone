@@ -27,12 +27,12 @@ def main():
              # as React writes them: no classes, everything in the style attribute
              "styles": re.sub("class='[^']*'|class=t", "style='display:flex;padding:6px 12px;border-radius:14px'", ROWS)}
 
-    def answer(host, path, headers):
+    def answer(host, path, headers, form=None):
         if path.startswith("/face"):
             return "<svg xmlns='http://www.w3.org/2000/svg' width='36' height='36'/>", [("Content-Type", "image/svg+xml"), ("Cache-Control", "max-age=600")], 200
         if path.startswith("/big-"):
             return "<!doctype html><meta charset=utf-8><title>big</title>" + kinds[path[5:].split("?")[0]], [], 200
-        return page(host, path, headers)
+        return page(host, path, headers, form)
     engine_test.page = answer
     engine_test.servers()
     subprocess.run([PACKAGE + "/lib/kite/browser/kite-browser-filters", "/tmp/rules"] +
