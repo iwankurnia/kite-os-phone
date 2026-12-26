@@ -93,6 +93,8 @@
 	samsung,mif-bus = <&mif_bus>;
 	samsung,mif-khz = <676000>;
 	backlight = <&panel>;
+	/* the panel's colour engine stands in for a gamma table: night light */
+	samsung,panel-white-point;
 	status = "okay";
 };
 

@@ -20,6 +20,7 @@
 #   tools/local browser OUT [PART...] the browser: engine, screens, fields, or all (a quarter of an hour; the first time it makes its image)
 #   tools/local kiteos [SUITE...]     KiteOS's own tests (kiteos/src/tests/test-SUITE.sh), all without a name
 #   tools/local start OUT             the start screen: its pictures, uniLoader's drawing, kite-splash (a minute)
+#   tools/local drivers [KERNEL]      single files of the kernel's drivers with a made-up chip (seconds); KERNEL: what kernel/assemble.sh made
 #   tools/local lint                  shellcheck and the scripts' own tests, as the Image workflow begins
 #   tools/local round OUT             all of the above, one after the other, and a summary: before asking for a merge
 #   ~/.cache/kite-os-phone/local/free there: the owner does not need the laptop, three places
@@ -166,6 +167,13 @@ case $what in
 			nice -n 19 ionice -c 3 podman build -q --cpu-quota=300000 --memory=2g -t "$IMAGE-start" -
 		box -v "$REPO:/repo:ro" -v "$out:/out" "$IMAGE-start" /repo/tests/start/run.sh /out
 		;;
+	drivers) # [assembled kernel source]: single files of our drivers with a made-up chip (tests/drivers)
+		turn quick
+		podman image exists "$IMAGE-start" || { echo "tools/local: first tools/local start OUT, which makes the image" >&2; exit 1; }
+		more=()
+		[ $# = 0 ] || more=(-v "$(cd "$1" && pwd):/tree:ro")
+		box -v "$REPO:/repo:ro" "${more[@]}" "$IMAGE-start" /repo/tests/drivers/run.sh ${1:+/tree}
+		;;
 	lint) # what the Image workflow looks at first; a style fault in a script stops an image there
 		turn quick
 		box -v "$REPO:/repo:ro" -w /repo "$IMAGE-kiteos" bash -c '
@@ -185,6 +193,7 @@ case $what in
 			printf '%-9s %-8s %4d s  %s\n' "$name" "$r" $((SECONDS - from)) "$(grep -E 'screens, [0-9]+ findings|checks, [0-9]+ failed|passed|within the limits|FAILED:|^[0-9]+ failed' "$out/$name.log" | tail -n 1)" | tee -a "$out/summary"
 		}
 		step lint lint
+		step drivers drivers
 		step unit unit
 		for p in 1 2 3 4; do PART=$p/4 step "screens$p" screens "$out/screens$p"; done
 		step touch run "$out/touch" --touch
