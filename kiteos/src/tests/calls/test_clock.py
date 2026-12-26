@@ -412,3 +412,102 @@ for when in ["*-*-* 02:30:00"] + cd.skipped(alarm, now, tz)[:1]:
     assert lines[0] == "['2027-03-28 03:30:00', '2028-03-26 03:30:00'] [] []" and lines[1] == "[] 28 03:30" and int(lines[2]) >= 2
     if "Next elapse" in out:
         assert "Mon 2027-03-29 02:30" in out and "Sun 2027-03-28 03:30" in out
+
+
+# ----------------------------------------------------- the clock is set --
+COUNTS = """
+import os, time
+cd.on_phone()
+from kiteapps import clockring
+from kiteclock import ring
+class Ran(list):                                        # what systemctl and systemd-run were told
+    def __init__(self): self.clear()
+    def clear(self): open(os.environ["RAN"], "w").close()
+    def lines(self): return [line.split("|") for line in open(os.environ["RAN"]).read().splitlines()]
+ran = Ran()
+def started(): return [a for a in ran.lines() if a[0] == "systemd-run"]
+def stopped(): return [a[-1] for a in ran.lines() if a[:3] == ["systemctl", "--user", "stop"]]
+def shift(seconds):                                     # as if somebody set the clock
+    before = time.time
+    time.time = lambda: before() + seconds
+"""
+
+
+def countdown(desk, code):
+    tools = desk.tmp / "tools"
+    tools.mkdir()
+    for name in ("systemctl", "systemd-run"):
+        (tools / name).write_text("#!/bin/sh\nIFS='|'\nprintf '%s\\n' \"${0##*/}|$*\" >> \"$RAN\"\n")
+        (tools / name).chmod(0o755)
+    desk.env.update(RAN=str(tools / "ran"), PATH="%s:%s" % (tools, desk.env["PATH"]))
+    return units(desk, COUNTS + code)
+
+
+def test_a_countdown_and_the_clock(desk):
+    """Put forward by an hour and back by two: the timer and the snooze go on for as long as they would have."""
+    out = countdown(desk, """
+data = cd.load()
+timer, alarm = cd.new_timer(240, "Tea"), cd.new_alarm(7, 0)
+data.update(timers=[timer], alarms=[alarm])
+cd.timer_start(timer, time.time())
+assert clockring.snooze(data, alarm["id"], 10, time.time())
+cd.save(data)
+ran.clear()
+assert ring.clock_set() == 0 and not ran.lines()                # nothing is as it should not be
+for hours in (1, -2):
+    unit, end = timer["unit"], timer["deadline"]
+    shift(hours * 3600)
+    left = cd.timer_left(cd.load()["timers"][0], time.time())
+    assert 230 < left <= 240, left
+    ran.clear()
+    if hours > 0:                                       # systemd takes the time for passed, and rings at once
+        assert ring.main(["timer", timer["id"], "--due", str(int(round(end)))]) == 0
+    else:
+        ring.clock_set()
+    timer = cd.load()["timers"][0]
+    assert timer["unit"] != unit and unit + ".timer" in stopped()
+    assert abs(timer["deadline"] - time.time() - 240) < 10 and cd.timer_state(timer, time.time()) == "running"
+    dues = sorted(int(a[-1]) - time.time() for a in started())
+    assert len(dues) == 2 and 225 < dues[0] < 242 and 580 < dues[1] < 602, dues
+    snoozed = cd.load()["snoozed"][alarm["id"]]
+    assert 580 < snoozed["until"] - time.time() < 602
+# and now each rings when its time has come, by the clock as it is
+data = cd.load()
+timer = data["timers"][0]
+plan = clockring.prepare("timer", timer["id"], round(timer["deadline"]), timer["deadline"] + 0.2, cd.local_zone(), data)
+assert plan and plan["verdict"] == "ring", plan
+until = data["snoozed"][alarm["id"]]["until"]
+plan = clockring.prepare("alarm", alarm["id"], round(until), until + 0.2, cd.local_zone(), data)
+assert plan and plan["verdict"] == "ring", plan
+print("done")
+""")
+    assert out.strip().endswith("done")
+
+
+def test_a_countdown_from_before_a_restart_goes_by_the_wall(desk):
+    out = countdown(desk, """
+data = cd.load()
+timer = cd.new_timer(240, "Tea")
+data["timers"] = [timer]
+end = cd.timer_start(timer, time.time())
+cd.sw_start(data["stopwatch"], time.time())
+cd.save(data)
+assert timer["held"]["boot"] == cd.boot_id()
+shift(600)
+assert cd.sw_elapsed(cd.load()["stopwatch"], time.time()) < 5       # nor does the stopwatch jump
+cd.boot_id = lambda: "another start"
+assert abs(cd.load()["timers"][0]["deadline"] - end) < 1
+assert ring.clock_set() == 0 and not started()
+print("done")
+""")
+    assert out.strip().endswith("done")
+
+
+def test_a_laptop_keeps_its_countdowns(desk):
+    desk.env["KITE_MOBILE"] = "0"
+    out = units(desk, """
+import time
+timer = cd.new_timer(60)
+cd.timer_start(timer, time.time())
+print("held" in timer)""")
+    assert out.strip() == "False"

@@ -1,6 +1,6 @@
 """Clock on a phone: alarms, world clock, timers, a stopwatch, bedtime.
 
-    kite-clock [--tab alarm|world|timer|stopwatch] | --ring alarm|timer ID [--due S] | --restore"""
+    kite-clock [--tab alarm|world|timer|stopwatch] | --ring alarm|timer ID [--due S] | --restore | --clock-set"""
 import datetime
 import os
 import sys
@@ -16,6 +16,9 @@ def main(argv):
     if argv[1:2] == ["--restore"]:
         from . import ring
         return ring.restore()
+    if argv[1:2] == ["--clock-set"]:
+        from . import ring
+        return ring.clock_set()
     if "--help" in argv or "-h" in argv:
         print(__doc__.split("\n\n")[1].strip())
         return 0

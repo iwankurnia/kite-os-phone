@@ -8,7 +8,7 @@ import time
 import wave
 
 import pytest
-from kitecalls import conf, contacts, emergency, numbers, store, texts, tones, vcard
+from kitecalls import conf, contacts, emergency, numbers, simcard, store, texts, tones, vcard
 
 
 # ---------------------------------------------------------------- numbers --
@@ -579,3 +579,61 @@ def test_settings_for_tones(tmp_path):
     found = conf.load(file)
     assert found["tones"] == {"a": "dawn"} and found["text_tone"] == "text"
     assert conf.DEFAULTS["tones"] == {}
+
+
+# ------------------------------------------------------------ the SIM card --
+def record(name, number, room=20):
+    return bytes(name).ljust(room, b"\xff") + bytes(number).ljust(14, b"\xff")
+
+
+@pytest.mark.parametrize("raw, who, number", [
+    (record(b"Ada", b"\x05\x91\x99\x00\x00\x10"), "Ada", "+99000001"),
+    (record(b"Bob \x1b\x65", b"\x04\x81\x21\x43\xf5"), "Bob €", "12345"),
+    (record(b"\x00\x02 A", b"\x03\x81\x1a\xfb"), "@$ A", "*1#"),
+    (record(b"\x80\x67\x4e\x5c\x0f", b"\x03\x81\x11\xc2"), b"\x67\x4e\x5c\x0f".decode("utf-16-be"), "112"),
+    (record(b"\x81\x04\x08\x90\x91A\x92", b"\x02\x81\xf5"), "\u0410\u0411A\u0412", "5"),
+    (record(b"\x82\x02\x06\x20\xa7\xa8", b"\xff"), "\u0647\u0648", ""),
+    (record(b"", b"\x03\x81\x21\x43"), "", "1234"),
+])
+def test_a_contact_on_a_sim_card(raw, who, number):
+    found = simcard.person(raw)
+    assert (found.name, found.phones) == (who, [["Mobile", number]] if number else [])
+
+
+def test_a_sim_card_that_makes_no_sense():
+    import random
+    assert simcard.person(record(b"", b"")) is None and simcard.person(b"") is None and simcard.person(b"\x81" + b"\xff" * 13) is None
+    chance = random.Random(3)
+    for _ in range(4000):
+        raw = bytes(chance.choice((0x80, 0x81, 0x82, 0xff, 0, chance.randrange(256))) for _ in range(chance.randrange(40)))
+        found = simcard.person(raw)
+        assert found is None or vcard.read(vcard.write(found).encode())
+
+
+def test_reading_a_sim_card(tmp_path, monkeypatch):
+    import socket
+    from gi.repository import GLib
+    from kitecalls import direct
+    monkeypatch.setattr(direct, "EVENTS", str(tmp_path / "events"))
+    got = []
+
+    def wait(count):
+        end = time.monotonic() + 3
+        while len(got) < count and time.monotonic() < end:
+            GLib.MainContext.default().iteration(False)
+    simcard.Reader(got.append)
+    wait(1)
+    assert got == [None]                                            # no daemon
+    daemon = socket.socket(socket.AF_UNIX)
+    daemon.bind(str(tmp_path / "events"))
+    daemon.listen()
+    for lines, count in ((b"sim no\n", None), (b"sim end\n", 0), (b"call end 1\nsim contact %s\nsim contact zz\nsim contact 00\nsim end\n"
+                                                               % record(b"Ada", b"\x03\x81\x21\x43").hex().encode(), 1)):
+        del got[:]
+        simcard.Reader(got.append)
+        peer = daemon.accept()[0]
+        assert peer.recv(99) == b"sim contacts\n"
+        peer.sendall(b"modem online\n" + lines)
+        wait(1)
+        assert len(got) == 1 and (got[0] is None if count is None else len(got[0]) == count)
+        assert peer.recv(99) == b""                                 # it does not stay connected

@@ -147,6 +147,12 @@ def clock_changes():
         return None
 
 
+def wall_offset():
+    """What the clock on the wall says more than the time since the start, sleep included: another figure
+    only when somebody has set the clock (the file above can be read after each sleep as well)."""
+    return time.time() - time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
 def clock_unsure():
     """Has the network not said yet what time it is? (systemd-timesyncd makes the file)"""
     return os.path.isdir(TIMESYNC) and not os.path.exists(TIMESYNC + "/synchronized")

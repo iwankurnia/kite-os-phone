@@ -76,6 +76,7 @@ class Sleeper:
         self.error = ""
         self.before = None
         self.checking = []
+        self.planning = 0               # Clock makes its timers anew: the clock was set
         self.signals = []
         self.stopped = False
 
@@ -200,6 +201,8 @@ class Sleeper:
             for reason in app.reasons:
                 if reason in ("sound", "record", "screen", "transfer", "system", "always"):
                     out.append((reason, app.lead, activity.TEXT[reason]))
+        if self.planning:
+            out.append(("alarm", "", "The clock was set"))
         out += self.found
         return sorted(set(out))
 
