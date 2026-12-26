@@ -51,7 +51,8 @@ for _ in $(seq 100); do [ -e /run/began ] && break; sleep 0.2; done
 check "it was being set up" [ -e /run/began ]
 pkill -9 -s "$run"; wait "$run" 2>/dev/null          # App Centre's step alone is not enough:
 install "$T/other.deb"                                # apt gave dpkg a session of its own, and it goes on
-check "while dpkg still works, the next one says so" grep -qi "is another process using it\|could not get lock" "$T/log"
+# (which of the two apt sees first is a matter of moments; App Centre knows both, phonestore.reason)
+check "while dpkg still works, the next one says so" grep -qi "is another process using it\|could not get lock\|dpkg was interrupted" "$T/log"
 pkill -9 -x dpkg; pkill -9 -f slow.postinst; sleep 0.5
 check "the packages are half done now" no sound
 touch /run/quick
