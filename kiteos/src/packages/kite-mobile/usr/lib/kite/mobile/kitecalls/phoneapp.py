@@ -356,14 +356,14 @@ class SettingsPage(km.Page):
         tone = tones.title(s.get("ringtone"), tones.RINGTONES)
         self.add(
             km.Segmented([("ring", "Ring"), ("vibrate", "Vibrate"), ("silent", "Silent")], self.mode, s.get("ring_mode"), name="Incoming calls"),
-            km.Card(km.Row("Ringtone", value=tone, icon="alarm-symbolic", on_activate=self.tone), volume,
+            km.Card(km.Row("Ringtone", value=tone, icon="audio-x-generic-symbolic", on_activate=self.tone), volume,
                     km.SwitchRow("Start softly", "Gets louder over twelve seconds", s.get("rising", True), lambda on: put("rising", on)),
                     km.SwitchRow("Vibrate while ringing", active=s.get("vibrate", True), on_change=lambda on: put("vibrate", on)),
                     km.SwitchRow("Turn over to silence", "Lay the phone on its face", s.get("flip_silences", True),
                                  lambda on: put("flip_silences", on))),
             km.Section("Texts"),
             km.Card(km.SwitchRow("Sound for texts", active=s.get("text_sound", True), on_change=lambda on: put("text_sound", on)),
-                    km.Row("Text sound", value=tones.title(s.get("text_tone"), tones.TEXTS), icon="audio-volume-high-symbolic", on_activate=self.text_tone),
+                    km.Row("Text sound", value=tones.title(s.get("text_tone"), tones.TEXTS), icon="audio-x-generic-symbolic", on_activate=self.text_tone),
                     km.Row("Answers for calls you decline", icon="chat-message-new-symbolic", on_activate=lambda: self.of.push(RepliesPage(self.of)))),
             km.Section("Line"),
             km.Card(km.Row("Blocked numbers", icon="action-unavailable-symbolic", on_activate=lambda: self.of.push(BlockedPage(self.of))),

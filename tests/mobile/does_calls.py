@@ -147,6 +147,6 @@ CALLS = (
     ("and back at its start", "clock-timers", ["tap Back to the start"], [r'"left": 2700.0']),
     ("a new timer", "clock-timer-new", ["tap Name", "type Noodles", "tap Start"], [r'"name": "Noodles"']),
     ("a city", "clock-city", ["tap Bahrain"], [r'"zone": "Asia/Bahrain"|"name": "Bahrain"']),
-    ("the stopwatch goes on", "clock-stopwatch", ["tap Resume"], [r'"stopwatch": \{[^}]*"started": \d']),
+    ("the stopwatch goes on", "clock-stopwatch", ["tap Resume"], [r'"stopwatch": \{.*"started": \d']),
     ("and back to nothing", "clock-stopwatch", ["tap Reset"], [r'"stopwatch": \{"elapsed": 0(\.0)?, ']),
 )

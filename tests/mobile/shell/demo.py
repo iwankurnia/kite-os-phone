@@ -258,6 +258,11 @@ def lock(what):
         view.show_emergency()
         for digit in "112":
             view.other.press(digit)
+    elif what == "login-emergency-nosim":       # the modem's daemon is there, ModemManager has no calls: said before anybody relies on it
+        os.environ["KITE_MODEM_EVENTS"] = "/etc/hostname"
+        view.show_emergency()
+        view.other.caller.path = None
+        view.other._looked()
     elif what in ("login-ringing", "login-talking"):
         from kitecalls import mm
         call = mm.Call("/c")

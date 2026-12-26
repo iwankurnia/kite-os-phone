@@ -519,7 +519,7 @@ class PersonPage(km.Page):
                     card.add_row(km.Row(words, what, icon=icon, lines=12))
             if person.phones:
                 own = (self.phone.Settings.get("tones") or {}).get(person.uid)
-                card.add_row(km.Row("Ringtone", value=tones.title(own, tones.RINGTONES) if own else "As for everybody", icon="alarm-symbolic",
+                card.add_row(km.Row("Ringtone", value=tones.title(own, tones.RINGTONES) if own else "As for everybody", icon="audio-x-generic-symbolic",
                                     on_activate=self.tone))
             if card.get_children():
                 self.add(card)

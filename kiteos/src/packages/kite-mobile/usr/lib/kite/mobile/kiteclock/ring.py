@@ -302,7 +302,7 @@ def main(args):
             if alone:
                 entry = fresh["snoozed"][item] = {"until": time.time() + wait, "unit": ""}
                 cd.hold(entry, entry["until"], wait)
-                again += [int(entry["until"]), time.monotonic() + wait]
+                again.extend((int(entry["until"]), time.monotonic() + wait))
             fresh["snoozed"][item]["round"] = round_ + 1 if key == "unanswered" else 0
             keep(fresh)
             return wait if alone else None
