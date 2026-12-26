@@ -3,6 +3,7 @@
 # login session with Wayfire on a virtual screen, KiteOS's daemon and plug-ins.
 # As root on Ubuntu 24.04 (GitHub's machine): prepare.sh ROOTFS.tar PLUGINS.deb OUT
 # ROOTFS.tar is made when it is not there (and kept between runs).
+# BROWSER=1: with WebKit and kite-browser, whose compiled parts are built already (for test_web_chat).
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=$(cd "$HERE/../../.." && pwd)
@@ -17,7 +18,7 @@ if [ ! -s "$tar" ]; then
             gir1.2-gtk-3.0 pipewire pipewire-pulse pipewire-bin wireplumber pulseaudio-utils wayfire wlr-randr \
             python3-gi-cairo gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good libasound2t64 dbus-daemon \
             wl-clipboard wtype grim python3-pywayland python3-cffi-backend python3-numpy python3-pil libwayland-dev wayland-protocols pkg-config \
-            gir1.2-vte-2.91 gir1.2-gdkpixbuf-2.0 libgl1-mesa-dri fonts-dejavu-core adwaita-icon-theme systemd-zram-generator util-linux &&
+            gir1.2-vte-2.91 gir1.2-gdkpixbuf-2.0 libgl1-mesa-dri fonts-dejavu-core adwaita-icon-theme systemd-zram-generator util-linux '"${BROWSER:+gir1.2-webkit2-4.1 gir1.2-soup-3.0 glib-networking bubblewrap xdg-dbus-proxy openssl gir1.2-gtklayershell-0.1 fonts-inter gir1.2-secret-1 python3-cryptography}"' &&
         apt-get clean && rm -f /usr/sbin/policy-rc.d'
     docker export life-rootfs > "$tar"
     docker rm life-rootfs >/dev/null
@@ -49,6 +50,10 @@ cp -r "$SRC/compositor/protocols" "$root/test/"
 # Phone, Messages and Clock with a modem that is played (tests/calls/vm.py)
 cp -r "$SRC/tests/calls" "$root/test/"
 cp -r "$SRC"/packages/kite-shell/usr/lib/kite/{ui,apps} "$root/usr/lib/kite/"
+if [ -n "${BROWSER:-}" ]; then
+    cp -r "$SRC"/packages/kite-browser/usr "$root/"
+    cp -r "$SRC"/packages/kite-shell/usr/share "$root/usr/"
+fi
 install -m 755 "$HERE/kite-lock" "$root/usr/bin/kite-lock"
 find "$root/usr/lib/kite" "$root/test" -name __pycache__ -prune -exec rm -r {} +
 
