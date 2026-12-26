@@ -9,6 +9,9 @@ so instead of "That password is not right". No GTK.
     tries.words(75)                    "Too many wrong passwords. Try again in 2 minutes." (two lines)
     tries.next_change(75)              s until words() say something else
 
+A phone has one count for all that ask, and longer waits (kite-pin-guard, kite-crypt):
+NAME, the person's own, and NAME.root, what root's programs saw.
+
 Anything that cannot be read is no wait: PAM has the last word anyway.
 """
 import os
@@ -18,6 +21,8 @@ import time
 FOLDER = os.environ.get("KITE_TRIES", "/var/lib/kite/tries")
 FREE = 4                        # as in kite-password-guard: so many wrong ones cost nothing,
 WAITS = (30, 60, 120, 300, 900)     # s: and the fifth, the sixth, ... these
+PHONE = os.environ.get("KITE_PHONE_PAM", "/usr/share/pam-configs/kite-phone-guard")
+PHONE_WAITS = (30, 60, 300, 900, 1800, 3600)        # as in kite-pin-guard
 _PLAIN = re.compile(r"^[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*$")
 
 
@@ -33,6 +38,13 @@ def left(name, service=None, asker=None, now=None):
     file = path(name, service, asker)
     if file is None:
         return 0
+    if os.path.exists(PHONE):
+        file = path(name)
+        return max(_left(file, PHONE_WAITS, now), _left(file + ".root", PHONE_WAITS, now))
+    return _left(file, WAITS, now)
+
+
+def _left(file, waits, now):
     try:
         with open(file, encoding="ascii", errors="replace") as f:
             wrong, until = (int(part) for part in f.read(64).split())
@@ -40,7 +52,7 @@ def left(name, service=None, asker=None, now=None):
         return 0
     if wrong <= FREE:
         return 0
-    own = WAITS[min(wrong - FREE, len(WAITS)) - 1]
+    own = waits[min(wrong - FREE, len(waits)) - 1]
     seconds = until - (time.time() if now is None else now)
     # Longer than this count ever waits: the clock was put back since. The screen lets the password through
     # to PAM, whose guard judges the same and writes the file anew; it kept somebody out for hours before.

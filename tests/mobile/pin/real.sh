@@ -77,6 +77,10 @@ for i in range(5):
 assert not auth.check("sam", "951327")[0], "root's count does not hold"
 assert open("/var/lib/kite/tries/sam.root").read().startswith("5 ")
 print("ok   root's own count holds")
+os.setuid(os.stat("/home/sam").st_uid)          # the question for an administrator runs as the person
+from kitelock import tries
+assert 0 < tries.left("sam", "polkit-1", "sam") <= 30, "it cannot say how long"
+print("ok   and the administrator's question can say how long")
 P
 if as sh -c 'echo "0 0" > /var/lib/kite/tries/sam.root' 2>/dev/null; then echo "FAIL the person can reset root's count"; status=1; else echo "ok   and cannot be reset by the person"; fi
 sh kite-mobile/DEBIAN/prerm remove && ! grep -q kite-pin-guard /etc/pam.d/common-auth && [ ! -e /usr/share/pam-configs/kite-phone-pin ] && echo "ok   removing the package takes it out again" || status=1

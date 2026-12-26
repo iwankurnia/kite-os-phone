@@ -27,7 +27,7 @@ load() {    # sets wrong and until from file $1
     case ${wrong:-x}${until:-x} in *[!0-9]*) wrong=0 until=0 ;; esac
 }
 keep() {    # writes $1 $2 to file $3
-    umask 077
+    case $3 in *.root) umask 022 ;; *) umask 077 ;; esac       # the question for an administrator says how long (kitelock/tries.py)
     printf '%s %s\n' "$1" "$2" >"$3" 2>/dev/null
 }
 if [ "$(id -u)" -eq 0 ]; then
