@@ -5,6 +5,8 @@
 #   world.sh air | internet on|off | router on|off | guest join NAME PASSWORD | guest leave | guest get URL | vpn FOLDER OWNER | ovpn on|off | proxy | house |
 #   modem [locked] | sim WORD (sipc-sim-dev.c) | bluetooth | tell phone|headphones ORDER (peer.py)
 set -eu
+trap 'echo "world.sh, line $LINENO: $BASH_COMMAND"' ERR
+set -E
 S=$(cd "$(dirname "$0")" && pwd)
 W=/run/kite-test
 mkdir -p "$W"

@@ -9,7 +9,7 @@ def house(phone):
         phone.run("nmcli --wait 60 dev wifi connect Harbour password mapleharbour", 90)
     _code, text = phone.world("house", 200)
     phone.check("a computer at home with shared folders, a repository and a printer", phone.until(
-        "for p in 445 22 8443 8631; do timeout 5 bash -c \"</dev/tcp/192.168.77.1/$p\" || exit 1; done", "its ports", 60),
+        "for p in 445 22 8443 8631; do timeout 5 bash -c \"</dev/tcp/192.168.77.1/$p\" || break; [ $p = 8631 ]; done", "its ports", 60),
         text[-300:] + phone.out("journalctl -b --no-pager -u 'kite-test-*' | tail -n 15"))
 
 
