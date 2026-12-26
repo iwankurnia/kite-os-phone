@@ -256,7 +256,7 @@ class ManagePage(km.Page):
         self.add(km.Card(km.Row("Bring contacts over", "From a .vcf file: every phone can write one", icon="document-import-symbolic",
                                 on_activate=lambda: choose_file(self.of)), out, merge),
                  km.Section("SIM card"),
-                 km.Card(km.Row("Bring contacts from the SIM card", "A copy: the card stays as it is", icon="auth-sim-symbolic", on_activate=self.from_card)),
+                 km.Card(km.Row("Copy from the SIM card", "The card stays as it is", icon="auth-sim-symbolic", on_activate=self.from_card)),
                  km.Label("Contacts stay on this phone. Nothing is sent anywhere.", use="second", lines=2))
 
     def from_card(self):

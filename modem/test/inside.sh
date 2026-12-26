@@ -49,7 +49,8 @@ udevadm settle
 dbus-daemon --system --fork
 P=$(find /usr/lib/polkit-1 /usr/libexec -name polkitd 2>/dev/null | head -1)
 "$P" --no-debug > /run/polkit.log 2>&1 &
-/usr/sbin/ModemManager --debug > /run/mm.log 2>&1 &
+# as files/ModemManager.conf starts it: else it forgets the modem at each sleep (seen here on 27 December 2026)
+/usr/sbin/ModemManager --debug --test-no-suspend-resume > /run/mm.log 2>&1 &
 until_true 30 "ModemManager runs" mm -L
 
 # ---- the daemon

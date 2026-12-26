@@ -238,7 +238,8 @@ The driver finds `abox_modem.h` by itself (`__has_include`). `abox_modem_online(
 - After a message the driver holds the phone awake for 0.5 s (0.1 s for a packet): time for the daemon and
   ModemManager to act on it. During a start of the modem, and while the modem asks for it, sleep is held off as well.
 - ModemManager would forget the modem at each sleep and look for it anew after it (its "full suspend/resume", Debian's default): `ModemManager.service.d/60-kite-modem.conf`
-  starts it with `--test-no-suspend-resume`. The port and the daemon lose nothing while the phone sleeps. Read in its source, not yet seen with a call.
+  starts it with `--test-no-suspend-resume`. The port and the daemon lose nothing while the phone sleeps. Seen with the real ModemManager in "Modem link": without it the
+  modem, and mobile data with it, is gone within a second of logind's word; with it both stay. Not yet seen with a call on the phone.
 - NetworkManager would take mobile data down at each sleep and connect anew after it: `system.d/60-kite-modem-sleep.conf` keeps logind's word from it (`BACKGROUND.md`, "Sleep"); `system-sleep/kite-wifi` does for Wi-Fi alone what it did. Tested with the real NetworkManager over
   the driver and a modem in software: without the file the connection goes, with it 10.20.30.40 answers before, during and after the word. **Only the phone can tell** what a network's packets for nobody cost: look at
   `wakeup_sources` after a night; if it is much, `nmcli connection down Mobile` at bedtime shows the difference.

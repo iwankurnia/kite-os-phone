@@ -138,7 +138,10 @@ def play(rig, what):
     elif what == "card":                        # a SIM card with contacts on it
         import socket
         rig.keep = socket.socket(socket.AF_UNIX)
-        rig.keep.bind(rig.env["KITE_MODEM_EVENTS"])
+        events = os.environ.get("KITE_MODEM_EVENTS") or rig.env["KITE_MODEM_EVENTS"]   # the app asks it, not the service
+        if os.path.exists(events):
+            os.unlink(events)
+        rig.keep.bind(events)
         rig.keep.listen()
 
         def asked(*_):
