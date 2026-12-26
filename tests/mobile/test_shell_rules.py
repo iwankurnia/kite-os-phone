@@ -363,6 +363,13 @@ def test_the_hotspot_asks_also_when_the_question_comes_late(monkeypatch):
     assert answers == [True, False] and len(asked) == 1         # the shade has closed: nobody is asked out of the blue
 
 
+def test_the_proxys_words_on_a_phone():
+    from phonesettings.words import phone_words
+    assert phone_words("Updates and App Centre do not yet: they need an administrator's password. Press Edit and Save again.").endswith(
+        "they need your PIN or password. Tap Proxy and save it again.")
+    assert phone_words("for the last two an administrator's password is asked for.") == "for the last two your PIN or password is asked for."
+
+
 def test_a_text_of_a_hundred_lines_is_a_card_like_others():
     from phoneshell import notes
     text, each = notes.body_of({"body": "\n\n".join("line %d" % n for n in range(100))}, 3)
