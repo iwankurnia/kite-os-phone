@@ -53,7 +53,7 @@ copy the key file to a faster computer just as well.
 
 ## Runs
 - **GitHub, on 3dd3fa03 (after it only documents):** Browser 52005991025 (engine, saved passwords, PIN, 63 screens without a finding), Background apps 52005994998 (rules, the machine, the phone, five kinds of sleep), KiteOS tests 52005999091: green.
-  Shell and motion 52007232355: green. Phone screens 52007228128: all four parts green; the job that puts them together was still waiting for a machine.
+  Shell and motion 52007232355: green. Phone screens 52007228128: green.
 - **Laptop:** `lint`, `unit` (277), `browser ... passwords` in two calls, `engine`, `run --does`, the pictures `pw-unsaved` in light, dark and 160 % (looked at). **Not a whole `round`:** eight test containers stood beside mine and a picture took a minute; its pictures
   and touch went to GitHub.
 - `tools/local browser OUT passwords="another process,names of the page,words for another,cannot be kept"` are the new parts.
