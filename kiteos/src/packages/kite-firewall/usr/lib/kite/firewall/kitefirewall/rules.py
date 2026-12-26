@@ -59,10 +59,11 @@ def valid_ifname(name):
 
 
 def tunnels(interfaces):
-    """The VPN devices whose traffic leaves over the modem: all of them while mobile data is the only way
-    out. An app kept off mobile data would else go through the tunnel, and the tunnel over the modem."""
+    """The VPN devices whose traffic leaves over the modem: all of them while that is the way out (network.way_out: also
+    beside a Wi-Fi that leads nowhere). An app kept off mobile data would else go through the tunnel, and the tunnel over the modem."""
     kinds = {i.get("kind") for i in interfaces if i.get("profile") != "shared"}
-    if "mobile" not in kinds or kinds & {"wifi", "ethernet", "bluetooth"}:
+    way = {i.get("kind") for i in interfaces if i.get("way")}
+    if "mobile" not in kinds or (way != {"mobile"} if way else kinds & {"wifi", "ethernet", "bluetooth"}):
         return []
     ways = {i.get("device") for i in interfaces if i.get("kind") == "mobile"}
     return sorted({i["device"] for i in interfaces if i.get("kind") == "vpn" and i.get("device")

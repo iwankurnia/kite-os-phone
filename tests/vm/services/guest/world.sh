@@ -2,8 +2,8 @@
 # The world around the phone, in the same machine: a router with its Wi-Fi networks and the way to the internet, and a
 # stranger's device, each in a network namespace with a radio of its own (mac80211_hwsim). The phone keeps wlan0, and its
 # "cable" (the machine's own network) belongs to the router: what the phone reaches, it reaches over the air.
-#   world.sh air | internet on|off | router on|off | guest join NAME PASSWORD | guest leave | guest get URL | vpn FOLDER OWNER | ovpn on|off | proxy |
-#   bluetooth | tell phone|headphones ORDER (peer.py)
+#   world.sh air | internet on|off | router on|off | guest join NAME PASSWORD | guest leave | guest get URL | vpn FOLDER OWNER | ovpn on|off | proxy | house |
+#   modem [locked] | sim WORD (sipc-sim-dev.c) | bluetooth | tell phone|headphones ORDER (peer.py)
 set -eu
 S=$(cd "$(dirname "$0")" && pwd)
 W=/run/kite-test
@@ -205,6 +205,80 @@ peer() { # ROLE NAME
 }
 tell() { # ROLE ORDER
 	echo "$2" | timeout 100 socat -t 100 - "UNIX-CONNECT:$W/peer-$1.sock"
+}
+
+# The phone's own modem driver with a modem in software behind it (chips/samsung-sipc/sipc-sim-dev.c), and kite-modemd
+modem() {
+	printf 'radio = %s\nstate = /var/lib/kite-modem\n' "$S/radio.img" > /etc/kite/modem.conf
+	install -d -m 700 /var/lib/kite-modem
+	/usr/libexec/kite-modemd --import "$S/nv_data.bin"
+	modprobe samsung-sipc
+	[ -z "${1:-}" ] || sim "$1"
+	udevadm settle
+	systemctl start kite-modem ModemManager
+}
+sim() { echo "$1" > /sys/module/samsung_sipc/parameters/sim; }
+
+# A computer at home: a shared folder (SMB) and one behind SSH, a server for Notes, a printer that says on the network that
+# it is there. The person there is called keeper
+house() {
+	useradd -r -m -d /home/keeper -s /bin/bash keeper 2>/dev/null || true
+	echo keeper:maple-harbour | chpasswd
+	mkdir -p "$W/harbour"
+	echo 'tide at six' > "$W/harbour/Tides.txt"
+	chown -R keeper "$W/harbour"; chmod 777 "$W/harbour"
+	cat > "$W/smb.conf" <<-X
+		[global]
+		server role = standalone server
+		interfaces = home
+		private dir = $W/smb
+		lock directory = $W/smb
+		state directory = $W/smb
+		cache directory = $W/smb
+		pid directory = $W/smb
+		ncalrpc dir = $W/smb/rpc
+		passdb backend = smbpasswd:$W/smb/passwd
+		disable netbios = yes
+		load printers = no
+		[harbour]
+		path = $W/harbour
+		read only = no
+		valid users = keeper
+	X
+	mkdir -p "$W/smb"
+	printf 'maple-harbour\nmaple-harbour\n' | smbpasswd -c "$W/smb.conf" -s -a keeper
+	house_on
+	# Notes' server: a private repository behind a name and a token
+	git init -q --bare "$W/git/notes.git"
+	git -C "$W/git/notes.git" config http.receivepack true
+	cd "$W"
+	openssl req -newkey rsa:2048 -nodes -subj "/CN=router.house" -keyout git.key -out git.csr 2>/dev/null
+	cp "$W/ca.crt" /usr/local/share/ca-certificates/kite-test.crt
+	update-ca-certificates > /dev/null 2>&1
+	openssl x509 -req -in git.csr -CA "$W/ca.crt" -CAkey "$W/ca.key" -CAcreateserial -days 30 -out "$W/git.crt" \
+		-extfile <(printf 'subjectAltName=DNS:router.house') 2>/dev/null
+	later git -p NetworkNamespacePath=/run/netns/router python3 "$S/gitserver.py" "$W/git" "$W/git.crt" "$W/git.key" keeper token-of-the-tide
+	# the printer: paper in $W/paper, and avahi's own way to tell of a service that is not on this computer's bus
+	mkdir -p "$W/paper" "$W/avahi/services"; chmod 777 "$W/paper"
+	later printer -p NetworkNamespacePath=/run/netns/router ippeveprinter -r off -p 8631 -n router.house -d "$W/paper" -k \
+		-f application/pdf,image/jpeg,image/pwg-raster 'Hall printer'
+	printf '[server]\nuse-ipv6=no\nenable-dbus=no\nallow-interfaces=home\nhost-name=router\ndomain-name=local\n[publish]\n' > "$W/avahi/avahi-daemon.conf"
+	cat > "$W/avahi/services/printer.service" <<-'X'
+		<?xml version="1.0" standalone='no'?><!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+		<service-group><name>Hall printer</name><service><type>_ipp._tcp</type><subtype>_universal._sub._ipp._tcp</subtype><port>8631</port>
+		<txt-record>txtvers=1</txt-record><txt-record>qtotal=1</txt-record><txt-record>rp=ipp/print</txt-record><txt-record>ty=Hall printer</txt-record>
+		<txt-record>note=Hall</txt-record><txt-record>pdl=application/pdf,image/jpeg,image/pwg-raster,image/urf</txt-record>
+		<txt-record>UUID=12345678-9ABC-DEF0-1234-56789ABCDEF0</txt-record><txt-record>URF=W8,SRGB24,RS300,DM1</txt-record>
+		<txt-record>Color=T</txt-record></service></service-group>
+	X
+	later mdns -p NetworkNamespacePath=/run/netns/router -p TemporaryFileSystem=/run/avahi-daemon -p "BindReadOnlyPaths=$W/avahi:/etc/avahi" \
+		avahi-daemon --no-drop-root --no-chroot --no-rlimits
+}
+house_on() {
+	later smb -p NetworkNamespacePath=/run/netns/router smbd -F --no-process-group -s "$W/smb.conf"
+	mkdir -p /run/sshd
+	ssh-keygen -q -t ed25519 -N '' -f "$W/hostkey" <<< y > /dev/null
+	later ssh -p NetworkNamespacePath=/run/netns/router /usr/sbin/sshd -D -e -h "$W/hostkey" -o PasswordAuthentication=yes -o PidFile=none
 }
 
 proxy() {

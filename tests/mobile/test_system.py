@@ -217,6 +217,21 @@ def test_a_vpn_over_the_modem_is_mobile_data_too():
     assert 'oifname "wg0"' in rules.build(conf, [modem_, vpn, dict(wifi, profile="shared")])     # the hotspot is no way out
     assert 'oifname "wg0"' not in rules.build(conf, [modem_, vpn, wifi]) and 'oifname "wg0"' not in rules.build(conf, [vpn])
     assert "bad" not in rules.build(conf, [modem_, {"kind": "vpn", "device": 'bad" x'}])
+    # beside a Wi-Fi that leads nowhere, the internet comes by the modem: so does the VPN's
+    assert 'oifname "wg0"' in rules.build(conf, [dict(modem_, way=True), vpn, wifi])
+    assert 'oifname "wg0"' not in rules.build(conf, [modem_, vpn, dict(wifi, way=True)])
+
+
+def test_the_way_out(tmp_path):
+    from kitefirewall import network
+    routes = tmp_path / "route"
+    head = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+    row = "%s\t%s\t0101A8C0\t0003\t0\t0\t%d\t%s\t0\t0\t0\n"
+    routes.write_text(head + row % ("wlan0", "00000000", 20600, "00000000") + row % ("rmnet0", "00000000", 700, "00000000") +
+                      row % ("tun0", "00000000", 50, "00000000") + row % ("wlan0", "0001A8C0", 600, "00FFFFFF"))
+    assert network.way_out({"tun0"}, str(routes)) == "rmnet0"
+    routes.write_text(head)
+    assert network.way_out((), str(routes)) is None and network.way_out((), str(tmp_path / "none")) is None
 
 
 def test_the_name_of_a_network_is_not_read_as_a_connection(tmp_path, monkeypatch):

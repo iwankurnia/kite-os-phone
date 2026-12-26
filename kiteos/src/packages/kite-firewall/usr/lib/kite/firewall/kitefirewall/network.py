@@ -87,8 +87,23 @@ def is_shared(uuid):
     return "shared" in values or "ap" in values
 
 
+def way_out(tunnels=(), path="/proc/net/route"):
+    """The device the internet is reached by: that of the best default route that is no VPN's; None without one. (NetworkManager
+    makes the routes of a network that leads nowhere the last ones, if it is told to look.)"""
+    found = []
+    try:
+        with open(path, encoding="ascii") as f:
+            for line in f.read().splitlines()[1:]:
+                part = line.split()             # device, destination, gateway, flags, ?, ?, metric, mask
+                if len(part) > 7 and part[1] == part[7] == "00000000" and part[0] not in tunnels:
+                    found.append((int(part[6]), part[0]))
+    except (OSError, ValueError):
+        return None
+    return min(found)[1] if found else None
+
+
 def active():
-    """[{uuid, name, kind, device}] of the connections in use, or None."""
+    """[{uuid, name, kind, device}] of the connections in use, or None; "way": True with the one the internet comes by."""
     rows = _nmcli("-f", "UUID,TYPE,DEVICE", "connection", "show", "--active")
     if rows is None:
         return None
@@ -101,6 +116,10 @@ def active():
         if kind is None or not device or not config.valid_uuid(uuid):
             continue
         out.append({"uuid": uuid, "name": names.get(uuid) or device, "kind": kind, "device": device})
+    way = way_out({c["device"] for c in out if c["kind"] == "vpn"})
+    for conn in out:
+        if conn["device"] == way and conn["kind"] != "vpn":
+            conn["way"] = True
     return out
 
 

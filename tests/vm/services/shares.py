@@ -1,2 +1,177 @@
-"""To come."""
-TESTS = ()
+"""What a computer at home gives: shared folders by SMB and SSH in Files, a server for Notes, a printer (guest/world.sh, house)."""
+import time
+
+from .phone import SLOW
+
+
+def house(phone):
+    if not phone.ok("nmcli -t -f NAME,TYPE,STATE con show --active | grep -q :802-11-wireless:activated"):
+        phone.run("nmcli --wait 60 dev wifi connect Harbour password mapleharbour", 90)
+    _code, text = phone.world("house", 200)
+    phone.check("a computer at home with shared folders, a repository and a printer", phone.until(
+        "for p in 445 22 8443 8631; do timeout 5 bash -c \"</dev/tcp/192.168.77.1/$p\" || exit 1; done", "its ports", 60),
+        text[-300:] + phone.out("journalctl -b --no-pager -u 'kite-test-*' | tail -n 15"))
+
+
+def shares(phone):
+    phone.go_home()
+    phone.files()
+    phone.tap("Shares", 2)
+
+
+def connect(phone, address):
+    phone.tap("Add a network folder" if phone.here("Add a network folder", 2) else "Add a folder", 2)
+    phone.type(address)
+    phone.tap("Connect", 3)
+
+
+def by_smb(phone):
+    shares(phone)
+    phone.shot("shares-none")
+    connect(phone, "\\\\192.168.77.1\\harbour")
+    phone.check("a shared folder of a computer asks for name and password", phone.see("Sign in to open it", limit=60), " | ".join(phone.words())[:400])
+    phone.shot("smb-question")
+    phone.fill("Name", "keeper")
+    phone.fill("Password", "wrong")
+    phone.tap("Open", 4)
+    time.sleep(4 * SLOW)
+    phone.shot("smb-wrong")
+    again = phone.see("Sign in to open it", "Could not connect", limit=60)
+    phone.check("a wrong password: it asks again, or says that it was wrong", again, " | ".join(phone.words())[:400])
+    if "Could not" in again:
+        phone.tap("Connect", 3)
+    phone.over("wrong" if phone.here("wrong", 1) else "Password", "maple-harbour")
+    phone.tap("Open", 4)
+    phone.check("with the right one the folder opens", phone.see("Tides.txt", limit=90), " | ".join(phone.words())[:400])
+    phone.shot("smb-open")
+    phone.tap("Tides.txt", 8)
+    phone.check("a text in it opens", phone.see("tide at six", limit=40), " | ".join(phone.words())[:300])
+    # and something goes there
+    phone.run("head -c 3000000 /dev/urandom > {0}/Documents/Chart.bin; chown {1}: {0}/Documents/Chart.bin".format(phone.home, phone.account))
+    phone.go_home()
+    phone.files(phone.home + "/Documents")
+    phone.tap("More for Chart.bin", 1.5)
+    phone.tap("Copy", 2)
+    for _i in range(4):
+        if phone.here("Shares"):
+            break
+        phone.back()
+    phone.tap("Shares", 2)
+    phone.shot("shares-list")
+    phone.tap("harbour", 4)
+    phone.tap("Put them here", 5)
+    phone.check("a file is copied onto it, whole", phone.until("cmp %s/Documents/Chart.bin /run/kite-test/harbour/Chart.bin" % phone.home, "the copy", 60),
+                " | ".join(phone.words())[:200] + phone.out("ls -la /run/kite-test/harbour"))
+
+
+def server_gone(phone):
+    phone.run("systemctl stop kite-test-smb kite-test-ssh")
+    phone.go_home()
+    phone.files()
+    phone.tap("Shares", 2)
+    phone.tap("harbour", 5)
+    time.sleep(20 * SLOW)
+    phone.shot("smb-gone")
+    phone.check("a computer that is off: Files stay alive and say something", phone.state().get("base") == "app" and len(phone.words()) > 1, " | ".join(phone.words())[:300])
+    phone.r.note("The computer with the folder has gone", " | ".join(phone.words()))
+    phone.world("house_on")
+    phone.run(phone.user("gio mount -u smb://keeper@192.168.77.1/harbour; gio mount -u smb://192.168.77.1/harbour; true"), 40)
+
+
+def by_ssh(phone):
+    phone.run(phone.user("pkill -f kite-apphost; true"))
+    shares(phone)
+    connect(phone, "sftp://keeper@192.168.77.1/run/kite-test/harbour")
+    time.sleep(3 * SLOW)
+    phone.shot("sftp-question")
+    words = " | ".join(phone.words())
+    if "dentity" in words or "fingerprint" in words or "erify" in words:
+        phone.check("a server nobody has met before: the phone asks whether it is the right one", True, words[:300])
+        for button in ("Log In Anyway", "Log in anyway", "Connect anyway", "Continue"):
+            if phone.here(button):
+                phone.tap(button, 3)
+                break
+    phone.check("then for the password", phone.see("locked with a password", "Sign in", "Password", limit=60), " | ".join(phone.words())[:300])
+    phone.type("maple-harbour")
+    phone.tap("Open", 5)
+    phone.check("a folder on a server with SSH opens", phone.see("Tides.txt", limit=90), " | ".join(phone.words())[:400])
+    phone.shot("sftp-open")
+
+
+def disconnected(phone):
+    phone.go_home()
+    phone.files()
+    phone.tap("Shares", 2)
+    name = next((c for c in phone.ask("controls") if c.startswith("More for")), None)
+    phone.check("the connected folder is on the list", name, phone.ask("controls"))
+    phone.tap(name, 1.5)
+    phone.tap("Disconnect", 4)
+    phone.check("Disconnect lets go of it", phone.until("! " + phone.user("gio mount -l | grep -q sftp://"), "nothing mounted", 30), phone.out(phone.user("gio mount -l")))
+
+
+def printers(phone):
+    """The printer is on the Wi-Fi, the firewall is the real one: a network is public until somebody says otherwise."""
+    phone.settings("printers")
+    time.sleep(8 * SLOW)
+    phone.shot("printers-public")
+    words = " | ".join(phone.words())
+    phone.check("on a public network the page says why there is no printer", "ublic" in words and "Hall" not in words, words[:400])
+    phone.run("/usr/lib/kite/firewall/kite-firewall-helper network $(nmcli -g connection.uuid con show Harbour) private", 30)
+    phone.settings("network")
+    phone.settings("printers")
+    found = phone.see("Hall printer", limit=60)
+    phone.shot("printers")
+    phone.check("on a private one the printer is there by itself", found, " | ".join(phone.words())[:300] + phone.out(phone.user("lpstat -e") + "; avahi-browse -tr _ipp._tcp | tail -n 8", 60))
+    phone.tap("Hall printer", 3)
+    phone.check("a tap makes it the one that is printed to first", phone.until(phone.user("lpoptions; lpstat -d") + " | grep -q Hall", "the choice", 20), phone.out(phone.user("lpoptions; lpstat -d")))
+    phone.run("printf 'A letter\\n' > {0}/Documents/Letter.txt; chown {1}: {0}/Documents/Letter.txt".format(phone.home, phone.account))
+    phone.go_home()
+    phone.files(phone.home + "/Documents")
+    phone.tap("More for Letter.txt", 1.5)
+    phone.tap("Share", 3)
+    phone.tap("Print", 4)
+    phone.check("Share, Print: the sheet has the printer", phone.see("Hall printer", limit=40), " | ".join(phone.words())[:300])
+    phone.shot("print-sheet")
+    phone.tap("Hall printer", 5)
+    phone.check("and the letter comes out", phone.until("ls -A /run/kite-test/paper | grep -q .", "the paper", 120),
+                phone.out("lpstat -W all -o; lpstat -t; tail -n 5 /var/log/cups/error_log; journalctl -b --no-pager -u kite-test-printer | tail -n 5", 30))
+
+
+
+
+def notes_sync(phone):
+    """Notes with a server that wants a token: what is written here is there, and what is written there comes here."""
+    phone.run(phone.user("setsid -f kite-notes >/dev/null 2>&1"), 30)
+    time.sleep(12 * SLOW)
+    phone.shot("notes")
+    phone.tap("More", 2)
+    phone.tap("Settings", 2)
+    phone.tap("Set up sync", 2)
+    phone.fill("Address of the repository", "https://router.house:8443/notes.git")
+    phone.fill("User name", "keeper")
+    phone.fill("Access token", "a-wrong-one")
+    phone.tap("Connect", 5)
+    said = phone.see("token", "refused", "not let", limit=60)
+    phone.shot("notes-wrong-token")
+    phone.check("a wrong token is said to be refused", any(w in said.lower() for w in ("refused", "not take", "wrong", "did not", "not let")), " | ".join(phone.words())[:500])
+    phone.over("a-wrong-one", "token-of-the-tide")
+    phone.tap("Connect", 5)
+    said = phone.see("Notes syncs with", limit=90)
+    phone.check("with the right one Notes syncs", said, " | ".join(phone.words())[:500] + phone.out("journalctl -b --no-pager -u kite-test-git | tail -n 5"))
+    phone.shot("notes-synced")
+    phone.tap("New notebook", 3)
+    phone.shot("notes-new")
+    for button in ("Create", "Make", "Done"):
+        if phone.here(button, 1):
+            phone.tap(button, 4)
+            break
+    phone.vm.drag(100, 300, 260, 420)           # a stroke
+    time.sleep(3 * SLOW)
+    phone.back(3)
+    ok = phone.until("[ -n \"$(git -C /run/kite-test/git/notes.git log --oneline --all 2>/dev/null)\" ]", "something on the server", 180)
+    phone.check("what is drawn is on the server half a minute later", ok, phone.out("git -C /run/kite-test/git/notes.git log --all --stat | head -n 20; journalctl -b --no-pager -u kite-test-git | tail -n 5"))
+    kept = phone.out("grep -rl token-of-the-tide /home/%s --include=* 2>/dev/null | xargs -r stat -c '%%a %%U %%n'" % phone.account)
+    phone.check("the token is kept for nobody else to read", kept and all(line.startswith("600 ") for line in kept.splitlines()), kept)
+
+
+TESTS = (house, by_smb, server_gone, by_ssh, disconnected, printers, notes_sync)

@@ -4,8 +4,9 @@
 def _kite_probed():
     import os
     import sys
-    programs = ("/usr/lib/kite/shell/kite-settings", "/usr/lib/kite/apps/kite-apphost", "/usr/lib/kite/apps/kite-files",
-                "/usr/lib/kite/mobile/kite-mobile-shell")
+    programs = ("/usr/lib/kite/shell/kite-settings", "/usr/lib/kite/mobile/kite-mobile-shell", "/usr/lib/kite/notes/kite-notes",
+                "/usr/bin/kite-app-centre") + tuple("/usr/lib/kite/apps/kite-" + name for name in (
+                    "apphost", "files", "text", "music", "preview", "terminal"))
     words, folder = sys.orig_argv, "/run/user/%d/kite-probe" % os.getuid()
     at = next((i for i, w in enumerate(words[1:3], 1) if w in programs), 0)
     if not at or os.environ.get("KITE_PROBE", "").endswith("/%d" % os.getpid()) or not os.path.isdir("/run/user/%d" % os.getuid()) or os.getuid() < 1000:

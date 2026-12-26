@@ -3,7 +3,7 @@
 # the networks in use (a private network's own rules, a hotspot's DHCP).
 # Only for these events: DHCP renewals and the like change nothing here.
 case "$2" in
-    up|down|vpn-up|vpn-down) ;;
+    up|down|vpn-up|vpn-down|connectivity-change) ;;
     *) exit 0 ;;
 esac
 helper=/usr/lib/kite/firewall/kite-firewall-helper

@@ -6,6 +6,7 @@ with a window runs in here: guest/probed.py). The person's account is taken firs
   ask.py ACCOUNT words            all words of the window in front, a line each
   ask.py ACCOUNT controls         what takes a tap there, with place and state
   ask.py ACCOUNT type TEXT        into the field with the focus
+  ask.py ACCOUNT bar              the words and symbols of the status bar
   ask.py ACCOUNT state            what the compositor says is in front
 
 In front: the shell's when a panel is open, Home shows or the shell asks something (the PIN), else the program of the open
@@ -120,6 +121,9 @@ def main():
     what, rest = sys.argv[2], " ".join(sys.argv[3:])
     if what == "state":
         return wayfire("kite-mobile/state")
+    if what == "bar":
+        return [w.get("text") or w.get("name") or "" for window in Program(shell()).ask("tree")["windows"] if "statusbar" in window["title"]
+                for w in window["widgets"] if w.get("text") or w.get("name")]
     program, _state, views = front()
     if what == "find":
         program.ask("bring", words=rest)

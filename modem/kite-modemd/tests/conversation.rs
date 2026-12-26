@@ -283,7 +283,7 @@ fn modemmanager_finds_a_modem() {
         ("AT+CEREG=2", "OK"),
         ("AT+CEREG?", "+CEREG: 2,0|OK"),
         ("AT+CGDCONT=?", "+CGDCONT: (1-1),\"IP\",,,(0),(0)|OK"),
-        ("AT+CLCK=?", "+CME ERROR: 4"),
+        ("AT+CLCK=?", "+CLCK: (\"SC\")|OK"),
         ("AT+CIND=?", "+CME ERROR: 4"),
         ("AT+CNMI=2,1,2,1,0", "OK"),
         ("nonsense", "+CME ERROR: 3"),
