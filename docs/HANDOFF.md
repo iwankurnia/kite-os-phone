@@ -8,6 +8,7 @@ Paused at midday for a move to another app, then started again with new agents, 
 **25 December, 18:10.** On main: kernel with four reviews, every app with its audit, background, kit, **the shell**. **The owner's decisions, 25 December 2026, 19:55:** (1) Brave: "no, just use our browser". (2) Updates are signed, the key is GitHub's: "no put the key on the github
 build env": secret `KITE_RELEASE_KEY` in the environment `release` (main only); it exists nowhere else and cannot be read back; public half `2026-1.pem`. (3) Wi-Fi passwords
 stay outside the encrypted home. (4) No separate long password after a restart.
+(5) 26 December: the list of saved sites and names does not ask for the PIN, opening a password does: "Leave it that way".
 **State 26 December, 02:25.** On main: the updates, audited and signed in GitHub's build (the real key has signed nothing yet); the shell with its touch faults mended; the gestures',
 the kit's and the browser's audits; a busy app loses no swipe; the power button lights a dark screen whatever keeps it awake (`patches/wayfire/17`); **the encryption of the owner's
 home** (core read by the main session, three audit rounds). Running: main's Image run with all of it, `wip/passwords` (saved passwords in the browser; the owner: yes; then an
