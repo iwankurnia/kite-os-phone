@@ -95,7 +95,7 @@ Short paths: `set/` = `kite-mobile/.../phonesettings/pages/`, `desk/` = `kite-sh
 | While the screen is off | Stay awake while charging; Stop, for what keeps it awake; last night | read life.py | `SetSetting`, `Stop` | ok; hours as above |
 | Keyboard | Open it by itself | does: the keyboard does not open by itself | `osk_auto`, read by kitemobile/osk.py | ok |
 | Keyboard | Try it here | a field | | ok |
-| Keyboard | Languages and layouts, order, remove | read | `wayfire.ini input` | **mended**: it stood under the keyboard on the screen, which has one set of letters and never looks. It belongs to a connected keyboard, and says so |
+| Keyboard | Languages and layouts, order, remove | read; test_keys (the letters stand as) | `wayfire.ini input`; the keyboard on the screen takes the first one's order | mended: the keyboard on the screen never looked; now QWERTY, QWERTZ or AZERTY by the first layout, and the page says so |
 | Keyboard | key that changes the layout, repeat | read | `wayfire.ini input` | ok; only with a keyboard |
 | Gestures | seven gestures, explained | the shell's area | | ok |
 | Rotation and sensors | Turn the screen with the phone | does | `rotation_unlocked`, read by ks/tablet.py | ok; only the phone |
@@ -162,6 +162,6 @@ Short paths: `set/` = `kite-mobile/.../phonesettings/pages/`, `desk/` = `kite-sh
 ## Left, and why
 - **Night light for the A8.** The driver of its display (`exynos7885-decon.c`) offers no gamma table, and colours cannot be made warmer without one.
 - **A phone that speaks.** Orca needs a keyboard's focus. Reading what a finger touches is a program of its own.
-- **Letters of other languages on the keyboard.** One set, with accents under a held letter.
+- **Other alphabets on the keyboard on the screen.** Latin letters in three orders, with accents under a held letter.
 - **Other languages.** Two are compiled into the image, and the phone's own words are English only.
 - `backupengine.when_words` and the log write hours in 24-hour form whatever is chosen.
