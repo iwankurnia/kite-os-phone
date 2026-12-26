@@ -6,7 +6,7 @@
 		<category>Utility</category>
 		<option name="both_held" type="string">
 			<_short>Power and Volume up held</_short>
-			<_long>The command that runs when the power button and Volume up are both held for 8 seconds; nothing when it is empty.</_long>
+			<_long>The command that runs when the power button and Volume up are both held for 4 seconds; nothing when it is empty.</_long>
 			<default></default>
 		</option>
 	</plugin>
