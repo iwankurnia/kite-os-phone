@@ -18,7 +18,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 import kitemobile as km  # noqa: E402
-from kitemobile import curves, hold, metrics  # noqa: E402
+from kitemobile import curves, hold, metrics, strips  # noqa: E402
 from kitemobile.haptics import haptic  # noqa: E402
 from kitemobile.touch import claim, lead, when  # noqa: E402
 
@@ -43,6 +43,7 @@ class Pages(Gtk.Container):
         self.at = 0.0                           # which screen is in the middle, a fraction while moving
         self.pictures = {}
         self.moving = False
+        self.slides = strips.Slides(self)
         self._stop = None
         # A widget without a window of its own hears only of the fingers that land on its cells: between them and over
         # them, on the wallpaper, is this box (audit of 26 December 2026: a swipe there did nothing).
@@ -98,7 +99,14 @@ class Pages(Gtk.Container):
         self.queue_resize()
 
     def forget(self):
-        self.pictures = {}
+        """The pages' pictures are out of date, or not needed any more. While they move new ones are made at once."""
+        old, self.pictures = self.pictures, {}
+        if self.moving:
+            self.hold_pictures()
+            self.lay()
+        for picture in old.values():
+            if isinstance(picture, strips.Picture):
+                picture.close()
 
     def do_size_allocate(self, allocation):
         self.set_allocation(allocation)
@@ -117,14 +125,23 @@ class Pages(Gtk.Container):
 
     # -- drawing
     def picture(self, i):
-        """Screen I as one picture of the size of the area apps can take."""
+        """Screen I as one picture of the size of the area apps can take, one clear px wider at each side; in memory the
+        compositor can read where it moves them (SLIDES)."""
         found = self.pictures.get(i)
+        if found is not None and isinstance(found, strips.Picture) != self.slides.ready():
+            found = None                        # made where the window paints them itself, or the other way round
         if found is None and 0 <= i < len(self.screens):
             scale, area = self.get_scale_factor(), self.get_allocation()
             top, bottom = self.span()
-            found = cairo.ImageSurface(cairo.FORMAT_ARGB32, area.width * scale, max(1, (bottom - top) * scale))
-            found.set_device_scale(scale, scale)
-            cr = cairo.Context(found)
+            high = max(1, bottom - top)
+            if self.slides.ready():
+                found = self.slides.picture(area.width, high, scale)
+                surface = found.surface
+            else:
+                found = surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, (area.width + 2) * scale, high * scale)
+                found.set_device_scale(scale, scale)
+            cr = cairo.Context(surface)
+            cr.translate(1, 0)
             for place, cell in enumerate(self.screens[i]):
                 x, y, _w, _h = self.grid.rect(place, len(self.screens[i]))
                 cr.save()
@@ -132,8 +149,20 @@ class Pages(Gtk.Container):
                 cell.home = (int(x), int(y))
                 cell.do_draw(cr)
                 cr.restore()
+            surface.flush()
             self.pictures[i] = found
         return found
+
+    def lay(self):
+        """The pages in sight under the window, where they are now; False where the window has to paint them."""
+        if not self.slides.ready():
+            return False
+        width, scale = self.get_allocated_width(), self.get_scale_factor()
+        near = [i for i in (int(self.at) - 1, int(self.at), int(self.at) + 1) if abs(i - self.at) < 1 and 0 <= i < len(self.screens)]
+        # (on the screen's own pixels: between two of them a picture is blurred)
+        self.slides.show({i: (self.picture(i), round((i - self.at) * width * scale) / scale) for i in near},
+                         self.get_allocation().y + self.span()[0])
+        return True
 
     def span(self):
         """The rows' part of the height (what is redrawn while pages move)."""
@@ -142,6 +171,8 @@ class Pages(Gtk.Container):
 
     def do_draw(self, cr):
         if self.moving and self.grid is not None:
+            if self.slides.layers:
+                return False                    # they lie under the window
             width = self.get_allocated_width()
             top = self.span()[0]
             for i in (int(self.at), int(self.at) + 1):
@@ -149,7 +180,7 @@ class Pages(Gtk.Container):
                     # whole pixels: a picture between two of them is blurred and slow
                     scale = self.get_scale_factor()
                     x = round((i - self.at) * width * scale) / scale
-                    cr.set_source_surface(self.picture(i), x, top)
+                    cr.set_source_surface(getattr(self.picture(i), "surface", None) or self.picture(i), x - 1, top)
                     cr.get_source().set_filter(cairo.FILTER_NEAREST)
                     cr.paint()
             return False
@@ -168,6 +199,17 @@ class Pages(Gtk.Container):
         self.origin = self.at
         self.speed = curves.Speed()
         self.speed.add(when(gesture), 0.0)
+        if len(self.screens) > 1 and not self.moving:
+            GLib.idle_add(self._ready_soon, int(self.at))
+
+    def _ready_soon(self, i):
+        """A finger lies on Home and may move its pages in a moment: their pictures are made while it has not, one at a time."""
+        if not self.moving and self.drag.is_active() and self.grid is not None and self.home.carrying is None:
+            for n in (i, i + 1, i - 1):
+                if 0 <= n < len(self.screens) and n not in self.pictures:
+                    self.picture(n)
+                    return True
+        return False
 
     def _update(self, gesture, dx, dy):
         if self.home.carrying is not None:
@@ -192,7 +234,9 @@ class Pages(Gtk.Container):
         self.move_to(at)
 
     def hold_pictures(self):
-        self.moving = True
+        if not self.moving:
+            self.moving = True
+            self._rows_again()                  # the cells go from the window, the pictures come under it: one frame
         for i in (int(self.at), int(self.at) + 1, int(self.at) - 1):
             self.picture(i)
 
@@ -207,7 +251,11 @@ class Pages(Gtk.Container):
 
     def move_to(self, at):
         self.at = at
+        if not self.lay():
+            self._rows_again()
         self.home.paging()
+
+    def _rows_again(self):
         top, bottom = self.span()
         area = self.get_allocation()
         self.queue_draw_area(area.x, area.y + top, area.width, bottom - top)
@@ -220,9 +268,10 @@ class Pages(Gtk.Container):
         def rest():
             self._stop = None
             self.at, self.moving = float(screen), False
+            self.slides.hide()
             GLib.timeout_add_seconds(3, self._let_pictures_go)
             self.queue_allocate()
-            self.queue_draw()
+            self._rows_again()
             self.home.paging()
         if metrics.reduced_motion() or not self.get_mapped() or abs(self.at - screen) < .002:
             rest()
@@ -528,7 +577,8 @@ class Home(Surface):
     # -- dots and dock
     def paging(self):
         if self.grid is not None:
-            self.queue_draw_area(0, int(self.grid.dots_y), self.get_allocated_width(), 40)
+            wide = 16 * len(self.pages.screens) + 16
+            self.queue_draw_area((self.get_allocated_width() - wide) // 2, int(self.grid.dots_y) + 12, wide, 16)
         if not self.pages.moving:
             self.tell_places()
 

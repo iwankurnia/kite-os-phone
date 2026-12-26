@@ -34,6 +34,7 @@ case ${1:-} in
     --fluid) program=fluid/ways.py; shift; chown kite /run/kite ;;            # Battery saver's file is the test's to write
     --power) program=together/power.py; shift ;;
     --first) program=together/first.py; shift ;;
+    --turns) program=together/turns.py; shift ;;
     --perf) program=perf.py; shift ;;
     --touch) program=behave.py; shift ;;
     --typing) program=typing_toolkits.py; shift ;;

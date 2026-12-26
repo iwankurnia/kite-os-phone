@@ -18,6 +18,7 @@
 #include <wayfire/region.hpp>
 #include <wayfire/util/log.hpp>
 
+#include <GLES2/gl2ext.h>
 #include <functional>
 #include <vector>
 
