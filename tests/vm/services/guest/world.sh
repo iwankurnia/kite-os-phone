@@ -2,7 +2,8 @@
 # The world around the phone, in the same machine: a router with its Wi-Fi networks and the way to the internet, and a
 # stranger's device, each in a network namespace with a radio of its own (mac80211_hwsim). The phone keeps wlan0, and its
 # "cable" (the machine's own network) belongs to the router: what the phone reaches, it reaches over the air.
-#   world.sh air | internet on|off | router on|off | guest join NAME PASSWORD | guest leave | guest get URL | vpn FOLDER OWNER | ovpn on|off
+#   world.sh air | internet on|off | router on|off | guest join NAME PASSWORD | guest leave | guest get URL | vpn FOLDER OWNER | ovpn on|off | proxy |
+#   bluetooth | tell phone|headphones ORDER (peer.py)
 set -eu
 S=$(cd "$(dirname "$0")" && pwd)
 W=/run/kite-test
@@ -183,6 +184,27 @@ vpn() { # FOLDER OWNER
 ovpn() {
 	if [ "$1" = off ]; then systemctl stop kite-test-openvpn; return; fi
 	later openvpn -p NetworkNamespacePath=/run/netns/router openvpn --config "$W/ovpn.conf"
+}
+
+# The phone's Bluetooth chip and two strangers' devices on BlueZ's emulated air. (Debian's arm64 kernel has no hci_vhci: the
+# chip hangs on a terminal, as one on a serial line does)
+bluetooth() {
+	later btvirt btvirt -s
+	for _ in $(seq 20); do [ -S /tmp/bt-server-bredrle ] && break; sleep 1; done
+	modprobe hci_uart
+	later hci socat PTY,link="$W/hci",raw,echo=0 UNIX-CONNECT:/tmp/bt-server-bredrle
+	for _ in $(seq 20); do [ -e "$W/hci" ] && break; sleep 1; done
+	later btattach btattach -B "$(readlink -f "$W/hci")" -P h4
+	peer phone "Rina's phone"
+	peer headphones "Pier headphones"
+	for _ in $(seq 60); do [ -d /sys/class/bluetooth/hci0 ] && systemctl is-active -q bluetooth && break; sleep 1; done
+}
+peer() { # ROLE NAME
+	later "peer-$1" python3 "$S/peer.py" "$1" "$2"
+	for _ in $(seq 60); do [ -S "$W/peer-$1.sock" ] && break; sleep 1; done
+}
+tell() { # ROLE ORDER
+	echo "$2" | timeout 100 socat -t 100 - "UNIX-CONNECT:$W/peer-$1.sock"
 }
 
 proxy() {

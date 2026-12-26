@@ -43,6 +43,11 @@ pub(crate) enum Why {
     /// an emergency call that does not come from ModemManager
     Urgent,
     LockInfo { short: bool },
+    /// does the SIM card ask for its PIN
+    AskLock,
+    /// which networks are there, and: use this one
+    Networks,
+    Choose,
     Ussd,
     Sms { tpdu: Vec<u8>, retried: bool },
     DefinePdp { retried: bool },
@@ -168,6 +173,8 @@ pub struct Modem {
     pub(crate) cell: Cell,
     pub(crate) plmn: String,
     pub(crate) operator: String,
+    /// the network somebody has chosen by hand
+    pub(crate) chosen: String,
     pub(crate) csq: u8,
     nv_good: bool,
     set_up: bool,
@@ -255,6 +262,7 @@ impl Modem {
             cell: Cell::default(),
             plmn: String::new(),
             operator: String::new(),
+            chosen: String::new(),
             csq: 99,
             nv_good: false,
             set_up: false,
@@ -498,6 +506,9 @@ impl Modem {
             }
             SEC_PIN_STATUS => self.sim_state(d),
             SEC_LOCK_INFORMATION if m.kind == RESP => self.lock_info(d),
+            // {lock, on}
+            SEC_PHONE_LOCK if m.kind == RESP => self.at_sim_lock(d.get(1).map(|on| *on != 0)),
+            NET_PLMN_LIST if m.kind == RESP => self.networks(d),
             CALL_ECC_LIST => self.emergency_numbers(d),
             SEC_SIM_ICCID => {
                 if let Some((&10, id)) = d.split_first() {
@@ -727,6 +738,39 @@ impl Modem {
     }
 
     // ---- network
+
+    /// {count, then status, number[6], type, ?[2]}: status 2 there, 3 in use, 4 does not let us in
+    fn networks(&mut self, d: &[u8]) {
+        let Some((&count, rest)) = d.split_first() else { return self.at_networks(&[]) };
+        let mut found: Vec<(u8, String)> = Vec::new();
+        for e in rest.chunks_exact(10).take(count.into()) {
+            let plmn = digits(&e[1..7], 6);
+            let stat = match e[0] {
+                2 => 1,
+                3 => 2,
+                4 => 3,
+                _ => 0,
+            };
+            if plmn.len() >= 5 && !found.iter().any(|f| f.1 == plmn) {
+                found.push((stat, plmn));
+            }
+        }
+        self.at_networks(&found);
+    }
+
+    /// None: the SIM card's own choice
+    pub(crate) fn choose_network(&mut self, plmn: Option<&str>) {
+        let mut m = vec![if plmn.is_some() { 3 } else { 2 }];
+        match plmn {
+            Some(n) => {
+                m.extend_from_slice(n.as_bytes());
+                m.resize(7, b'#');
+            }
+            None => m.resize(7, 0),
+        }
+        m.push(0xff);
+        self.send(NET_PLMN_SEL, SET, &m, Why::Choose);
+    }
 
     fn registration(&mut self, d: &[u8]) {
         // {act, domain, status, edge, lac, cid, cause, tac at 11}; domain 2 is

@@ -22,6 +22,9 @@ enum Busy {
     CallAction,
     Ussd,
     Sms,
+    Lock,
+    Networks,
+    Choose,
 }
 
 enum Reply {
@@ -56,6 +59,14 @@ const ESC: u8 = 0x1b;
 
 const NOT_ALLOWED: u16 = 3;
 const NOT_SUPPORTED: u16 = 4;
+const NO_SERVICE: u16 = 30;
+
+/// the lock of the SIM card: IPC_SEC_FACILITY_TYPE_SC
+const LOCK_SC: u8 = 3;
+
+fn is_pin(c: &str) -> bool {
+    (4..=8).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_digit())
+}
 
 impl AtPort {
     pub fn new() -> AtPort {
@@ -288,6 +299,11 @@ impl Modem {
                 (None, None) => Reply::Err(NOT_SUPPORTED),
                 (pin, puk) => self.say(format!("*EPIN: {},{},0,0", pin.unwrap_or(0), puk.unwrap_or(0))),
             },
+            // the SIM card's own lock, the only one that can be asked about
+            ("+CLCK", "=?") => self.say("+CLCK: (\"SC\")".into()),
+            ("+CLCK", _) => self.clck(&args),
+            ("+CPWD", "=?") => self.say("+CPWD: (\"SC\",8)".into()),
+            ("+CPWD", _) => self.cpwd(&args),
             ("+CIMI", "") => match self.imsi.len() {
                 6.. => self.say(self.imsi.clone()),
                 _ => Reply::Err(14),
@@ -329,9 +345,26 @@ impl Modem {
                     self.say(format!("+COPS: 0,2,\"{}\",{act}", self.plmn))
                 }
             }
-            ("+COPS", "=?") => Reply::Err(NOT_SUPPORTED),
+            ("+COPS", "=?") => {
+                self.send(NET_PLMN_LIST, GET, &[], Why::Networks);
+                Reply::Wait(Busy::Networks, 170_000)
+            }
             ("+COPS", _) => match arg(0) {
-                "0" => Reply::Ok,
+                // without a word to the modem when nobody has chosen one: it registers anew then
+                "0" if self.chosen.is_empty() => Reply::Ok,
+                "0" => {
+                    self.chosen.clear();
+                    self.choose_network(None);
+                    Reply::Wait(Busy::Choose, 60_000)
+                }
+                "1" if arg(1) == "2" => match self.decode_at(arg(2)) {
+                    Some(n) if (5..=6).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()) => {
+                        self.choose_network(Some(&n));
+                        self.chosen = n;
+                        Reply::Wait(Busy::Choose, 60_000)
+                    }
+                    _ => Reply::Err(NOT_SUPPORTED),
+                },
                 "3" => {
                     self.at.cops_name = arg(1) != "2";
                     Reply::Ok
@@ -605,6 +638,71 @@ impl Modem {
         Reply::Wait(Busy::Pin, 10_000)
     }
 
+    /// 3GPP TS 27.007, 7.4: {what, 0 off, 1 on, 2 how is it, the PIN}
+    fn clck(&mut self, args: &[String]) -> Reply {
+        let arg = |i: usize| args.get(i).map_or("", String::as_str);
+        if self.decode_at(arg(0)).as_deref() != Some("SC") || self.sim() != Ok("READY") {
+            return Reply::Err(NOT_ALLOWED);
+        }
+        let on = match arg(1) {
+            "2" => {
+                self.send(SEC_PHONE_LOCK, GET, &[LOCK_SC], Why::AskLock);
+                return Reply::Wait(Busy::Lock, 2_500); // ModemManager waits for three seconds
+            }
+            "0" => 0,
+            "1" => 1,
+            _ => return Reply::Err(NOT_SUPPORTED),
+        };
+        let Some(pin) = self.decode_at(arg(2)).filter(|p| is_pin(p)) else { return Reply::Err(16) };
+        // {lock, on, length, PIN[39]}
+        let mut m = vec![LOCK_SC, on, pin.len() as u8];
+        m.extend(field(pin.as_bytes(), 39));
+        self.send(SEC_PHONE_LOCK, SET, &m, Why::Pin);
+        Reply::Wait(Busy::Pin, 10_000)
+    }
+
+    fn cpwd(&mut self, args: &[String]) -> Reply {
+        let codes: Vec<String> = args.iter().map(|a| self.decode_at(a).unwrap_or_default()).collect();
+        match &codes[..] {
+            [what, old, new] if what == "SC" && is_pin(old) && is_pin(new) && self.sim() == Ok("READY") => {
+                // {lock, lengths, the old PIN[39], the new one[39]}
+                let mut m = vec![LOCK_SC, old.len() as u8, new.len() as u8];
+                m.extend(field(old.as_bytes(), 39));
+                m.extend(field(new.as_bytes(), 39));
+                self.send(SEC_CHANGE_LOCKING_PW, SET, &m, Why::Pin);
+                Reply::Wait(Busy::Pin, 10_000)
+            }
+            _ => Reply::Err(NOT_ALLOWED),
+        }
+    }
+
+    pub(crate) fn at_sim_lock(&mut self, on: Option<bool>) {
+        if self.at.busy != Some(Busy::Lock) {
+            return;
+        }
+        let r = match on {
+            Some(on) => self.say(format!("+CLCK: {}", u8::from(on))),
+            None => Reply::Err(NOT_SUPPORTED),
+        };
+        self.unblock(Busy::Lock, r);
+    }
+
+    /// (3GPP's state, number) of each network
+    pub(crate) fn at_networks(&mut self, found: &[(u8, String)]) {
+        if self.at.busy != Some(Busy::Networks) {
+            return;
+        }
+        let list: Vec<String> = found
+            .iter()
+            .map(|(stat, plmn)| {
+                let name = if *plmn == self.plmn { self.encode_at(&self.operator) } else { String::new() };
+                format!("({stat},\"{name}\",\"\",\"{plmn}\")")
+            })
+            .collect();
+        self.at.lines.push(format!("+COPS: {}", list.join(",")));
+        self.unblock(Busy::Networks, Reply::Ok);
+    }
+
     /// A code was wrong; what is known of the tries is new.
     pub(crate) fn at_pin_refused(&mut self) {
         if std::mem::take(&mut self.pin_refused) {
@@ -734,6 +832,16 @@ impl Modem {
             Why::Dial => self.unblock(Busy::Dial, r),
             Why::CallAction => self.unblock(Busy::CallAction, r),
             Why::Ussd => self.unblock(Busy::Ussd, if ok { Reply::Ok } else { Reply::Err(100) }),
+            // taken; what was asked for comes in a message of its own
+            Why::AskLock | Why::Networks if ok => {}
+            Why::AskLock => self.unblock(Busy::Lock, Reply::Err(NOT_SUPPORTED)),
+            Why::Networks => self.unblock(Busy::Networks, Reply::Err(NOT_SUPPORTED)),
+            Why::Choose => {
+                if !ok {
+                    self.chosen.clear();
+                }
+                self.unblock(Busy::Choose, if ok { Reply::Ok } else { Reply::Err(NO_SERVICE) });
+            }
             // accepted; the reference number comes in a message of its own
             Why::Sms { .. } if ok => {}
             Why::Sms { .. } => self.unblock(Busy::Sms, Reply::SmsErr(500)),
