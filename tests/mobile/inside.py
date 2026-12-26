@@ -203,9 +203,14 @@ class Session:
         raise RuntimeError(what)
 
     def call(self, method, **data):
+        self.send(method, **data)
+        return self.answer(method)
+
+    def send(self, method, **data):
         message = json.dumps({"method": method, "data": data}).encode()
         self.ipc.sendall(struct.pack("<I", len(message)) + message)
 
+    def answer(self, method):
         def read(n):
             out = b""
             while len(out) < n:
@@ -279,6 +284,17 @@ class Session:
             self.touch(x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps)
         time.sleep(rest / 1000.0)
         self.lift()
+
+    def swipe(self, x0, y0, x1, y1, ms=250):
+        """As drag(), by a finger that waits for nobody: while the compositor is busy its way queues up, as a touch screen's
+        does in the kernel. (drag() waits for each answer, and rests meanwhile: a long press.)"""
+        steps = max(2, ms // 8)
+        for i in range(steps + 1):
+            self.send("stipc/touch", finger=0, x=x0 + (x1 - x0) * i / steps, y=y0 + (y1 - y0) * i / steps)
+            time.sleep(0.008)
+        self.send("stipc/touch_release", finger=0)
+        for _i in range(steps + 2):
+            self.answer("a swipe")
 
     def back(self):
         """The Back gesture; without the plug-in the key."""
@@ -485,7 +501,7 @@ def step(session, app, line):
         time.sleep(0.7)
         session.lift()
     elif word == "drag":
-        session.drag(*(float(v) for v in rest.split()), ms=250)
+        session.swipe(*(float(v) for v in rest.split()))
     elif word == "key":
         session.key(rest)
     elif word == "type":
