@@ -163,6 +163,10 @@ class Window(Gtk.ApplicationWindow):
     def __init__(self, title="", default_size=(900, 600), **kwargs):
         super().__init__(**kwargs)
         add_class(self, "kite-window")
+        # A question holds up its own window, not every window of the program (kite-apphost has most of KiteOS's apps in
+        # one). Dialogs join the group of the window they belong to. (As on the laptops, v2026.12.20.)
+        self._group = Gtk.WindowGroup()
+        self._group.add_window(self)
         self.set_default_size(*default_size)
         self.header = Gtk.HeaderBar(show_close_button=True, title=title)
         add_class(self.header, "kite-header")

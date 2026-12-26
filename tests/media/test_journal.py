@@ -223,6 +223,27 @@ def test_a_card_that_is_away_is_waited_for(place):
     assert journal.missing(entry) == "sources"
 
 
+def test_a_drive_that_is_away_did_not_give_all_it_had(place, monkeypatch):
+    """The empty folder a drive was mounted on has none of the files any more, and that is no move that was over."""
+    cut_short(place, "move", sources=[str(place / "src" / "photo.jpg")])
+    name, = os.listdir(journal.folder())
+    path = os.path.join(journal.folder(), name)
+    with open(path, encoding="ascii") as f:
+        note = json.load(f)
+    with open(path, "w", encoding="ascii") as f:
+        json.dump(dict(note, **{"from": ["/media/ann/STICK"]}), f)
+    entry, = journal.interrupted()
+    assert journal.missing(entry) == "sources" and os.path.exists(path)
+
+
+def test_what_somebody_has_written_since_is_asked_about(place, desk):
+    """In the copy that was cut short: another text of the same size, with the same time."""
+    mine = put(place / "card" / "a.txt", b"ALPHA")
+    cut_short(place, started=int(time.time()) - 100)
+    entry, = journal.interrupted()
+    assert go_on(desk, entry, (engine.SKIP, False)) == ["a.txt"] and mine.read_bytes() == b"ALPHA"
+
+
 def test_a_move_with_nothing_left_was_over(place):
     half = put(place / "card" / ".gone.txt.kite-part-abcdef")
     cut_short(place, "move", sources=[str(place / "src" / "gone.txt")])

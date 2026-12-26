@@ -21,7 +21,7 @@ The session that works on KiteOS for laptops took code from here, audited it and
 | One thing in the trash that cannot be deleted: the rest stayed, and it lost where it came from | `kitefiles/trash.py` | `test_files_trash.py` |
 | 128 file watchers for an account: programs fail at their start | `60-kite.conf`: 512 | `test-system.sh` |
 
-kite-wayfire is **0.9.0-5+kite5**. The number of a patch is the same as on the laptops; 20 and 23 are left out on purpose:
+kite-wayfire is **0.9.0-5+kite6** (24 came on 26 December, 09:15: a dark screen that anything asked about was switched off for good). The number of a patch is the same as on the laptops; 20 and 23 are left out on purpose:
 - **20** (the keyboard hears at once what a field is for): ours asks the compositor with each field (`kite-keyboard/field`), which works with any Wayfire.
 - **23** (only what is seen keeps the screen on): `kite-rest` does it, by the apps that kitelife says are away.
 

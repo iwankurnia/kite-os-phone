@@ -358,6 +358,8 @@ class Window(Gtk.ApplicationWindow):
 
     def __init__(self, title="", default_size=(900, 600), **kwargs):
         super().__init__(**kwargs)
+        self._group = Gtk.WindowGroup()         # its questions hold up this window alone (kitemobile/window.py, PhoneWindow)
+        self._group.add_window(self)
         frame = window.Frame(self)
         self._kite_body = _Body()
         self._kite_body.show()
