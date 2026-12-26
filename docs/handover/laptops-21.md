@@ -68,3 +68,9 @@ Undo of more than the last step, HEIC pictures from an iPhone looked at in Galle
 
 ## Only the phone can tell
 The hotspot: that others get the modem's internet, and that the phone goes back to its Wi-Fi afterwards. A copy to a card that is taken out half-way and put back in. High contrast in the sun.
+
+## Runs
+GitHub, on this branch: Phone screens 52015853306, Phone apps 52015850087, KiteOS tests 52015857592, Shell screens 52015861533 (all at 2d5daa58); Background apps 52008709351, Shell and motion 52008755950, Encryption 52008723498,
+Updates 52008716345 (44cb831b); Calls and texts 52008796263 (50196a8b); Motion 52004790265, Mobile data by app 52004785902. Image 52008700168: the root file system is made and passes its check, the test in QEMU was running when this was written.
+Laptop: plug-ins, unit (278), lint, pin, together, touch (152 checks), typing (54). The other steps of the round (all screens, what controls do, soak, perf, kiteos) ran on GitHub, as five agents shared the laptop.
+"A file somebody sent is taken in" (contacts) was red once on GitHub (52010388107) and green before, after and alone on the laptop: not explained.
