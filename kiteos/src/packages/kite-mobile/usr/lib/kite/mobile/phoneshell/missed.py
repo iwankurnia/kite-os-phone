@@ -72,5 +72,9 @@ def start(shell):
     def event(e):
         if isinstance(e, dict) and e.get("event") == "kite-rest/screen":
             missed.screen(bool(e.get("on")))
-    missed.watch = wf.Watch(event, method="kite-rest/watch")
+
+    def listen(offered):
+        if offered:
+            missed.watch = wf.Watch(event, method="kite-rest/watch")
+    wf.when_known("kite-rest/watch", listen)    # asked beside us: a compositor that is busy holds nothing up
     return missed
