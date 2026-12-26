@@ -23,6 +23,7 @@ their code; only the screens are new, in `kiteos/src/packages/kite-mobile/usr/li
 | `under.py` | camera and film **under** the window: the decoder's picture goes to the compositor, GTK never copies it |
 | `photo.py` | a photo as a texture there: a swipe or pinch sends its new place, nothing is drawn |
 | `kept.py` | what an app did, for the case that it is ended; `unsaved()` tells the phone to end it last |
+| `away.py` | to the trash from any app; where that cannot be (no trash, a full storage) it asks before it deletes for good |
 | `share.py`, `place.py` | `kite-share FILE...` (the shell's sheet); words go as a small text file; a photo or film that says where it was taken is asked about first, and can go without |
 | `plug.py` | pulled-out headphones pause what plays |
 | `form.Sight` | is this app what one looks at, its own sheets and choosers included |
@@ -57,7 +58,9 @@ when the app was ended before they were saved (not those of a PDF with a passwor
 
 **Notes.** A finger scrolls, two zoom, a pen writes at once. A tool that was tapped is in the hand, and then a finger writes
 until Done. This phone has no pen, so without a tool in the hand nothing could be drawn by mistake while reading. New
-notebooks are A5: on A4 a finger writes too large. Typed words are on the disk a second after the last letter.
+notebooks are A5: on A4 a finger writes too large. Typed words are on the disk a second after the last letter. **Sync** is set up on a page of its own (`notesync.py`):
+address, name and access token; the repository is fetched beside the old folder and the notebooks move into it. The token lies in
+`~/.config/kite/notes-git`, readable for its owner only.
 
 **Text Editor.** Nothing asks to be saved: what is not saved is a draft and is there again. Files over 20 MB, or with a line of more
 than 200,000 letters, are not opened: GTK would stand still. Undo, redo, indent and find over
@@ -67,7 +70,10 @@ wide). A command that works keeps the phone awake with another app in front; ssh
 **Calculator** as drawn; gaps of 8, so four keys are exactly 76 wide at 360. **Screenshot** saves at once and films the
 screen (720 wide, 20 a second); no area or window to choose, Preview crops. **Sound Recorder**: the red button in the middle
 of the foot. **Font Viewer**: a list and one font. **Paint** says that it is made for a bigger screen and opens Notes or
-Preview: its ribbon and tools would have needed a new app, which those two already are.
+Preview: its ribbon and tools would have needed a new app, which those two already are. So it is neither in Start nor under "Open
+with" and "Share" (`kitemobile.LEFT_OUT`).
+
+**Every function of these apps**, how it was tried and what came of it: [functions/apps.md](functions/apps.md).
 
 **A field that appears with its bar gets the focus 80 ms later** (`form.focus_soon`). Focused in the same moment, the keyboard
 came while the window was being laid out, and the window kept its height under it: `text-find` in three runs of three,
@@ -88,6 +94,8 @@ apps more time for their new size (af74ee13), which is the other half.
   drafts, typed notes and merges, the lens search, layouts.
 - `tests/mobile/screens`, groups `files`, `media`, `tools`: every screen in light and dark, most at 160 % text, lying down, with
   the keyboard where there is a field. Each was looked at; the drawings gave parts, order and measures.
+- `tests/mobile/does_apps.py` (`tools/local run OUT --does`): some forty things done by touch, and their effect looked at where it is:
+  the file, the clipboard, the bus, the program that was started.
 - `tests/mobile/apps.py`: start, memory, idle; the table below.
 
 **Measured** (run 51666416927, 25 December 2026; a server's arm64 core drawing in software: to compare with each other. Our

@@ -99,7 +99,7 @@ def day(ts, now=None):
     now = time.time() if now is None else now
     t, n, y = time.localtime(ts), time.localtime(now), time.localtime(now - 86400)
     if t[:3] == n[:3]:
-        return time.strftime("%H:%M", t)
+        return names.clock(t)
     if t[:3] == y[:3]:
         return "Yesterday"
     words = "%d %s" % (t.tm_mday, time.strftime("%b", t))

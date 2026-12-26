@@ -26,7 +26,7 @@ from kitefiles import names, sidebar, trash  # noqa: E402
 from kitemobile import curves, metrics  # noqa: E402
 from kitemobile.touch import lead, when  # noqa: E402
 
-from . import called, photo, share, space, under  # noqa: E402
+from . import away, called, photo, share, space, under  # noqa: E402
 from .files import data  # noqa: E402
 from .form import Form, Nothing, focus_soon, light  # noqa: E402
 from .kept import Kept, as_it_was, unsaved  # noqa: E402
@@ -847,17 +847,20 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             text.show()
             self.trouble.show()
 
+        look_bar = None
+
         def _bars(self):
             """The foot: what can be done with the photo, or the editing tools."""
             for child in self.foot.get_children():
                 self.foot.remove(child)
             light(self.foot, self.editing, "kk-editing")
             if not self.editing:
-                self.foot.pack_start(ToolBar([
+                self.look_bar = ToolBar([
                     ("send-to-symbolic", "Share", lambda: self._saved_first(lambda: share.files(self, [self.path]))),
                     ("document-edit-symbolic", "Edit", lambda: self.edit(True)),
                     ("dialog-information-symbolic", "Details", self.details),
-                    ("edit-delete-symbolic", "Delete", self.trash_current)], night=True), False, False, 0)
+                    ("edit-delete-symbolic", "Delete", self.trash_current)], night=True)
+                self.foot.pack_start(self.look_bar, False, False, 0)
             else:
                 self.foot.pack_start(self.panel_box, False, False, 0)
                 self.foot.pack_start(self.tool_row, False, False, 0)
@@ -1118,6 +1121,8 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                 self.save_button.set_sensitive(self.dirty())
                 self.more_button.set_visible(not self.editing)
                 self.edit_row.set_sensitive(usable)
+                if self.look_bar is not None:
+                    self.look_bar.buttons["Edit"].set_sensitive(usable)
             elif self.pdf_page is not None and self.kind == "pdf":
                 self.pdf_page.say_page()
             self.set_title(called(self.path) if self.path else "Preview")
@@ -1201,6 +1206,42 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             self.say("Saved as “%s”" % called(target))
             return True
 
+        def export_dialog(self):
+            """Which kind, then its name and place: the laptop's one window has both side by side. True when it was saved
+            (save() asks for this where a kind of picture can be read and not written)."""
+            if self.kind != "image" or self.failed_picture():
+                return False
+            own = pv.format_of_path(self.path)
+            sheet, card = km.Sheet(self, "Save as another kind"), km.Card()
+            for fmt in pv.export_formats("image", writable):
+                if fmt != own:
+                    card.add_row(km.Row(pv.format_info(fmt)[1], chevron=False, on_activate=lambda f=fmt: sheet.close(f)))
+            sheet.add(card)
+            fmt = sheet.run()
+            return bool(fmt) and self._export_as(fmt)
+
+        def _export_as(self, fmt):
+            dialog = Gtk.FileChooserDialog(title="Save as %s" % pv.format_info(fmt)[1], transient_for=self,
+                                           action=Gtk.FileChooserAction.SAVE)
+            dialog.add_button("Save", Gtk.ResponseType.OK)
+            dialog.set_do_overwrite_confirmation(True)
+            dialog.set_current_folder(os.path.dirname(self.path))
+            dialog.set_current_name(pv.with_extension(os.path.basename(self.path), fmt))
+            answer, asked = dialog.run(), dialog.get_filename()
+            dialog.destroy()
+            if answer != Gtk.ResponseType.OK or not asked:
+                return False
+            target = pv.with_extension(asked, fmt)
+            if not kiteui.confirm_replace(self, asked, target):
+                return False
+            try:
+                write_picture(self.final_picture(), target, fmt, self.settings["jpeg_quality"])
+            except (GLib.Error, OSError, cairo.Error, RuntimeError) as e:
+                km.message(self, "It could not be saved", getattr(e, "message", None) or str(e))
+                return False
+            self.say("Saved as “%s”" % called(target))
+            return True
+
         def _saved_first(self, then):
             if self.dirty():
                 self.guard(then)
@@ -1214,23 +1255,17 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
 
         def throw_away(self, paths, after=None):
             """To the trash at once, with the way back in sight."""
-            thrown = []
+            thrown, gone = [], []
             for path in paths:
-                try:
-                    thrown.append(trash.trash(path))
-                except OSError as e:
-                    if "no trash" not in str(e).lower() and e.errno != 30:
-                        km.message(self, "Could not move it to the trash", e.strerror or str(e))
-                    elif km.confirm(self, "There is no trash on this drive", "It would be deleted for good.", ok="Delete",
-                                    danger=True):
-                        try:
-                            os.unlink(path)
-                        except OSError as problem:
-                            km.message(self, "Could not delete it", problem.strerror or str(problem))
-                            return
-                    else:
-                        return
-            files, index = list(self.files), self.index
+                item = away.throw(self, path)
+                if item is None:                # it is still there, and so are those after it
+                    break
+                gone.append(path)
+                if item is not True:
+                    thrown.append(item)
+            paths, files, index = gone, list(self.files), self.index
+            if not gone:
+                return
             if self.photo_page is not None and self.path in paths:
                 self.img_hist.reset(((), pv.ADJUST_NONE))
                 left = [f for f in files if f not in paths]
@@ -1255,6 +1290,8 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             if thrown:
                 self.phone.snack("Moved to the trash" if len(thrown) == 1 else "Moved %d photos to the trash" % len(thrown),
                                  undo=back)
+            else:
+                self.phone.snack("Deleted")
             if after:
                 after()
             elif self.photos in self.phone.stack.pages:
@@ -1272,7 +1309,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
 
         def _open_with(self):
             from . import launch
-            launch.open_with([self.path], self)
+            launch.open_with([self.path], self, but="kite-preview.desktop")
 
         def details(self):
             page = km.Page("Details")

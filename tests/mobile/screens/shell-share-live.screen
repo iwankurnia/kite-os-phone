@@ -1,8 +1,0 @@
-# The share sheet with a printer in the house: does.py prints
-run = /repo/tests/mobile/shell/demo.py share
-setup = mkdir -p ~/fake; /repo/tests/mobile/data/said.sh lp kite-files; printf '#!/bin/sh\n[ "$1" = -e ] && echo Office || printf "printer Office is idle.  enabled since today\\n\\tDescription: Office printer\\nno system default destination\\n"\n' > ~/fake/bin/lpstat; chmod 755 ~/fake/bin/lpstat
-window = kite-share
-env = PATH=$HOME/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin
-settle = 900
-variants = light
-group = does

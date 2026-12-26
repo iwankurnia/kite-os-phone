@@ -25,7 +25,7 @@ from kitefiles import archive, attrs, engine, names, sidebar, thumbs, trash, und
 from kitemobile import metrics  # noqa: E402
 from kitemobile.widgets import Column  # noqa: E402
 
-from .. import called, launch, look, plural, share, space  # noqa: E402
+from .. import away, called, launch, look, plural, share, space  # noqa: E402
 from ..longlist import PHOTOS, ROWS, TILES, Look, LongList  # noqa: E402
 from ..form import snack_over_foot  # noqa: E402
 from ..parts import FootPage, Note, Tile, ToolBar, grid, icon_surface  # noqa: E402
@@ -274,11 +274,7 @@ class FilesWindow(km.PhoneWindow):
             if result is None:
                 return
             if result.no_trash:
-                n = len(result.no_trash)
-                if km.confirm(self, "There is no trash on this drive",
-                              "%s would be deleted for good. This cannot be undone." %
-                              (jobs.items(result.no_trash) if n > 1 else jobs.items(result.no_trash)),
-                              ok="Delete", danger=True):
+                if away.for_good(self, result.why, jobs.items(result.no_trash)):
                     self.jobs.delete(result.no_trash, lambda _r, _e: self.changed())
             elif result.items:
                 self.said("Moved %s to the trash" % jobs.items([i.original for i in result.items]),
@@ -287,7 +283,7 @@ class FilesWindow(km.PhoneWindow):
         self.jobs.trash(paths, done)
 
     def rename(self, item):
-        new = km.ask_text(self, "Rename", value=item.name, ok="Rename")
+        new = km.ask_text(self, "Rename", value=item.name, ok="Rename", select=len(names.split_ext(item.name, item.is_dir)[0]))
         if new is None or new == item.name:
             return
         new = new.strip()
@@ -362,6 +358,8 @@ class FilesWindow(km.PhoneWindow):
         if item.is_dir:
             self.pushed(FolderPage(self, item.path))
             return
+        if item.kind == "application/octet-stream":        # its name says nothing: README.txt without its ending
+            item._kind = launch.type_of(item.path)
         app = Gio.AppInfo.get_default_for_type(item.kind, False)
         if app is None and archive.is_archive(item.name, item.kind) and archive.available():
             self.pushed(ArchivePage(self, item))
@@ -613,6 +611,8 @@ class ListPage(FootPage):
     def menu(self, item, several=True):
         files = self.files
         first = []
+        if item.kind == "application/octet-stream":
+            item._kind = launch.type_of(item.path)
         if not item.is_dir:
             first += [("document-open-symbolic", "Open with", lambda: launch.open_with([item.path], files, item.kind)),
                       ("send-to-symbolic", "Share", lambda: share.files(files, [item.path]))]
@@ -1058,7 +1058,7 @@ class DetailsPage(km.Page):
 
     def look(self):
         paths = [i.path for i in self.items]
-        if len(paths) > 1 or self.items[0].is_dir:
+        if len(paths) != 1 or self.items[0].is_dir:
             def counted(found):
                 files, folders, size, _disk = found
                 if not self.cancel.is_set():

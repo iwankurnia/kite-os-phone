@@ -407,9 +407,15 @@ def window(Base, state, termargs):          # noqa: N803 - a class
             self.current().term.grab_focus()
             oskclient.ask("Show")
 
+        def visit(self, url):
+            try:
+                Gtk.show_uri_on_window(self, url, Gdk.CURRENT_TIME)
+            except GLib.Error:
+                self.phone.snack("No app here opens this kind of address")
+
         def address(self, url):
             km.ActionSheet(self, url, [
-                ("web-browser-symbolic", "Open", lambda: Gtk.show_uri_on_window(self, url, Gdk.CURRENT_TIME)),
+                ("web-browser-symbolic", "Open", lambda: self.visit(url)),
                 ("edit-copy-symbolic", "Copy", lambda: (share.copy_text(self, url), self.phone.snack("Copied")))]).open()
 
         def show_prefs(self, *_where):

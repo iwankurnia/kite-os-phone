@@ -214,14 +214,13 @@ def test_why_the_phone_stays_on():
 
 
 def test_what_is_printed():
-    from kitesettings import printers
-    from phoneshell import printing
-    printers.available, before = lambda: True, printers.available
+    import shutil
+    from phoneshell import share
+    which, shutil.which = shutil.which, lambda name: "/usr/bin/" + name
     try:
-        assert printing.can({"application/pdf"}) and printing.can({"image/jpeg", "image/png"})
-        assert not printing.can({"image/jpeg", "video/mp4"}) and not printing.can(set())
+        assert share.can_print(["a.pdf"]) and share.can_print(["a.jpg", "b.png"]) and not share.can_print(["a.jpg", "b.mp4"])
     finally:
-        printers.available = before
+        shutil.which = which
 
 
 def test_a_laptops_words():

@@ -270,6 +270,10 @@ class Settings(kiteui.Application):
     def do_command_line(self, command_line):
         args = [a for a in command_line.get_arguments()[1:] if not a.startswith("-")]
         page = args[0] if args else None
+        if page == "send-files" and args[1:]:       # the share sheet's "Bluetooth"
+            from .pages import bluetooth
+            bluetooth.Page.to_send = args[1:]
+            page = "bluetooth"
         if page is not None and index.route(page)[0] is None:
             command_line.printerr_literal("kite-settings: there is no page called %s (pages: %s)\n"
                                           % (page, ", ".join(index.page_ids())))

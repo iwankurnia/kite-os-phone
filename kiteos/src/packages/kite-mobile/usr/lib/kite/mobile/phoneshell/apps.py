@@ -12,6 +12,7 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
+from kitemobile import LEFT_OUT  # noqa: E402
 from kiteshell import appicon, appscope  # noqa: E402
 from kiteshell import start as laptop  # noqa: E402  (its data half: classify, search, note_counts)
 
@@ -148,7 +149,8 @@ class Apps:
     def read(self):
         found = {}
         for info in Gio.AppInfo.get_all():
-            if not isinstance(info, Gio.DesktopAppInfo) or not info.should_show() or os.path.basename(info.get_executable() or "").startswith(TOOLS):
+            if not isinstance(info, Gio.DesktopAppInfo) or not info.should_show() or os.path.basename(info.get_executable() or "").startswith(TOOLS) or \
+                    info.get_id() in LEFT_OUT:
                 continue
             app = App(info)
             if laptop.classify(app.data) != "hidden":

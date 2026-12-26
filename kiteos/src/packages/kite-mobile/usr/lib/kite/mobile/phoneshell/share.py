@@ -1,8 +1,10 @@
-"""The share sheet: what is shared, to which app, and Copy, Show in Files, Print. Apps ask for it with `kite-share FILE...` or the shell's action
+"""The share sheet: what is shared, to which app, and Copy, Bluetooth, Print and
+the way to Files. Apps ask for it with `kite-share FILE...` or the shell's action
 `share`; an app can take part with X-KiteOS-Share=true in its launcher or by
 opening the file's type."""
 import os
 import shutil
+import subprocess
 
 import gi
 
@@ -13,7 +15,7 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
 
-from . import cells, device, printing  # noqa: E402
+from . import cells, device, log  # noqa: E402
 from .home import CellGrid  # noqa: E402
 from .surface import Layer, Surface  # noqa: E402
 
@@ -36,11 +38,41 @@ def describe(paths):
     return "%d files" % len(paths), size
 
 
-def targets(apps, paths):
-    """Desktop ids that can take PATHS: the ones that send things first."""
+# What CUPS turns into pages without another program
+PRINTS = ("application/pdf", "image/jpeg", "image/png", "text/plain")
+
+
+def can_print(paths):
+    kinds = [Gio.content_type_guess(p, None)[0] or "" for p in paths]
+    return shutil.which("lp") is not None and all(any(Gio.content_type_is_a(k, p) for p in PRINTS) for k in kinds)
+
+
+def made_to_share(path):
+    """Is PATH only there to be shared (words from an app, a photo without its place)? It is thrown away after a day."""
+    folder = os.path.join(GLib.get_user_cache_dir(), "kite", "share")
+    return os.path.realpath(path).startswith(os.path.realpath(folder) + os.sep)
+
+
+def save(paths):
+    """Copies of PATHS in Downloads; where the first one is."""
+    import kitemedia                            # noqa: F401 - it says where the apps' modules are
+    from kiteapps import common
+    from kitefiles import names
+    folder = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD) or os.path.expanduser("~/Downloads")
+    os.makedirs(folder, exist_ok=True)
+    made = [common.write_new(lambda p=path: os.path.join(folder, names.free_name(
+        os.path.basename(p), lambda n: os.path.lexists(os.path.join(folder, n)))), lambda tmp, p=path: shutil.copyfile(p, tmp))
+        for path in paths]
+    return made[0]
+
+
+def targets(apps, paths, but=None):
+    """Desktop ids that can take PATHS: the ones that send things first, without BUT, the app that shares them."""
     kinds = {Gio.content_type_guess(p, None)[0] for p in paths}
     out = []
     for app in apps.sorted():
+        if app is but:
+            continue
         info = app.info
         says = info.get_string("X-KiteOS-Share") == "true"
         opens = all(any(Gio.content_type_is_a(k, t) for t in (info.get_supported_types() or [])) for k in kinds)
@@ -50,28 +82,30 @@ def targets(apps, paths):
     return [app_id for _rank, _name, app_id in sorted(out)]
 
 
-def made_to_share(path):
-    """A copy that only exists for this (kitemedia.share throws it away after a day)?"""
-    cache = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
-    return os.path.realpath(path).startswith((os.path.realpath(cache) + os.sep, "/tmp/", "/run/"))
+_owner = []
 
 
-def keep(paths):
-    """Copies of PATHS in Documents, where Files shows them; the first one's new path."""
-    folder = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOCUMENTS) or os.path.join(os.path.expanduser("~"), "Documents")
-    os.makedirs(folder, exist_ok=True)
-    kept = []
-    for path in paths:
-        stem, ending = os.path.splitext(os.path.basename(path))
-        target, n = os.path.join(folder, stem + ending), 1
-        while os.path.lexists(target):
-            n += 1
-            target = os.path.join(folder, "%s (%d)%s" % (stem, n, ending))
-        kept.append(shutil.copy2(path, target))
-    return kept[0]
+def put_files(paths):
+    import kitemedia                            # noqa: F401
+    from kitefiles.clipboard import Clipboard
+    if not _owner:
+        _owner.append(Clipboard())
+    _owner[0].put("copy", [os.path.abspath(p) for p in paths])
 
 
-_files = []                     # what owns the clipboard while files are on it
+def find_printers():
+    """([printers], the usual one, does CUPS run): those that were set up, and those that say on the network that they are there."""
+    from kitesettings import printers
+    found, usual, running = printers.read()
+    names = {p["name"] for p in found}
+    try:
+        seen = subprocess.run(["lpstat", "-e"], capture_output=True, text=True, timeout=15, env=dict(os.environ, LC_ALL="C"))
+        for name in seen.stdout.split():
+            if name not in names:
+                found.append({"name": name, "description": "", "words": "On the network"})
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return found, usual, running or bool(found)
 
 
 class ShareSheet(Surface):
@@ -98,7 +132,7 @@ class ShareSheet(Surface):
         head.pack_start(both, True, True, 0)
         sheet.add(head)
         grid = CellGrid(4)
-        for app_id in targets(self.shell.apps, self.paths)[:8]:
+        for app_id in targets(self.shell.apps, self.paths, self.sharing_app())[:8]:
             cell = cells.Cell(self.shell.apps, app_id, self.shell.apps.all[app_id].name, "plain")
             cell.connect("clicked", lambda _c, a=app_id: (sheet.close(), self.send(a)))
             grid.put(cell)
@@ -107,45 +141,28 @@ class ShareSheet(Surface):
         if grid.count:
             sheet.add(grid)
         else:
-            sheet.add(km.Label("No app here takes this kind of file.", "ms-small", lines=2, xalign=0.5))
-        def row(words, icon, call):
-            return km.Row(words, icon=icon, chevron=False, on_activate=lambda: (call(), sheet.close()))
-        rows = km.Card(row("Copy", "edit-copy-symbolic", self.copy),
-                       row("Save to Files", "folder-symbolic", self.keep) if any(made_to_share(p) for p in self.paths) else
-                       row("Show in Files", "folder-symbolic", lambda: device.run(["kite-files", self.paths[0]])))
-        if printing.can({Gio.content_type_guess(p, None)[0] for p in self.paths}):
-            rows.add_row(row("Print", "document-print-symbolic", self.print_them))
+            sheet.add(km.Label("No other app here takes this kind of file. App Centre has apps for mail and chat.", "ms-small", lines=3,
+                               xalign=0.5))
+        rows = km.Card(km.Row("Copy", icon="edit-copy-symbolic", chevron=False, on_activate=lambda: (self.copy(), sheet.close())))
+        if any(made_to_share(p) for p in self.paths):
+            rows.add_row(km.Row("Save in Downloads", icon="folder-download-symbolic", chevron=False,
+                                on_activate=lambda: (sheet.close(), self.keep())))
+        else:
+            rows.add_row(km.Row("Show in Files", icon="folder-symbolic", chevron=False,
+                                on_activate=lambda: (sheet.close(), device.run(["kite-files", self.paths[0]]))))
+        from kitesettings import obex
+        if obex.available():
+            rows.add_row(km.Row("Bluetooth", icon="bluetooth-symbolic", chevron=False, on_activate=lambda: (
+                sheet.close(), device.run(["kite-settings", "send-files"] + [os.path.abspath(p) for p in self.paths]))))
+        if can_print(self.paths):
+            rows.add_row(km.Row("Print", icon="document-print-symbolic", on_activate=self.print_on))
         sheet.add(rows)
+        self.sheet = sheet
         sheet.open()
 
-    def failed(self, title, words):
-        from . import ask
-        ask.card(self.shell, title, words, [("OK", None, True)])
-
-    def keep(self):
-        kiteui.run_async(lambda: keep(self.paths), lambda path: device.run(["kite-files", path]),
-                         lambda e: self.failed("Not saved", "%s." % (getattr(e, "strerror", None) or e)))
-
-    def print_them(self):
-        """To the only printer there is, or the one that is chosen."""
-        from . import ask
-
-        def to(name, words):
-            kiteui.run_async(lambda: printing.send(name, self.paths), lambda why: self.failed("Not printed", why) if why else
-                             self.shell.tell("Sent to the printer", words, "document-print-symbolic"),
-                             lambda e: self.failed("Not printed", str(e)))
-
-        def show(answer):
-            names, default = answer
-            names.sort(key=lambda n: n[0] != default)
-            if not names:
-                self.failed("No printer found", "Switch the printer on and connect it to the same Wi-Fi. Settings, Printers shows what is there.")
-            elif len(names) == 1:
-                to(*names[0])
-            else:
-                ask.card(self.shell, "Print with", "", [], rows=[(words, "", lambda n=name, w=words: to(n, w)) for name, words in names[:5]] +
-                         [("Do not print", "", lambda: None)])
-        kiteui.run_async(printing.found, show, lambda _e: show(([], "")))
+    def sharing_app(self):
+        state = self.shell.mover.state
+        return self.shell.apps.by_key(state["app_id"]) if state["base"] == "app" else None
 
     def _picture(self):
         side = 48 * self.get_scale_factor()
@@ -161,24 +178,74 @@ class ShareSheet(Surface):
     def send(self, app_id):
         uris = [GLib.filename_to_uri(os.path.abspath(p), None) for p in self.paths]
         if not self.shell.apps.launch(app_id, uris=uris):
-            self.failed("%s did not start" % self.shell.apps.all[app_id].name, "Nothing was shared.")
+            log("share: %s did not start" % app_id)
+            self.say("Not shared", "%s did not start." % self.shell.apps.all[app_id].name)
 
     def copy(self):
-        """One picture as a picture, to paste into a message; all else as files."""
-        try:
-            if len(self.paths) != 1:
-                raise ValueError("several")
-            Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_image(GdkPixbuf.Pixbuf.new_from_file(self.paths[0]))
-        except (GLib.Error, ValueError):
-            import sys
-            apps = os.environ.get("KITE_APPS_DIR", "/usr/lib/kite/apps")
-            if apps not in sys.path:
-                sys.path.append(apps)
-            from kitefiles.clipboard import Clipboard
-            if not _files:
-                _files.append(Clipboard())
-            _files[0].put("copy", self.paths)
-        self.shell.tell("Copied", describe(self.paths)[0], "edit-copy-symbolic")
+        """One picture as a picture, which chat apps and Notes take; all else as files, for Files, mail and chat apps."""
+        if len(self.paths) == 1:
+            try:
+                Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_image(GdkPixbuf.Pixbuf.new_from_file(self.paths[0]))
+            except GLib.Error:
+                put_files(self.paths)
+        else:
+            put_files(self.paths)
+        self.say("Copied", describe(self.paths)[0])
+
+    def keep(self):
+        """Files shows the copy when it is there."""
+        kiteui.run_async(lambda: save(self.paths), lambda path: device.run(["kite-files", path]),
+                         lambda e: self.say("Not saved", getattr(e, "strerror", None) or str(e)))
+
+    def say(self, title, text):
+        """In the shade: the sheet is gone by then."""
+        self.shell.tell(title, GLib.markup_escape_text(text))
+
+    # -- Print: which printer, and it is on its way
+    def print_on(self):
+        sheet = self.sheet
+        for child in sheet.column.get_children():
+            child.destroy()
+        sheet.title_label.set_text("Print")
+        words = km.Label("Looking for printers…", "ms-small", lines=6)
+        sheet.add(words)
+        sheet.column.show_all()
+        sheet.fit()
+
+        def found(answer):
+            printers, usual, running = answer
+            if sheet.closed:
+                return
+            if not printers:
+                words.set_text("No printer was found. Switch it on, and connect it and this phone to the same Wi-Fi."
+                               if running else "The printing service does not run. Restarting the phone starts it.")
+                sheet.fit()
+                return
+            words.destroy()
+            card = km.Card()
+            for printer in sorted(printers, key=lambda p: p["name"] != usual):
+                card.add_row(km.Row(printer["description"] or printer["name"].replace("_", " "), printer["words"],
+                                    icon="printer-symbolic", chevron=False,
+                                    on_activate=lambda p=printer: (sheet.close(), self.send_to_printer(p))))
+            sheet.add(card)
+            sheet.column.show_all()
+            sheet.fit()
+        from kitesettings import printers
+        kiteui.run_async(find_printers, found, lambda _e: found(([], "", printers.available())))
+
+    def send_to_printer(self, printer):
+        name = printer["description"] or printer["name"].replace("_", " ")
+
+        def work():
+            return subprocess.run(["lp", "-d", printer["name"], "--", *self.paths], stdin=subprocess.DEVNULL, capture_output=True,
+                                  text=True, timeout=60)
+
+        def done(result):
+            if result.returncode:
+                self.say("Not printed", result.stderr.strip()[-200:] or "“%s” did not take it." % name)
+            else:
+                self.say("Sent to %s" % name, describe(self.paths)[0])
+        kiteui.run_async(work, done, lambda e: self.say("Not printed", str(e)))
 
     ended = False
 

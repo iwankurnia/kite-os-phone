@@ -44,8 +44,16 @@ def look():
         kiteui.init(None)
         kit.load()
         kit.app_css(CSS)
-        from kitefiles import thumbs
+        from kiteapps import clockring
+        from kitefiles import names, thumbs
         thumbs.SMALL_CACHE = True
+        if clockring.twelve_hours():
+            names.clock = twelve
+
+
+def twelve(t):
+    """"2:05 pm", in every language: strftime has no word for it in German and others."""
+    return "%d:%02d %s" % (t.tm_hour % 12 or 12, t.tm_min, "am" if t.tm_hour < 12 else "pm")
 
 
 def called(path):

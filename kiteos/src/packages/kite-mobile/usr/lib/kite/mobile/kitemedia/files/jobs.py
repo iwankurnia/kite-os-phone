@@ -17,7 +17,7 @@ from gi.repository import GLib
 from kiteapps import awake
 from kitefiles import engine, names, trash
 
-from .. import called
+from .. import away, called
 from ..shade import Line
 from . import journal
 
@@ -264,8 +264,10 @@ class Jobs:
                 try:
                     result.items.append(trash.trash(path))
                 except OSError as e:
-                    if e.errno == 30 or "no trash" in str(e).lower():
+                    why = away.why_not(e)
+                    if why:
                         result.no_trash.append(path)
+                        result.why = why
                     else:
                         result.failed.append((path, engine._message(e)))
                 progress.done_items += 1

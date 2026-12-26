@@ -1549,7 +1549,9 @@ class NotesWindow(kiteui.Window):
         result = dialogs.settings_dialog(self, self.folder, self.prefs.get("sync", True), self.sync_status)
         if not result:
             return
-        folder, sync_on = result
+        self.use_folder(*result)
+
+    def use_folder(self, folder, sync_on):
         changed = folder != self.folder or sync_on != self.prefs.get("sync", True)
         if not changed or not self.show_library():
             return
@@ -1631,11 +1633,15 @@ class NotesWindow(kiteui.Window):
         if self.syncer:
             self.syncer.sync_now()
 
+    @staticmethod
+    def _clock(t):
+        return time.strftime("%H:%M", t)
+
     def _sync_notify(self, status):
         self.sync_status = status or {"state": "local"}
         state = self.sync_status.get("state", "local")
         when = self.sync_status.get("when")
-        at = time.strftime("%H:%M", time.localtime(when)) if when else None
+        at = self._clock(time.localtime(when)) if when else None
         lines = {
             "local": ("Saved on this computer", "kite-notes-local-symbolic"),
             "idle": ("Up to date%s" % (" at %s" % at if at else ""), "kite-notes-synced-symbolic"),

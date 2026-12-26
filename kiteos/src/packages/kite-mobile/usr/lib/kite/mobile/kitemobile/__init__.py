@@ -42,7 +42,10 @@ _WHERE = {
     "keyboard": "EntryKeyboard Keys",
 }
 _FILE_OF = {name: module for module, names in _WHERE.items() for name in names.split()}
-__all__ = ["active", *_FILE_OF]
+__all__ = ["active", "LEFT_OUT", *_FILE_OF]
+# Apps of the laptop that have nothing to do on a phone: neither in Start nor under "Open with" or "Share". Paint only says that it
+# is made for a bigger screen and leads to Notes and Preview, which are there themselves (kitemedia/paint.py: for who calls it by name)
+LEFT_OUT = ("kite-paint.desktop",)
 _active = None
 
 

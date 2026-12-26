@@ -85,6 +85,9 @@ def locked_cover(colour, wide, scale):
     return surface
 
 
+dialogs.PLACE = "this phone"
+
+
 class Drawn(Pictures):
     """Pictures that are drawn and not loaded."""
 
@@ -995,6 +998,15 @@ def window(Base):                           # noqa: N803 - a class
                 ("Sync now", self.sync_now, self._can_sync(), "view-refresh-symbolic"),
                 None,
                 ("Delete the notebook", lambda: self.delete_notebook(nb), True, "user-trash-symbolic")])
+
+        @staticmethod
+        def _clock(t):
+            from kitefiles import names
+            return names.clock(t)
+
+        def settings(self):
+            from . import notesync
+            self.phone.push(notesync.SettingsPage(self))
 
         def _can_sync(self):
             return self.syncer is not None and self.sync_status.get("state") not in ("local", "no-remote")

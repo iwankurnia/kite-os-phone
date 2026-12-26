@@ -458,7 +458,8 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             for row in (mirror, saved):
                 row.set_sensitive(not busy)
             sheet.add(km.Card(mirror, saved),
-                      km.Card(km.Row("Photos and videos", os.path.join("Pictures", "Camera").replace("/", " › "),
+                      km.Card(km.Row(*(("Videos", "Videos › Camera") if self.modes.get_active_id() == cd.VIDEO else
+                                       ("Photos", "Pictures › Camera")),
                                      on_activate=lambda: (sheet.close(), self.open_folder()))))
             sheet.open()
 

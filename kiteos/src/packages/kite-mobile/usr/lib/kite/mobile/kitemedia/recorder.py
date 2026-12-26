@@ -18,7 +18,7 @@ from gi.repository import GLib, Gtk  # noqa: E402
 from kitefiles import trash  # noqa: E402
 from kitemobile import metrics  # noqa: E402
 
-from . import launch, plural, share, space  # noqa: E402
+from . import away, launch, plural, share, space  # noqa: E402
 from .form import Form, Nothing, Sight, light  # noqa: E402
 from .longlist import Look, LongList  # noqa: E402
 from .parts import ToolBar, symbol_surface  # noqa: E402
@@ -417,12 +417,10 @@ def window(Base, Wave, rd):                 # noqa: N803 - classes
             self._to_trash(rec["path"])
 
         def _to_trash(self, path):
-            try:
-                thrown = trash.trash(path)
-            except OSError as e:
-                km.message(self, "Could not move it to the trash", e.strerror or str(e))
-                return
+            thrown = away.throw(self, path)
             self.refresh_list()
+            if thrown is None or thrown is True:
+                return
 
             def back():
                 try:

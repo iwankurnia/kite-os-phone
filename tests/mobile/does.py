@@ -1,7 +1,8 @@
 #!/usr/bin/python3
 """Does a control do what it says? does.py OUT: taps through Settings, App Centre, the Firewall and Task Manager
 as a finger would and reads what the made-up services of data/phone.py were asked for, and what would have
-run as root (HOME/fake/asked.log). Phone, Messages, Contacts and Clock: does_calls.py, with what is kept afterwards.
+run as root (HOME/fake/asked.log). Phone, Messages, Contacts and Clock: does_calls.py, with what is kept afterwards;
+the media apps and tools: does_apps.py.
 
     does.py OUT [WORDS ...]         only the cases with one of WORDS in their name or screen
 
@@ -19,6 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from inside import SILK, Session, make_look, read_screens, step  # noqa: E402
 from does_calls import CALLS, ENV, kept  # noqa: E402
+import does_apps  # noqa: E402
 from soak import prepared  # noqa: E402
 
 CASES = (                       # (name, screen whose data and program it has, steps, what must have been asked, in this order)
@@ -138,9 +140,6 @@ CASES += (
     ("nor in the shade", "shell-shade-live",
      ["run gdbus monitor --session --dest org.kiteos.Shell >> $HOME/fake/asked.log 2>&1 &", "wait 300", "tap Mark as read"],
      [r"ActionInvoked .*'read'"], r"'default'"),
-    ("Print prints", "shell-share-live", ["tap Print"], [r"ran lp -d Office -- \S*Kite festival.jpg"]),
-    ("Save to Files keeps what was only made to be shared", "shell-share-live", ["tap Save to Files"],
-     [r"ran kite-files \S*Documents/Kite festival.jpg"]),
 )
 KEPT = ("kite/shell.ini", "kite/desktop.json", "kite/idle.conf", "kite/buttons.conf", "kite/notifications.conf",
         "glib-2.0/settings/keyfile")
@@ -148,11 +147,17 @@ RUNS = {"a task is ended": ["fake/bin/nightjob"]}            # what runs beside 
 
 
 def case(what):
-    (name, screen, steps, wanted), never = what[:4], what[4] if len(what) > 4 else None
+    (name, screen, steps, wanted), media = what[:4], what in does_apps.CASES
+    look = what[4] if media and len(what) > 4 else None         # where the effect is (does_apps.py)
+    never = what[4] if not media and len(what) > 4 else None
     session = Session()
     try:
         source = SCREENS[screen]
-        env = dict(prepared(session, source), **ENV.get(name, {}))
+        env = dict(prepared(session, source) if "setup" in source or not media else {}, **ENV.get(name, {}))
+        if media:
+            if "setup" not in source:
+                session.settings("light", 1.0)
+            does_apps.stand_ins(session.home, screen)
         fake = os.path.join(session.home, "fake")
         os.makedirs(fake, exist_ok=True)
         log = os.path.join(fake, "asked.log")
@@ -177,6 +182,13 @@ def case(what):
             elif line == "services stop":       # as when they crash
                 with open(os.path.join(fake, "services.pid"), encoding="ascii") as f:
                     os.kill(int(f.read()), signal.SIGKILL)
+            elif line == "front":               # another app comes in front of this one
+                session.app("kite-mobile-gallery page").quiet()
+            elif line.startswith("ask "):
+                subprocess.run(line[4:], shell=True, check=True, env=session.env, stdout=session.log, stderr=session.log)
+            elif line.startswith("over "):      # typed over what is chosen, as the keyboard does
+                app.ask("type", text=line[5:], over=True)
+                app.quiet()
             elif line == "services start":
                 subprocess.run(source["setup"], shell=True, check=True, env=session.env, cwd=session.home, stdout=session.log,
                                stderr=session.log)
@@ -196,6 +208,12 @@ def case(what):
             asked += kept(session.home)
             if never and re.search(never, asked):
                 return name, "somebody asked for %s" % never, "\n".join(asked.splitlines()[-12:])
+            if look == "screen":
+                asked = "\n".join(w.get("text") or "" for v in app.tree()["windows"] for w in v["widgets"])
+            elif look:
+                shown = subprocess.run(look, shell=True, env=dict(session.env, **env), cwd=session.home, capture_output=True, text=True,
+                                       timeout=20, errors="replace")
+                asked = shown.stdout + shown.stderr
             if re.search(".*".join(wanted), asked, re.S):
                 return name, "", ""
             if time.monotonic() > end:
@@ -217,9 +235,9 @@ SCREENS = {}
 
 def main():
     make_look(("light", SILK))
-    SCREENS.update({s["name"]: s for s in read_screens([]) + read_screens(["does"])})
+    SCREENS.update({s["name"]: s for s in read_screens([]) + read_screens(["does", "files", "media", "tools"])})
     bad, words = 0, sys.argv[2:]
-    cases = [c for c in CASES + CALLS if not words or any(w.lower() in (c[0] + " " + c[1]).lower() for w in words)]
+    cases = [c for c in CASES + CALLS + does_apps.CASES if not words or any(w.lower() in (c[0] + " " + c[1]).lower() for w in words)]
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         for name, fault, more in pool.map(case, cases):
             print("%s %s%s" % ("FAIL" if fault else "ok  ", name, ": " + fault if fault else ""))
