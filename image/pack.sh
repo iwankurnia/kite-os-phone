@@ -36,6 +36,6 @@ ROOT_ZST_SIZE=$(stat -c %s "$OUT/rootfs.img.zst")
 ROOT_ZST_SHA256=$(sum "$OUT/rootfs.img.zst")
 EOF
 # and the documents that the steps lead to
-cp "$T"/tools/flash/*.sh "$T"/docs/{PREPARE-PHONE,DRIVER-REVIEW,MODEM,UPDATES}.md "$OUT/"
+cp "$T"/tools/flash/*.sh "$T"/docs/{PREPARE-PHONE,FIRST-DAY,DRIVER-REVIEW,MODEM,UPDATES}.md "$OUT/"
 (cd "$OUT" && sha256sum -- * > SHA256SUMS)
 ls -l "$OUT"
