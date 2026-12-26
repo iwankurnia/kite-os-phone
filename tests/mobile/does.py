@@ -128,7 +128,8 @@ CASES += (
      [r"ran kite-settings hotspot"]),
     # each letter takes some of the apps away; the ones that stay move up into the gaps (one stood open, 27 December 2026)
     ("Start's search has no gap, whatever was typed before", "shell-search-enter",
-     ["tap Search apps", "type c", "wait 400", "grid", "type a", "wait 400", "grid", "type l", "wait 900", "grid", "over m", "wait 900", "grid"], [r""]),
+     ["tap Search apps", "type c", "wait 400", "grid", "type a", "wait 400", "grid", "type l", "wait 900", "grid",
+      "key KEY_BACKSPACE", "wait 400", "grid", "key KEY_BACKSPACE", "wait 900", "grid"], [r""]),
     ("a notification that has nothing to open opens its app", "shell-notes-live",
      [NOTIFY % "Mail 0 '' 'Three new' 'Words' [] \"{'desktop-entry': <'kite-mail'>}\" -- -1", "wait 900", "drag 200 84 200 84"], [r"ran true"]),
     ("an answer that is typed outlives the next message", "shell-notes-live",
