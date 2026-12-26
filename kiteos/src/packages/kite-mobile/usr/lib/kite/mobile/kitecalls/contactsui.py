@@ -8,7 +8,7 @@ import re
 import sqlite3
 import urllib.parse
 
-from . import contacts, tones, ui, vcard
+from . import contacts, simcard, tones, ui, vcard
 from .ui import FAR, GAP, Gio, GLib, Gtk, MARGIN, PICTURE, SMALL, add_class, claim, km
 
 ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -256,9 +256,24 @@ class ManagePage(km.Page):
         self.add(km.Card(km.Row("Bring contacts over", "From a .vcf file: every phone can write one", icon="document-import-symbolic",
                                 on_activate=lambda: choose_file(self.of)), out, merge),
                  km.Section("SIM card"),
-                 km.Card(km.Row("Contacts on the SIM card", "KiteOS cannot read them on this phone yet. Copy them to the old phone's own "
-                                "contacts there, then save a .vcf file.", icon="auth-sim-symbolic", lines=6)),
+                 km.Card(km.Row("Bring contacts from the SIM card", "A copy: the card stays as it is", icon="auth-sim-symbolic", on_activate=self.from_card)),
                  km.Label("Contacts stay on this phone. Nothing is sent anywhere.", use="second", lines=2))
+
+    def from_card(self):
+        if getattr(self, "reader", None) is not None:
+            return
+        self.of.snack("Reading the SIM card…")
+
+        def done(people):
+            self.reader = None
+            if people is None:
+                ui.tell(self.of, "The SIM card was not read", "It may be missing or locked, or keep its contacts in a way this phone does not know. "
+                                 "Copy them to another phone's own contacts there, then save a .vcf file.")
+            elif not people:
+                ui.tell(self.of, "No contacts on the SIM card", "Most phones keep them in the phone itself, or in an account.")
+            else:
+                ask_first(self.of, data="".join(vcard.write(p) for p in people).encode(), text="From the SIM card, where they stay as well.")
+        self.reader = simcard.Reader(done)
 
     def export(self):
         folder = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOCUMENTS) or os.path.expanduser("~")
@@ -300,45 +315,48 @@ def choose_file(window):
         GLib.idle_add(lambda: take_in(window, path) and False)
 
 
-def ask_first(window, path):
+def cards(path, data):
+    if data is not None:
+        return data
+    if os.path.getsize(path) > vcard.LIMIT:
+        raise ValueError("too large")
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def ask_first(window, path=None, data=None, text="Their calls and texts will show these names. Add only a file you expected."):
     """A file somebody sent, or that a page put here: who is in it is shown before anybody
-    of them has a name on this phone. A name decides whose call it seems to be."""
+    of them has a name on this phone. A name decides whose call it seems to be. DATA: the
+    vCards themselves, not in a file."""
     def work():
-        if os.path.getsize(path) > vcard.LIMIT:
-            raise ValueError("too large")
-        with open(path, "rb") as f:
-            return [(p.shown(), p.phones[0][1] if p.phones else p.emails[0][1] if p.emails else "") for p in vcard.read(f.read())]
+        return [(p.shown(), p.phones[0][1] if p.phones else p.emails[0][1] if p.emails else "") for p in vcard.read(cards(path, data))]
 
     def done(people):
         if not people:
             ui.tell(window, "Nobody in this file", "It should be a contacts file whose name ends in .vcf.")
             return
         count = "%d contact%s" % (len(people), "" if len(people) == 1 else "s")
-        sheet = km.Sheet(window, "Add %s?" % count, text="Their calls and texts will show these names. Add only a file you expected.")
+        sheet = km.Sheet(window, "Add %s?" % count, text=text)
         sheet.add(km.Card(*[ui.PersonRow(ui.Face(name, PICTURE), name, window.phone.pretty(number) if ui.numbers.is_number(number) else number or
                                          "No number") for name, number in people[:20]]))
         if len(people) > 20:
             sheet.add(km.Label("And %d more" % (len(people) - 20), use="second"))
         foot = Gtk.Box(spacing=GAP, homogeneous=True)
         foot.pack_start(km.BigButton("Not now", sheet.close, kind="plain"), True, True, 0)
-        foot.pack_start(km.BigButton("Add", lambda: (sheet.close(), take_in(window, path))), True, True, 0)
+        foot.pack_start(km.BigButton("Add", lambda: (sheet.close(), take_in(window, path, data))), True, True, 0)
         sheet.set_foot(foot)
         sheet.open()
     ui.kiteui.run_async(work, done, lambda _e: ui.tell(window, "That file cannot be read", "It should be a contacts file whose name ends in .vcf."))
 
 
-def take_in(window, path):
-    """The people of the file PATH, off the main loop; says how many came."""
+def take_in(window, path=None, data=None):
+    """The people of the file PATH, or of DATA, off the main loop; says how many came."""
     phone = window.phone
 
     def work():
-        if os.path.getsize(path) > vcard.LIMIT:
-            raise ValueError("too large")
-        with open(path, "rb") as f:
-            data = f.read()
         book = contacts.Contacts(phone.people().file, phone.region)
         try:
-            return book.take_in(data)
+            return book.take_in(cards(path, data))
         finally:
             book.close()
 
@@ -349,7 +367,7 @@ def take_in(window, path):
         if new or completed:
             window.snack("Contacts brought over: " + words)
         else:
-            ui.tell(window, "Nothing new", "This file holds no contacts that are not here already.")
+            ui.tell(window, "Nothing new", "They are all here already.")
     ui.kiteui.run_async(work, done, lambda e: ui.tell(window, *(
         ("Not saved", "There may be no room left on the phone.") if isinstance(e, sqlite3.Error) else
         ("That file cannot be read", "It should be a contacts file whose name ends in .vcf."))))

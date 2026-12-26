@@ -4,7 +4,7 @@ A .screen file runs it as its `setup`; it comes back once all is in place, and
 stays behind the test's session until that ends. Names and numbers are nobody's.
 
     nobody (no people, calls or texts)   incoming  unknown  talking  speaker  held  waiting  two  dialling
-    busy  refused  alarm  timer  nosim  nosim-help  pin  puk  oneleft  nonetwork  flight  failed-text  headset  file"""
+    busy  refused  alarm  timer  nosim  nosim-help  card  pin  puk  oneleft  nonetwork  flight  failed-text  headset  file"""
 import datetime
 import io
 import os
@@ -27,6 +27,12 @@ PEOPLE = (("Rina", "0812-0000-4417", 1), ("Dad", "0811-0000-2222", 1), ("Mum", "
           ("Lukman Arif", "0855-0000-1013", 0), ("Maya Anggraini", "0855-0000-1014", 0), ("Nadia Utami", "0855-0000-1015", 0),
           ("Oka Mahendra", "0855-0000-1016", 0), ("Putu Ariani", "0855-0000-1017", 0), ("Rizky Ramadhan", "0855-0000-1018", 0),
           ("Siti Aminah", "0855-0000-1019", 0), ("Teguh Prakoso", "0855-0000-1020", 0), ("Wayan Sudarma", "0855-0000-1021", 0))
+
+
+# as a SIM card has them: a name of 14 bytes, then the number's length, kind and digits
+CARD = [name.ljust(14, b"\xff") + number.ljust(14, b"\xff") for name, number in (
+    (b"Laras", b"\x07\x91\x26\x18\x00\x00\x20\x13"), (b"Uncle Budi", b"\x07\x81\x80\x91\x00\x00\x40\x12"),
+    (b"\x81\x03\x27\xb0\xbd\xbd", b"\x04\x81\x51\x55\xf0"))]
 
 
 def photo():
@@ -129,6 +135,18 @@ def play(rig, what):
         rig.keep.bind(rig.env["KITE_MODEM_EVENTS"])
         rig.keep.listen()
         rig.world("modem", state=-1, reason=2, voice=False)
+    elif what == "card":                        # a SIM card with contacts on it
+        import socket
+        rig.keep = socket.socket(socket.AF_UNIX)
+        rig.keep.bind(rig.env["KITE_MODEM_EVENTS"])
+        rig.keep.listen()
+
+        def asked(*_):
+            peer = rig.keep.accept()[0]
+            if peer.recv(99) == b"sim contacts\n":
+                peer.sendall(b"modem online\n" + b"".join(b"sim contact %s\n" % record.hex().encode() for record in CARD) + b"sim end\n")
+            return True
+        GLib.io_add_watch(rig.keep.fileno(), GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN, asked)
     elif what == "nosim":
         rig.world("modem", state=-1, reason=2, voice=False)
     elif what in ("pin", "puk", "oneleft"):

@@ -134,6 +134,7 @@ CALLS = (
     ("everybody as a file", "contacts-manage", ["tap Save a copy"], [r"file \S*Contacts \S*.vcf"]),
     ("a file somebody sent is taken in", "contacts-add-file", ["tap Add"], [r"\npeople 30\n", r"person Laras"]),
     ("contacts come from the SIM card", "contacts-sim", ["tap Add"], [r"\npeople 30\n", r"person Uncle Budi .*TEL[^|]*081900000421"]),
+    ("contacts come from the SIM card", "contacts-sim", ["tap Add"], [r"\npeople 30\n", r"person Uncle Budi .*TEL[^|]*081900000421"]),
     ("mail without an app for it", "phone-person", ["tap rina@", "wait 600", "see No app for mail"], [""]),
     # -- Clock
     ("an alarm off", "clock-alarms", ["tap Alarm 06:30"], [r'"id": "a1"[^}]*"on": false']),
