@@ -80,6 +80,7 @@ import os
 import re
 import shutil
 import ssl
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1119,9 +1120,40 @@ def become_root(args):
     if os.geteuid() != 0:
         os.execvp("sudo", ["sudo", sys.executable, os.path.realpath(__file__)] + args)
     only_one()
+    keep_going()
 
 
 LOCKED = None
+
+
+def keep_going():
+    """As root, from here on: this run ends its work whatever happens to the
+    program that started it (App Centre or Settings crashes, the person signs
+    out). apt and dpkg stop in the middle of unpacking when nobody reads what
+    they print, and signing out ends everything in the session. A scope of its
+    own in place of the session's, and somebody who goes on reading (as
+    kite-storage's keep_going)."""
+    if __name__ != "__main__" or os.geteuid() != 0 or os.environ.get("KITE_UPDATE_KEPT"):
+        return                                          # (the tests load this file)
+    os.environ["KITE_UPDATE_KEPT"] = "1"                # the run after a new kite-update (--again)
+    if os.path.isdir("/run/systemd/system") and not os.environ.get("INVOCATION_ID"):    # (a unit of its own already)
+        scope = "kite-update-%d.scope" % os.getpid()
+        done = run(["busctl", "--quiet", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
+                    "org.freedesktop.systemd1.Manager", "StartTransientUnit", "ssa(sv)a(sa(sv))", scope, "fail",
+                    "1", "PIDs", "au", "1", str(os.getpid()), "0"], capture=True)
+        for _ in range(10 if done.returncode == 0 else 0):     # what is started now has to start in it
+            with open("/proc/self/cgroup") as f:
+                if scope in f.read():
+                    break
+            time.sleep(0.1)
+    if stat.S_ISFIFO(os.fstat(1).st_mode) and os.path.sameopenfile(1, 2):
+        try:
+            reader = subprocess.Popen(["tee", "-p", "/dev/null"], stdin=subprocess.PIPE)
+        except OSError:
+            return
+        for fd in (1, 2):
+            os.dup2(reader.stdin.fileno(), fd)
+        reader.stdin.close()
 
 
 def only_one():
