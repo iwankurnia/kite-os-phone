@@ -893,6 +893,8 @@ class Shell(Gtk.Application):
             if self.heads.get_visible():
                 self.heads.put_away()
             self.minutes.stop()                         # the lock screen has its own clock
+            from . import logs
+            logs.trim()
         else:
             self.minutes.start()
             self.minute()

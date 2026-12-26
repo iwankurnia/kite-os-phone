@@ -134,11 +134,11 @@ mkdir -p "$log" "${XDG_CONFIG_HOME:-$HOME/.config}/kite"
 noise='Cannot map device ".*" to output \(not found in this cursor\)|A configure is (scheduled for|sent to) an uninitialized (xdg_surface|wlr_layer_surface_v1)|The option command/(repeatable_|always_|release_)?binding_[A-Za-z0-9_]+ is neither specified nor has a default value'
 pipe="${XDG_RUNTIME_DIR:-/tmp}/kite-session-log.$$"
 if mkfifo -m 600 "$pipe" 2>/dev/null && command -v grep >/dev/null 2>&1; then
-    grep --line-buffered -v -E "$noise" <"$pipe" >"$log/session.log" &
+    grep --line-buffered -v -E "$noise" <"$pipe" >>"$log/session.log" &       # >>: a phone's shell shortens it in its place
     exec >"$pipe" 2>&1
     rm -f "$pipe"
 else
-    exec >"$log/session.log" 2>&1
+    exec >>"$log/session.log" 2>&1
 fi
 
 # Settings a few graphics chips need, by the chip's driver (kite-gpu-quirks,

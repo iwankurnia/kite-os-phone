@@ -223,6 +223,19 @@ def test_what_is_printed():
         shutil.which = which
 
 
+def test_logs_stay_small(tmp_path):
+    from phoneshell import logs
+    path = tmp_path / "shell.log"
+    path.write_bytes(b"".join(b"line %d\n" % i for i in range(200000)))
+    with open(path, "ab") as held:                      # as the shell and every app it started hold it
+        logs.trim([str(path), str(tmp_path / "none")], most=1 << 20, kept=1 << 16)
+        held.write(b"goes on\n")
+    text = path.read_bytes()
+    assert len(text) < 70000 and text.endswith(b"line 199999\ngoes on\n") and b"\0" not in text and b"cut off" in text.splitlines()[0]
+    logs.trim([str(path)], most=1 << 20)
+    assert path.read_bytes() == text
+
+
 def test_a_laptops_words():
     assert words.in_phone_words("This computer's Wi-Fi card cannot be a hotspot.") == "This phone's Wi-Fi card cannot be a hotspot."
     assert words.in_phone_words("Enter your password for the computer", True) == "Enter your PIN for the phone"
