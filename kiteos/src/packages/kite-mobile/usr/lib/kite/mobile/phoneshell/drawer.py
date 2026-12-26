@@ -190,6 +190,9 @@ class Start(Surface):
         for box in self.shown_groups.values():
             box.destroy()
         self.shown_groups = {}
+        if self._height_due:
+            GLib.source_remove(self._height_due)
+            self._settle_height()
         recent = self.apps.recents(self.columns)
         if self.stale:
             for child in self.browse.get_children():
@@ -272,9 +275,10 @@ class Start(Surface):
         if files:
             groups.append(("Files", [(f["path"], lambda f=f: km.Row(f["name"], f["where"], icon=f["icon"], lines=1,
                                                                    on_activate=lambda: self.open_file(f["path"]))) for f in files]))
-        if len(self.answered) == 2:
-            groups.append(("Web", [("web", lambda: km.Row("", icon="system-search-symbolic", on_activate=self.search_web))]) if groups
-                          else ("Nothing", [("nothing " + self.words, self._nothing)]))
+        if groups:                              # at once, not when people and files have answered: it is there with the first picture
+            groups.append(("Web", [("web", lambda: km.Row("", icon="system-search-symbolic", on_activate=self.search_web))]))
+        elif len(self.answered) == 2:
+            groups.append(("Nothing", [("nothing " + self.words, self._nothing)]))
         return groups
 
     def _nothing(self):
@@ -292,6 +296,7 @@ class Start(Surface):
             for box in self.shown_groups.values():
                 box.destroy()
             self.shown_groups, self.found_look = {}, look_
+        self._keep_height()
         groups = self._groups()
         names = [name for name, _rows in groups]
         for name in [n for n in self.shown_groups if n not in names]:
@@ -313,6 +318,22 @@ class Start(Surface):
                 self.found_box.reorder_child(box, place)
         apps = self.shown_groups.get("Apps")
         self.cells = [c for c in self.cells if c.kept] + (list(apps.rows.values()) if apps is not None else [])
+
+    # GTK 3 paints a scrolled page anew, all that is in sight of it, when the page gets another height. So while somebody types
+    # it does not get lower, and takes the height of what is there once nobody does.
+    SETTLES = 700               # ms after the last letter
+    _height_due = 0
+
+    def _keep_height(self):
+        self.found_box.set_size_request(-1, max(0, self.found_box.get_allocated_height()) if self.found_box.get_mapped() else -1)
+        if self._height_due:
+            GLib.source_remove(self._height_due)
+        self._height_due = GLib.timeout_add(self.SETTLES, self._settle_height)
+
+    def _settle_height(self):
+        self._height_due = 0
+        self.found_box.set_size_request(-1, -1)
+        return False
 
     def _person_row(self, person):
         return km.Row(person["name"], person.get("number") or person.get("mail"), icon=km.Avatar(person["name"], 40),
