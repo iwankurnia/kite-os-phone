@@ -43,6 +43,9 @@ All 674 pictures and all words of the screens were laid beside main's (GitHub, r
 - **One journal for interrupted copies**: `kitefiles/journal.py`, ours has gone. Kept: a copy whose card is away is shown ("put it back in", `interrupted(away=True)`, `missing()`). What does not fit, a card that went
   and a stick that has not taken the last of it are the engine's words now, for Undo too; the phone's own storage keeps 200 MB free (`Job.leave`) and has a copy before "Copied" is said.
 - A zip with a password asks for it; what was unpacked can be undone.
+- **The hotspot with the modem's internet** (step 2 of the list): the plan and the phone's page had it; the tile in Quick settings did not. The first tap reads what the Wi-Fi chip can do, so the question ("this leaves your
+  Wi-Fi") came later than the tap and nobody asked it: with Wi-Fi and mobile data on, the tile did nothing. Pictures: `set-hotspot-data`, `set-hotspot-ask`. Sharing itself, NetworkManager with a modem, needs the phone.
+- The Network page says when updates and App Centre do not follow the proxy yet. Printing needs nothing: Share, Print asks for the printer; Notes goes there as a PDF.
 - A question for the PIN (an administrator's) says how long to wait after wrong ones: it read the laptops' counts, and said "Trying again" every three seconds.
 - A notification of a hundred lines was a card taller than the screen.
 - `kite-update` looked at the room of `/var/cache`, not of its own folder there.
@@ -54,4 +57,7 @@ All 674 pictures and all words of the screens were laid beside main's (GitHub, r
 `checks.py` (two rules). The compositor's plug-ins are 0.5.45 with the laptops' changes; the phone's own (`kite-mobile-*`) are untouched.
 
 ## Not done yet
-The hotspot with the modem beside Wi-Fi on its page (the plan has it: `spare`), printing, proxy, HEIC and Backup's words on the phone's own pages, Undo of more than the last step, memory and rest measured again.
+Undo of more than the last step, HEIC pictures from an iPhone looked at in Gallery, memory and rest measured again.
+
+## Only the phone can tell
+The hotspot: that others get the modem's internet, and that the phone goes back to its Wi-Fi afterwards. A copy to a card that is taken out half-way and put back in. High contrast in the sun.
