@@ -13,11 +13,13 @@ the kit's and the browser's audits; a busy app loses no swipe; the power button 
 home** (core read by the main session, three audit rounds). Running: main's Image run with all of it, `wip/passwords` (saved passwords in the browser; the owner: yes; then an
 independent audit), `wip/audit-fluid` (the final audit of fluidity). Then: the phone sleeps before the first sign-in after a restart (`phonelock/dark.py` only goes black; the
 processor stays awake), the final audit of function on the full image, the image for the owner, the step for the laptops. Tests: the laptop first, then GitHub (`CLAUDE.md`).
-**State 26 December, 12:20.** Everything is on main, no branch is open: all apps, the shell, calls, the browser with saved passwords, encryption, updates signed in GitHub's build, sleep,
-both final audits (fluidity; function: 478 functions, `FUNCTIONS.md`), the start screen. The laptop's full round at ac9757d6: 15 of 15 parts green. GitHub's last round: 3322de53, kernel
-51898459838 (6c7f30fa, its inputs unchanged since). **Next, in this order:** Image 51899961625 green; the images for the owner, one for the first start with the kernel's messages
-(`gh workflow run image.yml -f upload=true -f dev=true`) and the usual one (`-f upload=true`), one after the other, they cancel each other; download both into new folders, `sha256sum -c`;
-then `PREPARE-PHONE.md` with the owner, then `FIRST-DAY.md`. **Nothing has run on the phone yet.**
+**State 26 December, 16:25: the software is ready for the phone, and nothing has run on it yet.** Everything is on main, no branch is open. Image 51899961625: 169 of 169; every other workflow
+green; the laptop's full round 15 of 15. The owner's images, built, downloaded and checked on their Linux laptop:
+- `~/kiteos-a8-2026-12-26-first-start` (51922546292, 942574e1): **for the first start**, with the kernel's messages instead of the start screen, ssh over the USB cable;
+- `~/kiteos-a8-2026-12-26` (51917570480, f3743e14): the usual one;
+- `~/kiteos-a8-OLD-do-not-use`: of 24 December, never to be flashed.
+Samsung's firmware and TWRP lie in `~/a8-tools`. **Next, only with the owner:** `PREPARE-PHONE.md` step by step (say each point of no return before it), then `FIRST-DAY.md`, the modem's steps
+(`MODEM.md`) and the steps for sleep (`POWER.md`). What the phone shows goes into the hand-overs under "Only the phone can tell".
 **Back from the laptops: merged at 08:50** (`from-laptops.md`; what waits for the next regular update of our copy stands there, first the hotspot's share of the modem's internet).
 **Before the owner's image, all of these:** main's Image run green; the Kernel run on main green with `CONFIG_FS_ENCRYPTION` and that very kernel in the image (Debian's, which the image
 test starts, does not prove ours); the Release workflow once with `kite-crypt` in it (a trial on a branch `wip/updates-…`, nothing published); both final audits passed. The first
