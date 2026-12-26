@@ -181,7 +181,9 @@ kite-shell-config build || true
 # plug-in takes the variable away again.
 case ${KITE_COVER:-} in
     /var/cache/kite-cover/welcome-%ux%u.cover) ;;
-    *) KITE_COVER=/var/cache/kite-cover/boot-%ux%u.cover ;;
+    *) KITE_COVER=/var/cache/kite-cover/boot-%ux%u.cover
+       # a phone brings its start screen along
+       [ ! -d /usr/share/kite/start ] || KITE_COVER=/usr/share/kite/start/boot-%ux%u.cover ;;
 esac
 export KITE_COVER
 # A phone's first start takes longer than a laptop's: the picture stays until Home has drawn, a minute at most.

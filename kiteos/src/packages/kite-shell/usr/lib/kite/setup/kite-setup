@@ -28,6 +28,7 @@ import subprocess
 import sys
 
 SPLASH = "/usr/lib/kite/compositor/kite-splash"
+START = "/usr/share/kite/start/boot-%ux%u.cover"
 
 sys.path[:0] = [os.path.dirname(os.path.realpath(__file__)), "/usr/lib/kite/ui", "/usr/lib/kite/shell"]
 
@@ -133,7 +134,9 @@ def main(args):
     # (kite-session) instead of black. kite-splash goes into the background by itself.
     if os.access(SPLASH, os.X_OK):
         try:
-            subprocess.run([SPLASH, "/var/cache/kite-cover/boot-%ux%u.cover"], timeout=2, stdin=subprocess.DEVNULL)
+            # (a phone brings its start screen along)
+            what = ["--start", START] if os.path.isdir(os.path.dirname(START)) else ["/var/cache/kite-cover/boot-%ux%u.cover"]
+            subprocess.run([SPLASH, *what], timeout=2, stdin=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError):
             pass
     return 0

@@ -161,4 +161,6 @@ cp "$W/dtb" blob/dtb
 build "$W/none" "$W/pictured"
 "$T/tests/boot/picture.py" "$START" $SCREEN "$W/pictures" qemu-system-aarch64 "${machine[@]}" -accel tcg,thread=multi \
 	-kernel "$W/pictured" -device "loader,addr=$KEYS,data=0xe0,data-len=4" || { bad=1; tail -n 20 "$W/pictures/serial.log"; }
+KITE_WORDS=1 "$T/tests/boot/picture.py" "$START" $SCREEN "$W/pictures" qemu-system-aarch64 "${machine[@]}" -accel tcg,thread=multi \
+	-kernel "$W/both" -device "loader,addr=$KEYS,data=0xa0,data-len=4" || bad=1
 exit $bad

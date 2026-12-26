@@ -6,6 +6,7 @@
 There is no display in this machine: the framebuffer is a piece of its memory, as on the phone, and this looks at it several
 times a second. First it holds what stands for the maker's logo. Then every look must find the start screen, whole or drawn down
 to some row, with one of the spinner's steps or none; until the test's ramdisk has the picture ended. Ends with 1 when not.
+KITE_WORDS=1: volume down is held, so the boot loader has to say something instead; a picture of that.
 """
 import glob
 import json
@@ -103,6 +104,19 @@ def main(folder, address, out, *command):
             data = f.read()
         now = what(data)
         frames += 1
+        if os.environ.get("KITE_WORDS") and now == "?":
+            time.sleep(0.1)                     # it writes letter by letter
+            qmp(sock, answers, "pmemsave", val=int(address, 0), size=size, filename=memory)
+            with open(memory, "rb") as f:
+                data = f.read()
+            rgb = bytearray(3 * width * height)
+            rgb[0::3], rgb[1::3], rgb[2::3] = data[2::4], data[1::4], data[0::4]
+            make.Picture(width, height, rgb).png(os.path.join(out, "boot-former-kernel.png"))
+            lit = sum(1 for y in range(height) if any(rgb[3 * width * y:3 * width * (y + 1)]))
+            good = 30 < lit < height // 2
+            print("%s volume down: words on black instead of the start screen (%d rows)" % ("PASS" if good else "FAIL", lit))
+            qemu.kill()
+            return 0 if good else 1
         if not seen or seen[-1][1] != now:
             seen.append((time.time() - began, now))
             print("     %6.1f s: %s" % seen[-1], flush=True)

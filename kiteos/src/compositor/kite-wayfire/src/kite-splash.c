@@ -44,7 +44,9 @@
  * - It works on when /dev and /sys have been moved to another root (switch_root), with the folders it has open.
  * - A few words under the name: SAY_FILE holds a word (a line), and the file words-%ux%u.words beside the picture has
  *   the words for it, drawn beforehand (words_open()). When nobody says anything for LATE s after the kernel's start,
- *   it says so itself, and STUCK s later what one can do. --say WORD: that one, whatever the file holds. "end" ends it.
+ *   it says so itself, and STUCK s later what one can do. --say WORD: that one, whatever the file holds. "end" ends it;
+ *   "over" is what it writes itself once a compositor has kept the screen: the start is done, and one that is started
+ *   later counts from its own beginning.
  *
  * It only ever writes pixels: no terminal, no mode and no DRM device is touched. (Opening /dev/dri/card* while nobody
  * is DRM master would make this program master and lock the compositor out.)
@@ -293,9 +295,11 @@ static void key_set(char key[KEY], const char *name)
 	memcpy(key, name, strnlen(name, KEY));
 }
 
-/* What is to be said now, as a number in the file, -1 for nothing. KEY is what somebody said last, SINCE when. */
-static int words_now(int say_fd, char key[KEY], uint64_t *since, uint64_t now)
+/* What is to be said now, as a number in the file, -1 for nothing. KEY is what somebody said last, SINCE when; BEGUN:
+ * when this program did. */
+static int words_now(int say_fd, char key[KEY], uint64_t *since, uint64_t now, uint64_t begun)
 {
+	static int done = 0;            /* the phone has started before this one began */
 	char line[KEY + 1] = "";
 	const ssize_t length = say_always ? 0 : pread(say_fd, line, KEY, 0);
 	char *end = (length > 0) ? memchr(line, '\n', (size_t)length) : NULL;
@@ -319,16 +323,20 @@ static int words_now(int say_fd, char key[KEY], uint64_t *since, uint64_t now)
 		return -1;
 	}
 
+	done = done || !strncmp(key, "over", KEY);
 	const int late = !strncmp(key, "late", KEY), none = (words_find(key) < 0);
-	if (!say_always && none && (now >= late_after))
+	const uint64_t from = done ? begun : 0;
+	if (!say_always && none && (now - from >= late_after))
 	{
 		key_set(key, "late");
 		*since = now;
-		if (pwrite(say_fd, "late\n", 5, 0) == 5)   /* whoever takes over from this one goes on with it */
+		note("splash %d: says that it takes long", (int)getpid());
+		if (done || (pwrite(say_fd, "late\n", 5, 0) != 5))
 		{
-			note("splash %d: says that it takes long", (int)getpid());
+			/* else whoever takes over from this one goes on with it; a login page that ends again and again, too */
 		}
-	} else if (!say_always && !none && (now - *since >= (late ? stuck_after : FAR_TOO_LONG)))
+	} else if (!say_always && !none && (late ? (now - from >= late_after + stuck_after) :
+		(now - *since >= FAR_TOO_LONG)))
 	{
 		char stuck[KEY];
 		key_set(stuck, "stuck");
@@ -847,6 +855,11 @@ static int show(struct screen screen, const struct kite_cover *cover, int active
 			if (taken && (now - taken >= AFTER))
 			{
 				why = "a compositor shows its own";
+				if ((say_fd >= 0) && (pwrite(say_fd, "over\n", 5, 0) != 5))
+				{
+					/* not allowed: the next one may say a little early that it takes long */
+				}
+
 				break;
 			}
 		} else
@@ -882,7 +895,7 @@ static int show(struct screen screen, const struct kite_cover *cover, int active
 		screen = is;
 		const uint32_t frame = kite_cover_frame(cover, now);
 		fading = (fade && (now - begun < FADE_IN)) ? (int)((now - begun) * 256 / FADE_IN) : 256;
-		const int to_say = starting ? words_now(say_fd, said, &since_said, now) : -1;
+		const int to_say = starting ? words_now(say_fd, said, &since_said, now, begun) : -1;
 		const int said_other = to_say != words.shown;
 		if (!strncmp(said, "end", KEY))
 		{
@@ -932,12 +945,13 @@ static int show(struct screen screen, const struct kite_cover *cover, int active
 			ask_for_it(screen.fd);
 		}
 
-		if (hush && !whole && !console_quiet(state_fd, 1))
+		/* (a driver may take over nothing any more once the console is quiet: Linux 6.18 without our patch) */
+		if (hush && !whole && asked && !console_quiet(state_fd, 1))
 		{
 			hush = 0;
 		}
 
-		if ((*ready_fd >= 0) && !whole && probes_right(&probes, &screen))
+		if ((*ready_fd >= 0) && !whole && asked && probes_right(&probes, &screen))
 		{
 			note("splash %d: the picture is there after %d ms, the console %s", (int)getpid(),
 				(int)(now_ms() - begun), *quiet ? "is kept from drawing" : "may draw over it");
@@ -948,7 +962,8 @@ static int show(struct screen screen, const struct kite_cover *cover, int active
 
 		uint64_t rest = step - now_ms() % step;
 		rest = (rest > SLOWEST) ? SLOWEST : rest;
-		pause_ms((!taken && (rest > TICK)) ? TICK : rest);
+		/* (a phone's start is long, and nobody else draws there: no look between two steps of the spinner) */
+		pause_ms((!taken && !(starting && *quiet) && (rest > TICK)) ? TICK : rest);
 	}
 
 	if (!compositor_has_it(screen.fd))

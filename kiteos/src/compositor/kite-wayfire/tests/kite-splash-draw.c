@@ -635,6 +635,15 @@ static void say(const char *line)
 	close(fd);
 }
 
+static int said_is(const char *line)
+{
+	char is[16] = "";
+	const int fd = open(say_path, O_RDONLY);
+	const ssize_t length = read(fd, is, sizeof(is) - 1);
+	close(fd);
+	return (length > 0) && !strcmp(is, line);
+}
+
 /* The box of the words shows WORD (-1: none) on picture 1, within a second. */
 static int says(int word)
 {
@@ -729,17 +738,23 @@ static void phone(void)
 	expect(state_soon('0') && (ended(newer, 3000) >= 0), "start: until its compositor has the screen");
 	kernel->master = 0;
 
+	expect(said_is("over\n"), "start: and that is written down");
+	blank(0xee);
+	late_after = 300;
+	child = start("a", 10);
+	expect((shows_soon(1, -1) >= 0) && says(-1), "start: one that comes later counts from its own beginning");
+	expect(says(0) && said_is("over\n"), "start: and tells nobody else");
+	say("end\n");
+	expect(ended(child, 3000) >= 0, "start: ends");
+
 	/* nobody says anything for too long */
 	coming      = 0;
-	late_after  = 0;
-	stuck_after = 300;
+	late_after  = now_ms();
+	stuck_after = 400;
 	say("-\n");
 	child = start("a", 10);
 	expect(says(0), "start: it takes long");
-	char line[8] = "";
-	const int fd = open(say_path, O_RDONLY);
-	expect((read(fd, line, 7) == 5) && !strcmp(line, "late\n"), "start: and the next one will know");
-	close(fd);
+	expect(said_is("late\n"), "start: and the next one will know");
 	expect(says(1), "start: it does not seem to start");
 	say("end\n");
 	expect((ended(child, 3000) >= 0) && (state_is() == '0'), "start: told to end: the console draws");

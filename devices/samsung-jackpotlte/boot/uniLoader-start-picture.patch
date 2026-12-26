@@ -6,13 +6,15 @@ size of screen and is about 31 kB here. See lib/simplefb/start-picture.c.
 
 With the picture on the screen only faults and the words about the former kernel are
 written, on a black screen. Without one (64 zeros, as in the image for tests, or one that
-does not fit) everything is as before. The screen is 2220 pixels high, not 2200.
+does not fit) everything is as before. A phone that S-Boot starts only to charge stays black. The screen is 2220 pixels high, not 2200.
+
+second_unpack() copies four bytes at a time where eight do not go: most of the picture is that.
 
 Tried by tests/boot: on a PC with good and damaged data, and whole in QEMU.
 
 diff -ruN a/arch/aarch64/linker.lds.S b/arch/aarch64/linker.lds.S
 --- a/arch/aarch64/linker.lds.S	2026-12-26 08:58:26.075583695 +0700
-+++ b/arch/aarch64/linker.lds.S	2026-12-26 08:58:26.123583515 +0700
++++ b/arch/aarch64/linker.lds.S	2026-12-26 09:16:58.095324847 +0700
 @@ -21,6 +21,7 @@
  INPUT(RAMDISK_PATH)
  #endif
@@ -37,7 +39,7 @@ diff -ruN a/arch/aarch64/linker.lds.S b/arch/aarch64/linker.lds.S
  		*(.rodata.*)
 diff -ruN a/board/samsung/board-jackpotlte.c b/board/samsung/board-jackpotlte.c
 --- a/board/samsung/board-jackpotlte.c	2026-12-26 08:58:26.083583665 +0700
-+++ b/board/samsung/board-jackpotlte.c	2026-12-26 08:58:26.127583500 +0700
++++ b/board/samsung/board-jackpotlte.c	2026-12-26 09:16:58.107324800 +0700
 @@ -23,7 +23,7 @@
  static struct video_info jackpotlte_fb = {
  	.format = FB_FORMAT_ARGB8888,
@@ -49,7 +51,7 @@ diff -ruN a/board/samsung/board-jackpotlte.c b/board/samsung/board-jackpotlte.c
  };
 diff -ruN a/configs/jackpotlte_defconfig b/configs/jackpotlte_defconfig
 --- a/configs/jackpotlte_defconfig	2026-12-26 08:58:26.091583635 +0700
-+++ b/configs/jackpotlte_defconfig	2026-12-26 08:58:26.127583500 +0700
++++ b/configs/jackpotlte_defconfig	2026-12-26 09:16:58.115324769 +0700
 @@ -6,7 +6,7 @@
  CONFIG_RAMDISK_ENTRY=0x84000000
  CONFIG_FRAMEBUFFER_BASE=0xec000000
@@ -61,7 +63,7 @@ diff -ruN a/configs/jackpotlte_defconfig b/configs/jackpotlte_defconfig
  CONFIG_KITE_DEVICE="samsung-jackpotlte"
 diff -ruN a/include/lib/simplefb.h b/include/lib/simplefb.h
 --- a/include/lib/simplefb.h	2026-12-26 08:58:26.095583620 +0700
-+++ b/include/lib/simplefb.h	2026-12-26 08:58:26.131583485 +0700
++++ b/include/lib/simplefb.h	2026-12-26 09:16:58.115324769 +0700
 @@ -43,6 +43,9 @@
  
  int get_font_scale_factor(void);
@@ -74,7 +76,7 @@ diff -ruN a/include/lib/simplefb.h b/include/lib/simplefb.h
  
 diff -ruN a/include/lib/start-picture.h b/include/lib/start-picture.h
 --- a/include/lib/start-picture.h	1970-01-01 07:00:00.000000000 +0700
-+++ b/include/lib/start-picture.h	2026-12-26 08:58:26.131583485 +0700
++++ b/include/lib/start-picture.h	2026-12-26 09:16:58.115324769 +0700
 @@ -0,0 +1,26 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +#ifndef START_PICTURE_H_
@@ -102,9 +104,22 @@ diff -ruN a/include/lib/start-picture.h b/include/lib/start-picture.h
 +int start_picture_show(void *fb, int width, int height);
 +
 +#endif // START_PICTURE_H_
+diff -ruN a/include/main/start-mode.h b/include/main/start-mode.h
+--- a/include/main/start-mode.h	2026-12-26 08:58:26.095583620 +0700
++++ b/include/main/start-mode.h	2026-12-26 09:16:58.119324753 +0700
+@@ -14,6 +14,9 @@
+ /* Adds "kite.start=MODE" to the command line of the tree Linux gets. 0, or not */
+ int start_mode_tell(void *fdt, const char *mode);
+ 
++/* Does S-Boot want the charging screen? Of its own tree, as far as that can be read */
++int start_mode_charger(void);
++
+ /* Both of them, with S-Boot's tree */
+ void start_mode_pass_on(void *fdt);
+ 
 diff -ruN a/lib/Makefile b/lib/Makefile
 --- a/lib/Makefile	2026-12-26 08:58:26.099583605 +0700
-+++ b/lib/Makefile	2026-12-26 08:58:26.131583485 +0700
++++ b/lib/Makefile	2026-12-26 09:16:58.119324753 +0700
 @@ -2,6 +2,11 @@
  
  # simplefb
@@ -119,22 +134,25 @@ diff -ruN a/lib/Makefile b/lib/Makefile
  lib-y += console/console.o
 diff -ruN a/lib/simplefb/simplefb.c b/lib/simplefb/simplefb.c
 --- a/lib/simplefb/simplefb.c	2026-12-26 08:58:26.099583605 +0700
-+++ b/lib/simplefb/simplefb.c	2026-12-26 08:58:26.131583485 +0700
-@@ -12,9 +12,13 @@
++++ b/lib/simplefb/simplefb.c	2026-12-26 09:16:58.119324753 +0700
+@@ -12,9 +12,16 @@
  #include <lib/debug.h>
  #include <lib/video/font.h>
  #include <lib/simplefb.h>
 +#include <lib/start-picture.h>
++#ifdef CONFIG_LIBFDT
++#include <main/start-mode.h>
++#endif
  
  struct video_info *fb_info;
  
-+/* The start screen is there: only what somebody has to read is written, on a black screen */
++/* The start screen is there, or black for a phone that only charges: only what somebody has to read is written, on black */
 +static int picture;
 +
  static void clean_fbmem(void *fb, int width, int height, int stride)
  {
  	memset(fb, 0x0, (width * height * stride));
-@@ -172,6 +176,11 @@
+@@ -172,6 +179,11 @@
  	last_y = current_y;
  }
  
@@ -146,7 +164,7 @@ diff -ruN a/lib/simplefb/simplefb.c b/lib/simplefb/simplefb.c
  void simplefb_banner(const char *art)
  {
  	static const color c = { 255, 192, 0, 255 };
-@@ -228,6 +237,13 @@
+@@ -228,6 +240,13 @@
  
  static void simplefb_console_write(int level, const char *prefix, const char *msg)
  {
@@ -160,14 +178,20 @@ diff -ruN a/lib/simplefb/simplefb.c b/lib/simplefb/simplefb.c
  	color pc = (level >= 0 && level < (int)ARRAY_SIZE(level_color)) ?
  		level_color[level] : (color){255, 255, 255, 255};
  	int prefix_width = strlen(prefix) * FONTW * get_font_scale_factor();
-@@ -244,7 +260,12 @@
+@@ -244,7 +263,18 @@
  {
  	fb_info = data;
  
 -	clean_fbmem((char*)fb_info->address, fb_info->width, fb_info->height,
 +#ifdef CONFIG_LIBFDT
-+	picture = fb_info->format == FB_FORMAT_ARGB8888 && !fb_info->rotate &&
-+		  !start_picture_show(fb_info->address, fb_info->width, fb_info->height);
++	/* a phone that is switched off and charging does not start: Linux shows how full it is */
++	if (start_mode_charger()) {
++		clean_fbmem((char*)fb_info->address, fb_info->width, fb_info->height, fb_info->stride);
++		picture = 1;
++	} else {
++		picture = fb_info->format == FB_FORMAT_ARGB8888 && !fb_info->rotate &&
++			  !start_picture_show(fb_info->address, fb_info->width, fb_info->height);
++	}
 +#endif
 +	if (!picture)
 +		clean_fbmem((char*)fb_info->address, fb_info->width, fb_info->height,
@@ -176,7 +200,7 @@ diff -ruN a/lib/simplefb/simplefb.c b/lib/simplefb/simplefb.c
  	fb_info->scale_f = get_font_scale_factor();
 diff -ruN a/lib/simplefb/start-picture.c b/lib/simplefb/start-picture.c
 --- a/lib/simplefb/start-picture.c	1970-01-01 07:00:00.000000000 +0700
-+++ b/lib/simplefb/start-picture.c	2026-12-26 08:58:26.131583485 +0700
++++ b/lib/simplefb/start-picture.c	2026-12-26 09:16:58.119324753 +0700
 @@ -0,0 +1,86 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
@@ -266,7 +290,7 @@ diff -ruN a/lib/simplefb/start-picture.c b/lib/simplefb/start-picture.c
 +#endif
 diff -ruN a/main/main.c b/main/main.c
 --- a/main/main.c	2026-12-26 08:58:26.099583605 +0700
-+++ b/main/main.c	2026-12-26 08:58:26.131583485 +0700
++++ b/main/main.c	2026-12-26 09:16:58.119324753 +0700
 @@ -18,7 +18,8 @@
  
  static void print_splash(void)
@@ -279,8 +303,21 @@ diff -ruN a/main/main.c b/main/main.c
  			" __ __  ____ |__|    |    _________     __| _/___________\n"
 diff -ruN a/main/second.c b/main/second.c
 --- a/main/second.c	2026-12-26 08:58:26.099583605 +0700
-+++ b/main/second.c	2026-12-26 08:58:26.131583485 +0700
-@@ -179,9 +179,9 @@
++++ b/main/second.c	2026-12-26 09:16:58.119324753 +0700
+@@ -127,6 +127,12 @@
+ 				from += 8;
+ 				at += 8;
+ 				len -= 8;
++			} else if (len >= 4 && at - from >= 4 &&
++				   !(((unsigned long)(out + at) | (unsigned long)(out + from)) & 3)) {
++				*(unsigned int *)(out + at) = *(unsigned int *)(out + from);
++				from += 4;
++				at += 4;
++				len -= 4;
+ 			} else {
+ 				out[at++] = out[from++];
+ 				len--;
+@@ -179,9 +185,9 @@
  		printk(KERN_ERR, "Volume down is held, but there is no second kernel here\n");
  		return;
  	}
@@ -293,3 +330,18 @@ diff -ruN a/main/second.c b/main/second.c
  	dt = (void *)(kernel + UP(second.packed));
  	ramdisk = (const char *)dt + UP(second.dtb);
  	if (second_sum(kernel, UP(second.packed) + UP(second.dtb) + UP(second.ramdisk)) != second.sum ||
+diff -ruN a/main/start-mode.c b/main/start-mode.c
+--- a/main/start-mode.c	2026-12-26 08:58:26.099583605 +0700
++++ b/main/start-mode.c	2026-12-26 09:16:58.119324753 +0700
+@@ -109,6 +109,11 @@
+ 		(a >= 0xc0000000UL && a <= 0x100000000UL - TREE_MAX));
+ }
+ 
++int start_mode_charger(void)
++{
++	return in_memory(sboot_dt) && start_mode(sboot_dt)[0] == 'c';
++}
++
+ void start_mode_pass_on(void *fdt)
+ {
+ 	const char *mode = in_memory(sboot_dt) ? start_mode(sboot_dt) : "unknown";
