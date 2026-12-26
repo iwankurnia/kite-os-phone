@@ -1392,17 +1392,31 @@ def _make_server(app):
                 print("kiteshell.notify: %s: %s: %s" % (method, type(e).__name__, e), file=sys.stderr)
                 invocation.return_dbus_error("org.freedesktop.DBus.Error.Failed", str(e))
 
+        def is_there(self, name):
+            if not name:
+                return False
+            try:
+                return self.connection.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner",
+                                                 GLib.Variant("(s)", (name,)), None, Gio.DBusCallFlags.NONE, 1000, None).unpack()[0]
+            except GLib.Error:
+                return False
+
         def emit_dbus(self, name, variant):
             if self.connection is None:
                 return
-            if name == "ActionInvoked" and PAUSES:
+            answered = name in ("ActionInvoked", "NotificationReplied")
+            sender = self.senders.get(variant.unpack()[0]) if answered else None
+            if answered and PAUSES:
                 # A phone pauses apps, and what is said to everybody on the bus
                 # wakes none of them (kitelife, org.kiteos.Life1).
                 self.connection.call("org.kiteos.Life1", "/org/kiteos/Life1", "org.kiteos.Life1", "ThawSender",
-                                     GLib.Variant("(s)", (self.senders.get(variant.unpack()[0]) or "",)), None,
+                                     GLib.Variant("(s)", (sender or "",)), None,
                                      Gio.DBusCallFlags.NO_AUTO_START, 2000, None, None)
+            # What somebody has written is for the program that asked, and not for every other on the bus. One that has
+            # started anew since has another name (kite-callsd): it hears it as everybody does.
+            only = sender if name == "NotificationReplied" and self.is_there(sender) else None
             try:
-                self.connection.emit_signal(None, OBJECT_PATH, BUS_NAME, name, variant)
+                self.connection.emit_signal(only, OBJECT_PATH, BUS_NAME, name, variant)
             except GLib.Error as e:
                 print("kiteshell.notify: %s" % e.message, file=sys.stderr)
 
