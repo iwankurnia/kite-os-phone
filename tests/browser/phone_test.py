@@ -58,9 +58,11 @@ def main():
     os.makedirs(PRINTED, exist_ok=True)
     if not sys.argv[2:] or "print" in sys.argv[2]:
         with open(out + "/cups.log", "w", encoding="utf-8") as log:
-            os.makedirs("/run/cups/certs", exist_ok=True)
+            # (it says on the network that it is there, as a printer does: that takes the system's bus and Avahi)
+            subprocess.run("mkdir -p /run/cups/certs /run/dbus && dbus-daemon --system --fork && avahi-daemon -D --no-drop-root --no-chroot --no-rlimits; sleep 1",
+                           shell=True, stdout=log, stderr=log, check=False)
             subprocess.Popen(["cupsd", "-f"], stdout=log, stderr=log)
-            subprocess.Popen(["ippeveprinter", "-p", "8631", "-n", "localhost", "-r", "off", "-k", "-d", PRINTED, "-f", "application/pdf,image/jpeg", "Kite test"],
+            subprocess.Popen(["ippeveprinter", "-p", "8631", "-k", "-d", PRINTED, "-f", "application/pdf,image/jpeg", "Kite test"],
                              stdout=log, stderr=log)
             for _ in range(20):
                 time.sleep(0.5)
@@ -71,7 +73,7 @@ def main():
     env = wayfire.env(WAYLAND_DISPLAY=screen.display, PYTHONUNBUFFERED="1", KITE_MOBILE="1", KITE_BROWSER_SOFTWARE="1", KITE_KIT_STRICT="1", RESULT=out)
     env["PATH"] = "/tmp/hands:" + env["PATH"]
     os.makedirs("/tmp/hands", exist_ok=True)
-    for name, does in (("kite-share", 'printf "%s\\n" "$@" > /tmp/shared'),
+    for name, does in (("kite-share", '# takes --text, as KiteOS\'s\nprintf "%s\\n" "$@" > /tmp/shared'),
                        # Camera, without a camera: kitemedia/camera.py has its own test (tests/mobile/screens/camera-for-*)
                        ("kite-camera", 'echo "$*" > /tmp/camera; [ "$1" = --for ] || exit 3; [ -e /tmp/no-photo ] && exit 0; cp /tmp/kite.jpg "$3/Photo.jpg"; echo "$3/Photo.jpg"')):
         with open("/tmp/hands/" + name, "w", encoding="ascii") as f:
@@ -333,7 +335,7 @@ def inside():
         until(lambda: False, 2)
         # (what a killed browser leaves behind: the row says "running", the part lies there)
         coming = [i for i in a.downloads.items if i.state == "running"]
-        key = a.store.download(None, time.time(), "news.test", "https://news.test/slow?again", folder + "/kites.zip", "kites.zip", 0, "running", "")
+        a.store.download(None, time.time(), "news.test", "https://news.test/slow?again", folder + "/kites.zip", "kites.zip", 0, "running", "")
         for name in ("/kites.zip", "/kites.zip" + downloads.PART):
             with open(folder + name, "w", encoding="ascii") as f:
                 f.write("half" if name.endswith("load") else "")
@@ -356,7 +358,7 @@ def inside():
         tap("kites.zip")
         until(lambda: any(i.name.startswith("kites") and i.state == "done" for i in a.downloads.items), 12)
         check("a tap tries again", os.path.exists(folder + "/kites.zip") and os.path.getsize(folder + "/kites.zip") == 300000, [(i.name, i.state, i.why) for i in a.downloads.items])
-        check("which makes one entry of it, not two", [i.name for i in a.downloads.items].count("kites.zip") == 1 and key not in [r[0] for r in a.store.downloads()])
+        check("which makes one entry of it, not two", [i.name for i in a.downloads.items].count("kites.zip") == 1 and [r[5] for r in a.store.downloads()].count("kites.zip") == 1, a.store.downloads())
         os.unlink(folder + "/kites.zip")
         a.downloads_page.fill_list()
         spend(0.2)

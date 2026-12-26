@@ -16,7 +16,7 @@ gi.require_version("WebKit2", "4.1")
 import kitemobile as km  # noqa: E402
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
-from . import CACHE, SHARE, address, downloads, engine, filters, keeper, memory, pages, passpages, shut, store, ui, webapps  # noqa: E402
+from . import CACHE, SHARE, address, downloads, engine, filters, keeper, memory, pages, passpages, store, ui, webapps  # noqa: E402
 
 APP_ID = "org.kiteos.Browser"
 SAVE_AFTER = 5
@@ -74,7 +74,8 @@ class App(km.Application):
         self.store.tidy()
         self.filters.update()
         engine.media_register()
-        shut.camera(False)                      # (after a crash with a camera in use)
+        if not any(t.films for t in self.engine.tabs):
+            self.engine.camera_back()           # (after a crash with a camera in use)
         return False
 
     def _filters_changed(self):

@@ -164,32 +164,32 @@ def inside():
         try:
             found = bus.call_sync("org.freedesktop.impl.portal.PermissionStore", "/org/freedesktop/impl/portal/PermissionStore",
                                   "org.freedesktop.impl.portal.PermissionStore", "Lookup", GLib.Variant("(ss)", ("devices", "camera")), None, 0, 3000, None).unpack()
-            return found[0].get("org.kiteos.Browser")
+            return found[0].get(shut.PAGES)
         except GLib.Error as why:
             return why.message
     subprocess.Popen(["gst-launch-1.0", "-q", "videotestsrc", "is-live=true", "!", "video/x-raw,format=YUY2,width=640,height=480,framerate=30/1", "!", "pipewiresink", "mode=provide",
                       "stream-properties=props,media.class=Video/Source,media.role=Camera,node.name=testcam,node.description=Test"], stdout=log, stderr=log)
     until(lambda: False, 3)
+    # the browser itself has been let look for cameras, as the shell's card does it the first time ("" is its name here: no scope)
+    bus.call_sync("org.freedesktop.impl.portal.PermissionStore", "/org/freedesktop/impl/portal/PermissionStore", "org.freedesktop.impl.portal.PermissionStore",
+                  "SetPermission", GLib.Variant("(sbssas)", ("devices", True, "camera", "", ["yes"])), None, 0, 3000, None)
+    with open("/proc/%d/root/.flatpak-info" % page.pid, encoding="utf-8") as f:
+        check("pages have a name of their own for the portals", "name=%s\n" % shut.PAGES in f.read())
+    check("and the browser has kept its", GLib.get_prgname() == "org.kiteos.Browser" and Gio.Application.get_default() is app, GLib.get_prgname())
     events.clear()
     films = new("https://shop.test/")
     js(films, WANTS.replace("audio:true", "video:true").replace("getAudioTracks", "getVideoTracks").replace("hears", "sees"))
     until(lambda: [v for v in events if v[0] == "permission"], 10)
     asked = [v for v in events if v[0] == "permission"]
-    print("     a page asks for the camera:", asked and asked[0][1], films.title, portal_says())
+    check("a page asks for the camera", asked and asked[0][1] == "camera", events[-3:], films.title)
     if asked:
         asked[0][2](True)
         until(lambda: films.title.startswith(("sees", "no")), 15)
-        print("     with a yes:", films.title, portal_says())
-        check("while a page films the portal says yes", portal_says() == ["yes"], portal_says(), films.title)
+        check("with a yes it sees", films.title == "sees live", films.title)
+        check("while a page films the portal says yes for pages", portal_says() == ["yes"], portal_says(), films.title)
         films.go("https://shop.test/later")
         until(lambda: not films.films and not films.loading)
         until(lambda: portal_says() == ["no"], 3)
-    else:                                       # (this WebKit sees no camera here: the portal's memory alone)
-        for yes in (True, False):
-            said = []
-            shut.camera(yes, lambda: said.append(1))
-            until(lambda: said, 5)
-            print("     told", yes, "->", portal_says())
     check("and no when it has gone", portal_says() == ["no"], portal_says())
     films.close()
     page.close()

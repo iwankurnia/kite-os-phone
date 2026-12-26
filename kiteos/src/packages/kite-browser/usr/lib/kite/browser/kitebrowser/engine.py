@@ -218,6 +218,7 @@ class Engine:
         self.tabs = []
         self.on_download = None
         self.hidden = False
+        self.named = False                      # the first process for pages has begun, see shut.named_for_pages
         self.passed = set()                     # hosts whose wrong certificate somebody has let pass
         self.private_sites = {}                 # what private tabs have set, gone with the last of them
         self.total = memory.total_mb()
@@ -322,6 +323,10 @@ class Engine:
                 if feature is not None:
                     s.set_feature_enabled(feature, on)
         return s
+
+    def camera_back(self):
+        if self.store.get("camera given", False):
+            shut.camera(False, lambda: self.store.set("camera given", False))
 
     # --- memory ---------------------------------------------------------------------
     def facts(self):
@@ -632,7 +637,11 @@ class Tab:
             how["related_view"] = related
         else:
             how["web_context"] = engine.private_context() if self.private else engine.context
-        self.view = v = WebKit2.WebView(**how)
+        if engine.named:
+            self.view = v = WebKit2.WebView(**how)
+        else:
+            with shut.named_for_pages():
+                self.view = v = WebKit2.WebView(**how)
         self.ime = ime.InputMethod(v)
         self.ime.on_open = lambda: self.on("typing")
         for signal, handler in (
@@ -684,6 +693,14 @@ class Tab:
         return content
 
     def _fill(self):
+        if self.engine.named:
+            return self._load()
+        with shut.named_for_pages():            # (the first process begins with the first address)
+            self._load()
+        self.engine.named = True
+        return None
+
+    def _load(self):
         if self.state:
             state, self.state = self.state, None
             self.view.restore_session_state(state if not isinstance(state, bytes)
@@ -1273,6 +1290,7 @@ class Tab:
         steps, pid = [then], memory.processes().get(self.process)
         if "camera" in what:
             self.films = pid or True
+            self.engine.store.set("camera given", True)         # (were the browser to end now, the next start takes it back)
             steps.append(lambda: shut.camera(True, steps.pop()))
         if "microphone" in what and pid:
             self.listens = pid
@@ -1285,7 +1303,7 @@ class Tab:
         if listens and not any(t.listens == listens for t in self.engine.tabs):
             self.engine.sound.refuse(listens)
         if films and not any(t.films for t in self.engine.tabs):
-            shut.camera(False)
+            self.engine.camera_back()
 
     def answer_for(self, what):
         if self.private or not self.engine.store:

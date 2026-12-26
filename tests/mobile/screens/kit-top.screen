@@ -1,4 +1,5 @@
 # a page with something under its title whose content fits, its room worked out while GTK lays out
+setup = true
 run = /repo/tests/mobile/top_demo.py 1 inside
 settle = 2200
 variants = light

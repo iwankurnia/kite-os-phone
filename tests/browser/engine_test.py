@@ -432,10 +432,13 @@ def inside():
     remembered.set_site("news.test", "place", None)
     # A site that was allowed to send notifications on an earlier day: it looks, and does not ask again
     remembered.set_site("chat.test", "notifications", True)
+    heard = []
+    e.context.connect("initialize-notification-permissions", lambda *_: heard.append((sorted({eng.address.place_of(t.url) for t in e.tabs}), e.store.sites_with("notifications"))))
     tells = new("https://chat.test/tells")
     loaded(tells)
     until(lambda: js(tells, "Notification.permission") == "granted", 3)
-    check("a site that may send notifications knows it after a start", js(tells, "Notification.permission") == "granted", js(tells, "Notification.permission"))
+    check("a site that may send notifications knows it after a start", js(tells, "Notification.permission") == "granted", js(tells, "Notification.permission"), heard,
+          js(tells, "location.origin"))
     events.clear()
     js(tells, "new Notification('Ben',{body:'x'});''")
     until(lambda: [v for v in events if v[0] == "notification"], 5)

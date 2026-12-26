@@ -6,9 +6,11 @@ over its process never came near them without a question; one that has now does 
              listens there, hands on what is played, and refuses to record but to a process named here: the one of a page
              somebody has said yes to, for as long as it listens.
     Cameras  the part inside each page's process shuts away every video device but the film decoder (kite-web.c, Landlock).
-             A camera comes through the portal, which remembers one answer for the whole browser: that answer is given
-             here for as long as a page films, after our own question, and taken back.
+             A camera comes through the portal, which remembers one answer for each app. The browser itself needs it to look
+             for cameras, before it can ask anybody; so its pages go by another name there (PAGES), and that one's answer is
+             given here for as long as a page films, after our own question, and taken back.
 """
+import contextlib
 import fcntl
 import os
 import socket
@@ -20,7 +22,7 @@ from gi.repository import Gio, GLib
 from . import LIB
 
 TOOL = os.path.join(LIB, "kite-browser-sound")
-APP_ID = "org.kiteos.Browser"
+PAGES = "org.kiteos.Browser.Pages"               # what the process of a page is called by the portals and the sandbox
 VIDIOC_QUERYCAP = 0x80685600
 M2M = 0x8000 | 0x4000                           # V4L2_CAP_VIDEO_M2M, ..._M2M_MPLANE: pictures in, pictures out: a codec, no camera
 
@@ -155,10 +157,24 @@ class Sound:
                 pass
 
 
+@contextlib.contextmanager
+def named_for_pages():
+    """WebKit asks for the program's name once, when the first process for pages begins, and gives it to all of them
+    (wtf/glib/Application.cpp). While this lasts the program goes by PAGES."""
+    app, name = Gio.Application.get_default(), GLib.get_prgname()
+    Gio.Application.set_default(None)
+    GLib.set_prgname(PAGES)
+    try:
+        yield
+    finally:
+        Gio.Application.set_default(app)
+        GLib.set_prgname(name)
+
+
 def camera(yes, done=None):
-    """The portal's own memory of who may film: "yes" for this browser while a page does so with somebody's consent, "no"
-    at all other times. Its question would be the second for the same thing, and its "yes" would count for every page,
-    for good. (Where there is no portal there is no camera for pages either.)"""
+    """The portal's own memory of who may film: "yes" for pages while one does so with somebody's consent, "no" at all other
+    times. Its question would be the second for the same thing, and its "yes" would count for every page, for good.
+    (Where there is no portal there is no camera for pages either.)"""
     def answered(bus, result):
         try:
             bus.call_finish(result)
@@ -170,8 +186,8 @@ def camera(yes, done=None):
         bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         bus.call("org.freedesktop.impl.portal.PermissionStore", "/org/freedesktop/impl/portal/PermissionStore",
                  "org.freedesktop.impl.portal.PermissionStore", "SetPermission",
-                 GLib.Variant("(sbssas)", ("devices", True, "camera", APP_ID, ["yes" if yes else "no"])), None,
-                 Gio.DBusCallFlags.NONE if yes else Gio.DBusCallFlags.NO_AUTO_START, 3000, None, answered)
+                 GLib.Variant("(sbssas)", ("devices", True, "camera", PAGES, ["yes" if yes else "no"])), None,
+                 Gio.DBusCallFlags.NONE, 3000, None, answered)
     except GLib.Error:
         if done:
             done()
