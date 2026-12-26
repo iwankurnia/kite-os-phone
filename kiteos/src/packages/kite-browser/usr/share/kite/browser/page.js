@@ -13,6 +13,19 @@
   const editable = (e) => e instanceof Element && (e.isContentEditable || e.matches("textarea, input:not([type=button],[type=submit],[type=reset],[type=image],[type=hidden],[type=file],[type=range],[type=color],[type=checkbox],[type=radio])"));
   const words = (e) => (e.isContentEditable ? e.textContent : e.value) || "";
 
+  // --- a field that was ever one for a password stays one, whatever "show the password" makes of it ---
+  const hidden = new WeakSet();
+  // (some banks have an ordinary field with dots by its style, so that no browser takes it for one)
+  const dotted = (e) => { const how = getComputedStyle(e).webkitTextSecurity; return !!how && how !== "none"; };
+  const secret = (e) => { if (e.type === "password" || !hidden.has(e) && dotted(e)) hidden.add(e); return hidden.has(e); };
+  const remember = (event) => {
+    for (const e of document.querySelectorAll("input[type=password]")) hidden.add(e);
+    const at = event.composedPath()[0];                 // (in a shadow tree the line above does not reach)
+    if (at instanceof HTMLInputElement) secret(at);
+    if (at instanceof Element && at.getRootNode() instanceof ShadowRoot) for (const e of at.getRootNode().querySelectorAll("input[type=password]")) hidden.add(e);
+  };
+  for (const kind of ["touchstart", "mousedown", "focusin", "keydown"]) addEventListener(kind, remember, { capture: true, passive: true });
+
   // --- something of the page is on the screen ---
   if (top && window.PerformanceObserver) {
     new PerformanceObserver((_list, me_) => { me_.disconnect(); say("drawn", true); }).observe({ type: "paint", buffered: true });
@@ -34,7 +47,7 @@
     tell();
   }, { capture: true, passive: true });
   addEventListener("submit", (event) => {
-    for (const e of typed) if (event.target.contains(e)) typed.delete(e);
+    for (const e of typed) if (Node.prototype.contains.call(event.target, e)) typed.delete(e);
     tell();
   }, { capture: true, passive: true });
   // A chat empties its field by script when it has sent: look again then.
@@ -168,11 +181,11 @@
   }
 
   // --- how the tab was left, for when it loads again ---
-  const private_ = (e) => e.type === "password" || /password|cc-|one-time-code/.test(e.autocomplete || "")
+  const private_ = (e) => secret(e) || /password|cc-|one-time-code/.test(e.autocomplete || "")
     || /passw|pwd|\bpin\b|\botp\b|cvc|cvv|card.?n|cardno|iban|secret|one.?time/i.test(`${e.name || ""} ${e.id || ""}`);
   const fields = () => [...document.querySelectorAll("input:not([type=hidden],[type=file],[type=password]), textarea, select")].slice(0, 500);
   globalThis.kite = Object.freeze({
-    ...choose,
+    ...choose, secret, dotted,
     state() {
       return JSON.stringify({
         x: scrollX, y: scrollY, h: document.documentElement.scrollHeight,

@@ -1,0 +1,5 @@
+setup = sh /repo/tests/browser/saved.sh
+run = /repo/tests/browser/shown.py list https://club.test/
+size = 740x360
+settle = 4000
+variants = light

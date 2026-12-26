@@ -1,0 +1,6 @@
+setup = sh /repo/tests/browser/saved.sh
+run = /repo/tests/browser/shown.py plain https://club.test/login
+settle = 2500
+variants = light dark keyboard text160
+step = drag 150 76 150 76
+step = wait 900

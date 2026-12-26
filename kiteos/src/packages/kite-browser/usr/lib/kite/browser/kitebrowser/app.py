@@ -3,6 +3,7 @@ starts, and the ways in (a link from another app, Start, a web app)."""
 import argparse
 import ctypes
 import os
+import resource
 import signal
 import sys
 import time
@@ -15,7 +16,7 @@ gi.require_version("WebKit2", "4.1")
 import kitemobile as km  # noqa: E402
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
-from . import CACHE, SHARE, address, downloads, engine, filters, memory, pages, store, ui, webapps  # noqa: E402
+from . import CACHE, SHARE, address, downloads, engine, filters, keeper, memory, pages, passpages, store, ui, webapps  # noqa: E402
 
 APP_ID = "org.kiteos.Browser"
 SAVE_AFTER = 5
@@ -25,7 +26,7 @@ LEFT_AFTER = 4                  # the shade pulled down for a moment is not leav
 class App(km.Application):
     def __init__(self):
         super().__init__(APP_ID, None, name=APP_ID, css=os.path.join(SHARE, "browser.css"), flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
-        self.engine = self.browse = None
+        self.engine = self.browse = self.keeper = None
         self.tabs = []                  # the browser's own, in their order; web apps have their own window
         self.webapps = {}
         self.downloads = downloads.Downloads(self._downloads_changed, self._download_done, self._download_started)
@@ -50,6 +51,7 @@ class App(km.Application):
         self.filters = filters.Filters(os.path.join(cache, "filters"), self.store)
         self.engine = engine.Engine(self.store, os.path.join(data, "sites"), cache, self.filters)
         self.engine.on_download = self._download
+        self.keeper = keeper.Keeper(self, data)
         self.filters.on_change = self._filters_changed
         self.filters_ready = False
         self.filters.start(self._shields_up)
@@ -132,7 +134,7 @@ class App(km.Application):
         window.connect("destroy", self._ended)
         front = None
         for key, url, title, state, left, seen, was_front, picture in (self.store.tabs() if self.store.get("keep tabs", True) else []):
-            tab = engine.Tab(self.engine, url, title=title, state=state, left=left)
+            tab = engine.Tab(self.engine, url, title=title, state=engine.without_typed(state) if state else None, left=left)
             tab.key, tab.picture, tab.seen = key, picture, time.monotonic() - max(0, time.time() - (seen or 0))
             self.tabs.append(tab)
             if was_front:
@@ -153,6 +155,8 @@ class App(km.Application):
             GLib.source_remove(self._leaving)
             self._leaving = 0
         if not any(w.is_active() for w in Gtk.Window.list_toplevels()):
+            if self.keeper.gate.asking:         # the shell's card with the PIN has the focus, for us
+                return
             self._leaving = GLib.timeout_add_seconds(LEFT_AFTER, self._left)
             return
         self.engine.set_hidden(False)           # (Wayland does not say when a window comes back from being put away)
@@ -164,6 +168,13 @@ class App(km.Application):
         if self.filters_ready:
             self.filters.update()               # (once a day at most: a browser can stay open for weeks)
 
+    def browses(self):
+        return [b for b in [self.browse, *(w.browse for w in self.webapps.values())] if b is not None]
+
+    def pin_asked(self):
+        """The card with the PIN has gone. If another app came in front meanwhile, we have been left after all."""
+        GLib.timeout_add(500, lambda: self.keeper is not None and self._front_changed() and False)
+
     def _browse_in_front(self):
         window = next((w for w in Gtk.Window.list_toplevels() if w.is_active()), None)
         while window is not None and window.get_transient_for() is not None:
@@ -174,6 +185,8 @@ class App(km.Application):
         """Another app or Home has been in front for a moment. Soon KiteOS stops this program, and may end it
         later without another word (org.kiteos.Life1): so what is open is written down now."""
         self._leaving = 0
+        self.keeper.left()
+        self.engine.sweep()
         if self.browse is not None:
             self.save()
             if self.outdated() and not self.busy():
@@ -353,7 +366,7 @@ class App(km.Application):
         now, clock = time.monotonic(), time.time()
         forget = self.store.sites_with("forget")
         self.store.save_tabs([] if not self.store.get("keep tabs", True) else [
-            (t.key, t.url, t.title, t.session_state(), t.left, clock - (now - t.seen), t is self.browse.tab, t.picture)
+            (t.key, t.kept_url, t.title, t.session_state(), t.left, clock - (now - t.seen), t is self.browse.tab, t.picture)
             for t in self.tabs if not t.private and t.url and not forget.get(t.site)])
 
     def count_blocked(self, count):
@@ -383,6 +396,10 @@ class App(km.Application):
     def show_settings(self):
         browse = self._main()
         browse.window_.push(pages.Settings(browse))
+
+    def show_passwords(self):
+        browse = self._main()
+        browse.window_.push(passpages.Passwords(browse))
 
     def search_address(self):
         return address.SEARCH.get(self.store.get("search", address.DEFAULT_SEARCH), address.SEARCH[address.DEFAULT_SEARCH])
@@ -571,5 +588,8 @@ def _app_id(window, ident):
 
 
 def main():
+    # What pages and the saved passwords leave in memory is never written into a file when something crashes: neither
+    # by this program nor by those it starts.
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     GLib.set_application_name("Browser")
     return App().run(sys.argv)

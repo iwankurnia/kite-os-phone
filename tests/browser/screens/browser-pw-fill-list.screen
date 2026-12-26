@@ -1,0 +1,8 @@
+setup = sh /repo/tests/browser/saved.sh
+run = /repo/tests/browser/shown.py plain https://example.org/login
+settle = 2500
+variants = light dark text160
+step = drag 150 76 150 76
+step = wait 1300
+step = tap 3 saved sign-ins. Choose one
+step = wait 700

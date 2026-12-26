@@ -13,10 +13,11 @@ the kit's and the browser's audits; a busy app loses no swipe; the power button 
 home** (core read by the main session, three audit rounds). Running: main's Image run with all of it, `wip/passwords` (saved passwords in the browser; the owner: yes; then an
 independent audit), `wip/audit-fluid` (the final audit of fluidity). Then: the phone sleeps before the first sign-in after a restart (`phonelock/dark.py` only goes black; the
 processor stays awake), the final audit of function on the full image, the image for the owner, the step for the laptops. Tests: the laptop first, then GitHub (`CLAUDE.md`).
-**State 03:15: main 3c2b859f is green in all 14 workflows, Image 51835650318 with 120 of 120 checks; the kernel with encryption is built (51835650544); the release trial with `kite-crypt` is
-green (51838766589).** Merged at 05:25: the final audit of fluidity (its open points are in `audit-fluid.md`: Notes paints its whole window each frame). Running: the final audit of function
-(`wip/audit-function`), `wip/passwords` (independent audit). Merged at 04:05: the sleep before the first sign-in, with four high faults of sleep in general mended
-(ModemManager lost the modem at every sleep). The image still masks sleep until the steps 1 to 4 of `POWER.md` are done on the phone.
+**State 26 December, 08:20.** Main 2e273b34 is green, Image 51856099684 with 140 of 140; the kernel with encryption is built (51835650544); the release trial with `kite-crypt` was green
+(51838766589). Merged since: saved passwords in the browser with their independent audit (`passwords.md`). Running: the final audit of function (`wip/audit-function`, with the work of
+four helpers), `wip/from-laptops`. After both: main's round, a last short look at what changed, the image for the owner, the late lessons to the laptops' session. The week's usage limit
+stands at 83 % until 17:00 today.
+**For the owner:** should the list of saved sites and names ask for the PIN, too? (Now only opening one does, as in Chrome.)
 **Back from the laptops, to take over before the image** (their session, 05:10; readable in `~/Project/Personal/kite-os`, branch `claude/interrupted-copies`, never changed from here):
 (1) `kitemedia/files/journal.py`: Continue merges into a folder that was there before without asking, asks about links it made itself, can run twice, loses its offer when there is
 no room; theirs is mended (`kitefiles/journal.py`, `tests/shell/test_files_journal.py`). (2) A display has one filter for its globals: `kite-sandbox.hpp` replaces that of
