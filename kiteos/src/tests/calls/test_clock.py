@@ -89,6 +89,7 @@ def test_snooze_and_the_ring_after_it(desk):
     assert 590 < snoozed["until"] - time.time() < 601
     saved = data(desk)
     saved["snoozed"]["a1"]["until"] = int(time.time())                              # ten minutes later
+    del saved["snoozed"]["a1"]["held"]
     json.dump(saved, open(desk.file, "w"))
     ring(desk, "alarm", "a1", "--due", str(saved["snoozed"]["a1"]["until"]), KITE_CLOCK_RING_S="60")
     assert desk.wait(lambda: desk.get("Alarm"), "it rings again")["text"].startswith("Snoozed from")
@@ -130,6 +131,7 @@ def test_nobody_answers(desk):
             saved = data(desk)
             assert saved["snoozed"]["a1"]["round"] == turn + 1
             saved["snoozed"]["a1"]["until"] = int(time.time())
+            del saved["snoozed"]["a1"]["held"]
             json.dump(saved, open(desk.file, "w"))
             due = ["--due", str(saved["snoozed"]["a1"]["until"])]
     assert "a1" not in data(desk)["snoozed"]
