@@ -223,6 +223,22 @@ def by_itself_dark(session, rig, sources):
     session.picture(os.path.join(out, "signin-light-again.png"))
     print("ok: the sign-in screen goes dark, and comes back with a touch")
 
+    def dots():
+        session.picture(path)
+        with Image.open(path) as picture:
+            scale = picture.width / 360
+            return picture.convert("L").crop([int(v * scale) for v in (60, 225, 300, 270)]).tobytes()
+    empty = dots()
+    session.tap(180, 407)                       # now it is a digit
+    time.sleep(.5)
+    assert dots() != empty, "the 5 is no digit"
+    session.wait(lambda: light() == 0, 20, "the sign-in screen stays bright")
+    session.tap(180, 407)
+    session.wait(lambda: light() > 200, 5, "a touch does not bring it back")
+    time.sleep(.5)
+    assert dots() == empty, "half a PIN is still there after the dark: the next whole one would be wrong"
+    print("ok: half a PIN is forgotten in the dark")
+
     def says_dark():
         rows = rig.buses["system"].call_sync(*LOGIND, "ListInhibitors", None, None, 0, 3000, None).unpack()[0]
         return any(row[0] == "handle-power-key" and row[3] == "block" for row in rows)
