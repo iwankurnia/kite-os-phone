@@ -9,6 +9,7 @@ The key (32 random bytes) is not here: it lies in the login keyring (keys.py), w
 Nothing is lost in the middle of a change: the new file is written beside the old, brought to the storage, read back and
 opened, and only then takes its place; the old one stays as `before`. A change that cannot be written has not happened."""
 import copy
+import errno
 import json
 import os
 import secrets as chance
@@ -23,7 +24,7 @@ MOST = 20000                    # passwords
 KEPT = 6                        # of those that were in use before, for each
 LONGEST = {"host": 260, "name": 400, "secret": 4000, "note": 8000}
 
-SHUT, OPEN, LOCKED, NONE, LOST, DAMAGED = "shut", "open", "locked", "none", "lost", "damaged"
+SHUT, OPEN, LOCKED, NONE, LOST, DAMAGED, UNREAD = "shut", "open", "locked", "none", "lost", "damaged", "unread"
 
 
 class Problem(Exception):
@@ -59,11 +60,18 @@ def key_name(data):
 
 
 def _read(path):
+    """None: there is no such file. One with a broken place on the storage counts as damaged, like any other. Whatever else
+    keeps it shut (too many open files, no memory) is over in a moment and raises: taken for "no passwords yet", the next
+    two that were saved would have been the only ones."""
     try:
         with open(path, "rb") as f:
             return f.read(256 << 20)
-    except OSError:
+    except FileNotFoundError:
         return None
+    except OSError as why:
+        if why.errno != errno.EIO:
+            raise
+        return b""
 
 
 class Vault:
@@ -87,7 +95,10 @@ class Vault:
         self._waiting.append(done)
         if len(self._waiting) > 1:
             return None
-        files = [d for d in (_read(self.path), _read(self.path + ".before")) if d is not None]
+        try:
+            files = [d for d in (_read(self.path), _read(self.path + ".before")) if d is not None]
+        except OSError:
+            return self._opened(UNREAD)
         names = [n for n in map(key_name, files) if n]
         if files and not names:                 # nothing in them that says which key
             return self._opened(DAMAGED)

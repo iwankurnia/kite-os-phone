@@ -58,8 +58,21 @@ the phone. An estimate at argon2id's lowest cost, from memory bandwidth and a me
 So a PIN of six digits keeps out a finder, a thief, a repair shop and a curious person with TWRP: **not** a laboratory, the police or anybody who knows this page. A password of
 ten or more random characters does. Settings says it in those words.
 - **Switched on and locked** (after the first sign-in) the key is in memory, as on other phones: the lock screen and the kernel protect the data, the encryption
-  does not. A forced restart may leave memory readable to whoever starts a kernel of their own at once; the boot loader is open. Switch it off before a border.
+  does not. A forced restart may leave memory readable to whoever starts a kernel of their own at once; the boot loader is open (our configuration has neither `/dev/mem` nor `/proc/kcore`, but its root may load a module). Switch it off before a border.
 - **Somebody who had the phone in hand and gave it back** may have changed the system, so that it writes down the PIN. Nothing here notices: no verified start.
+  It takes a few minutes and a cable, and there are three doors, all open to whoever holds the phone:
+
+  | | What it takes | What it gives |
+  |---|---|---|
+  | TWRP (RECOVERY) | two buttons; its own files and terminal on the screen, no computer | root over everything, the EFS and the radio's partitions too |
+  | Download mode | two buttons, a computer | any kernel, any TWRP |
+  | KiteOS's rescue mode | Volume up during the start, a computer | root; all partitions but KiteOS's are locked at first, which root can undo |
+
+  **Decided (audit of 27 December 2026): the rescue mode stays as it is.** It gives less than TWRP and asks for more. A PIN before it would shut out the owner whose files are damaged, which is what it is
+  for, and nobody else. The same for a mark "the rescue mode was opened" on the sign-in screen: root removes it, TWRP leaves none, and writing one means mounting a storage that may be damaged. What would
+  help is a start that checks what it starts, and S-Boot has none for a system of one's own.
+  **So, after the phone was in hands one does not trust: do not type the PIN.** Copy nothing from it by its own programs; write TWRP, BOOT and the system anew from the laptop
+  (PREPARE-PHONE.md, from step 4 on). The home is gone with that: a backup is what one goes back to. Whoever did type it has given it away.
 - A program that runs as the owner sees everything, as before, and can read a PIN that is typed.
 
 **Nothing of the chip is bound in.** What Linux can read (chip number, eMMC serial number) anybody with the phone can read too. The hardware that could help is

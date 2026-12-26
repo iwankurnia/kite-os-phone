@@ -67,8 +67,8 @@ anywhere: the VM has no such port.
 
 ## Open, with the risk
 
-- **The rescue mode is a root shell for whoever holds the phone**: three starts broken off and a press are enough. As long as the storage
-  is not encrypted it gives nothing that TWRP does not. When encryption comes, this has to change with it.
+- **The rescue mode is a root shell for whoever holds the phone**: Volume up during a start is enough. Looked at again on 27 December 2026, with encryption in: the home is shut there, what it gives is still less than
+  TWRP's, and it stays. What somebody can plant in the system, and what to do after the phone was in other hands: [ENCRYPTION.md](ENCRYPTION.md), "What it is worth".
 - **Not known: whether TWRP starts on generation M**, whether the OEM switch erases, and what S-Boot says to our BOOT. The guide says so.
 - No way into the rescue mode on purpose while the phone starts well enough to reach the login page.
 - The scripts trust that TWRP reports the truth about the phone; a TWRP for this model on another model would pass.

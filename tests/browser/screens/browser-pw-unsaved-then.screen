@@ -1,0 +1,6 @@
+setup = sh /repo/tests/browser/saved.sh
+run = /repo/tests/browser/shown.py unsaved https://example.org/
+settle = 3500
+variants = light
+step = tap OK
+step = wait 900
