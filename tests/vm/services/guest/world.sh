@@ -47,13 +47,11 @@ air() {
 
 internet() {
 	in_router nft flush ruleset
-	[ "$1" = off ] && { in_router nft -f - <<-'X'
-		table ip shut { chain f { type filter hook forward priority 0; oifname "cable" drop; } }
-	X
-	return; }
-	in_router nft -f - <<-'X'
-		table ip out { chain p { type nat hook postrouting priority srcnat; oifname "cable" masquerade; } }
-	X
+	if [ "$1" = off ]; then
+		in_router nft 'add table ip shut; add chain ip shut f { type filter hook forward priority 0; }; add rule ip shut f oifname "cable" drop'
+	else
+		in_router nft 'add table ip out; add chain ip out p { type nat hook postrouting priority 100; }; add rule ip out p oifname "cable" masquerade'
+	fi
 }
 
 certificates() {
@@ -78,11 +76,6 @@ router() {
 		channel=6
 		ieee80211n=1
 		wmm_enabled=1
-		eap_server=1
-		eap_user_file=$W/people
-		ca_cert=$W/ca.crt
-		server_cert=$W/server.crt
-		private_key=$W/server.key
 		ssid=Harbour
 		wpa=2
 		wpa_key_mgmt=WPA-PSK
@@ -111,6 +104,11 @@ router() {
 		bridge=home
 		ssid=Office
 		ieee8021x=1
+		eap_server=1
+		eap_user_file=$W/people
+		ca_cert=$W/ca.crt
+		server_cert=$W/server.crt
+		private_key=$W/server.key
 		wpa=2
 		wpa_key_mgmt=WPA-EAP
 		rsn_pairwise=CCMP
