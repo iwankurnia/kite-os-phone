@@ -1029,12 +1029,12 @@ static int splash_once(const char *pattern, const char *device, uint32_t limit, 
 				}
 			}
 
-			const int nobody = !turn_over(fd) && lock_take(fd, DRAWS);
+			const int nobody = starting && !turn_over(fd) && lock_take(fd, DRAWS);
 			if (turn_take(fd))
 			{
 				screen_map(&screen);
 				another = show(screen, &cover, active_fd, state_fd, limit, coming, ready_fd, keeper,
-					starting && nobody, starting && nobody && first_of_all);
+					nobody, nobody && first_of_all);
 				if (screen.map)
 				{
 					munmap(screen.map, screen.map_size);
