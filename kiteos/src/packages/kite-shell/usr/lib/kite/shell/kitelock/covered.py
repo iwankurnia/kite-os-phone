@@ -17,7 +17,15 @@ all the same: sleep is never held up for longer than that.
 
 No GTK here, so the rules can be tested without a screen; kite-lock feeds it
 the events and runs the LIMIT timer.
+
+It also keeps the note that the screen is locked (note_locked, left_locked):
+a lock screen that is gone, its watcher too (`killall kite-lock`, an
+out-of-memory kill), leaves the compositor locked with nothing to type the
+password into. kite-powerd then starts kite-lock again. The note names the
+session, so one left by another session means nothing.
 """
+import fcntl
+import os
 
 LIMIT = 2.0     # seconds after "locked" that the lock screen waits, at most, for a drawn frame (482 ms on the Fujitsu)
 
@@ -82,3 +90,38 @@ def presented_since(timings_of, start, end):
         if complete and when > 0:
             return True
     return False
+
+
+def _path(name):
+    return os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid(), "kite", name)
+
+
+def note_locked(on):
+    """The lock screen has the screen, or the right password has opened it."""
+    try:
+        if on:
+            os.makedirs(os.path.dirname(_path("locked")), exist_ok=True)
+            with open(_path("locked"), "w", encoding="utf-8") as f:
+                f.write(os.environ.get("XDG_SESSION_ID", ""))
+        else:
+            os.unlink(_path("locked"))
+    except OSError:
+        pass
+
+
+def left_locked():
+    """Is this session locked with no watcher (kite-lock: hold_watch_lock) left to bring its lock screen back?"""
+    try:
+        with open(_path("locked"), encoding="utf-8") as f:
+            if f.read() != os.environ.get("XDG_SESSION_ID", ""):
+                return False
+    except (OSError, ValueError):
+        return False
+    try:
+        with open(_path("lock-watch.lock"), "rb") as f:
+            fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    except OSError:
+        pass
+    return True

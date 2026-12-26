@@ -166,7 +166,11 @@ rotate() {
 mkdir -p "$CRASH_DIR" "$MARKS" 2>/dev/null
 rm -f "$ENDING" "$RESTART"           # marks left from an earlier session
 rotate always
-exec >>"$LOG" 2>&1
+# A redirection that fails ends a sh: with a home that cannot be written to, the desktop would not come up at all.
+to_log() {
+    if (: >>"$LOG") 2>/dev/null; then exec >>"$LOG" 2>&1; else exec >/dev/null 2>&1; fi
+}
+to_log
 
 recent=""           # start times (seconds) within the last minute, asked-for restarts left out
 delay=0
@@ -200,7 +204,7 @@ while :; do
         shown=0
     fi
     rotate
-    exec >>"$LOG" 2>&1
+    to_log
     echo "$(date '+%Y-%m-%d %H:%M:%S') kite-shell-guard: starting kite-shell"
     "$SHELL_BIN" &
     child=$!
