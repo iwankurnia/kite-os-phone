@@ -65,6 +65,8 @@ in the test); "Start with none" put our file aside even when the keyring's could
 Tried, and it failed as it should: see "hostile pages" and "tricks" in the test: other sites, look-alikes, `xn--`, a dot at the end, frames (foreign, shut off, `data:`), windows a script has written, made-up events, a focus set by a script, leaving for another site
 before the tap, lies about the origin, nonsense, http, wrong certificates; reading the page's own world for traces of ours; heights of the page with and without a saved password, also at 160 %.
 
+**One more, on 27 December 2026, by a third person:** [passwords-audit.md](passwords-audit.md): 2 high, 2 medium, 3 low, all mended.
+
 ## Only the phone can tell
 - That the keyring is open after the sign-in with the PIN (greetd, `pam_gnome_keyring`), and still after the PIN was changed in Settings; with the encrypted home (`ENCRYPTION.md`), that its password
   comes from the recovery key and outlives a forgotten PIN. In the tests the keyring is a real one, opened by hand.
@@ -75,7 +77,7 @@ before the tap, lies about the origin, nonsense, http, wrong certificates; readi
 - How long the first tap into a field takes until the row is there (15 ms on a laptop).
 
 ## Left, and why
-- **The list of sites and names in Settings needs no PIN**, as in Chrome: whoever has the unlocked phone in hand sees where its owner has accounts. A question for the owner, one line of code (`passpages.Passwords`).
+- **The list of sites and names in Settings needs no PIN**, as in Chrome: whoever has the unlocked phone in hand sees where its owner has accounts. Decided by the owner (HANDOFF.md).
 - **A page can still put words of its own into the question "Save?"** once somebody has typed anything on it (WebKit marks what a script has typed for a page like what a person has). Only for its own site, only after a tap, and the six before stay.
 - What is deleted may stay readable in the flash memory itself: with the home encrypted that is nobody's; without, see BROWSER.md.
 - **Any program of the owner's can read the passwords**, as with every browser on Linux that uses the keyring. A wall would need programs in sandboxes, or a PIN for each filling in.
