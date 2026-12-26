@@ -129,3 +129,5 @@ kite-os read at v2026.12.16. Best first. The code named here is in `kiteos/src/p
 - **In kite-os today:** the same `wf.methods()`, `hang.py`, `stickykeys.py`, `power.py`; also `panel.py`, `gestures.py`, `taskbar.py`, `desktops.py`, `taskview.py`, which we do not run and did not change.
 - **Change:** kite-shell, small: `wf.knows()` (None: busy) and `wf.when_known()`; `PowerButton.take_key()`, which asks again, also after a cut connection. Test `test_wf_busy.py`.
 - **How to check:** `pkill -STOP wayfire` over ssh as the shell starts, `-CONT` ten seconds later.
+- **Laptops ask the same way**, also `kiteshell/feedback.py` (one question of a second, then no vibration or event sounds for the session), `kite-greeter` and `kite-scale --greeter` (ten seconds, then the
+  sign-in stays at scale 1). A compositor that stands still for ten seconds also refuses newcomers at once, because its queue is full (`BlockingIOError`): that is busy, too.

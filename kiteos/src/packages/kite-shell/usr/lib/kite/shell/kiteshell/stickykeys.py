@@ -179,6 +179,7 @@ class StickyKeys:
         self.watch = wf.Watch(self.on_event, method=WATCH)
         if self.watch.sock is None:
             self.watch = None
+            wf.when_known(WATCH, lambda yes: yes and self.watch is None and self.connect())
         return self.watch is not None
 
     def disconnect(self):

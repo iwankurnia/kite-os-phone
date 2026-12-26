@@ -89,3 +89,26 @@ def test_the_power_key_is_taken_when_there_is_time(compositor, monkeypatch):
     assert spin(lambda: held == [True, False, True])
     button.keys.on_closed = None
     button.keys.close()
+
+
+def test_a_full_queue_is_busy_too(tmp_path, monkeypatch):
+    path = str(tmp_path / "wf.sock")
+    monkeypatch.setenv("WAYFIRE_SOCKET", path)
+    server = socket.socket(socket.AF_UNIX)
+    server.bind(path)
+    server.listen(0)
+    waiting = []
+    for _i in range(8):                         # nobody takes them in: from some on the next is refused at once
+        one = socket.socket(socket.AF_UNIX)
+        one.setblocking(False)
+        waiting.append(one)
+        try:
+            one.connect(path)
+        except BlockingIOError:
+            break
+    else:
+        pytest.skip("this system lets everybody wait")
+    began = time.monotonic()
+    assert wf.knows("kite-hang/watch") is None and time.monotonic() - began < 1
+    for one in waiting + [server]:
+        one.close()

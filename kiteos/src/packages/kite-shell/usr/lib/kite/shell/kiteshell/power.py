@@ -420,7 +420,7 @@ class PowerButton:
             keys.close()
             if tried == 0:
                 log("power key not taken, logind keeps it (%s)" % e)
-            if isinstance(e, TimeoutError) and tried < self.MOST:
+            if isinstance(e, (TimeoutError, BlockingIOError)) and tried < self.MOST:
                 self.again = GLib.timeout_add_seconds(self.AGAIN_S, lambda: self.take_key(tried + 1) and False)
             return False
         if tried:

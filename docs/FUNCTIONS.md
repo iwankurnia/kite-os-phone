@@ -36,7 +36,7 @@ Where each side thought the other did it. Each is mended; the lists have the det
 | high | Print, "Save to Files", Copy of a file in the share sheet | Preview has no such option; nobody saved |
 | high | Printers never appeared; a memory card stayed shut after a start | the laptop's taskbar and views, which do not run here |
 | high | A notification from before a restart: its buttons and a written answer went nowhere | the service forgot which was whose |
-| high | A phone that was busy at the sign-in had no gestures, no Task view and a power button that did not lock, until the next restart | "no answer in two seconds" was read as "no such plug-in" by the shell, the power button, "Not responding" and sticky keys |
+| high | A phone that was busy at the sign-in had no gestures, no Task view and a power button that did not lock, until the next restart | "no answer in two seconds" was read as "there is none" by the shell, the power button, "Not responding", sticky keys, the keyboard's taps, vibration, and by the calls service about the modem. Test: `together.py`, `busy_start` (the compositor stopped for 4 and 10 s at each question) |
 | high | An app that is open already and is asked for by a notification or a service: nothing to be seen | the app asked the compositor without a touch's token |
 | medium | "Rarely" at the first start was saved as a word kitelife does not know | two spellings |
 | medium | Short date, night light, proxy, layouts, text size in Task view: written, and read by nobody here | |

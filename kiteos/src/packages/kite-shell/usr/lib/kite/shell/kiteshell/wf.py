@@ -18,6 +18,7 @@ import json
 import os
 import socket
 import struct
+import time
 
 
 MOST = 1 << 25                  # bytes of one message
@@ -84,7 +85,7 @@ def call(method, data=None, timeout=2.0):
             s.connect(path)
             _send(s, method, data)
             answer = _receive(s)
-    except TimeoutError as e:
+    except (TimeoutError, BlockingIOError) as e:            # (the second: so many wait already that nobody else may)
         raise Busy("compositor did not answer: %s" % e)
     except (OSError, ValueError) as e:
         raise Error("compositor did not answer: %s" % e)
@@ -116,7 +117,14 @@ class Line:
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
             self.sock.settimeout(self.FULL)
-            self.sock.connect(path)
+            for left in range(20, -1, -1):
+                try:
+                    self.sock.connect(path)
+                    break
+                except BlockingIOError:         # too many wait at its door
+                    if not left:
+                        raise
+                    time.sleep(self.FULL / 20)
         except OSError:
             self.close()
             return False
@@ -143,7 +151,6 @@ class Line:
     def ask(self, method, data=None, timeout=0.7):
         """The answer, or None when it takes longer; the order is done all the same."""
         import select
-        import time
         found = []
         if not self.order(method, data, found.append):
             return None
@@ -239,7 +246,9 @@ def when_known(method, then, tries=30, patience=20.0):
     from gi.repository import GLib
 
     def ask():
-        for _try in range(tries):
+        for again in range(tries):
+            if again:
+                time.sleep(min(again, 5))
             answer = knows(method, patience)
             if answer is not None:
                 GLib.idle_add(lambda: then(answer) and False)
