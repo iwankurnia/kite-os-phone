@@ -13,10 +13,11 @@ the kit's and the browser's audits; a busy app loses no swipe; the power button 
 home** (core read by the main session, three audit rounds). Running: main's Image run with all of it, `wip/passwords` (saved passwords in the browser; the owner: yes; then an
 independent audit), `wip/audit-fluid` (the final audit of fluidity). Then: the phone sleeps before the first sign-in after a restart (`phonelock/dark.py` only goes black; the
 processor stays awake), the final audit of function on the full image, the image for the owner, the step for the laptops. Tests: the laptop first, then GitHub (`CLAUDE.md`).
-**State 26 December, 11:00.** On main: everything of the days before, saved passwords with their audit, the laptops' mends, **both final audits** (fluidity; function: 478 functions in
-`FUNCTIONS.md`, Image 51885109482 with 161 of 161). Running: `wip/start-screen` (its Image run). Then, in this order: merge it, one full round on main with Kernel first, the image for
-the owner (`gh workflow run image.yml -f upload=true`), download and check it, the late lessons to the laptops' session, clean-up. `FIRST-DAY.md` is the owner's page for the first day.
-The week's usage limit resets at 17:00 today.
+**State 26 December, 12:20.** Everything is on main, no branch is open: all apps, the shell, calls, the browser with saved passwords, encryption, updates signed in GitHub's build, sleep,
+both final audits (fluidity; function: 478 functions, `FUNCTIONS.md`), the start screen. The laptop's full round at ac9757d6: 15 of 15 parts green. GitHub's last round: 3322de53, kernel
+51898459838 (6c7f30fa, its inputs unchanged since). **Next, in this order:** Image 51899961625 green; the images for the owner, one for the first start with the kernel's messages
+(`gh workflow run image.yml -f upload=true -f dev=true`) and the usual one (`-f upload=true`), one after the other, they cancel each other; download both into new folders, `sha256sum -c`;
+then `PREPARE-PHONE.md` with the owner, then `FIRST-DAY.md`. **Nothing has run on the phone yet.**
 **Back from the laptops: merged at 08:50** (`from-laptops.md`; what waits for the next regular update of our copy stands there, first the hotspot's share of the modem's internet).
 **Before the owner's image, all of these:** main's Image run green; the Kernel run on main green with `CONFIG_FS_ENCRYPTION` and that very kernel in the image (Debian's, which the image
 test starts, does not prove ours); the Release workflow once with `kite-crypt` in it (a trial on a branch `wip/updates-…`, nothing published); both final audits passed. The first
