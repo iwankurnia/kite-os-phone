@@ -116,3 +116,9 @@ kite-os read at v2026.12.16. Best first. The code named here is in `kiteos/src/p
 - **What:** `shell.log` and `session.log` are begun anew at each sign-in and have no limit in between; a laptop that only sleeps and wakes keeps one session for weeks, and each app started from Start writes into the shell's.
 - **In kite-os today:** `kite-shell-guard` (looks at the size only when the shell ends), `kite-session`.
 - **Change:** kite-shell, small: ours is `phoneshell/logs.py`, looked at when the screen is locked, and `>>` in `kite-session` so that a file can be shortened while it is held open.
+
+## 14. An app that is open is asked for again, and stays behind
+- **What:** "Updates are ready" with App Centre open on another desktop or minimised, `kite-settings PAGE` from a service: the second process hands over on the bus, the window calls `present()`, and without an
+  activation token of the click GTK asks the compositor for nothing.
+- **Evidence:** on the phone six of six tries, with Calculator, Settings and Files (`tests/mobile/together/together.py`, `asked_again`). On a laptop expected where the caller has no token: the shell's own spawns and services.
+- **Change:** kite-shell: our `kitemobile/window.py`, `_present`, asks the compositor by its socket; there `window-rules/focus-view` with the window's id would do. Try first which callers have a token.

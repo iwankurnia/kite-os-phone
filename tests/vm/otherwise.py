@@ -9,7 +9,7 @@ ACCOUNT, PIN = "alex", "730518"
 SLOW = 2                        # emulated: as phonevm's
 APPS = """
 from gi.repository import Gio
-for a in sorted((a.get_id() for a in Gio.AppInfo.get_all() if a.should_show())):
+for a in sorted((a.get_id() for a in Gio.AppInfo.get_all() if a.should_show() and not a.get_id().startswith("yad"))):
     print(a)
 """
 OPEN = """
@@ -170,7 +170,7 @@ def every_app(vm, r):
 
 def printer(vm, r):
     """CUPS's own printer in software, announced in the network as a real one is, and what the share sheet does with it."""
-    vm.run("mkdir -p /run/paper && chmod 777 /run/paper; systemd-run --quiet --unit=kite-test-printer ippeveprinter -d /run/paper -k "
+    vm.run("systemctl start avahi-daemon; sleep 5; mkdir -p /run/paper && chmod 777 /run/paper; systemd-run -p Restart=on-failure -p RestartSec=5 --quiet --unit=kite-test-printer ippeveprinter -d /run/paper -k "
            "-f application/pdf,image/jpeg,image/pwg-raster 'Hall printer'")
     ok = vm.wait(owner("lpstat -e") + " | grep -q Hall", "the printer in the network", 60)
     _code, text = vm.run(owner("lpstat -e") + "; systemctl is-active cups avahi-daemon; journalctl -b --no-pager -u kite-test-printer | tail -n 5", 60)
@@ -210,12 +210,12 @@ def installing(vm, r):
     r.check("an app is installed", code == 0 and ok, text[-300:])
     code, text = vm.run("kite-storage remove sl 2>&1", 200)
     r.check("and uninstalled", vm.run("test -x /usr/games/sl")[0] != 0, text[-300:])
-    code, text = vm.run("flatpak remotes --columns=name,url; flatpak remote-ls --app flathub --columns=application | wc -l", 300)
+    code, text = vm.run("NO_COLOR=1 flatpak remotes --columns=name,url; flatpak remote-ls --app flathub --columns=application | wc -l", 300)
     r.check("Flathub answers", code == 0 and "flathub" in text and int(text.split()[-1]) > 1000, text[-200:])
 
 
 def aeroplane(vm, r):
-    look = "nmcli -t -f WIFI,WWAN radio; rfkill -n -r -o TYPE,SOFT 2>/dev/null; cat /home/%s/.config/kite/*flight* 2>/dev/null; true" % ACCOUNT
+    look = "nmcli -c no -t -f WIFI,WWAN radio; rfkill -n -r -o TYPE,SOFT 2>/dev/null; cat /home/%s/.config/kite/*flight* 2>/dev/null; true" % ACCOUNT
     before = vm.run(look)[1]
     vm.run(owner("kite-shell-action flight-mode"), 30)
     time.sleep(6 * SLOW)

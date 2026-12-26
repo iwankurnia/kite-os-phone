@@ -4,7 +4,7 @@ Wayfire: a finger opens and closes everything, a picture after each step, and
 what must be true is checked (state of the compositor, not pixels). At the end:
 memory of the shell with everything ready, and its wake-ups while nothing happens.
 
-    together.py OUT"""
+    together.py OUT [again]"""
 import os
 import re
 import signal
@@ -273,6 +273,7 @@ def go(r):
     time.sleep(.8)
     r.check("a swipe up too, and Start stays away", not r.there("kite-power-menu") and r.state()["panel"] == "", str(r.state()))
 
+    asked_again(r)
     safety(r)
     s.touch(180, 330)                           # a long press on the wallpaper
     time.sleep(.75)
@@ -326,6 +327,31 @@ def go(r):
         gone = False
     r.check("the keyboard ends with a shell that crashed", gone)
     r.check("and the compositor goes on", r.state()["base"] == "home", str(r.state()))
+
+
+def asked_again(r):
+    """An app that is open behind Home and is asked for once more from somewhere else (a notification of a service, a link):
+    it comes to the front, with the page that was asked for. Nobody gives the second process a token of the first touch."""
+    s = r.s
+
+    def front():
+        state = r.state()
+        return state["app_id"] if state["base"] == "app" else state["base"]
+    for command, app_id in ((["kite-calc"], "kite-calc"), (["kite-settings", "about"], "kite-settings"), (["kite-files"], "kite-files")):
+        for time_ in ("opens", "comes forward when it is asked for again"):
+            r.action("home")
+            time.sleep(1)
+            s.caught_up()
+            s.start(command, DISPLAY="", XDG_ACTIVATION_TOKEN="", DESKTOP_STARTUP_ID="")
+            try:
+                s.wait(lambda: front() == app_id, 15, "")
+                there = True
+            except RuntimeError:
+                there = False
+            r.check("%s %s" % (app_id, time_), there, front())
+            time.sleep(1)
+    r.action("home")
+    time.sleep(.8)
 
 
 def safety(r):
@@ -394,6 +420,10 @@ def real(out):
 def main():
     out = os.path.abspath(sys.argv[1])
     r = Run(out)
+    if sys.argv[2:] == ["again"]:               # this part alone
+        asked_again(r)
+        r.s.close()
+        return 1 if failed else 0
     try:
         go(r)
         import power

@@ -539,6 +539,7 @@ class App(km.Application):
             self.style()
             window = km.PhoneWindow(application=self, title=found["name"])
             self.watch(window)
+            window.kite_app_id = ident
             window.connect("realize", lambda w: _app_id(w, ident))
             browse = window.browse = ui.Browse(self, window, web_app=found)
             tab = self._tab(found["url"])
