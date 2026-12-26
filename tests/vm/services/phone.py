@@ -103,7 +103,10 @@ class Phone:
         """The field that says NOW gets TEXT in its place."""
         self.tap(now, .5)
         self.vm.key("ctrl", "a")                # a keyboard is there (QEMU's), as one by cable
-        self.type(text)
+        time.sleep(1)
+        found = self.ask("over", text)
+        if "error" in found:
+            raise Lost(found["error"])
 
     def pin_asked(self, pin=None, limit=20):
         """The phone's question for the PIN before something is done as root, if one comes."""
@@ -161,13 +164,15 @@ class Phone:
         time.sleep(1.5 * SLOW)
 
     def files(self, folder=""):
-        self.run(self.user("setsid -f kite-files %s >/dev/null 2>&1" % shlex.quote(folder)), 30)
+        self.run(self.user("setsid -f kite-files %s >/dev/null 2>&1" % (folder and shlex.quote(folder))), 30)
         end = time.time() + 40 * SLOW
         while time.time() < end:
             state = self.state()
             if state.get("base") == "app" and "iles" in state.get("app_id", ""):
                 break
             time.sleep(1)
+        else:
+            print("     Files did not come: %s\n%s" % (state, self.out(self.user("kite-wf views") + "; pgrep -af 'kite-files|apphost'; journalctl -b --no-pager -o cat _UID=$(id -u %s) | tail -n 15" % self.account)), flush=True)
         time.sleep(1.5 * SLOW)
 
     def choose(self, name, folder="Downloads"):

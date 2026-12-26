@@ -117,7 +117,8 @@ class Peer:
         config = DeviceConfiguration(name=self.name, class_of_device=0x240418 if headphones else 0x5A020C, classic_enabled=True,
                                      le_enabled=False)
         self.device = device = Device.from_config_with_hci(config, transport.source, transport.sink)
-        device.pairing_config_factory = lambda _connection: pairing.PairingConfig(delegate=Asked(self))
+        # (headphones have no way to protect against somebody in the middle, and do not ask for it)
+        device.pairing_config_factory = lambda _connection: pairing.PairingConfig(mitm=not headphones, delegate=Asked(self))
         if headphones:
             device.sdp_service_records = {0x00010001: a2dp.make_audio_sink_service_sdp_records(0x00010001)}
         else:

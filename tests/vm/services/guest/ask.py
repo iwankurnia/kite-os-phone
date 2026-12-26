@@ -5,7 +5,7 @@ with a window runs in here: guest/probed.py). The person's account is taken firs
   ask.py ACCOUNT find WORDS       brings the control into sight; where its middle is, in the screen's logical units
   ask.py ACCOUNT words            all words of the window in front, a line each
   ask.py ACCOUNT controls         what takes a tap there, with place and state
-  ask.py ACCOUNT type TEXT        into the field with the focus
+  ask.py ACCOUNT type TEXT        into the field with the focus; over TEXT: in place of what is in it
   ask.py ACCOUNT bar              the words and symbols of the status bar
   ask.py ACCOUNT state            what the compositor says is in front
 
@@ -41,7 +41,12 @@ class Program:
         self.pid = pid
         self.socket = socket.socket(socket.AF_UNIX)
         self.socket.settimeout(40)
-        self.socket.connect("%s/kite-probe/%d" % (RUN, pid))
+        for _again in range(20):
+            try:
+                self.socket.connect("%s/kite-probe/%d" % (RUN, pid))
+                break
+            except BlockingIOError:             # it is busy, and others wait already
+                time.sleep(1)
         self.stream = self.socket.makefile("rwb")
 
     def ask(self, word, **data):
@@ -140,11 +145,11 @@ def main():
         return out
     if what == "controls":
         return controls(program, views)
-    if what == "type":
+    if what in ("type", "over"):
         end = time.time() + 20
         while True:                             # the page may still be on its way in
             try:
-                program.ask("type", text=rest)
+                program.ask("type", text=rest, over=what == "over")
                 break
             except RuntimeError as e:
                 if "no field has the focus" not in str(e) or time.time() > end:

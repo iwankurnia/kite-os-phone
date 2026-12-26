@@ -28,6 +28,13 @@ def device(phone, name, what):
     return phone.out("a=$(bluetoothctl devices | grep \"%s\" | cut -d' ' -f2); bluetoothctl info $a | sed -n 's/^\\t%s: //p'" % (name, what))
 
 
+def near(phone, name):
+    """The device NAME on the page, once it has been found (a search ends after half a minute, and BlueZ forgets what it found soon after)."""
+    if not phone.here(name, 3):
+        phone.tap("Search again", 3)
+    phone.tap(name, 3, 40)
+
+
 def the_page(phone):
     _code, text = phone.world("bluetooth", 200)
     phone.check("a Bluetooth chip and two devices near it", phone.ok("[ -d /sys/class/bluetooth/hci0 ]") and "here:" in log(phone, "phone") and
@@ -47,7 +54,7 @@ def the_page(phone):
 
 
 def paired(phone):
-    phone.tap(FRIEND, 3)
+    near(phone, FRIEND)
     said = phone.see("shows this code", limit=40)
     code = re.findall(r"\d{6}", said)
     phone.shot("bt-code")
@@ -64,7 +71,7 @@ def paired(phone):
 def refused_pairing(phone):
     """The other one says no; and nothing of it stays."""
     tell(phone, "phone", "no")
-    phone.tap(FRIEND, 3)
+    near(phone, FRIEND)
     if phone.see("shows this code", limit=30):
         phone.tap("Pair", 2)
     said = phone.see("Could not pair", limit=40)
@@ -111,6 +118,7 @@ def files_received(phone):
     phone.settings("bluetooth")
     phone.tap("Receive files", 3)
     phone.shot("bt-receive")
+    phone.until("bluetoothctl show | grep -q 'OBEX Object Push'", "the service for files", 40)
     phone.run("(%sworld.sh tell phone 'send %s /run/kite-test/Kite festival.jpg' > /run/kite-test/sent 2>&1 &)" % ("/usr/share/kite-test/", address(phone)))
     said = phone.see("saved in Downloads", "wants to send", limit=90)
     if "wants" in said:
@@ -145,7 +153,7 @@ SINKS = "pactl list short sinks | grep bluez"
 
 def headphones(phone):
     phone.settings("bluetooth")
-    phone.tap(HEADPHONES, 5)
+    near(phone, HEADPHONES)
     ok = phone.until("bluetoothctl devices Connected | grep -q Pier", "connected", 60)
     asked = phone.here("Pair", 1)
     phone.shot("bt-headphones")

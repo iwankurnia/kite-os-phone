@@ -19,6 +19,7 @@ def ready(vm, r):
     """A phone that somebody has set up already (the first start has its own test), signed in."""
     if not r.check("a phone for the services starts", vm.wait("pgrep -f /usr/lib/kite/setup/kite-setup$", "the first-start setup", 300)):
         return None
+    vm.run("export NO_COLOR=1 TERM=dumb")
     apply = "/usr/lib/kite/setup/kite-setup-apply "
     code, text = vm.run("cd /; %stimezone Asia/Jakarta; %skeyboard gb; echo %s | %suser %s Robin && %sfinish %s" % (apply, apply, PIN, apply, ACCOUNT, apply, ACCOUNT), 240)
     r.check("with somebody's account", code == 0, text[-300:])
@@ -58,7 +59,9 @@ def run(vm_class, folder, out, r, which=""):
         if phone is None:
             return
         print("     ready after %d s" % (time.time() - began), flush=True)
-        phone.world("air", 240)
+        code, text = phone.world("air", 240)
+        r.check("a router, its networks and somebody else's device are around it", code == 0 and phone.ok("ip netns exec router ip link show office | grep -q LOWER_UP"),
+                text[-300:] + phone.out("ip netns exec router ip -br link; systemctl status kite-test-hostapd --no-pager | tail -n 12; rfkill"))
         for name in groups:
             print("== " + name, flush=True)
             started = time.time()

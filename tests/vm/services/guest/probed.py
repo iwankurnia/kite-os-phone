@@ -8,7 +8,7 @@ def _kite_probed():
                 "/usr/bin/kite-app-centre") + tuple("/usr/lib/kite/apps/kite-" + name for name in (
                     "apphost", "files", "text", "music", "preview", "terminal"))
     words, folder = sys.orig_argv, "/run/user/%d/kite-probe" % os.getuid()
-    at = next((i for i, w in enumerate(words[1:3], 1) if w in programs), 0)
+    at = next((i for i, w in enumerate(words[1:3], 1) if os.path.realpath(w) in programs), 0)
     if not at or os.environ.get("KITE_PROBE", "").endswith("/%d" % os.getpid()) or not os.path.isdir("/run/user/%d" % os.getuid()) or os.getuid() < 1000:
         return
     os.makedirs(folder, exist_ok=True)

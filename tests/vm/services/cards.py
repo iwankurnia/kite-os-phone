@@ -58,7 +58,6 @@ def from_a_camera(phone):
     options = phone.out("findmnt -rno OPTIONS -S /dev/mmcblk0p1")
     phone.check("what is on it cannot act as root", "nosuid" in options and "nodev" in options, options)
     phone.files()
-    phone.tap("Home", 1) if phone.here("Home", 2) else None
     phone.shot("files-home")
     phone.check("Files shows it by its name, and nothing of the phone's own", phone.here("CANON", 20), " | ".join(phone.words()))
     phone.tap("CANON", 2)
@@ -185,10 +184,9 @@ def full(phone):
 
 def pulled_out(phone):
     """In the middle of a copy, to a card that is slow enough to have a middle."""
-    phone.vm.command("block_set_io_throttle", device="sd0", bps=0, bps_rd=0, bps_wr=2500000, iops=0, iops_rd=0, iops_wr=0)
+    phone.vm.command("block_set_io_throttle", device="sd0", bps=0, bps_rd=0, bps_wr=1000000, iops=0, iops_rd=0, iops_wr=0)
     carried(phone, "Film.mkv", 120, "CANON")
-    time.sleep(8 * SLOW)
-    phone.shot("copy-running")
+    time.sleep(4 * SLOW)
     running = " | ".join(phone.words())
     half = phone.out("ls -la --time-style=+ \"%s\"" % (AT % "/dev/mmcblk0p1"))
     phone.vm.command("eject", device="sd0", force=True)
@@ -196,7 +194,6 @@ def pulled_out(phone):
     phone.shot("copy-pulled-out")
     phone.check("a card pulled out in the middle of a copy: one sentence that says so", said, "%s; before: %s; %s" % (said, running[:200], half))
     phone.check("the original is whole", phone.out("stat -c %%s '%s/Documents/Film.mkv'" % phone.home) == str(120 << 20))
-    phone.vm.command("block_set_io_throttle", device="sd0", bps=0, bps_rd=0, bps_wr=0, iops=0, iops_rd=0, iops_wr=0)
     phone.until("! findmnt -S /dev/mmcblk0p1", "nothing left of it", 60)
     phone.check("nothing of it stays mounted", not phone.ok("findmnt -S /dev/mmcblk0p1"), phone.out(OPEN))
     for button in ("OK", "Close"):
@@ -204,6 +201,7 @@ def pulled_out(phone):
             phone.tap(button, 1)
             break
     put_in(phone, os.path.join(phone.vm.folder, "camera.img"))
+    phone.vm.command("block_set_io_throttle", device="sd0", bps=0, bps_rd=0, bps_wr=0, iops=0, iops_rd=0, iops_wr=0)
     opened(phone, "/dev/mmcblk0p1", 40)
     files_home(phone)
     phone.shot("copy-offered")
