@@ -245,7 +245,7 @@ class Service(unittest.TestCase):
         meanwhile still counts as off the screen, and must not be paused."""
         self.show("one", "two")
         self.app("two").left = self.life.clock() - 60
-        closing, later, busy = [], [], [True]
+        closing, later, busy = [], [], [True]           # True: with everything; "home": with the first question only
 
         class Watch:
             sock = 1
@@ -260,7 +260,7 @@ class Service(unittest.TestCase):
             pass
 
         def call(method, data=None, timeout=0):
-            if busy[0]:
+            if busy[0] is True or busy[0] and method == "kite-mobile/state":
                 raise Busy("no time")
             if method == "window-rules/list-views":
                 return [view(11, "two", 100), view(10, "one", 99)]
@@ -275,11 +275,15 @@ class Service(unittest.TestCase):
         for then in [later.pop() for _ in range(len(later))]:
             then()                                      # connected again; what it is asked it has no time for
         self.assertFalse(self.life.pausing() or inspected)
+        busy[0] = "home"
+        self.life.look_at_windows()                     # (a window came or went)
+        self.assertFalse(self.life.pausing() or inspected)      # Home may lie over them all
         busy[0] = False
+        self.app("one").left = self.life.clock() - 60
         while not self.life.pausing() and later:
             later.pop(0)()
         self.assertTrue(self.life.pausing() and self.app("two").shown and not self.app("one").shown)
-        self.assertNotIn("two", inspected)
+        self.assertEqual(inspected, ["one"])            # and whose time is up is looked at, without another word from anybody
         self.life.stop()
 
     def test_a_watch_that_is_cut_off(self):

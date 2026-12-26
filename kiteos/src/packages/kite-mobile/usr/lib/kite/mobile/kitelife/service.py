@@ -384,7 +384,8 @@ class Life:
             return
         except (wf.Error, TypeError, ValueError):
             pass                                # not the phone's compositor plug-in: nothing covers the apps
-        self.lost.discard(HOME)
+        if HOME in self.lost:                   # (the windows once more: who is in sight hangs on both)
+            self.lost = self.lost - {HOME} | {WINDOWS}
         self.look_at_windows()
 
     def watch_reader(self):

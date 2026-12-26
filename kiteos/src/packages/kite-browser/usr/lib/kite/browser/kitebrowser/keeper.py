@@ -246,8 +246,9 @@ class Keeper:
         def not_kept(why, logins=()):
             """The site has it, and nobody else knows it: the question stays over the page until it is saved."""
             browse.show_offer(Offer(browse, attempt, list(logins)))
-            km.message(browse.window_, "The new password is not saved yet", "%s The site may have it already, and it is written down nowhere else: "
-                       "Save it with the button over the page before you go on." % why)
+            GLib.idle_add(lambda: km.message(        # (not here: WebKit waits for us to have heard what the page has said)
+                browse.window_, "The new password is not saved yet", "%s The site may have it already, and it is written down nowhere else: "
+                "save it with the button over the page before you go on." % why) and False)
 
         def keep():
             before = attempt.made and attempt.made["id"] and self.vault.get(attempt.made["id"])

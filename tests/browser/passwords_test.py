@@ -865,8 +865,9 @@ def inside():
                 at("user")
                 write("anna")
                 at("go")
-                until(lambda: browse.offer is not None, 5)
-            check("%s: the strong password is not lost, the card stands there until it is saved" % name, made and browse.offer is not None and saved() == [], words(), told)
+                until(lambda: browse.offer is not None and told, 5)
+            check("%s: the strong password is not lost, the card stands there until it is saved" % name, made and browse.offer is not None and saved() == []
+                  and told == ["The new password is not saved yet"], words(), told)
             if browse.offer:
                 browse.offer.give_way(False)
                 browse.offer.since -= 1

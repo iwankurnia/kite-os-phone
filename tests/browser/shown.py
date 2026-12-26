@@ -61,6 +61,13 @@ def run(state):
     if state in ("offer", "update"):
         attempt = signin.Attempt("example.org", "login", "anna@example.org", "x", "")
         later(lambda b: b.show_offer(keeper.Offer(b, attempt, [{"id": "1", "name": "anna@example.org"}] if state == "update" else [])))
+    elif state == "unsaved":                # a strong password, and a phone that is full
+        def full(b):
+            def no(_data):
+                raise vault.Problem("The phone's storage is full.")
+            b.app.keeper.vault._write = no
+            b.app.keeper.made(b, signin.Attempt("example.org", "new", "ben@example.org", "x", ""))
+        later(full)
     elif state == "list":
         later(lambda b: b.app.show_passwords())
     elif state == "brought":
