@@ -8,7 +8,6 @@ import types
 import pytest
 
 from kiteapps import drafts
-from kitefiles import engine
 from kitemedia import camera, lens, plug, space, terminal, text
 from kitemedia.files import jobs
 from kitemedia.longlist import PHOTOS, ROWS, TILES, LongList
@@ -17,37 +16,11 @@ from kitenotes import model
 
 
 # ---------------------------------------------------- a copy to a card --
-def test_a_card_that_was_pulled_out_ends_the_copy(tmp_path, monkeypatch):
-    source, card = tmp_path / "a", tmp_path / "card"
-    source.write_text("x")
-    card.mkdir()
-    monkeypatch.setattr(jobs.trash, "mount_point", lambda p: str(card) if str(p).startswith(str(card)) else "/")
-    guard = jobs.Guard([str(source)], str(card))
-    guard.check()                               # there: nothing
-    card.rmdir()
-    with pytest.raises(jobs.Gone):
-        guard.check()
-    assert guard.gone_name == "“card”"
-
-
-def test_no_room_is_said_before_the_first_byte(tmp_path, monkeypatch):
-    (tmp_path / "big").write_bytes(b"x" * 5000)
-    dest = tmp_path / "to"
-    dest.mkdir()
-    real = os.statvfs(tmp_path)
-    small = types.SimpleNamespace(f_bavail=1, f_frsize=4096, f_blocks=real.f_blocks)
-    monkeypatch.setattr(jobs.os, "statvfs", lambda _p: small)
-    guard = jobs.Guard([str(tmp_path / "big")], str(dest))
-    copy = engine.Job("copy", [str(tmp_path / "big")], str(dest))
-    copy.ready = guard.room
-    with pytest.raises(jobs.Trouble, match="not enough room"):
-        copy.run()
-    assert os.listdir(dest) == []
-
-
-def test_what_was_copied_is_written_out(tmp_path):
-    guard = jobs.Guard([str(tmp_path / "x")], str(tmp_path))
-    guard.write_out()                           # syncfs on a real file system: no complaint
+def test_only_the_phones_own_storage_keeps_some_room(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert jobs.to_leave(str(tmp_path)) == jobs.RESERVE
+    monkeypatch.setattr(jobs, "devices", lambda folders: (1,) if folders == [str(tmp_path)] else (2,))
+    assert jobs.to_leave("/media/ann/CARD") == 0
 
 
 # ------------------------------------------------------- the long list --

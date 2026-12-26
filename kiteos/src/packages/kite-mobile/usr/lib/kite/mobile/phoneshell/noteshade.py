@@ -80,9 +80,10 @@ class NoteBody(Gtk.Box):
         head.pack_end(self.when, False, False, 0)
         column.pack_start(head, False, False, 0)
         if record.get("summary"):
-            column.pack_start(words(record["summary"], "ms-title", lines=2), False, False, 0)
+            column.pack_start(words(" ".join(record["summary"].split()), "ms-title", lines=2), False, False, 0)
         if record.get("body"):
-            column.pack_start(words(record["body"], "ms-body", lines=lines), False, False, 0)
+            text, each = notes.body_of(record, lines)
+            column.pack_start(words(text, "ms-body", lines=each), False, False, 0)
         actions, reply = notes.actions_of(record)
         if actions or reply:
             row = Gtk.Box(spacing=8)

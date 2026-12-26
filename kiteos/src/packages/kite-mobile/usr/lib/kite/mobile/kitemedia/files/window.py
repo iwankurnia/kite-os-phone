@@ -20,7 +20,7 @@ import kiteui  # noqa: E402
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from kiteapps import common  # noqa: E402
-from kitefiles import archive, attrs, engine, names, sidebar, thumbs, trash, undo  # noqa: E402
+from kitefiles import archive, attrs, engine, journal, names, sidebar, thumbs, trash, undo  # noqa: E402
 
 from kitemobile import metrics  # noqa: E402
 from kitemobile.widgets import Column  # noqa: E402
@@ -30,7 +30,7 @@ from ..longlist import PHOTOS, ROWS, TILES, Look, LongList  # noqa: E402
 from ..form import snack_over_foot  # noqa: E402
 from ..parts import FootPage, Note, Tile, ToolBar, grid, icon_surface  # noqa: E402
 from ..pictures import Later, Pictures  # noqa: E402
-from . import data, drives, journal, jobs  # noqa: E402
+from . import data, drives, jobs  # noqa: E402
 
 SETTINGS = "files-phone.json"
 SORTS = [("name", "Name"), ("date", "Date"), ("size", "Size"), ("type", "Kind")]
@@ -348,16 +348,23 @@ class FilesWindow(km.PhoneWindow):
         self.jobs.start("Packing %s" % jobs.items(paths), "package-x-generic-symbolic", "make the archive",
                         lambda job: archive.compress(paths, os.path.join(folder, name), "zip", job.cancel), done=done)
 
-    def extract(self, path):
+    def extract(self, path, password=None):
         folder = os.path.dirname(path)
 
-        def done(made, _error):
+        def done(made, error):
+            if isinstance(error, archive.Locked):
+                told = km.ask_text(self, "“%s” is locked" % called(path),
+                                   "That password is not right. Try again." if error.wrong else "Type the password it was made with.",
+                                   ok="Unpack", password=True)
+                if told:
+                    self.extract(path, told)
+                return
             if made:
-                self.snack("Unpacked “%s”" % called(made))
+                self.said("Unpacked “%s”" % called(made), undo.Record("new", [(None, made)]))
             self.changed(folder)
-        leave = 0 if jobs.Guard([path], folder).outside else jobs.RESERVE       # as a copy does
+        leave = jobs.to_leave(folder)           # as a copy does
         self.jobs.start("Unpacking %s" % jobs.items([path]), "package-x-generic-symbolic", "extract",
-                        lambda job: archive.extract(path, folder, None, job.cancel, leave=leave), done=done)
+                        lambda job: archive.extract(path, folder, None, job.cancel, password, leave), done=done)
 
     def open_item(self, item):
         if item.is_dir:
@@ -1171,7 +1178,7 @@ class HomePage(FootPage):
 
     def refresh(self):
         self.clear()
-        for entry in journal.interrupted():
+        for entry in journal.interrupted(away=True):
             self.add(self._unfinished(entry))
         card = km.Card()
         for drive in self.shared.drives.storage():

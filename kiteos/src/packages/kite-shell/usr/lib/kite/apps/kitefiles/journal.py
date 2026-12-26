@@ -7,7 +7,8 @@ down before it starts and crossed out when it is over; what is still written dow
 when Files opens is offered again: Continue, or Leave it.
 
     written(op, sources, dest, job.run)   the job's Result; on its worker thread
-    interrupted()                         [Entry] nobody works on any more
+    interrupted()                         [Entry] nobody works on any more; away=True: also those whose drive is away
+    missing(entry)                        what has to come back before it can go on
     left(entry)                           the sources that are still there
     answer(entry, ask, cancel)            for engine.Job(ask_conflict=...): Continue
     clean(entry)                          its half-written files
@@ -219,26 +220,33 @@ def left(entry):
     return [s for s in entry.sources if os.path.lexists(s)]
 
 
-def interrupted():
+def missing(entry):
+    """What has to come back before ENTRY can go on: "dest", "sources", or None. (The empty folder a drive was
+    mounted on is not the drive.)"""
+    if not (os.path.isdir(entry.dest) and places.mount_of(entry.dest)[0] == entry.point):
+        return "dest"
+    if not left(entry) and not all(os.path.isdir(os.path.dirname(s)) and places.mount_of(os.path.dirname(s))[0] in entry.points
+                                   for s in entry.sources):
+        return "sources"
+    return None
+
+
+def interrupted(away=False):
     """What can be gone on with now, the newest first. One whose drive is not
-    here waits for it; a move with nothing left to move was in fact over."""
+    here waits for it (AWAY: it is listed all the same, with missing() to say
+    what to put back in); a move with nothing left to move was in fact over."""
     out = []
     for entry, working in _entries():
         if working or entry.path in _taken:
             continue
-        if not (os.path.isdir(entry.dest) and places.mount_of(entry.dest)[0] == entry.point):
-            here = False                # the drive is away (its empty mount point is not the drive)
-        else:
-            here = bool(left(entry))
-            if not here and all(os.path.isdir(os.path.dirname(s)) and places.mount_of(os.path.dirname(s))[0] in entry.points
-                                for s in entry.sources):        # (an empty mount point is not the drive)
-                clean(entry)
-                end(entry.path)
-                continue
-        if here:
-            out.append(entry)
-        elif not -86400 < time.time() - entry.started < KEPT_DAYS * 86400:
+        gone = missing(entry)
+        if gone is None and not left(entry):
+            clean(entry)
             end(entry.path)
+        elif gone is not None and not -86400 < time.time() - entry.started < KEPT_DAYS * 86400:
+            end(entry.path)
+        elif gone is None or away:
+            out.append(entry)
     return sorted(out, key=lambda e: -e.started)
 
 

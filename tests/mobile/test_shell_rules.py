@@ -346,6 +346,13 @@ def test_the_guard_counts_and_the_screen_only_reads(tmp_path):
     assert one.wrong == 0
 
 
+def test_a_text_of_a_hundred_lines_is_a_card_like_others():
+    from phoneshell import notes
+    text, each = notes.body_of({"body": "\n\n".join("line %d" % n for n in range(100))}, 3)
+    assert (text.count("\n") + 1) * each <= 3 and text.startswith("line 0\nline 1\nline 2 line 3")
+    assert notes.body_of({"body": "a long one " * 40}, 3)[1] == 3 and notes.body_of({}, 2)[0] == ""
+
+
 def test_kite_pin_guard(tmp_path):
     import subprocess
     guard = os.path.join(os.path.dirname(phoneshell.HERE), "kite-pin-guard")

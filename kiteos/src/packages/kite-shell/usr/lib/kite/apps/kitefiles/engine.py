@@ -373,7 +373,7 @@ class Job:
         self.ask_conflict = ask_conflict or (lambda c: (SKIP, False))
         self.ask_error = ask_error or (lambda p, m: SKIP)
         self.cancel = cancel or threading.Event()
-        self.ready = None        # ready(progress), when everything is counted and nothing written: may raise
+        self.leave = 0           # bytes that stay free on the drive (a phone's own storage: its apps need some)
         self.progress = Progress()
         self.result = Result()
         self._all = {}           # kind -> answer chosen "for all"
@@ -434,8 +434,6 @@ class Job:
             p.total_bytes += size
             p.total_items += items
             plan.append((src, dest, fast, size, items))
-        if self.ready is not None:
-            self.ready(p)
         self._room(plan)
         p.phase = "working"
         for src, dest, fast, size, items in plan:
@@ -507,7 +505,7 @@ class Job:
                 st = os.statvfs(dest)
             except OSError:
                 continue
-            free = st.f_bavail * st.f_frsize
+            free = max(0, st.f_bavail * st.f_frsize - self.leave)
             if st.f_blocks and size > free:     # a network folder may not say (0 blocks)
                 raise _Ended("There is not enough room: this needs %s and %s is free. Nothing was %s." % (
                     names.format_size(size), names.format_size(free), "moved" if self.op == "move" else "copied"))
