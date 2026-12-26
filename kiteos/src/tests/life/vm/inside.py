@@ -1136,6 +1136,17 @@ def phone_launch():
 
 
 def phone_switch():
+    # The first one after a start makes the compositor compile what it draws with: half a second in software, in which it
+    # hears no finger. What it is on the phone only the phone can say; the one that is judged is the next.
+    check("(paused)", paused("life-b"))
+    thaw = Thaw("life-b")
+    finger.drag((60, 736), (330, 737, 250))
+    ok = wait(lambda: state()["app_id"] == "life-b", 4) and wait(lambda: thaw.at, 2)
+    check("along the bottom, for the first time: the app before", ok,
+          "%s, goes on after %.0f ms" % (state()["app_id"], (thaw.at - finger.down_at) * 1000 if thaw.at else -1))
+    check("(paused)", paused("life-a"))
+    finger.drag((300, 736), (30, 737, 250))
+    check("and back again", wait(lambda: state()["app_id"] == "life-a", 2), state()["app_id"])
     check("(paused)", paused("life-b"))
     thaw = Thaw("life-b")
     finger.drag((60, 736), (330, 737, 250))
