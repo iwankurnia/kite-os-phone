@@ -233,7 +233,7 @@ def take_clock(path, came):
     for timer in new["timers"]:
         own = cd.find(mine["timers"], timer["id"])
         if own is not None and own["deadline"]:
-            own.update({k: timer[k] for k in ("left", "deadline")}, unit="")
+            own.update({k: timer[k] for k in ("left", "deadline", "held") if k in timer}, unit="")
     if json.dumps(mine, sort_keys=True) != before:
         cd.save(mine)
 

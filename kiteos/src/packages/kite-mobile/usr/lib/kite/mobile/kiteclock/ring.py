@@ -300,8 +300,9 @@ def main(args):
             alone = not clockring.snooze(fresh, item, plan["snooze"], time.time())
             wait = plan["snooze"] * 60.0 * float(os.environ.get("KITE_TEST_SPEED", "1"))
             if alone:
-                fresh["snoozed"][item] = {"until": time.time() + wait, "unit": ""}
-                again.append(int(fresh["snoozed"][item]["until"]))
+                entry = fresh["snoozed"][item] = {"until": time.time() + wait, "unit": ""}
+                cd.hold(entry, entry["until"], wait)
+                again += [int(entry["until"]), time.monotonic() + wait]
             fresh["snoozed"][item]["round"] = round_ + 1 if key == "unanswered" else 0
             keep(fresh)
             return wait if alone else None
@@ -319,7 +320,7 @@ def main(args):
             return missed["summary"], texts.one_line(missed["body"])
         return None
     rings(kind, item, plan, alarm, answered, float(os.environ.get("KITE_CLOCK_RING_S", cd.RING_S)))
-    if again and time.time() >= again[0] - 1:   # else we were told to go: the snooze stays written down for restore()
+    if again and time.monotonic() >= again[1] - 1:  # else we were told to go: the snooze stays written down for restore()
         os.execv(sys.executable, [sys.executable, cd.PROGRAM, "--ring", kind, item, "--due", str(again[0])])
     return 0
 
