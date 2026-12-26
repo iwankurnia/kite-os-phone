@@ -75,6 +75,20 @@ S-Boot looks at nothing but the partition, and uniLoader cannot write to the sto
   last messages rest on the same hope). A wrong memory would start an old kernel for no reason. To be looked at when `/var/lib/kite/boot/logs` has shown that it works.
 - What starts far enough to run the start-up image is covered by its count of failed starts, without a button.
 
+### A power cut while BOOT is written: no check in uniLoader (decided 27 December 2026)
+uniLoader could sum up the first kernel at each start and take the second when it is damaged. It does not, and should not before this phone has started many times:
+
+| | |
+|---|---|
+| What it would save | the way over TWRP (3, above), after a cut within the one to two seconds of writing. The battery is built in and has 40 % by then, so only a crash of the running kernel or ten seconds on the buttons can do it, once for each new kernel |
+| What it costs | 17 MB read with caches off at **each** start: about half a second to a second and a half, an estimate from the 2.1 million steps of `second_sum()` at 0.3 to 0.7 µs each. Unpacking the second kernel is estimated the same way |
+| What it risks | new code in the first program that runs, on every start, with no screen that says why. A wrong sum (a build that packs in another order, a bit in memory) would start the old kernel for no reason, and its modules may be gone |
+| What it misses | uniLoader's own constants lie **behind** the kernels in the image (`linker.lds.S`: `.rodata` and `.data` come last). A cut leaves them old, or half: the program that is to check would itself be damaged in most cases |
+
+**Better, later, and without anything that runs at a start:** the order of writing. With `.rodata` and `.data` before the kernels, and the second kernel at a fixed place (21 MiB, room for 11), `boot-partition` could write the
+second kernel first, then the first MiB (uniLoader), then the rest. A cut during the first part leaves the old kernel whole; during the last, uniLoader and the second one are whole, and Volume down starts it. What stays is a window of about
+20 ms in place of one to two seconds. It moves things in the image that S-Boot loads, so: after the first releases have started on the phone, with `tests/boot` for both halves.
+
 ## KiteOS's packages
 
 `kite-update`, KiteOS's own, with this for a phone: releases that have packages for other phones only are passed over; arm64 and "all" only; with a new kernel file come its modules; it

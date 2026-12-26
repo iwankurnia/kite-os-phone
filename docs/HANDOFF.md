@@ -144,8 +144,7 @@ As a copy in `kiteos/src` (git subtree of release 2026.12.18), changed here for 
     our `modem_voice` area) and an NV part of 1 MiB. So the voice software that call sound needs is there.
 
 ## To do after the merges
-1. Independent review of the merged tree (also not read by anyone yet: the SCSC Wi-Fi code, e.g. the array on the stack
-   sized by `num_rings` in `nl80211_vendor.c`; most of ABOX; the USB PHY).
+1. Done: independent reviews of the merged tree, five rounds (`SECURITY-REVIEW.md`). `nl80211_vendor.c` with the array on the stack is not built.
 2. Full image from main, QEMU test, sizes.
 3. `PREPARE-PHONE.md` checked by the main session, then the owner backs up EFS, modem and PARAM **before anything else
    changes**, and follows it.

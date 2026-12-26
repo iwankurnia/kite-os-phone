@@ -136,6 +136,27 @@ Closed afterwards on `wip/sensors`, by another author; also by reading and compi
 | Low | Mixer control "OVP Tuning Value" | every program with the sound card could change the headphone output's over-voltage protection. Our own sound profile set it too, and would have got 0x64 where Samsung has 0xf5. Now fixed in the device tree | 0451 |
 | Low | `/proc/driver/unifi*` readable by all | the phone's Wi-Fi address and those of others in the network | 0453 |
 
+Fifth round, 27 December 2026 (`wip/kernel-rest`): the points that were open, and what had not been read. Bluetooth's were brought about with a made-up chip and the
+address sanitiser (`tests/drivers/bluetooth.c`: each part fails with the former driver); the others by reading.
+
+| | Fault | What it allowed | Patch |
+|---|---|---|---|
+| High | Bluetooth: events are gathered into a buffer of 1029 bytes; when they filled it to the last byte the next one was written behind it, up to 258 bytes | damage in kernel memory in normal use, by many reports at once: a room full of beacons. No attacker needed, though one could aim for it | 0510 |
+| High | Bluetooth: our "close" and theirs for the headphones' channel at the same moment | the same memory freed twice, by a paired device that hangs up when we do | 0510 |
+| Medium | Bluetooth: waiting for a connection's first event, the reader returned the time left as a number of bytes | up to 250 bytes of an old buffer read as events | 0510 |
+| Medium | Bluetooth: positions, lengths and handles checked in the shared memory and read there again; a crash that is only claimed | a taken-over radio chip: endless loops, reading past the memory, writing into a table at an index of its choice | 0510 |
+| Medium | Wi-Fi: where a sent frame goes was read back from the descriptor in shared memory; the same for the length of its IP header | a taken-over chip has a frame, up to 64 KB of it, written behind the shared memory, or a checksum taken over 4 GB | 0511 |
+| Medium | Sound DSP: the list of its controls was checked where it lies and used from there for ever | names, limits and numbers changed after the check | 0512 |
+| Low | Bluetooth: an event handed out early was remembered beyond the end of the service | an event of the next start swallowed: a start that does not answer | 0510 |
+| Low | Wi-Fi: an interface used after the lock that keeps it was let go, for a frame given back while a hotspot ends; a descriptor at the very end of the memory; a segment lost; a lock released twice on an error path | use after free in a window of microseconds | 0511 |
+| Low | Power firmware: channels and plug-ins followed without a look whether they lie in its SRAM | with another firmware than the one Samsung's kernel knows, a bus error before the screen comes. The stock kernel of March 2026 has the same address, so nothing of the kind is expected | 0513 |
+| Low | Every Wi-Fi network saw the factory's address | places that share what they see can follow the phone | `60-kite-phone.conf`: an address of its own for each network, the same each time |
+| Low | Raw values of the movement sensors readable by all | typing can be guessed from them, and reading switches the sensor on | `81-kite-jackpotlte-sensors.rules`: for root; programs ask iio-sensor-proxy |
+
+Read in this round without a finding: the USB PHY (0003 to 0005, 0424): its tuning is Samsung's for this phone byte for byte in device mode (`usb_hs_tune` in `exynos7885-jackpotlte_common.dtsi`); as a host Samsung uses
+a lower voltage reference (`tx_vref` 1 for 13), we do not: a stronger signal than needed, no danger. Processor idle, power-down and frequency (0012, 0027 to 0030, 0105 to 0107, 0414, `exynos7885-bus`, `exynos7885-cpu-volt`):
+nothing in Linux sets a voltage there; each core writes its own register, the clusters stay on. ABOX's power on, off, sleep and voice area: when the DSP does not start, two of its clocks stay on until the next restart.
+
 ## Read, nothing found
 
 - **Charger, gauge, battery thermometer** against Samsung's code and battery data: limits, temperature zones, watchdog and
@@ -179,20 +200,25 @@ CVE-2019-20541 and -20531 no public description names the code, so nothing can b
 ## Open, with the risk
 
 - **The radio chips' firmware** is Samsung's, at the latest from January 2023, and gets no more updates. Faults inside it cannot be mended here,
-  FragAttacks included. A taken-over Wi-Fi chip has fewer ways into Linux now, but not none: descriptors of frames being
-  sent are still read from shared memory, and Bluetooth loops can be made to spin.
+  FragAttacks included. No way from a taken-over chip into Linux is known any more; it can still
+  keep a processor busy by ringing without end, and it sees and changes everything that goes over the air.
 - **USB host detection** wants a test with real adapters and chargers. If an adapter is not found, the line "PLUG_MON1 ...
   PLUG_MON2 ..." in `dmesg` says what the pins saw.
 - **Switching off with a charger in** rests on S-Boot doing for us what it does for Samsung's kernel. If it does not, KiteOS starts again.
   Samsung also stops the power controller's own processor (`exynos_acpm_reboot()`) before each restart and switch-off; we do not, as the
   port restarted well without.
 - **Hardware shutdown** is armed by our driver, but that the chip really switches off at 115 C is not something to try out.
-- **Sound DSP:** a DSP that changes a description after it was checked is not caught.
-- **Sensors:** any program can read them, as on every Linux computer, and so switch them on (`SENSORS.md`).
+- **Sensors:** a program of the person at the phone can still ask iio-sensor-proxy for light, position and proximity, as on every Linux computer. The raw movement is for root.
 - The kernel's own safety nets are on since the first round (`FORTIFY_SOURCE`, hardened lists, slab and user copies, stacks with
-  guard pages, memory cleared on allocation). `RANDOMIZE_BASE` is not.
-- The phone's own Wi-Fi address is still shown to every program as the interface's permanent address (`ip -d link`), like that
-  of any network card. The network sees NetworkManager's random one if that is set.
+  guard pages, memory cleared on allocation).
+- **`RANDOMIZE_BASE` is not on, and should not be before the first start.** It moves the kernel to an address nobody can guess, against somebody who is in a program already and has a hole in the kernel.
+  It needs a random number from the boot loader (`/chosen/kaslr-seed`); without one the kernel says so and stays where it is. S-Boot hands none over, the cores have no instruction for it, and a
+  number made of the serial number would be the same at each start. Samsung's EL3 has one (`SMC_CMD_RANDOM`, 0x82001012 in `include/linux/smc.h`): uniLoader could ask. That is a call into a closed
+  program from the first code that runs, and a kernel that relocates itself before it can say anything, for a protection that a single address leaked elsewhere takes away. Worth a try once the phone starts
+  every day; on by itself it does nothing.
+- **The phone's own Wi-Fi address is shown to every program**, as the interface's permanent address (`ip -d link`, `/sys/class/ieee80211`). There is no simple honest way to hide it: it would have to go from three places
+  of the kernel, and a program would find the phone again by `/etc/machine-id`, the storage's number (`/sys/block/mmcblk0/device/cid`) or the name of the phone. Android closes all of these with a system of
+  permissions. Networks do not see it any more (above).
 
 Not a fault after all: the suspected race over a saved scan result (`mlme_scan_ind_skb`). Everything that writes, reads or frees
 it runs from one ordered work queue of the interface, and taking the interface down empties that first.
@@ -207,7 +233,7 @@ shared memory.
 
 ## Not read
 
-- Wi-Fi: `src_sink.c` and debug code (test functions behind `/dev/s5n2560udi0`, which only root can open; `fw_test.c` was read and is
+- Wi-Fi: `src_sink.c` in full and debug code (test functions behind `/dev/s5n2560udi0`, which only root can open; `fw_test.c` was read and is
   reached that way only). The core's log ring is not in the build at all, nor are its collector and `mxlogger.c`: the messages
   go to the kernel log. The rest of what is built was read, in the three rounds together.
 - ABOX: its compressed playback (not built), its dump and effect files (not built), and the route tables, which a script compared.
