@@ -20,8 +20,11 @@ advert: !!document.querySelector('.ad-showing, .ad-interrupting'), at: v ? +v.cu
 def main():
     import wayfire
     screen = wayfire.Wayfire(sys.argv[1] + "/wayfire.log")
-    subprocess.run(["timeout", "400"] + wayfire.USER + ["dbus-run-session", "--", sys.executable, os.path.abspath(__file__), "--inside", *sys.argv[2:]],
-                   env=wayfire.env(WAYLAND_DISPLAY=screen.display), check=False, stderr=subprocess.DEVNULL)
+    with open(sys.argv[1] + "/player.log", "w", encoding="utf-8") as log:
+        subprocess.run(["timeout", "400"] + wayfire.USER + ["dbus-run-session", "--", sys.executable, os.path.abspath(__file__), "--inside", *sys.argv[2:]],
+                       env=wayfire.env(WAYLAND_DISPLAY=screen.display), check=False, stderr=log)
+    with open(sys.argv[1] + "/player.log", encoding="utf-8") as log:
+        print("".join(line for line in log if "Error" in line or "File" in line)[-2000:])
     screen.picture(sys.argv[1] + "/player.png")
 
 
