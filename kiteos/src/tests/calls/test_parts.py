@@ -48,6 +48,8 @@ def test_shown():
 @pytest.mark.parametrize("rtl", [False, True])
 def test_a_number_beside_an_arabic_name(line, rtl):
     """The digits as they are laid out, from left to right on the screen."""
+    import gi
+    gi.require_version("PangoCairo", "1.0")
     from gi.repository import Pango, PangoCairo
     number = "+62 812 0000 4417"
     context = PangoCairo.FontMap.get_default().create_context()
