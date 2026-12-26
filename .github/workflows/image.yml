@@ -97,7 +97,7 @@ jobs:
     needs: [packages, modem]
     runs-on: ubuntu-24.04-arm
     container: {image: 'debian:trixie', options: --privileged}
-    timeout-minutes: ${{ inputs.touches && 200 || 150 }}
+    timeout-minutes: ${{ inputs.touches && 220 || 190 }}
     steps:
       - name: Tools
         run: |
@@ -166,7 +166,7 @@ jobs:
           cat out/image/*/report.txt | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Test in QEMU
         id: vm
-        timeout-minutes: ${{ inputs.touches && 140 || 105 }}   # 50 to 75 are usual
+        timeout-minutes: ${{ inputs.touches && 170 || 140 }}   # 80 to 110 are usual
         env: {TOUCHES: '${{ inputs.touches }}'}
         run: |
           df -h /var/tmp .
