@@ -12,7 +12,10 @@ Conflicts=shutdown.target
 
 [Service]
 Type=oneshot
+# the start screen says so (kite-splash)
+ExecStartPre=-/bin/sh -c '[ ! -e /run/kite/start ] || echo update > /run/kite/start'
 ExecStart=/usr/bin/kite-update --finish
+ExecStopPost=-/bin/sh -c '[ ! -e /run/kite/start ] || echo - > /run/kite/start'
 TimeoutStartSec=10min
 
 [Install]

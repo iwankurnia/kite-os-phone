@@ -24,6 +24,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "../../kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kitemobile"))
 import keymodel as K  # noqa: E402  (where the phone's keyboard has its keys)
 import encryption  # noqa: E402
+import film  # noqa: E402
 import otherwise  # noqa: E402
 import nap  # noqa: E402
 
@@ -37,7 +38,7 @@ SHELL = "/usr/lib/kite/mobile/kite-mobile-shell"
 class VM:
     running = None
 
-    def __init__(self, folder, out, name, extra="", keyboard=False, initramfs="initramfs", disk=None):
+    def __init__(self, folder, out, name, extra="", keyboard=False, initramfs="initramfs", quiet=False, disk=None):
         self.out, self.name = out, name
         self.qmp_path = os.path.join(folder, name + ".qmp")
         self.shell_path = os.path.join(folder, name + ".shell")
@@ -49,7 +50,8 @@ class VM:
                 "-accel", "kvm" if KVM else "tcg,thread=multi", "-cpu", "host" if KVM else "cortex-a72",
                 "-smp", "4", "-m", "3072", "-display", "none", "-no-user-config", "-nodefaults",
                 "-kernel", os.path.join(folder, "kernel"), "-initrd", os.path.join(folder, initramfs),
-                "-append", "console=ttyAMA0 console=tty0 loglevel=7 vt.global_cursor_default=0 " + extra,
+                "-append", "console=ttyAMA0 console=tty0 " + ("quiet loglevel=2 plymouth.enable=0" if quiet else "loglevel=7") +     # quiet: as on the phone
+                " vt.global_cursor_default=0 " + extra,
                 "-drive", "if=none,id=disk,format=%s,cache=unsafe,discard=unmap,file=%s" % ("qcow2" if disk else "raw", disk or os.path.join(folder, "disk.img")),
                 "-device", "virtio-blk-pci,drive=disk",
                 "-drive", "if=none,id=card,format=raw,cache=unsafe,file=" + os.path.join(folder, "card.img"),
@@ -383,9 +385,11 @@ def otherwise_done(folder, out, r):
 def first_start(folder, out, r):
     began = time.time()
     vm = VM(folder, out, "first-start")
+    shown = film.Film(vm, out, "00-start-first", 0.4)
     ok = vm.wait("true", "the root shell", 180)
     r.check("the start-up image finds KiteOS and starts it", ok, "%d s" % (time.time() - began))
     if not ok:
+        r.note("The start on film", shown.stop().story())
         vm.command("screendump", filename=os.path.join(out, "00-stuck.png"), format="png")
         vm.kill()
         return
@@ -413,6 +417,12 @@ def first_start(folder, out, r):
     r.check("a memory card stays writable", text == "0", text)
     ok = vm.wait("pgrep -f /usr/lib/kite/setup/kite-setup$", "the first-start setup", 180)
     r.check("the first-start setup runs", ok, "%d s after the start" % (time.time() - began))
+    shown.until("something else", 90 * SLOW)
+    shown.stop()
+    # (the kernel's messages are on this console, before the picture; never over it)
+    r.check("the first start: nothing but the start screen until the setup", shown.between() == ["start"], str(shown.between()))
+    r.check("it says that this takes a while", any(w == "first" for _t, _k, w in shown.frames))
+    r.note("The first start on film", shown.story())
     if not ok:
         login_journal(vm, r)
     time.sleep(5 * SLOW)
@@ -633,10 +643,24 @@ def three_touches(vm, r, many):
 
 
 def second_start(folder, out, r):
-    vm = VM(folder, out, "desktop", keyboard=True)       # its power key is the phone's button
+    vm = VM(folder, out, "desktop", keyboard=True, quiet=True)       # its power key is the phone's button
     began = time.time()
+    shown = film.Film(vm, out, "02-start")
     ok = vm.wait("pgrep -f shell/kite-greeter$", "the login page", 240)
     r.check("the login page runs", ok, "%d s after the start" % (time.time() - began))
+    shown.until("something else", 60 * SLOW)
+    shown.stop()
+    kinds = [k for _t, k, _w in shown.frames]
+    r.check("no text before the start screen", "start" in kinds and "something else" not in kinds[:kinds.index("start")], str(kinds))
+    r.check("from power on to the sign-in: the start screen, and nothing in between", shown.between() == ["start"] and
+            "black" not in kinds[kinds.index("start"):], str(kinds))
+    r.check("with a spinner that turns", len(shown.spins) >= 10, "%d steps of it seen" % len(shown.spins))
+    r.check("and then the sign-in", kinds[-1] == "something else", kinds[-1])
+    r.note("The start on film", shown.story())
+    _code, text = vm.run("systemctl is-enabled plymouth-start.service; systemctl --failed --no-legend --plain; ps -eo pid,args | grep '[k]ite-splash'; "
+                         "dmesg | grep kite-login; journalctl -b --no-pager -q -o short-monotonic -t kite-login; systemd-analyze", 60)
+    r.check("nothing of the start screen has failed or stays behind", "plymouth" not in text.split("\n", 1)[1] and "kite-splash --start" not in text)
+    r.note("What the start screen says of itself", text)
     if not ok:
         login_journal(vm, r)
     _code, text = vm.run("cat /run/initramfs/resize2fs.log 2>/dev/null")
@@ -803,7 +827,29 @@ def second_start(folder, out, r):
     if not r.check("no unit has failed", text == "", text):
         r.note("What the failed units say", vm.run("systemctl --failed --no-legend --plain | cut -d ' ' -f 1 | while read -r u; do "
                                                    "systemctl show -p Result,ExecMainStatus,ExecMainCode $u; journalctl -b --no-pager -o short-monotonic -u $u; done", 60)[1])
+    shown = film.Film(vm, out, "06-off", 0.05)
     vm.off()
+    shown.stop()
+    r.check("it says that it switches off, and nothing else until it is dark", any(w == "off" for _t, _k, w in shown.frames) and
+            shown.between() == ["start"] and shown.frames[-1][1] in ("start", "black", "no screen yet"), str([f[1:] for f in shown.frames]))
+    r.note("Switching off on film", shown.story())
+
+
+def start_time(folder, out, r):
+    """Does the start screen cost time? The same start with and without it (kite.picture=off), twice each, to greetd: after
+    that both have a picture. Nobody looks at the screen meanwhile."""
+    took = {"": [], "kite.picture=off": []}
+    for _again in range(2):
+        for words in took:
+            vm = VM(folder, out, "start-time", words, quiet=True)
+            if vm.wait("systemctl is-active -q greetd", "greetd", 180):
+                _code, text = vm.run("systemctl show -p ActiveEnterTimestampMonotonic --value greetd")
+                took[words].append(int(text) / 1e6)
+            vm.wait("[ ! -e /var/lib/kite/boot/attempts ]", "kite-boot-ok", 120)
+            vm.off()
+    with_it, without = (min(took[w] or [0]) for w in took)
+    r.check("the start screen does not hold up the start", 0 < with_it < 1.15 * without + 1, "%s s with it, %s without" % tuple(
+        " and ".join("%.1f" % t for t in took[w]) for w in took))
 
 
 def crashes(vm, r):
@@ -1134,7 +1180,7 @@ def main():
     os.makedirs(out, exist_ok=True)
     r = Report(os.path.join(out, "report.md"))
     # A third argument: only that part (and what has to come before it)
-    parts = (otherwise_done, power_cut, first_start, second_start, damaged, kernel_update, faults, charging)
+    parts = (otherwise_done, power_cut, first_start, second_start, start_time, damaged, kernel_update, faults, charging)
     if len(sys.argv) > 3 and sys.argv[3]:
         parts = [p for p in parts if p.__name__ == sys.argv[3] or p is first_start and sys.argv[3] != "otherwise_done"]
     for part in parts:

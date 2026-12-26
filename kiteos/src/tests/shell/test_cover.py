@@ -169,6 +169,32 @@ def test_after_a_start_it_goes_on_with_the_boot_splash_s_look_once(tmp_path):
         assert "KITE_COVER=%s/%s-%%ux%%u.cover" % (covers, wanted) in said
 
 
+def test_a_phone_goes_on_with_its_own_start_screen(tmp_path):
+    """/usr/share/kite/start: kite-splash is told that it is a start, and each later sign-in has the page's own picture."""
+    start = tmp_path / "start"
+    start.mkdir()
+    (tmp_path / "run").mkdir()
+    (tmp_path / "run" / "boot-cover").write_text("")
+    text = read(SHELL, "kite-greeter-cage")
+    splash = tmp_path / "kite-splash"
+    splash.write_text('#!/bin/sh\necho "$*" >> "%s"\n' % (tmp_path / "told"))
+    splash.chmod(0o755)
+    script = tmp_path / "wrapper"
+    script.write_text(text.replace("/usr/lib/kite/compositor/kite-splash", str(splash)))
+    (tmp_path / "covers").mkdir()
+    (tmp_path / "covers" / "login-1x1.cover").write_text("x")
+    env = {"PATH": str(tmp_path / "bin") + ":" + os.environ["PATH"], "KITE_START_DIR": str(start), "KITE_BOOT_RUN": str(tmp_path / "run"),
+           "KITE_COVER_DIR": str(tmp_path / "covers"), "KITE_KEYBOARD_FILE": str(tmp_path / "none")}
+    (tmp_path / "bin").mkdir()
+    for name in ("cage", "systemd-cat"):
+        (tmp_path / "bin" / name).write_text("#!/bin/sh\nexit 0\n")
+        (tmp_path / "bin" / name).chmod(0o755)
+    for _again in range(2):
+        subprocess.run(["sh", str(script)], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True)
+    assert (tmp_path / "told").read_text().splitlines() == [
+        "--start %s/boot-%%ux%%u.cover" % start, "%s/login-%%ux%%u.cover" % (tmp_path / "covers")]
+
+
 def test_without_a_journal_the_login_screen_still_comes(tmp_path):
     said, _out, _covers = cage_wrapper(tmp_path, journal=1)
     assert said.startswith("cage -s -d -- /usr/lib/kite/shell/kite-greeter ")
@@ -517,16 +543,16 @@ def test_the_console_may_be_kept_from_drawing_by_the_group_video_only():
     assert 'RUN+="/bin/chgrp video /sys%p/state", RUN+="/bin/chmod g+w /sys%p/state"' in rule
     splash = read(SRC, "src", "kite-splash.c")
     assert int(re.search(r"#define QUIET (\d+)u", splash).group(1)) <= 10000
-    keeper = splash[splash.index("This one only waits"):splash.index("note = to_journal;")]
+    keeper = splash[splash.index("This one only waits"):splash.index("signal(SIGBUS, quit);")]
     assert "waitpid(child" in keeper and "console_quiet(state_open(device), 0)" in keeper
-    assert "alarm(KEEPER);" in keeper and "kill(child, SIGKILL);" in keeper         # one that stands still, too
+    assert "= KEEPER;" in splash and "alarm(keeper_for);" in keeper and "kill(child, SIGKILL);" in keeper         # one that stands still, too
     assert int(re.search(r"#define KEEPER (\d+)u", splash).group(1)) * 1000 > \
         int(re.search(r"#define QUIET (\d+)u", splash).group(1))
 
 
 def test_a_newer_splash_answers_for_the_quiet_console_before_it_gets_it():
     splash = read(SRC, "src", "kite-splash.c")
-    part = splash[splash.index("static void splash("):splash.index("static void awake(")]
+    part = splash[splash.index("static int splash_once("):splash.index("static void awake(")]
     assert part.index("*quiet = 1;") < part.index("turn_take(fd)")
 
 

@@ -44,7 +44,11 @@ export GTK_THEME="${GTK_THEME:-Fluent-Light}"
 # (KITE_COVER_LEAVE) too, when kite-greeter says so. After the computer has
 # started it is the boot splash's own look that is there already
 # (kite-boot-handover). Without the files, or with Debian's cage, nothing changes.
+# A phone brings that picture along (/usr/share/kite/start): its start-up image
+# shows it from the first second on, and kite-splash goes on with it as it is.
 COVERS=${KITE_COVER_DIR:-/var/cache/kite-cover}
+START=${KITE_START_DIR:-/usr/share/kite/start}
+[ -d "$START" ] || START=
 BOOT=${KITE_BOOT_RUN:-/run/kite}/boot-cover
 export KITE_COVER="$COVERS/login-%ux%u.cover" KITE_COVER_LEAVE="$COVERS/welcome-%ux%u.cover"
 # Not of somebody whose account is gone.
@@ -52,10 +56,10 @@ if [ -f "$COVERS/person" ] && ! getent passwd -- "$(head -n 1 "$COVERS/person")"
     rm -f "$COVERS"/login-*.cover "$COVERS"/welcome-*.cover "$COVERS/index.json" "$COVERS/person"
 fi
 if [ -e "$BOOT" ] && [ ! -s "$BOOT" ]; then      # empty: not used yet, once after a start
-    KITE_COVER="$COVERS/boot-%ux%u.cover"
+    KITE_COVER="${START:-$COVERS}/boot-%ux%u.cover"
     [ "${1:-}" = --print ] || echo used 2>/dev/null >"$BOOT" || true
 elif ! ls "$COVERS"/login-*.cover >/dev/null 2>&1; then
-    KITE_COVER="$COVERS/boot-%ux%u.cover"
+    KITE_COVER="${START:-$COVERS}/boot-%ux%u.cover"
 fi
 SPLASH=/usr/lib/kite/compositor/kite-splash
 
@@ -66,11 +70,15 @@ if [ "${1:-}" = --print ]; then
 fi
 # The console is cleared each time the screen changes hands. For that one frame:
 # the picture's average colour instead of black, and no text cursor.
+starting=
+case $KITE_COVER in "$START"/boot-*) starting=--start ;; esac
+[ -n "$START" ] || starting=
 tone=$(sed -n 's/^\([0-9a-f]\{6\}\)$/\1/p' "$COVERS/tone" 2>/dev/null | head -n 1)
+[ -z "$starting" ] || tone=000000
 if [ -n "$tone" ] && [ -t 1 ]; then
     printf '\033]P0%s\033[?25l' "$tone"
 fi
-[ ! -x "$SPLASH" ] || "$SPLASH" "$KITE_COVER" </dev/null || true
+[ ! -x "$SPLASH" ] || "$SPLASH" ${starting:+"$starting"} "$KITE_COVER" </dev/null || true
 # What they say belongs in the journal (journalctl -t kite-greeter), not on
 # the console, which is seen when the login screen goes.
 if systemd-cat -t kite-greeter true 2>/dev/null; then

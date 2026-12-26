@@ -1,0 +1,355 @@
+uniLoader: the start screen instead of a banner in letters
+
+The first thing somebody sees after the maker's logo is KiteOS's start screen, at the
+place where Linux and KiteOS go on with it. It is made by image/start/make.py for one
+size of screen and is about 31 kB here. See lib/simplefb/start-picture.c.
+
+With the picture on the screen only faults and the words about the former kernel are
+written, on a black screen. Without one (64 zeros, as in the image for tests, or one that
+does not fit) everything is as before. A phone that S-Boot starts only to charge stays black. The screen is 2220 pixels high, not 2200.
+
+second_unpack() copies four bytes at a time where eight do not go: most of the picture is that.
+
+Tried by tests/boot: on a PC with good and damaged data, and whole in QEMU.
+
+diff -ruN a/arch/aarch64/linker.lds.S b/arch/aarch64/linker.lds.S
+--- a/arch/aarch64/linker.lds.S	2026-12-26 08:58:26.075583695 +0700
++++ b/arch/aarch64/linker.lds.S	2026-12-26 09:42:22.169223341 +0700
+@@ -21,6 +21,7 @@
+ INPUT(RAMDISK_PATH)
+ #endif
+ INPUT(blob/second)
++INPUT(blob/start)
+ 
+ SECTIONS
+ {
+@@ -58,6 +59,13 @@
+ 		second_end = .;
+ 	}
+ 
++	/* the start screen, or 64 zeros (lib/simplefb/start-picture.c) */
++	.start_picture ALIGN(4096) : {
++		start_picture = .;
++		blob/start
++		start_picture_end = .;
++	}
++
+ 	.rodata ALIGN(8) : {
+ 		*(.rodata)
+ 		*(.rodata.*)
+diff -ruN a/board/samsung/board-jackpotlte.c b/board/samsung/board-jackpotlte.c
+--- a/board/samsung/board-jackpotlte.c	2026-12-26 08:58:26.083583665 +0700
++++ b/board/samsung/board-jackpotlte.c	2026-12-26 09:42:22.173223325 +0700
+@@ -23,7 +23,7 @@
+ static struct video_info jackpotlte_fb = {
+ 	.format = FB_FORMAT_ARGB8888,
+ 	.width = 1080,
+-	.height = 2200,
++	.height = 2220,
+ 	.stride = 4,
+ 	.address = (void *)0xec000000
+ };
+diff -ruN a/configs/jackpotlte_defconfig b/configs/jackpotlte_defconfig
+--- a/configs/jackpotlte_defconfig	2026-12-26 08:58:26.091583635 +0700
++++ b/configs/jackpotlte_defconfig	2026-12-26 09:42:22.181223293 +0700
+@@ -6,7 +6,7 @@
+ CONFIG_RAMDISK_ENTRY=0x84000000
+ CONFIG_FRAMEBUFFER_BASE=0xec000000
+ CONFIG_FRAMEBUFFER_WIDTH=1080
+-CONFIG_FRAMEBUFFER_HEIGHT=2200
++CONFIG_FRAMEBUFFER_HEIGHT=2220
+ CONFIG_FRAMEBUFFER_STRIDE=4
+ CONFIG_LOGLEVEL=7
+ CONFIG_KITE_DEVICE="samsung-jackpotlte"
+diff -ruN a/include/lib/simplefb.h b/include/lib/simplefb.h
+--- a/include/lib/simplefb.h	2026-12-26 08:58:26.095583620 +0700
++++ b/include/lib/simplefb.h	2026-12-26 09:42:22.181223293 +0700
+@@ -43,6 +43,9 @@
+ 
+ int get_font_scale_factor(void);
+ 
++/* Is the start screen there? Then no banner */
++int simplefb_picture(void);
++
+ /* Print the boot art at the largest integer scale that fits the panel width. */
+ void simplefb_banner(const char *art);
+ 
+diff -ruN a/include/lib/start-picture.h b/include/lib/start-picture.h
+--- a/include/lib/start-picture.h	1970-01-01 07:00:00.000000000 +0700
++++ b/include/lib/start-picture.h	2026-12-26 09:42:22.181223293 +0700
+@@ -0,0 +1,26 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef START_PICTURE_H_
++#define START_PICTURE_H_
++
++/*
++ * The start screen: the head of blob/start, which image/start/make.py makes. All zero when
++ * there is none. Behind it one LZ4 block: W * H pixels, each byte the difference from the
++ * pixel to the left. Everything outside that part is black.
++ */
++struct start_picture {
++	char magic[8];			/* "KITEPIC1" */
++	unsigned int width, height;	/* of the screen it is made for */
++	unsigned int x, y, w, h;	/* the part that is not black */
++	unsigned int packed;		/* bytes of the LZ4 block */
++};
++
++/* Is it one for this screen? ROOM: bytes from P to the end of what was loaded */
++int start_picture_good(const struct start_picture *p, unsigned long room, int width, int height);
++
++/* Onto a screen of 32 bit pixels. WORK: room for the part that is not black. 0, or not: nothing was drawn then */
++int start_picture_draw(const struct start_picture *p, unsigned int *work, unsigned int *screen);
++
++/* The picture that is in this image on the screen at FB. 0, or not */
++int start_picture_show(void *fb, int width, int height);
++
++#endif // START_PICTURE_H_
+diff -ruN a/include/main/start-mode.h b/include/main/start-mode.h
+--- a/include/main/start-mode.h	2026-12-26 08:58:26.095583620 +0700
++++ b/include/main/start-mode.h	2026-12-26 09:42:22.185223277 +0700
+@@ -14,6 +14,9 @@
+ /* Adds "kite.start=MODE" to the command line of the tree Linux gets. 0, or not */
+ int start_mode_tell(void *fdt, const char *mode);
+ 
++/* Does S-Boot want the charging screen? Of its own tree, as far as that can be read */
++int start_mode_charger(void);
++
+ /* Both of them, with S-Boot's tree */
+ void start_mode_pass_on(void *fdt);
+ 
+diff -ruN a/lib/Makefile b/lib/Makefile
+--- a/lib/Makefile	2026-12-26 08:58:26.099583605 +0700
++++ b/lib/Makefile	2026-12-26 09:42:22.185223277 +0700
+@@ -2,6 +2,11 @@
+ 
+ # simplefb
+ lib-$(CONFIG_SIMPLE_FB) += simplefb/simplefb.o
++ifdef CONFIG_LIBFDT
++lib-$(CONFIG_SIMPLE_FB) += simplefb/start-picture.o
++endif
++# as main/second.c: aligned accesses only, and no memset() for a loop
++CFLAGS_start-picture.o := -O2 -mstrict-align -mgeneral-regs-only -fno-tree-loop-distribute-patterns
+ 
+ # debug
+ lib-y += console/console.o
+diff -ruN a/lib/simplefb/simplefb.c b/lib/simplefb/simplefb.c
+--- a/lib/simplefb/simplefb.c	2026-12-26 08:58:26.099583605 +0700
++++ b/lib/simplefb/simplefb.c	2026-12-26 09:42:22.185223277 +0700
+@@ -12,9 +12,16 @@
+ #include <lib/debug.h>
+ #include <lib/video/font.h>
+ #include <lib/simplefb.h>
++#include <lib/start-picture.h>
++#ifdef CONFIG_LIBFDT
++#include <main/start-mode.h>
++#endif
+ 
+ struct video_info *fb_info;
+ 
++/* The start screen is there, or black for a phone that only charges: only what somebody has to read is written, on black */
++static int picture;
++
+ static void clean_fbmem(void *fb, int width, int height, int stride)
+ {
+ 	memset(fb, 0x0, (width * height * stride));
+@@ -172,6 +179,11 @@
+ 	last_y = current_y;
+ }
+ 
++int simplefb_picture(void)
++{
++	return picture;
++}
++
+ void simplefb_banner(const char *art)
+ {
+ 	static const color c = { 255, 192, 0, 255 };
+@@ -228,6 +240,19 @@
+ 
+ static void simplefb_console_write(int level, const char *prefix, const char *msg)
+ {
++	if (picture && level > KERN_NOTICE)
++		return;
++	if (picture) {
++		picture = 0;
++		clean_fbmem((char*)fb_info->address, fb_info->width, fb_info->height, fb_info->stride);
++	}
++
++	/* somebody who holds a button is told something: large enough as it is, in white, away from the edges */
++	if (level == KERN_NOTICE) {
++		__simplefb_raw_print(msg, 2 * SCALED_FONTW, fb_info->height / 3, (color){255, 255, 255, 255});
++		return;
++	}
++
+ 	color pc = (level >= 0 && level < (int)ARRAY_SIZE(level_color)) ?
+ 		level_color[level] : (color){255, 255, 255, 255};
+ 	int prefix_width = strlen(prefix) * FONTW * get_font_scale_factor();
+@@ -244,7 +269,18 @@
+ {
+ 	fb_info = data;
+ 
+-	clean_fbmem((char*)fb_info->address, fb_info->width, fb_info->height,
++#ifdef CONFIG_LIBFDT
++	/* a phone that is switched off and charging does not start: Linux shows how full it is */
++	if (start_mode_charger()) {
++		clean_fbmem((char*)fb_info->address, fb_info->width, fb_info->height, fb_info->stride);
++		picture = 1;
++	} else {
++		picture = fb_info->format == FB_FORMAT_ARGB8888 && !fb_info->rotate &&
++			  !start_picture_show(fb_info->address, fb_info->width, fb_info->height);
++	}
++#endif
++	if (!picture)
++		clean_fbmem((char*)fb_info->address, fb_info->width, fb_info->height,
+ 		 fb_info->stride);
+ 
+ 	fb_info->scale_f = get_font_scale_factor();
+diff -ruN a/lib/simplefb/start-picture.c b/lib/simplefb/start-picture.c
+--- a/lib/simplefb/start-picture.c	1970-01-01 07:00:00.000000000 +0700
++++ b/lib/simplefb/start-picture.c	2026-12-26 09:42:22.185223277 +0700
+@@ -0,0 +1,86 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * The start screen, drawn before Linux runs: Linux and KiteOS go on with the same
++ * picture at the same place (image/start in KiteOS for phones).
++ *
++ * Runs with the MMU off, so every access to memory must be aligned (main/Makefile) and
++ * each one is slow: a pixel is read once and written once, row by row from the top. So
++ * the maker's logo gives way to it in one go, without a black screen in between.
++ *
++ * Whatever is wrong with the picture, the phone starts without it.
++ */
++#include <lib/debug.h>
++#include <lib/start-picture.h>
++#include <main/second.h>
++
++#define BLACK	0xff000000u
++#define BLACK2	0xff000000ff000000ul
++
++int start_picture_good(const struct start_picture *p, unsigned long room, int width, int height)
++{
++	static const char magic[8] = {'K', 'I', 'T', 'E', 'P', 'I', 'C', '1'};
++	int i;
++
++	if (room < sizeof(*p))
++		return 0;
++	for (i = 0; i < 8; i++)
++		if (p->magic[i] != magic[i])
++			return 0;
++	return width > 0 && height > 0 && width <= 8192 && height <= 8192 && !(width & 1) &&
++	       p->width == (unsigned int)width && p->height == (unsigned int)height &&
++	       p->w && p->h && p->w <= p->width && p->h <= p->height &&
++	       p->x <= p->width - p->w && p->y <= p->height - p->h &&
++	       p->packed && p->packed <= room - sizeof(*p);
++}
++
++static unsigned int *black(unsigned int *to, unsigned int n)
++{
++	if (n && ((unsigned long)to & 7)) {
++		*to++ = BLACK;
++		n--;
++	}
++	for (; n >= 2; n -= 2, to += 2)
++		*(unsigned long *)to = BLACK2;
++	if (n)
++		*to++ = BLACK;
++	return to;
++}
++
++int start_picture_draw(const struct start_picture *p, unsigned int *work, unsigned int *screen)
++{
++	unsigned long size = 4ul * p->w * p->h;
++	unsigned int x, y;
++
++	if (second_unpack((const unsigned char *)(p + 1), p->packed, (unsigned char *)work, size) != (long)size)
++		return -1;
++	screen = black(screen, p->y * p->width);
++	for (y = 0; y < p->h; y++) {
++		unsigned int is = 0;
++
++		screen = black(screen, p->x);
++		for (x = 0; x < p->w; x++) {
++			unsigned int by = *work++;
++
++			/* four additions of a byte at once, none carries into the next */
++			is = ((is & 0x7f7f7f7f) + (by & 0x7f7f7f7f)) ^ ((is ^ by) & 0x80808080);
++			*screen++ = is | BLACK;
++		}
++		screen = black(screen, p->width - p->x - p->w);
++	}
++	black(screen, (p->height - p->y - p->h) * p->width);
++	return 0;
++}
++
++#ifndef __HOSTED__
++extern struct start_picture start_picture;
++extern char start_picture_end[];
++
++int start_picture_show(void *fb, int width, int height)
++{
++	if (!start_picture_good(&start_picture, (unsigned long)start_picture_end - (unsigned long)&start_picture,
++				width, height))
++		return -1;
++	/* where the kernel goes later: nothing is there yet */
++	return start_picture_draw(&start_picture, (unsigned int *)CONFIG_PAYLOAD_ENTRY, fb);
++}
++#endif
+diff -ruN a/main/main.c b/main/main.c
+--- a/main/main.c	2026-12-26 08:58:26.099583605 +0700
++++ b/main/main.c	2026-12-26 09:42:22.185223277 +0700
+@@ -18,7 +18,8 @@
+ 
+ static void print_splash(void)
+ {
+-
++	if (simplefb_picture())
++		return;
+ 
+ 	simplefb_banner("             .__.____                     .___\n"
+ 			" __ __  ____ |__|    |    _________     __| _/___________\n"
+diff -ruN a/main/second.c b/main/second.c
+--- a/main/second.c	2026-12-26 08:58:26.099583605 +0700
++++ b/main/second.c	2026-12-26 09:42:22.185223277 +0700
+@@ -127,6 +127,12 @@
+ 				from += 8;
+ 				at += 8;
+ 				len -= 8;
++			} else if (len >= 4 && at - from >= 4 &&
++				   !(((unsigned long)(out + at) | (unsigned long)(out + from)) & 3)) {
++				*(unsigned int *)(out + at) = *(unsigned int *)(out + from);
++				from += 4;
++				at += 4;
++				len -= 4;
+ 			} else {
+ 				out[at++] = out[from++];
+ 				len--;
+@@ -179,9 +185,11 @@
+ 		printk(KERN_ERR, "Volume down is held, but there is no second kernel here\n");
+ 		return;
+ 	}
+-	printk(KERN_INFO, "Volume down is held: starting the former kernel\n");
+-	printk(KERN_INFO, "%s\n", second.name);
+-	printk(KERN_INFO, "Let go of the button. This takes some seconds.\n");
++	printk(KERN_NOTICE, "Volume down is held.\n");
++	printk(KERN_NOTICE, "Starting the former kernel:\n");
++	printk(KERN_NOTICE, "%s\n\n", second.name);
++	printk(KERN_NOTICE, "Let go of the button.\n");
++	printk(KERN_NOTICE, "This takes some seconds.\n");
+ 	dt = (void *)(kernel + UP(second.packed));
+ 	ramdisk = (const char *)dt + UP(second.dtb);
+ 	if (second_sum(kernel, UP(second.packed) + UP(second.dtb) + UP(second.ramdisk)) != second.sum ||
+diff -ruN a/main/start-mode.c b/main/start-mode.c
+--- a/main/start-mode.c	2026-12-26 08:58:26.099583605 +0700
++++ b/main/start-mode.c	2026-12-26 09:42:22.185223277 +0700
+@@ -109,6 +109,11 @@
+ 		(a >= 0xc0000000UL && a <= 0x100000000UL - TREE_MAX));
+ }
+ 
++int start_mode_charger(void)
++{
++	return in_memory(sboot_dt) && start_mode(sboot_dt)[0] == 'c';
++}
++
+ void start_mode_pass_on(void *fdt)
+ {
+ 	const char *mode = in_memory(sboot_dt) ? start_mode(sboot_dt) : "unknown";

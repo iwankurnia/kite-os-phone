@@ -78,6 +78,11 @@ foreign=$(chroot "$R" dpkg-query -W -f='${Architecture} ${Package}\n' | grep -Ev
 [ -z "$foreign" ] || fault "packages for another processor: $foreign"
 broken=$(chroot "$R" dpkg --audit)
 [ -z "$broken" ] || fault "dpkg --audit: $broken"
+# The start screen, and nobody else who draws one
+SCREEN=$(sed -n 's/^SCREEN=//p' "$T/devices/$DEVICE/device.conf")
+{ [ -s "$R/usr/share/kite/start/boot-$SCREEN.cover" ] && [ -s "$R/usr/share/kite/start/words-$SCREEN.words" ]; } ||
+	fault "no start screen for this phone's size of screen"
+[ "$(readlink "$R/etc/systemd/system/plymouth-start.service")" = /dev/null ] || fault "plymouth is not masked"
 # The sound card's routes, and the filter that keeps the loudspeaker whole
 D=$T/devices/$DEVICE
 while IFS= read -r f; do

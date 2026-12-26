@@ -119,8 +119,13 @@ struct decon7885 {
 	void __iomem *idma;
 	struct backlight_device *backlight;
 
-	/* the bootloader's buffer, black; shown while the CRTC is off */
+	/*
+	 * The bootloader's buffer. What it has drawn stays on the screen until
+	 * the first mode set, so that the start screen does not go black in
+	 * between; from the first time the CRTC goes off it is black, and shown then
+	 */
 	phys_addr_t boot_fb;
+	bool boot_fb_black;
 
 	/* AFBC scanout modifier from the DT, or DRM_FORMAT_MOD_LINEAR */
 	u64 afbc_modifier;
@@ -336,9 +341,26 @@ static void decon_enable(struct drm_simple_display_pipe *pipe,
 		backlight_enable(decon->backlight);
 }
 
+static void decon_boot_fb_black(struct decon7885 *decon)
+{
+	size_t size = (size_t)decon->mode.hdisplay * 4 * decon->mode.vdisplay;
+	void *fb;
+
+	if (decon->boot_fb_black)
+		return;
+	fb = memremap(decon->boot_fb, size, MEMREMAP_WC);
+	if (!fb)
+		return;		/* the panel's backlight goes off all the same */
+	memset(fb, 0, size);
+	memunmap(fb);
+	decon->boot_fb_black = true;
+}
+
 static void decon_disable(struct drm_simple_display_pipe *pipe)
 {
 	struct decon7885 *decon = to_decon(pipe->crtc.dev);
+
+	decon_boot_fb_black(decon);
 
 	/*
 	 * The plane's buffer may go away, and the panel must not wake up with
@@ -581,7 +603,6 @@ static int decon_probe(struct platform_device *pdev)
 	u64 afbc_mods[3];
 	const u32 *formats = decon_formats;
 	unsigned int num_formats = ARRAY_SIZE(decon_formats);
-	void *fb;
 	u32 size, afbc_variant = 0, scanout_format = 0;
 	int irq, ret;
 
@@ -631,17 +652,14 @@ static int decon_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 
-	/* take the screen over from simplefb, then blank the old buffer */
+	/* take the screen over from simplefb; the picture in the old buffer stays */
 	ret = aperture_remove_conflicting_devices(fb_res.start,
 						  resource_size(&fb_res),
 						  decon_driver.name);
 	if (ret)
 		return ret;
-	fb = memremap(fb_res.start, resource_size(&fb_res), MEMREMAP_WC);
-	if (!fb)
-		return -ENOMEM;
-	memset(fb, 0, resource_size(&fb_res));
-	memunmap(fb);
+	if (resource_size(&fb_res) < (resource_size_t)decon->mode.hdisplay * 4 * decon->mode.vdisplay)
+		return dev_err_probe(dev, -EINVAL, "memory-region is too small for the screen\n");
 
 	ret = drmm_mode_config_init(drm);
 	if (ret)

@@ -1,7 +1,7 @@
 #!/bin/bash
 # What uniLoader finds in S-Boot's device tree (devices/*/boot/uniLoader-start-mode.patch) and what it
 # makes of a second kernel (uniLoader-second-kernel.patch), tried on a PC. Needs gcc, libfdt-dev and python3-lz4.
-# Usage: tests/boot/run.sh <patched uniLoader source, as kernel/make-boot.sh leaves it>
+# Usage: tests/boot/run.sh <patched uniLoader source, as kernel/make-boot.sh leaves it> [folder of image/start/make.py]
 set -euo pipefail
 T=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$T/../.." && pwd)
@@ -27,3 +27,13 @@ head -c 100003 /dev/urandom > "$W/ramdisk"
 "$REPO/kernel/second-kernel.py" pack 7.3.11-jackpotlte-kite20261225.1404 "$W/raw" "$W/dtb" "$W/ramdisk" "$W/blob"
 [ "$("$REPO/kernel/second-kernel.py" name "$W/blob")" = 7.3.11-jackpotlte-kite20261225.1404 ]
 ASAN_OPTIONS=detect_leaks=0 "$W/test2" "$W/blob" "$W/raw"
+
+echo "== the start screen"
+if [ -n "${2:-}" ]; then
+	cp "$U/lib/simplefb/start-picture.c" "$W/picture.c"
+	mkdir -p "$W/include/lib"
+	cp "$U/include/lib/start-picture.h" "$W/include/lib/"
+	gcc -D__HOSTED__ -O1 -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+		-I "$T/include" -I "$W/include" -o "$W/test3" "$W/picture.c" "$W/second.c" "$T/start-picture.c"
+	ASAN_OPTIONS=detect_leaks=0 "$W/test3" "$2/loader.bin" "$2"/boot-*.cover
+fi

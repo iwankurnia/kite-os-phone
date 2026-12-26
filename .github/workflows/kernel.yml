@@ -3,7 +3,7 @@ on:
   push:
     # elsewhere a merge of main would start it: gh workflow run kernel.yml --ref BRANCH
     branches: [main, 'wip/review*', 'wip/kernel*']
-    paths: ['kernel/**', 'socs/**', 'chips/**', 'devices/**', '!devices/*/package/**', 'tests/boot/**', '.github/workflows/kernel.yml']
+    paths: ['kernel/**', 'image/start/**', 'socs/**', 'chips/**', 'devices/**', '!devices/*/package/**', 'tests/boot/**', '.github/workflows/kernel.yml']
   workflow_dispatch:
     inputs:
       device: {description: Device folder, default: samsung-jackpotlte}
@@ -29,7 +29,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends gcc-aarch64-linux-gnu ccache \
-            bc bison flex libssl-dev libelf-dev cpio kmod xz-utils shellcheck mkbootimg libfdt-dev python3-lz4
+            bc bison flex libssl-dev libelf-dev cpio kmod xz-utils shellcheck mkbootimg libfdt-dev python3-lz4 librsvg2-bin fonts-inter
       - uses: actions/cache/restore@v4
         with:
           path: .ccache
@@ -57,7 +57,7 @@ jobs:
           SECOND=/tmp/second kernel/make-boot.sh "$DEVICE" /tmp/empty.cpio.gz /tmp/boot-two.img | tee -a "$GITHUB_STEP_SUMMARY"
           for c in 'gzip -9' 'zstd -19' 'xz -9'; do echo "$c: $($c < "out/$DEVICE/Image" | wc -c)"; done
       - name: What the boot loader passes on
-        run: tests/boot/run.sh "work/uniloader-$DEVICE"
+        run: tests/boot/run.sh "work/uniloader-$DEVICE" "work/start-$DEVICE"
       # For the Image workflow, which packs this kernel instead of compiling one
       - uses: actions/cache/save@v4
         with:

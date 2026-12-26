@@ -11,6 +11,7 @@
 #   kite.root=NAME   the partition KiteOS is on (USERDATA)
 #   kite.rescue      straight to the rescue mode
 #   kite.careful     without everything the phone can do without (careful())
+#   kite.picture=off the console instead of the start screen (picture())
 #   kite.start=WHY   from uniLoader, why S-Boot started the phone: "charger" for
 #                    one that is switched off and charging (charging())
 #   kite.kernel=second  from uniLoader: volume down was held, and this is the former
@@ -18,6 +19,9 @@
 #
 # Buttons: volume up is the first choice of a screen, volume down the second.
 # Volume up, pressed again and again while the phone starts: the rescue mode.
+#
+# While all goes well the start screen (picture()) is there from uniLoader to the
+# sign-in; whatever has to be read takes the screen from it (curtain()).
 /bin/busybox mkdir -p /proc /sys /dev /run /tmp /sysroot /etc /bin /sbin /usr/bin /usr/sbin
 /bin/busybox --install -s
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -34,6 +38,7 @@ ROOT_DEV=
 RESCUE=
 CAREFUL=
 WHY=
+PLAIN=
 SECOND=
 LISTENER=
 POWER=/sys/class/power_supply
@@ -50,6 +55,7 @@ for word in $(cat /proc/cmdline); do
 		kite.rescue) RESCUE=1 ;;
 		kite.careful) CAREFUL=1 ;;
 		kite.start=*) WHY=${word#*=} ;;
+		kite.picture=off) PLAIN=1 ;;
 		kite.kernel=second) SECOND=1 ;;
 	esac
 done
@@ -142,7 +148,33 @@ hush() { # WORDS: the last ones that go to the kernel's console, before the scre
 }
 unhush() { dmesg -n "$loud"; }
 
+# ------------------------------------------------------------- start screen --
+# The picture uniLoader has drawn, now with a spinner: kite-splash (its head says
+# how) draws it into the framebuffer, beside everything here and on into the
+# running system, until the sign-in's compositor has the screen. Nothing waits for
+# it, and nothing notices when it fails: then the screen shows what was there.
+# The image for tests shows the kernel's messages instead.
+PICTURE=
+WORDS=/run/kite/start
+picture() { # WORD: what stands under the name (image/start/make.py), "-" for nothing
+	if [ -n "$PLAIN" ] || [ -f /etc/kite-dev ] || [ ! -x /bin/kite-splash ]; then return; fi
+	mkdir -p "${WORDS%/*}"
+	echo "${1:--}" > "$WORDS"
+	[ -n "$PICTURE" ] || kite-splash --start --vt 7 /start/boot-%ux%u.cover < /dev/null > /dev/null 2>&1 &
+	PICTURE=1
+}
+words() { [ -z "$PICTURE" ] || echo "$1" > "$WORDS"; }
+
+curtain() { # the picture goes, at once and whatever state it is in: the screen is the console's again
+	[ -n "$PICTURE" ] || return 0
+	PICTURE=
+	echo end > "$WORDS"	# for one that is only just starting
+	killall -9 kite-splash 2>/dev/null
+	for quiet in /sys/class/graphics/fb*/state; do { echo 0 > "$quiet"; } 2>/dev/null; done
+}
+
 title() { # clears the screen
+	curtain
 	printf '\033[2J\033[H\033[?25l\n\n  \033[1;33m%s\033[0m\n\n' "$1" > "$SCREEN" 2>/dev/null
 	log "$1"
 }
@@ -428,13 +460,15 @@ charging() { # comes back when KiteOS shall start
 	dmesg -n "$loud"
 	log "a button was pressed"
 	screen 0
-	title "Starting KiteOS"
+	printf '\033[2J\033[H' > "$SCREEN"
+	log "Starting KiteOS"
 	deaf
 	exec 5>&-
 	rm -f /run/keys
 }
 
 if [ "$WHY" = charger ] && [ -z "$RESCUE" ]; then charging; fi
+[ -n "$RESCUE" ] || picture -
 listen
 
 # --------------------------------------------------------------------- root --
@@ -498,6 +532,7 @@ check() { # fsck's exit code: 0 and 1 are fine, 4 and more is not
 # phone's own list keeps drivers that need none of it from loading.
 careful() {
 	log "careful start"
+	words careful
 	mkdir -p /run/kite /run/modprobe.d
 	: > /run/kite/careful
 	cp /sysroot/usr/share/kite/device/careful.conf /run/modprobe.d/kite-careful.conf 2>/dev/null
@@ -520,7 +555,14 @@ if [ -n "$RESCUE" ] || asked; then rescue; fi
 [ "$(number "$ROOT_DEV" 1080 2)" = $((0xef53)) ] || stop "KiteOS was not found" \
 	"$ROOT_NAME is there but holds no Linux file system." "Write the KiteOS image to it again."
 
-if ! check -p; then
+# Damage that needs no answer can take minutes to repair; usually it is a moment
+( sleep 3; words check ) &
+long=$!
+check -p
+good=$?
+end $long
+words -
+if [ $good != 0 ]; then
 	deaf
 	title "The phone's storage has damaged files"
 	say "  KiteOS can repair it. Files that cannot be put right"
@@ -537,6 +579,7 @@ if ! check -p; then
 			down) rescue ;;
 		esac
 	done
+	picture -
 fi
 
 mount -t ext4 -o rw,noatime "$ROOT_DEV" /sysroot || stop "KiteOS cannot be opened" \
@@ -546,10 +589,16 @@ mount -t ext4 -o rw,noatime "$ROOT_DEV" /sysroot || stop "KiteOS cannot be opene
 # While it is mounted: the kernel then makes it larger step by step through the
 # journal, and a battery that gives up in the middle leaves a sound file system
 # that the next start goes on with. When it fails, KiteOS starts all the same.
+first=
 if [ "$(room)" -gt 64 ]; then
-	title "Getting KiteOS ready"
-	say "  This is done once and takes about a minute."
-	say "  Leave the phone on."
+	first=1		# and so it stands there until the setup
+	words first
+	log "Getting KiteOS ready"
+	if [ -z "$PICTURE" ]; then
+		title "Getting KiteOS ready"
+		say "  This is done once and takes about a minute."
+		say "  Leave the phone on."
+	fi
 	resize2fs "$ROOT_DEV" > /run/resize2fs.log 2>&1 || log "resize2fs: $(tail -n 1 /run/resize2fs.log)"
 	sync
 	log "not used yet: $(room) MiB"
@@ -565,8 +614,7 @@ if [ "$attempts" -gt 0 ]; then
 	# The kernel's last words of the start that failed, before this start
 	# overwrites them; five are kept.
 	log "the last $attempts start(s) did not reach the login screen"
-	# from here on the kernel's messages are on the screen, too
-	dmesg -n 7
+	[ -n "$first" ] || words again
 	mount -t pstore -o nosuid,nodev,noexec pstore /sys/fs/pstore 2>/dev/null
 	set -- /sys/fs/pstore/*
 	if [ -e "$1" ]; then
@@ -695,7 +743,17 @@ new_kernel() { # does a new one look as if it were the fault?
 		[ "${answer:-$silence}" = down ] || put_back
 	fi
 	unhush
-	title "Starting KiteOS"
+	go_on
+}
+
+go_on() { # after a screen that has asked something
+	if [ -f /etc/kite-dev ]; then
+		title "Starting KiteOS"
+	else
+		printf '\033[2J\033[H' > "$SCREEN"
+		log "Starting KiteOS"
+	fi
+	picture again
 }
 new_kernel
 
@@ -720,7 +778,7 @@ if [ "$attempts" -ge 3 ]; then
 		not_a_start
 		rescue
 	fi
-	title "Starting KiteOS"
+	go_on
 fi
 if [ "$attempts" -ge 2 ] || [ -n "$CAREFUL" ]; then careful; fi
 [ -d "/sysroot/usr/lib/modules/$(uname -r)" ] || log "KiteOS has no modules for kernel $(uname -r)"

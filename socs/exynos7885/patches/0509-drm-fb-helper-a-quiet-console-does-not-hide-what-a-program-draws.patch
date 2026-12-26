@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] drm/fb-helper: a quiet console does not hide what a program draws
+
+/sys/class/graphics/fb0/state = 1 keeps the text console from drawing; kite-splash
+sets it while its picture is on the screen between two compositors, and from the
+start-up image on. Since the damage worker looks at the same state (up to 6.12 it
+did not), nothing that is written into the framebuffer's memory reaches a screen
+that has to be told of it: the spinner of the start screen would stand still on
+the Galaxy A8, whose panel is only sent a picture for a page flip or DIRTYFB.
+
+The look is meant for a device that sleeps. With the mode config helpers, which
+exynos7885-decon uses, that is known otherwise: suspend_state is set then.
+
+---
+--- a/drivers/gpu/drm/drm_fb_helper.c
++++ b/drivers/gpu/drm/drm_fb_helper.c
+@@ -359,7 +359,9 @@
+ {
+ 	struct drm_fb_helper *helper = container_of(work, struct drm_fb_helper, damage_work);
+ 
+-	if (helper->info->state != FBINFO_STATE_RUNNING)
++	/* asked for by user space, only the console is quiet: see fb0/state */
++	if (helper->info->state != FBINFO_STATE_RUNNING &&
++	    helper->dev->mode_config.suspend_state)
+ 		return;
+ 
+ 	drm_fb_helper_fb_dirty(helper);

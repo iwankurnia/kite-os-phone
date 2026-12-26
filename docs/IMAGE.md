@@ -46,11 +46,33 @@ kernel (from the *Kernel* workflow) come from the cache when nothing in them cha
 4. The rescue mode is a root shell over the USB cable (`telnet 172.16.42.1`). It opens only after a press on the phone
    (by itself on the development image). Whoever holds the phone and presses the button gets in: the owner's home is
    encrypted and shut then (`ENCRYPTION.md`), so this gives nobody more than TWRP does.
-   On a phone that starts, but shows nothing useful: press Volume up again and again, from uniLoader's letters on.
+   On a phone that starts, but shows nothing useful: press Volume up again and again, from the kite on.
    From a running KiteOS, `sudo systemctl reboot --reboot-argument=recovery` starts TWRP, `=download` Download mode (0506).
 5. `kite-phone-firmware.service` copies the phone's own firmware (below) and lets the drivers that waited for it look
    again, before the login screen.
 6. First start: KiteOS's setup asks for country, network and account. There is no account and no password before.
+
+## The start screen
+
+Black, the kite, "KiteOS", a turning ring: one picture at one place from uniLoader to the sign-in (owner, 26 December 2026).
+Its source is `image/start/kite.svg`; `image/start/make.py` makes of it, for the screen in `device.conf`, everything that shows it.
+
+| From | Who draws it |
+|---|---|
+| Samsung's logo gives way | uniLoader, into S-Boot's framebuffer (`uniLoader-start-picture.patch`), without the ring. Words only for a fault and for the former kernel; black for the charging screen |
+| Linux | nobody: `loglevel=2` keeps its messages off the screen, and `exynos7885-decon` leaves what is there until its first mode set |
+| The start-up image | `kite-splash --start` (`kiteos/src/compositor/kite-wayfire/src/kite-splash.c`), a program of its own beside `init`. It keeps the console quiet, goes on with the next framebuffer when the real driver comes, and runs on when the system takes over |
+| greetd starts the sign-in or the setup | the same program started by `kite-greeter-cage` or `kite-setup-cage`, then their compositor (`kite-cage`), which fades into the page |
+| Switching off, restarting | `kite-picture-off.service`, `kite-picture-restart.service`: the same with "Switching off…", "Restarting…" |
+
+- **Words under the name** (`WORDS` in `make.py`): whoever knows writes one word into `/run/kite/start`, e.g. `echo update > /run/kite/start`, "-" for none.
+  The start-up image does for a long check, the first start, one after a failed start and a careful one; `kite-update-finish.service` for an
+  update. When nobody says anything the screen does after a minute ("This is taking longer than usual…"), and after three minutes how to start again.
+- **Nothing waits for it.** Whatever has to be read calls `title()` in `init`: `curtain()` ends the picture by force and gives the console the screen back.
+  A picture that stands still without the ring means that Linux has not come up: hold Volume down + Power for 8 seconds.
+- The image for tests has none of it, neither in uniLoader nor in the start-up image. plymouth is masked on phones.
+- Tests: `tools/local start OUT` (pictures, uniLoader's code, kite-splash; a minute), `tests/boot/picture.py` (uniLoader and the phone's kernel in QEMU,
+  the framebuffer looked at ten times a second), `tests/vm/film.py` (the whole start and switching off, frame by frame).
 
 ## Charging while switched off
 
@@ -139,6 +161,7 @@ In QEMU, on every push (`tests/vm`: arm64, emulated, a made-up phone's storage, 
 | Who wakes up while Home is in front, and what each program needs | the report, "At rest" |
 | Power cut while the partition is filled; damaged files, noticed and repaired; the offer after three failed starts | the VM is killed in the middle, damage made with `debugfs` |
 | "KiteOS was not found" and the rescue screen, with the volume buttons | screenshots |
+| From power on to the sign-in nothing but the start screen, and until it is dark when it switches off | every frame of a film compared with it |
 | No port open to the network, no account and no password before the setup | `ss`, `/etc/shadow` |
 
 Also proven: the firmware search finds both files in Samsung's own BOOT and RECOVERY (A530FXXULCUK6) and in TWRP 3.6.2
