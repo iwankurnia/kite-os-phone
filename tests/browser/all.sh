@@ -42,6 +42,7 @@ for part in "$@"; do
                 setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite GDK_BACKEND=x11 python3 -B tests/browser/prepare.py /home/kite
                 python3 -u tests/browser/ime.py kite "$out" || bad=1 ;;
         film) python3 -u tests/browser/probe/film.py "$out" || bad=1 ;;
+        player) python3 -u tests/browser/probe/player.py "$out" ;;           # the real YouTube; by hand
         flash) python3 -u tests/browser/probe/flash.py "$out" || bad=1 ;;
         hiding) python3 -u tests/browser/probe/hiding.py "$out" || bad=1 ;;
         *) echo "all.sh: what is $part?" >&2; bad=1 ;;
