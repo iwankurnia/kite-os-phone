@@ -208,7 +208,7 @@ class Start(Surface):
         words = " ".join(entry.get_text().split())
         if words == self.words:
             return
-        self.words = words
+        self.words, self.entered = words, None
         self.kite_phone.back_changed()
         self.asked += 1
         self.found = {"people": None, "files": None}
@@ -228,6 +228,8 @@ class Start(Surface):
                 if number == self.asked and self.words:
                     self.found[kind] = rows
                     self.fill()
+                    if self.entered == self.words:
+                        self.open_first()
             return take
         kiteui.run_async(lambda: people.search(words, 4), came("people"), lambda _e: came("people")([]))
         kiteui.run_async(lambda: find_files(words, 6), came("files"), lambda _e: came("files")([]))
@@ -255,7 +257,10 @@ class Start(Surface):
                                       on_activate=lambda p=f["path"]: self.open_file(p)) for f in self.found["files"]]))
         waiting = self.found["people"] is None or self.found["files"] is None
         if not apps and not settings and not self.found["people"] and not self.found["files"] and not waiting:
-            state = km.StateView("empty", "Nothing found", "No app, person, setting or file is called “%s”." % self.words,
+            from kiteshell import shellconf
+            files = shellconf.get_bool("search_index", True)
+            state = km.StateView("empty", "Nothing found", ("No app, person, setting or file is called “%s”." if files else
+                                                            "No app, person or setting is called “%s”. Files are left out: Settings, Search.") % self.words,
                                  icon="system-search-symbolic", button=("Search the web", self.search_web))
             state.set_margin_top(48)
             self.put(state)
@@ -267,17 +272,35 @@ class Start(Surface):
 
     def _person_row(self, person):
         return km.Row(person["name"], person.get("number") or person.get("mail"), icon=km.Avatar(person["name"], 40),
-                      on_activate=lambda: (self.put_away(), self.shell.open_uri(person["uri"])))
+                      on_activate=lambda: self.open_person(person))
 
     # -- doing
     def open_first(self):
+        """Enter: what stands first in the list; nothing found, the web. People and files may still be on their way."""
         apps = self.apps.search(self.words) if self.words else []
+        self.entered = self.words
+        settings = self.shell.settings_found(self.words)
         if apps:
             self.launch(next((c for c in self.cells if c.item == apps[0]), None), apps[0])
-        elif self.found.get("files"):
+        elif self.found["people"]:
+            self.open_person(self.found["people"][0])
+        elif self.words and self.found["people"] is None:
+            return                                      # _ask() comes here again with the answer
+        elif settings:
+            self.settings(settings[0][0])
+        elif self.found["files"]:
             self.open_file(self.found["files"][0]["path"])
-        elif self.words:
+        elif self.words and self.found["files"] is not None:
             self.search_web()
+        else:
+            return
+        self.entered = None
+
+    entered = None                  # Enter was pressed on these words, and not everything has answered
+
+    def open_person(self, person):
+        self.put_away()
+        self.shell.open_uri(person["uri"])
 
     found = {"people": None, "files": None}
 

@@ -3,7 +3,7 @@
 as a finger would and reads what the made-up services of data/phone.py were asked for, and what would have
 run as root (HOME/fake/asked.log). Phone, Messages, Contacts and Clock: does_calls.py, with what is kept afterwards.
 
-    does.py OUT [WORDS ...]         only the cases whose names have one of WORDS in them
+    does.py OUT [WORDS ...]         only the cases with one of WORDS in their name or screen
 
 Many of these go through a form, a page of its own over the one that asks: what the asking page needs
 for the answer must still be there when it comes."""
@@ -85,11 +85,41 @@ CASES = (                       # (name, screen whose data and program it has, s
     ("and what decides about sleep", "set-battery-sleep", ["services stop", "wait 900", "services start", "wait 2500", "tap Rarely"],
      [r"SetSetting \('checkins', 'rarely'\)"]),
 )
+# The shell. (A fifth entry: what nobody may have asked for.)
+NOTIFY = ("run gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications "
+          "--method org.freedesktop.Notifications.Notify %s >/dev/null")
+CASES += (
+    ("the data tile, off: the modem stays on, or nobody could call", "shell-quick-live", ["tap Mobile data"],
+     [r"Update2? .*'autoconnect': False.*'gsm'"], r"WwanEnabled"),
+    ("a tile that goes away stays away", "shell-quick-live", ["tap Edit tiles", "wait 600", "tap Take Torch away", "tap Close"],
+     [r"phone_tiles *= *wifi,bluetooth,data,dnd,rotate"]),
+    ("a tile's page in Settings", "shell-quick-live", ["long Do not disturb, off"], [r"ran kite-settings notifications"]),
+    ("a hotspot that cannot start says why", "shell-quick-live", ["tap Hotspot, off", "read cannot share the Wi-Fi network"], [], r"Activate"),
+    ("Enter in Start: what stands first, a setting", "shell-search-enter", ["tap Search apps", "type hotspot", "wait 900", "key KEY_ENTER"],
+     [r"ran kite-settings hotspot"]),
+    ("a notification that has nothing to open opens its app", "shell-notes-live",
+     [NOTIFY % "Mail 0 '' 'Three new' 'Words' [] \"{'desktop-entry': <'kite-mail'>}\" -- -1", "wait 900", "drag 200 84 200 84"], [r"ran true"]),
+    ("an answer that is typed outlives the next message", "shell-notes-live",
+     ["run gdbus monitor --session --dest org.kiteos.Shell >> $HOME/fake/asked.log 2>&1 &",
+      NOTIFY % "WhatsApp 0 '' Rina 'Lunch?' \"['inline-reply', 'Reply']\" \"{'desktop-entry': <'whatsapp'>}\" -- -1", "wait 900", "tap Reply",
+      "wait 300", "type On my way", NOTIFY % "Mail 0 '' 'Newsletter' 'Kites' [] {} -- -1", "wait 900", "key KEY_ENTER"],
+     [r"NotificationReplied .*'On my way'"], r"ActionInvoked"),
+    ("a card's button is that button, and not the card", "shell-notes-live",
+     ["run gdbus monitor --session --dest org.kiteos.Shell >> $HOME/fake/asked.log 2>&1 &",
+      NOTIFY % "Mail 0 '' Ticket 'Friday' \"['default', '', 'archive', 'Archive']\" {} -- -1", "wait 900", "tap Archive"],
+     [r"ActionInvoked .*'archive'"], r"'default'"),
+    ("nor in the shade", "shell-shade-live",
+     ["run gdbus monitor --session --dest org.kiteos.Shell >> $HOME/fake/asked.log 2>&1 &", "wait 300", "tap Mark as read"],
+     [r"ActionInvoked .*'read'"], r"'default'"),
+    ("Print prints", "shell-share-live", ["tap Print"], [r"ran lp -d Office -- \S*Kite festival.jpg"]),
+    ("Save to Files keeps what was only made to be shared", "shell-share-live", ["tap Save to Files"],
+     [r"ran kite-files \S*Documents/Kite festival.jpg"]),
+)
 RUNS = {"a task is ended": ["fake/bin/nightjob"]}            # what runs beside the app
 
 
 def case(what):
-    name, screen, steps, wanted = what
+    (name, screen, steps, wanted), never = what[:4], what[4] if len(what) > 4 else None
     session = Session()
     try:
         source = SCREENS[screen]
@@ -104,12 +134,18 @@ def case(what):
         if name in RUNS:
             session.start([os.path.join(session.home, *RUNS[name])])
         app = session.app(source["run"], env)
+        app.front = source.get("window")
         app.quiet(int(source.get("settle", 0)))
         for line in source["steps"]:
             step(session, app, line)
-        begun = os.path.getsize(log) if os.path.exists(log) and "Discoverable" not in wanted[0] and "Claim" not in wanted[0] else 0
+        begun = os.path.getsize(log) if os.path.exists(log) and "Discoverable" not in "".join(wanted) and "Claim" not in "".join(wanted) else 0
         for line in steps:
-            if line == "services stop":         # as when they crash
+            if line.startswith("run "):
+                subprocess.run(line[4:].replace("$HOME", session.home), shell=True, check=True, env=session.env, cwd=session.home, timeout=20)
+            elif line.startswith("read "):      # it says so, somewhere on the screen
+                session.wait(lambda: any(line[5:] in (w.get("text") or "") for v in app.tree()["windows"] for w in v["widgets"]), 6,
+                             "nothing says %r" % line[5:])
+            elif line == "services stop":       # as when they crash
                 with open(os.path.join(fake, "services.pid"), encoding="ascii") as f:
                     os.kill(int(f.read()), signal.SIGKILL)
             elif line == "services start":
@@ -128,6 +164,8 @@ def case(what):
             except OSError:
                 pass
             asked += kept(session.home)
+            if never and re.search(never, asked):
+                return name, "somebody asked for %s" % never, "\n".join(asked.splitlines()[-12:])
             if re.search(".*".join(wanted), asked, re.S):
                 return name, "", ""
             if time.monotonic() > end:
@@ -149,9 +187,9 @@ SCREENS = {}
 
 def main():
     make_look(("light", SILK))
-    SCREENS.update({s["name"]: s for s in read_screens([])})
+    SCREENS.update({s["name"]: s for s in read_screens([]) + read_screens(["does"])})
     bad, words = 0, sys.argv[2:]
-    cases = [c for c in CASES + CALLS if not words or any(w.lower() in c[0].lower() for w in words)]
+    cases = [c for c in CASES + CALLS if not words or any(w.lower() in (c[0] + " " + c[1]).lower() for w in words)]
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
         for name, fault, more in pool.map(case, cases):
             print("%s %s%s" % ("FAIL" if fault else "ok  ", name, ": " + fault if fault else ""))

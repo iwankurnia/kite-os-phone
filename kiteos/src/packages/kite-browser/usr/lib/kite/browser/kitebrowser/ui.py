@@ -7,7 +7,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
 import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
-from kitemobile import glass  # noqa: E402
+from kitemobile import glass, oskclient  # noqa: E402
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango, WebKit2  # noqa: E402
 
 from . import address, choose, engine, reader, sheets  # noqa: E402
@@ -522,6 +522,11 @@ class Browse(Gtk.Overlay):
         sheets.dialog(self.window_, tab, dialog)
         return True
 
+    def _on_print(self, _tab, front):
+        """A page's own Print button: nothing here prints a page, and WebKit's dialogue is a laptop's."""
+        if front:
+            self.window_.snack("This browser cannot print pages yet")
+
     def _on_enough_dialogs(self, _tab, front):
         if front:
             self.window_.snack("This page keeps asking. Its questions are not shown any more.")
@@ -732,6 +737,7 @@ class Browse(Gtk.Overlay):
         self.find.attach(self.tab.view)
         self.fit()
         self.find.entry.grab_focus()
+        oskclient.ask("Show")                   # however long the menu took to go: this bar is for typing
         self.refresh()
 
     def end_find(self):

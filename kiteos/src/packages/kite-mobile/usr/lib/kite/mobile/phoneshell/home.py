@@ -604,7 +604,8 @@ class Home(Surface):
         if spot and spot[0] == "page":
             shift = [("go-previous-symbolic", "Move back", -1), ("go-next-symbolic", "Move forward", 1)]
             for icon, words, step in shift:
-                items.append((icon, words, lambda s=step: self.step(item, s)))
+                if arrange.stepped(self.layout, item, step) is not self.layout:
+                    items.append((icon, words, lambda s=step: self.change(arrange.stepped(self.layout, item, s))))
             if app is not None:
                 items.append(("folder-symbolic", "Put into a folder", lambda: self.choose_folder(item)))
         if spot and spot[0] == "folder":
@@ -622,21 +623,8 @@ class Home(Surface):
         title = app.name if app else self.layout["folders"][item[len(arrange.FOLDER):]]["name"]
         km.ActionSheet(self, title, items).open()
 
-    def step(self, item, by):
-        spot = arrange.where(self.layout, item)
-        if not spot or spot[0] != "page":
-            return
-        _kind, page, place = spot
-        place += by
-        if place < 0:
-            page, place = page - 1, 10 ** 6
-        elif place >= len(self.layout["pages"][page]):
-            page, place = page + 1, 0
-        if page >= 0:
-            self.change(arrange.move(self.layout, item, page, place))
-
     def choose_folder(self, item):
-        folders = [(arrange.FOLDER + k, f["name"]) for k, f in self.layout["folders"].items()]
+        folders = [(arrange.FOLDER + k, f["name"]) for k, f in self.layout["folders"].items() if len(f["apps"]) < arrange.FOLDER_MAX]
         page = self.layout["pages"][arrange.where(self.layout, item)[1]]
         near = [(i, "New folder with %s" % self.apps.all[i].name) for i in page if i != item and i in self.apps.all]
         km.choose(self, "Put into a folder", folders + near[:8], None,

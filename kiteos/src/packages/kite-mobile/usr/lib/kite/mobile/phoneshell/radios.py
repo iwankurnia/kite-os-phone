@@ -20,7 +20,7 @@ TECHNOLOGY = ((1 << 15, "5G"), (1 << 14, "4G"), (1 << 9 | 1 << 8 | 1 << 7 | 1 <<
 def read_modem(objects):
     """What ModemManager's objects say, in plain terms: {"path", "sim": "ready"
     | "missing" | "pin" | "puk" | "failed", "registered", "operator",
-    "strength", "technology", "off", "tries", "sim_path"}; None without a modem."""
+    "strength", "technology", "off", "tries", "sim_path", "code" (whose card it is: "51010")}; None without a modem."""
     for path, interfaces in sorted((objects or {}).items()):
         modem = interfaces.get(MODEM)
         if modem is None:
@@ -42,7 +42,8 @@ def read_modem(objects):
         return {"path": path, "sim": sim, "sim_path": sim_path, "registered": gpp.get("RegistrationState", 0) in REGISTERED,
                 "operator": gpp.get("OperatorName") or "", "strength": int(quality[0]),
                 "technology": next((name for bits, name in TECHNOLOGY if technologies & bits), ""),
-                "off": state == STATE_DISABLED, "tries": dict(modem.get("UnlockRetries") or {})}
+                "off": state == STATE_DISABLED, "tries": dict(modem.get("UnlockRetries") or {}),
+                "code": ((objects.get(sim_path) or {}).get(SIM) or {}).get("OperatorIdentifier") or gpp.get("OperatorCode") or ""}
     return None
 
 

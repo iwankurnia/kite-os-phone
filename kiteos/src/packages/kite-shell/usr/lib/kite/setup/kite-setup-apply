@@ -16,6 +16,8 @@ shell. Secrets (passwords) come on stdin, never on a command line.
         ",dvorak"); /etc/default/keyboard; two layouts switch with Alt+Shift
   kite-setup-apply wifi SSID SECURITY [--hidden]  SECURITY: none, wpa-psk or
         sae; the password is the first line of stdin
+  kite-setup-apply mobile NETWORK           a phone: online over the mobile network;
+        NETWORK: whose SIM card it is ("51010"), for its access point
   kite-setup-apply update                   kite-update, its words line by line
   kite-setup-apply user NAME FULL-NAME [PICTURE]  the computer's first
         account (administrator); the password is the first line of stdin;
@@ -28,8 +30,8 @@ shell. Secrets (passwords) come on stdin, never on a command line.
   kite-setup-apply extras PACKAGE...        kite-update --add each
   kite-setup-apply clock 2026-12-25T10:24   the clock, when no network can set it
   kite-setup-apply choices KEY=VALUE...     what the first session of a phone takes over
-        (/var/lib/kite/first-run.json): checkins=often|normal|rarely, updates=on|off,
-        large-text=on|off
+        (/var/lib/kite/first-run.json): checkins=often|normal|rarely, large-text=on|off,
+        calm=on|off (less movement)
   kite-setup-apply finish NAME              the normal login screen from now
         on, setup switched off (the app then logs NAME in through greetd
         itself, with the password just typed)
@@ -508,6 +510,47 @@ def cmd_wifi(args):
     say("Connected to %s" % label)
 
 
+def mobile_keyfile(ident, apn):
+    """The connection as Settings makes it when mobile data is first switched on (phonesettings/celldata.py)."""
+    lines = ["# Written by KiteOS setup", "[connection]", "id=Mobile data", "uuid=%s" % ident, "type=gsm", "autoconnect=true",
+             "metered=1", "", "[gsm]", "home-only=true"]
+    if apn:
+        lines += ["%s=%s" % (key, keyfile_escape(value)) for key, value in (
+            ("apn", apn["apn"]), ("username", apn["user"]), ("password", apn["password"])) if value]
+    else:
+        lines.append("auto-config=true")
+    return "\n".join(lines + ["", "[ipv4]", "method=auto", "", "[ipv6]", "addr-gen-mode=default", "method=auto", ""])
+
+
+def cmd_mobile(args):
+    if len(args) != 1 or not re.fullmatch(r"([0-9]{5,6})?", args[0]):
+        raise Refused("say: mobile NETWORK, five or six digits")
+    apn = None
+    sys.path.append("/usr/lib/kite/mobile")
+    try:
+        from phonesettings import modem
+        apn = (modem.read_apns(args[0], path("usr/share/mobile-broadband-provider-info/serviceproviders.xml")) or [None])[0]
+    except ImportError:
+        pass                                    # NetworkManager looks the access point up itself, then
+    data = records()
+    rel = next((r for r in (os.path.join(NM_DIR, "kite-setup-%s.nmconnection" % i) for i in data["wifi"])
+                if "\ntype=gsm\n" in (read(r) or "")), None)
+    ident = rel.rsplit("kite-setup-", 1)[1].split(".")[0] if rel else str(uuid.uuid4())
+    rel = rel or os.path.join(NM_DIR, "kite-setup-%s.nmconnection" % ident)
+    write(rel, mobile_keyfile(ident, apn), 0o600)
+    if ident not in data["wifi"]:               # what a new owner's setup takes away again
+        data["wifi"].append(ident)
+        save_records(data)
+    must(["nmcli", "connection", "load", "/" + rel], "Loading the connection")
+    rc, out = run(["nmcli", "--wait", "60", "connection", "up", "uuid", ident], timeout=80)
+    if rc != 0:
+        say(out.strip())
+        run(["nmcli", "connection", "delete", "uuid", ident], timeout=30)      # nobody pays for what was not wanted after all
+        remove(rel)
+        raise RuntimeError("Mobile data did not start. Is there coverage here, and credit on the card?")
+    say("Online over the mobile network")
+
+
 # ------------------------------------------------------------- account --
 def made_record():
     """The record of the account setup made, if it is still that account."""
@@ -664,7 +707,7 @@ def cmd_clock(args):
     say("The clock is set")
 
 
-CHOICES = {"checkins": ("often", "normal", "rarely"), "updates": ("on", "off"), "large-text": ("on", "off")}
+CHOICES = {"checkins": ("often", "normal", "rarely"), "large-text": ("on", "off"), "calm": ("on", "off")}
 
 
 def cmd_choices(args):
@@ -673,7 +716,7 @@ def cmd_choices(args):
     for arg in args:
         key, _, value = arg.partition("=")
         if value not in CHOICES.get(key, ()):
-            raise Refused("say: choices checkins=often|normal|rarely updates=on|off large-text=on|off")
+            raise Refused("say: choices checkins=often|normal|rarely large-text=on|off calm=on|off")
         out[key] = value
     write("var/lib/kite/first-run.json", json.dumps(out, sort_keys=True) + "\n")
 
@@ -880,7 +923,7 @@ def cmd_cleanup(args):
 # ---------------------------------------------------------------- main --
 COMMANDS = {"prepare": cmd_prepare, "locale": cmd_locale, "timezone": cmd_timezone, "keyboard": cmd_keyboard,
             "wifi": cmd_wifi, "update": cmd_update, "user": cmd_user, "hostname": cmd_hostname,
-            "clock": cmd_clock, "choices": cmd_choices, "encryption": cmd_encryption,
+            "clock": cmd_clock, "mobile": cmd_mobile, "choices": cmd_choices, "encryption": cmd_encryption,
             "signin": cmd_signin, "extras": cmd_extras, "finish": cmd_finish, "reset": cmd_reset,
             "cleanup": cmd_cleanup}
 ANY_TIME = ("prepare", "reset", "cleanup")

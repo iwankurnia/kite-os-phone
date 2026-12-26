@@ -123,6 +123,8 @@ def pretend(shell, what):
         spot = type("Spot", (), {"phase": "off", "view": lambda self: {
             "phase": "off", "ssid": "Phone", "available": True, "reason": ""}, "toggle": lambda self, *a: None})()
         device.status.hotspot = spot
+        from kiteshell import autobright, tablet
+        autobright.available = tablet.available = lambda: True          # as if it had the sensors
     device.tell()
 
 

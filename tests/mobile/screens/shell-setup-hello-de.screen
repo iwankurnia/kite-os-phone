@@ -1,0 +1,5 @@
+run = /repo/tests/mobile/shell/demo.py setup-hello
+window = Set up KiteOS
+settle = 500
+step = tap Deutsch
+variants = light text160 end160

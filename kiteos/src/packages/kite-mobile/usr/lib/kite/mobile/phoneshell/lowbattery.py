@@ -81,6 +81,7 @@ class Battery(battery.Battery):
             self.notify(step, *found)
 
     def notify(self, step, title, words, actions):
+        actions = ["default", ""] + actions             # a tap: Settings > Battery
         from gi.repository import Gio, GLib
         from kiteshell import feedback
         bus = self.session()
@@ -99,7 +100,9 @@ class Battery(battery.Battery):
         note, action = params.unpack()
         if note != self.note_id:
             return
-        if action == "saver":
+        if action == "default":
+            self.app.settings("battery")
+        elif action == "saver":
             self.battery_saver()
         elif action == "undo" and self.before is not None:
             self.app.device.set_power(self.before)

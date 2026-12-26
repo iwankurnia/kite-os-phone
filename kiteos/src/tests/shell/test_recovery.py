@@ -660,6 +660,17 @@ def test_safety_choices(safety):
     assert "20 seconds" in safety.heading(True, 20)[1]
 
 
+def test_safety_on_a_phone(safety, monkeypatch):
+    titles = [r[2] for r in safety.rows(phone=True)]
+    assert titles == ["Task Manager", "Restart Home", "Lock"]                # nobody signs out there
+    assert [r[2] for r in safety.rows(stopped=True, phone=True)] == ["Try again now", "Task Manager"]
+    said = " ".join(" ".join(r[2:]) for s in (True, False) for r in safety.rows(s, True)) + " ".join(safety.heading(True, 5, True) + safety.heading(phone=True))
+    assert not [w for w in ("taskbar", "desktop", "Ctrl", "Start start") if w in said]
+    assert all(safety.command_for(r[0]) for s in (True, False) for r in safety.rows(s, True))
+    monkeypatch.setenv("KITE_MOBILE_DIR", "/nonexistent")
+    assert safety.on_phone() is False
+
+
 def test_safety_power_row_follows_logind(safety):
     pytest.importorskip("gi")
     assert [c[2] for c in safety.power_choices({"CanReboot": "yes", "CanPowerOff": "yes"})] == ["Restart", "Shut down"]

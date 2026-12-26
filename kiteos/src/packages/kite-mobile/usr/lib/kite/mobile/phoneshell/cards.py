@@ -24,6 +24,16 @@ def card_width():
     return min(look.output()[1] - 32, 440)
 
 
+def _on_button(event, top):
+    """Was that for a button or a field in TOP? GTK 3 tells what lies around a button of the end of a touch, too."""
+    widget = Gtk.get_event_widget(event)
+    while widget is not None and widget is not top:
+        if isinstance(widget, (Gtk.Button, Gtk.Entry)):
+            return True
+        widget = widget.get_parent()
+    return False
+
+
 class HeadsUp(Surface):
     """A notification over the app: one at a time, the newest. A tap opens it,
     up puts it away (it stays in the list), sideways clears it. Its time
@@ -107,11 +117,12 @@ class HeadsUp(Surface):
         elif not self.held:
             self._count()
 
-    def _tapped(self, _w, _event):
+    def _tapped(self, holder, event):
+        if _on_button(event, holder):
+            return False                                # its own buttons and field: that was no tap on the card
         record = self.record
         self.put_away()
-        self.shell.notes.invoke(record["id"])
-        self.shell.show_app_of(record)
+        self.shell.show_app_of(record, self.shell.notes.invoke(record["id"]))
         return True
 
     def parked(self):
@@ -360,8 +371,7 @@ class VolumePanel(Surface):
 # ------------------------------------------------------------------ power menu --
 class PowerMenu(Surface):
     """Shut down, Restart, Lock down, Screenshot, Emergency call. Over
-    everything, on the frosted wallpaper; nothing destroys without a second
-    look: Shut down and Restart ask when an app says it has unsaved work."""
+    everything, on the frosted wallpaper."""
     parks = False
 
     def __init__(self, shell):
@@ -380,8 +390,8 @@ class PowerMenu(Surface):
         close = km.Label("Tap outside to close", "ms-quiet", xalign=0.5)
         column.pack_start(close, False, False, 0)
         grid = self.grid = Gtk.Grid(column_homogeneous=True, row_spacing=12, column_spacing=12)
-        tiles = (("system-shutdown-symbolic", "Shut down", None, lambda: self.end("poweroff")),
-                 ("system-reboot-symbolic", "Restart", None, lambda: self.end("reboot")),
+        tiles = (("system-shutdown-symbolic", "Shut down", None, lambda: self.end("shutdown")),
+                 ("system-reboot-symbolic", "Restart", None, lambda: self.end("restart")),
                  ("system-lock-screen-symbolic", "Lock down", "Only your PIN", self.lock_down),
                  ("applets-screenshooter-symbolic", "Screenshot", "Of what is behind", self.screenshot))
         self.tiles, self.across = [self.tile(*tile) for tile in tiles], 0
@@ -516,6 +526,9 @@ class ShotCard(Surface):
             Gio.File.new_for_path(self.path).trash(None)
         except GLib.Error as e:
             log("screenshot: %s" % e.message)
+            self.shell.sorry("The screenshot could not be deleted: %s" % e.message)
+            return
+        self.shell.notes.dismiss([r["id"] for r in self.shell.notes.history() if r.get("file") == self.path])
 
     def _over(self):
         self.timer = 0

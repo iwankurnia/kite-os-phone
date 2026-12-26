@@ -1,0 +1,12 @@
+# Quick settings with the services of data/phone.py behind the tiles: does.py taps them
+run = /repo/tests/mobile/shell/demo.py bare
+setup = python3 /repo/tests/mobile/data/phone.py; /repo/tests/mobile/data/said.sh kite-settings
+window = kite-quick-settings
+env = KITE_SYS=$HOME/fake/sys
+env = KITE_BACKLIGHT_DIR=$HOME/fake/sys/class/backlight
+env = PATH=$HOME/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin
+env = KITE_POWER_STATE=$HOME/fake/run/power
+settle = 1200
+variants = light
+group = does
+allow = IconButton 'Power'

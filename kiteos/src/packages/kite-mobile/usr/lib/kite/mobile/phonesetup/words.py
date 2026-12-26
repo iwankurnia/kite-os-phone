@@ -16,6 +16,28 @@ HELLO = {
            "Accessibilité", "Appel d’urgence", "Autres langues"),
 }
 
+# KiteOS has no translation: said where one chooses, in the language that is chosen (docs/functions/shell.md)
+ENGLISH_ONLY = {
+    "id": "KiteOS sendiri masih berbahasa Inggris. Tanggal, angka, halaman web, dan banyak aplikasi mengikuti bahasa Anda.",
+    "de": "KiteOS selbst spricht bisher nur Englisch. Datum, Zahlen, Webseiten und viele Apps folgen deiner Sprache.",
+    "fr": "KiteOS lui-même ne parle encore qu’anglais. Les dates, les nombres, les pages web et beaucoup d’applis suivent votre langue.",
+}
+
+
+def english_only(language):
+    """What to say under the languages; "" for English."""
+    base = (language or "en")[:2]
+    return "" if base == "en" else ENGLISH_ONLY.get(
+        base, "KiteOS itself speaks only English so far. Dates, numbers, web pages and many apps follow your language.")
+
+
+def keyboard_for(language, known=()):
+    """The layout for a keyboard that somebody connects, and whose letters the one on the screen has: the country's own,
+    where KiteOS has one of that name."""
+    country = (language or "").split(".")[0].partition("_")[2][:2].lower()
+    code = {"id": "us"}.get(country, country)
+    return code if code and (code in known or not known) else "us"
+
 
 def hello(language):
     return HELLO.get((language or "en")[:2], HELLO["en"])

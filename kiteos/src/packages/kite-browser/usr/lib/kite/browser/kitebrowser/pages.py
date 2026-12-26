@@ -34,6 +34,7 @@ class Address(km.Page):
         foot.pack_start(self.entry, True, True, 0)
         super().__init__("Search or address", foot=foot)
         self.first = text or ""
+        self.typing = True                      # the keyboard comes with it
         self.column.set_valign(Gtk.Align.END)
         self.holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=metrics.GAP)
         self.add(self.holder)
@@ -283,13 +284,14 @@ class History(Rows):
         self.clear()
         found = self.app.store.history(self.query, 150)
         day = card = None
+        clock = "%-I:%M %p" if twelve_hours() else "%H:%M"
         for url, title, at in found:
             name = _day(at)
             if name != day:
                 day, card = name, km.Card()
                 self.add(km.Section(name), card)
             before, site, _after = address.shown(url, engine.site_of(url))
-            card.add_row(km.Row(title or site, "%s · %s" % (time.strftime("%H:%M", time.localtime(at)), before + site), lines=1, chevron=False,
+            card.add_row(km.Row(title or site, "%s · %s" % (time.strftime(clock, time.localtime(at)), before + site), lines=1, chevron=False,
                                 on_activate=lambda u=url: self.go(u), menu=lambda u=url, t=title: self._more(u, t)))
         for child in self.column.get_children():
             child.show_all()
@@ -309,6 +311,13 @@ class History(Rows):
 
     def _clear(self):
         clear_sheet(self.browse, self.fill_rows)
+
+
+def twelve_hours():
+    """Settings > Date and time."""
+    source = Gio.SettingsSchemaSource.get_default()
+    return source is not None and source.lookup("org.gnome.desktop.interface", True) is not None and \
+        Gio.Settings.new("org.gnome.desktop.interface").get_string("clock-format") == "12h"
 
 
 def _day(at):
@@ -461,17 +470,18 @@ class Downloads(km.Page):
     def _more(self, item):
         def remove():
             path = item.path
-            self.app.downloads.forget(item)
             try:
-                if path:
+                if path and item.state == "done":
                     Gio.File.new_for_path(path).trash(None)
-            except GLib.Error:
-                pass
+            except GLib.Error as why:
+                if not why.matches(Gio.io_error_quark(), Gio.IOErrorEnum.NOT_FOUND):
+                    return self.browse.window_.snack("%s was not moved: %s" % (item.name, why.message))
+            self.app.downloads.forget(item)
             self.fill_list()
         actions = [("process-stop-symbolic", "Stop", lambda: self.app.downloads.stop(item))] if item.state == "running" else \
             [("document-open-symbolic", "Open", lambda: self.open(item), None if item.state == "done" else "off")]
         actions += [("edit-clear-symbolic", "Take off this list", lambda: (self.app.downloads.forget(item), self.fill_list())),
-                    ("user-trash-symbolic", "Move the file to the bin", remove, "danger")]
+                    ("user-trash-symbolic", "Move the file to the bin", remove, "danger" if item.state == "done" else "off")]
         km.ActionSheet(self.browse.window_, item.name or "Download", actions).open()
 
 
@@ -521,6 +531,8 @@ class Settings(km.Page):
         if self.app.make_default():
             self.default_row.set_value("Yes")
             self.browse.window_.snack("Links now open here")
+        else:
+            self.browse.window_.snack("That did not work")
 
     def _size(self, value):
         value = int(round(value / 10) * 10)

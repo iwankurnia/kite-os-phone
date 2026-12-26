@@ -33,6 +33,19 @@ int main()
         expect(s.release(6600) == 1600, "a hold: 1600 ms");
     }
 
+    // The power key and Volume up together: the clock runs exactly while both are down.
+    {
+        using both_t = kite::both_keys_t;
+        both_t b;
+        expect(b.change(true, false) == both_t::clock_t::leave, "the power key alone");
+        expect(b.change(true, true) == both_t::clock_t::start, "both: it counts");
+        expect(b.change(true, true) == both_t::clock_t::leave, "still both: it goes on");
+        expect(b.change(false, true) == both_t::clock_t::stop, "one let go: no more");
+        expect(b.change(false, false) == both_t::clock_t::leave, "and the other");
+        expect(b.change(false, true) == both_t::clock_t::leave, "Volume up alone");
+        expect(b.change(true, true) == both_t::clock_t::start, "and the other way round");
+    }
+
     // A driver that sends down and up together reads 0 ms.
     {
         state_t s;

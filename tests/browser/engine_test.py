@@ -511,7 +511,20 @@ def inside():
             os.unlink(saved[0].path)
         tab.close()
     show(news)
+    lost, folder = [], dl.folder
+    dl.folder = lambda: "/proc/nowhere"
+    files = dl.Downloads(on_done=lost.append)
+    e.on_download = files.add
+    js(news, "location.href='/file?nowhere';''")
+    until(lambda: lost)
+    spend(.5)
+    check("a file that cannot be saved is said, once", [i.state for i in lost] == ["failed"] and bool(lost[0].why), [(i.state, i.why) for i in lost])
+    dl.folder = folder
     e.on_download = None
+    events.clear()
+    js(news, "window.print();''")
+    until(lambda: ("print",) in events, 3)
+    check("a page that wants to be printed is heard", ("print",) in events, events[-3:])
 
     asks = "for(let n=0;n<6;n++){const f=document.createElement('iframe');f.src='/file?'+n;document.body.append(f)}''"
     several = new("https://news.test/several")
