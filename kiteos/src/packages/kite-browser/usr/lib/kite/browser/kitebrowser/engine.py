@@ -266,8 +266,19 @@ class Engine:
         data.set_tls_errors_policy(WebKit2.TLSErrorsPolicy.FAIL)
         data.set_persistent_credential_storage_enabled(False)
         data.get_cookie_manager().set_accept_policy(WebKit2.CookieAcceptPolicy.NO_THIRD_PARTY)
+        if not data.is_ephemeral():
+            context.connect("initialize-notification-permissions", self._may_tell)
         context.connect("download-started", lambda _c, d: self.on_download and self.on_download(d, data.is_ephemeral()))
         return context
+
+    def _may_tell(self, context):
+        """A process for pages begins: which sites may send notifications. Without this a chat that was allowed to finds its
+        permission gone after each start (`Notification.permission`), and may ask again only after a tap. Every such process
+        is told the same, so it hears of the sites in open tabs only, not of all that somebody has ever allowed."""
+        known = self.store.sites_with("notifications") if self.store else {}
+        here = {address.place_of(url) for t in self.tabs if not t.private for url in (t.url, t.typed, t.there) if url} & set(known)
+        context.initialize_notification_permissions(*([WebKit2.SecurityOrigin.new_for_uri("https://%s/" % place) for place in sorted(here) if known[place] is answer]
+                                                      for answer in (True, False)))
 
     def private_context(self):
         """For private tabs: nothing of it is ever written, and it is gone with the last of them."""

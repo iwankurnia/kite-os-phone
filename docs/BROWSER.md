@@ -35,8 +35,9 @@ What this says, and what it does not:
   through; the map is a little slower, search alike.
 - **A page with a film: the reason is found and gone, after these measurements.** A page's process looked through all of GStreamer's plug-ins before it drew its first letter, at the mere sight of a `<video>` or `<audio>`: it
   has the plug-ins under another path than other programs, so it took the list of codecs they had made for an old one. Now it takes the list as it is, and the browser keeps it right. On the laptop, the same page before and
-  after (`tests/browser/probe/film.py`): drawn after 590-1460 ms, now 220-480, by how busy the laptop was; its first letters after up to 1 s, now 100-230. A page without a film: 30-100. Only a film within the first seconds of the very first start
-  still waits. The comparison with Brave was not repeated.
+  after (`tests/browser/probe/film.py`): drawn after 590-1460 ms, now 220-480, by how busy the laptop was. On GitHub's arm64 machine, 27 December 2026
+  ([52006461899](https://github.com/iwankurnia/kite-os-phone/actions/runs/52006461899)), several runs of the same page: without a list 490-520 ms and the first letter after 395, with it 290-350 and 75-200; a page without a film 65 and 55. A hundred of what is left is the search for
+  a sound server, which that machine has none of (`no useless sinks`: 195-210). The package brings a list (`DEBIAN/postinst`), so that the very first film does not wait either.
 - **What a tab costs:** 8 to 10 MB of its 105 are the 25,000 things to hide, kept once in each page's process. Looking them up by a script instead would save most of it and show some adverts for a moment; not done.
 - **From the command to the page** it is another 200 to 550 ms, for the hand-over (110 ms) and the new site's own process. Brave opened its tabs by its own interface in 5 to 30 ms more than the page took, with a process kept
   ready. Start of the browser, files not in memory: 1.4 to 2.7 s against 1.2 to 2.3; warm 0.65 to 0.72 against 0.45 to 0.51.

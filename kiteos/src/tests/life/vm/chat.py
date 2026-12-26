@@ -29,7 +29,8 @@ const look = async () => {
   } catch (e) {}
   setTimeout(look, 1000);
 };
-Notification.requestPermission().then((said) => { fetch('/permission?' + said); look(); });
+fetch('/permission?' + Notification.permission);
+look();
 </script>"""
 
 
