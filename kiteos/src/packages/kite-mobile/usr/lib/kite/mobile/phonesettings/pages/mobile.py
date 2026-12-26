@@ -7,6 +7,7 @@ switch for data never turns the modem off: calls and texts go on.
 
 While the page is on the screen it hears both services' signals; no timer."""
 import kitemobile as km
+import kiteui
 from gi.repository import GLib, Gtk
 
 from .. import bus, celldata, desktop, forms, host, modem
@@ -328,7 +329,7 @@ class Operators(host.PhonePage):
 
     def __init__(self, parent):
         super().__init__(parent.window)
-        self.parent_page, self.found = parent, None
+        self.parent_page, self.found, self.names = parent, None, {}
 
     def build(self):
         self.auto = km.Row("Automatic", "Your provider's own network, abroad one of its partners",
@@ -346,7 +347,8 @@ class Operators(host.PhonePage):
         for network in self.found or ():
             status = network.get("status", 0)
             words = {2: "In use", 3: "Does not let you in"}.get(status, "")
-            row = km.Row(network.get("operator-long") or network.get("operator-code", ""), words,
+            code = network.get("operator-code", "")
+            row = km.Row(network.get("operator-long") or self.names.get(code) or "Network %s" % code, words,
                          control=host.tick() if status == 2 else None,
                          chevron=False, on_activate=lambda c=network.get("operator-code", ""): self.register(c))
             row.set_sensitive(status != 3)
@@ -369,8 +371,13 @@ class Operators(host.PhonePage):
         if error is not None:
             self.snack("The search did not work: %s." % bus.reason(error))
             return
-        self.found = answer
-        self.fill()
+
+        def show(names):
+            if self.window is not None and self.look.get_realized():
+                self.found, self.names = answer, names
+                self.fill()
+        codes = [n.get("operator-code", "") for n in answer or () if not n.get("operator-long")]
+        kiteui.run_async(lambda: modem.network_names(codes), show, lambda _e: show({}))
 
     def register(self, code):
         page = self.parent_page

@@ -85,6 +85,15 @@ def test_access_points_of_an_operator(tmp_path):
     assert modem.read_apns("00109", str(path)) == [] and modem.read_apns("", str(path)) == []
 
 
+def test_a_network_that_is_only_a_number_gets_its_name(tmp_path):
+    path = tmp_path / "providers.xml"
+    path.write_text("""<serviceproviders><country code="xx">
+      <provider><name>Lantern Telecom</name><gsm><network-id mcc="001" mnc="02"/><network-id mcc="001" mnc="03"/></gsm></provider>
+      <provider><name>Lantern by another name</name><gsm><network-id mcc="001" mnc="02"/></gsm></provider></country></serviceproviders>""")
+    assert modem.network_names(["00102", "00103", "00109", ""], str(path)) == {"00102": "Lantern Telecom", "00103": "Lantern Telecom"}
+    assert modem.network_names([], str(path)) == {} == modem.network_names(["00102"], str(tmp_path / "none"))
+
+
 # ----------------------------------------------------- fits a phone or not --
 @pytest.mark.parametrize("relations, custom, answer", [
     ([("requires", "display_length", "ge", 360), ("recommends", "control", "eq", "touch")], (), "fits"),
