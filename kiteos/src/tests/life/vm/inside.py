@@ -894,10 +894,12 @@ def test_check_in_asleep():
 
 
 def test_countdown_asleep():
-    """Why Clock's countdowns are no OnActiveSec= timers (clockdata.py): what systemd makes of one with a sleep in it."""
+    """Clock's countdowns are timers by the wall's time. And what systemd makes of its other kind, OnActiveSec=, with a sleep in it (clockdata.py)."""
     seconds = 70
-    user("systemd-run", "--user", "--quiet", "--unit=life-mono", "--on-active=%d" % seconds, "--timer-property=WakeSystem=true",
-         "--timer-property=AccuracySec=1s", "sh", "-c", "date +%s.%N > /tmp/mono")
+    for name, more in (("plain", 0), ("reload", 60)):
+        user("systemd-run", "--user", "--quiet", "--unit=life-mono-" + name, "--on-active=%d" % (seconds + more), "--timer-property=WakeSystem=true",
+             "--timer-property=AccuracySec=1s", "sh", "-c", "cut -d' ' -f1 /proc/uptime > /tmp/mono-" + name)
+    began_up = time.clock_gettime(time.CLOCK_BOOTTIME)
     began, before = time.time(), slept()
     due = began + seconds
     user("systemd-run", "--user", "--quiet", "--unit=kite-clock-timer-x", "--timer-property=AccuracySec=1s", "--timer-property=WakeSystem=true",
@@ -909,9 +911,13 @@ def test_countdown_asleep():
     check("a timer by the wall's time rings when it should, with a sleep in it", ok and count > 10 and -1 < rang - due < 5,
           "slept %.0f s, %.1f s after its time" % (count, rang - due))
     screen(True)
-    wait(lambda: os.path.exists("/tmp/mono"), count + 20, 0.2)
-    late = float(read("/tmp/mono") or 0) - due
-    say("     systemd's own way (OnActiveSec=, WakeSystem=true): %.0f s after its time, with %.0f s of sleep" % (late, count))
+    def late(name, more):
+        wait(lambda: os.path.exists("/tmp/mono-" + name), more + count + 30, 0.2)
+        say("     OnActiveSec= and WakeSystem=true, %.0f s of sleep, then %s: %.0f s after its time" % (
+            count, {"plain": "nothing", "reload": "systemctl --user daemon-reload"}[name], float(read("/tmp/mono-" + name) or 0) - began_up - seconds - more))
+    late("plain", 0)
+    user("systemctl", "--user", "daemon-reload")
+    late("reload", 60)
 
 
 def test_clock_rings():
