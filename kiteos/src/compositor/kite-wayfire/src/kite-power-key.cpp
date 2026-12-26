@@ -46,7 +46,7 @@
 //                              by the idle timer shows again
 //   kite-power-key/state       {}: {"screen_off": bool (any screen in DPMS), "down": bool}
 //
-// The power key and Volume up, both held for 8 s, run the command in the option both_held (a phone: the
+// The power key and Volume up, both held for 4 s, run the command in the option both_held (a phone: the
 // safety screen; empty, as on a laptop: nothing). By the compositor alone, so that it works while the
 // shell does not answer. Volume up does nothing else while the power key is down.
 //

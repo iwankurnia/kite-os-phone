@@ -329,21 +329,21 @@ def go(r):
 
 
 def safety(r):
-    """"Hold Power and Volume up for 8 seconds", says the power menu, "even when the phone does not answer": the shell stands still here."""
+    """"Hold Power and Volume up for 4 seconds", says the power menu, "even when the phone does not answer": the shell stands still here."""
     s = r.s
 
     def keys(down, *names):
         for name in names:
             s.call("stipc/feed_key", key=name, state=down)
     keys(True, "KEY_POWER", "KEY_VOLUMEUP")
-    time.sleep(3)
+    time.sleep(2)
     keys(False, "KEY_VOLUMEUP", "KEY_POWER")
     os.kill(r.pid(), signal.SIGSTOP)
     try:
-        time.sleep(6)
-        r.check("three seconds are no eight", not r.there("kite-safety"))
+        time.sleep(3)
+        r.check("two seconds are no four", not r.there("kite-safety"))
         keys(True, "KEY_POWER", "KEY_VOLUMEUP")
-        time.sleep(8.2)
+        time.sleep(4.3)
         try:
             s.wait(lambda: r.there("kite-safety"), 8, "")
             came = True

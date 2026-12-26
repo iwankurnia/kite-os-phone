@@ -79,7 +79,7 @@ tests/mobile/test_shell_rules.py; `engine`, `app_test` = tests/browser. "read" n
 | Power menu: Shut down, Restart | logind | rules (why the phone stays on) | logind | mended: a refusal (kernel being written) was silent; work that is not saved is asked about, as the text in the code promised |
 | Power menu: Lock down | no face, no finger until the PIN | read `phonelock.DOWN` | the mark in the runtime folder | ok |
 | Power menu: Screenshot, Emergency call | | read | kite-screenshot; Phone's page | ok |
-| **"Hold Power and Volume up for 8 seconds for Safety options"** | a way out when the shell hangs | touch: together `safety` | kite-safety's card | mended (high): nothing listened for it, and the card was 512 wide with a laptop's words |
+| **"Hold Power and Volume up for 4 seconds for Safety options"** | a way out when the shell hangs | touch: together `safety` | kite-safety's card | mended (high): it said 8, and without a shell logind switches the phone off after 5; nothing listened for it, and the card was 512 wide with a laptop's words |
 | Safety options: Task Manager, Restart Home, Lock, Restart, Shut down; "Home keeps stopping" | as said | kiteos test_recovery (on a phone) | kite-desktop-restart, kite-lock, logind | mended with it |
 | Screenshot's card: Share, Edit, Delete | | read `ShotCard` | trash | mended: the deleted picture's notification stayed, a failure was silent |
 | Share: apps | opens it there | read `Apps.launch` with uris | process | mended: a failure was only in the log |

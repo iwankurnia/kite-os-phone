@@ -426,7 +426,7 @@ class PowerMenu(Surface):
         call.get_accessible().set_name("Emergency call")
         call.connect("clicked", lambda *_a: (self.put_away(), self.shell.emergency()))
         column.pack_start(call, False, False, 0)
-        hint = km.Label("Hold Power and Volume up for 8 seconds for Safety options, even when the phone does not answer.",
+        hint = km.Label("Hold Power and Volume up for 4 seconds for Safety options, even when the phone does not answer.",
                         "ms-quiet", lines=5, xalign=0.5)
         hint.set_justify(Gtk.Justification.CENTER)
         column.pack_start(hint, False, False, 0)

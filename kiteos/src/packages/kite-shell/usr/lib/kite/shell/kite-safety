@@ -42,7 +42,7 @@ so the card still opens when the bus is what is stuck. An open card closes
 itself when a lock screen appears (Super+L, the idle lock).
 
 On a phone the compositor opens it when the power button and Volume up are held
-for 8 seconds (plug-in kite-power-key, option both_held): the card is as wide as
+for 4 seconds (plug-in kite-power-key, option both_held): the card is as wide as
 the screen, its words are a phone's, and what needs a keyboard is left out.
 
 Costs nothing until the key is pressed: no process runs before, nothing
