@@ -169,24 +169,18 @@ def spinner(scale):
 
 
 def loader(picture):
-    """For uniLoader: "KITEPIC1", the screen's width and height, where the part that is not black is and its size, the length of
-    what follows, a checksum of it (start-picture.c). Then for each byte its difference from what the bytes left, above
-    and left above let one expect (all blue ones, all green ones, all red ones), packed as one LZ4 block."""
+    """For uniLoader (devices/*/boot/uniLoader-start-picture.patch): "KITEPIC1", the screen's width and height, where the part
+    that is not black is and its size, the length of what follows. Then for each pixel (blue, green, red, 0) by how much
+    each byte differs from the pixel to the left, row by row, packed as one LZ4 block."""
     import lz4.block                                    # python3-lz4
     left, top, right, bottom = picture.ink()
     part = picture.cut(left, top, right, bottom)
-    out = bytearray()
-    for colour in (2, 1, 0):
-        plane, before = part.data[colour::3], bytes(part.width)
-        for y in range(part.height):
-            line = plane[y * part.width:(y + 1) * part.width]
-            expect = [0] + [line[x - 1] + before[x] - before[x - 1] for x in range(1, part.width)]
-            expect[0] = before[0]
-            out += bytes((v - e) & 255 for v, e in zip(line, expect))
-            before = line
+    pixels, line, out = part.bgrx(), 4 * part.width, bytearray()
+    for y in range(part.height):
+        row = pixels[y * line:(y + 1) * line]
+        out += bytes((v - e) & 255 for v, e in zip(row, bytes(4) + row))
     packed = lz4.block.compress(bytes(out), mode="high_compression", compression=12, store_size=False)
-    return struct.pack("<8s8I", b"KITEPIC1", picture.width, picture.height, left, top, part.width, part.height,
-                       len(packed), zlib.crc32(packed)) + packed
+    return struct.pack("<8s7I", b"KITEPIC1", picture.width, picture.height, left, top, part.width, part.height, len(packed)) + packed
 
 
 def main(args):

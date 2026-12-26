@@ -12,6 +12,8 @@ K=$T/out/$DEVICE
 . "$T/kernel/version.conf"
 # shellcheck source=/dev/null
 . "$T/kiteos/version.conf"
+# shellcheck source=/dev/null
+. "$T/devices/$DEVICE/device.conf"
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 mkdir -p "$OUT"
@@ -38,6 +40,10 @@ for p in "$T"/packages/*/ "$T/devices/$DEVICE/package/"; do
 		install -Dm755 "$T/tools/power/kite-power-check" "$W/tree/usr/sbin/kite-power-check"
 	fi
 	if [ "$p" = "$T/devices/$DEVICE/package/" ]; then
+		# the start screen for its size of screen, as the start-up image has it
+		"$T/image/start/make.py" "$SCREEN" "$SCREEN_SCALE" "$W/start"
+		mkdir -p "$W/tree/usr/share/kite/start"
+		cp "$W/start"/*.cover "$W/start"/*.words "$W/tree/usr/share/kite/start/"
 		# the sound card's routes and filters, kept beside its driver
 		if [ -d "$T/devices/$DEVICE/ucm" ]; then
 			mkdir -p "$W/tree/usr/share/alsa/ucm2"
@@ -98,7 +104,8 @@ BOOT=${KITE_BOOT_IMAGE:-}
 [ -n "$BOOT" ] || { echo "build-packages: no KITE_BOOT_IMAGE, so no kite-boot package"; exit 0; }
 [ -f "$BOOT" ] || { echo "build-packages: $BOOT is missing" >&2; exit 1; }
 # What it is made of, for the release after this one: the same means that nobody has to write it
-inputs=$({ "$T/kernel/inputs.sh" "$DEVICE"; git -C "$T" ls-files -s -- image/initramfs image/build-initramfs.sh \
+inputs=$({ "$T/kernel/inputs.sh" "$DEVICE"; git -C "$T" ls-files -s -- image/initramfs image/build-initramfs.sh image/start \
+	kiteos/src/compositor/kite-wayfire/src/kite-splash.c kiteos/src/compositor/kite-wayfire/src/kite-cover-file.h \
 	packages/kite-device-phone/usr/lib/kite/phone/boot-partition "devices/$DEVICE/package/usr/share/kite/device/boot.conf"; } |
 	sha256sum | cut -d' ' -f1)
 second=$(sed -n 's/^KERNEL=//p' "$BOOT.second" 2>/dev/null || true)

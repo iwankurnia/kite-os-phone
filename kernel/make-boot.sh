@@ -2,7 +2,7 @@
 # Pack out/<device>/{Image,device.dtb} and an initramfs into the image the
 # phone's boot partition takes. Flashes nothing.
 # Usage: kernel/make-boot.sh <device> <initramfs> [output]
-#   KITE_DEV=1   the kernel's messages on the screen (needs fdtput, of dtc)
+#   KITE_DEV=1   the kernel's messages on the screen (needs fdtput, of dtc), no start screen
 #   SECOND=file  the kernel of the release before, to start with volume down
 #                (kernel/second-kernel.py; every release has it as a file)
 set -euo pipefail
@@ -36,7 +36,13 @@ if [ -n "${SECOND:-}" ]; then
 else
 	head -c 64 /dev/zero > "$U/blob/second"
 fi
-if [ -n "${KITE_DEV:-}" ]; then
+head -c 64 /dev/zero > "$U/blob/start"
+if [ -z "${KITE_DEV:-}" ]; then
+	# the start screen (needs librsvg2-bin, fonts-inter, python3-lz4)
+	"$T/image/start/make.py" "$SCREEN" "$SCREEN_SCALE" "$WORK/start-$DEVICE"
+	cp "$WORK/start-$DEVICE/loader.bin" "$U/blob/start"
+	echo "start screen: $(stat -c %s "$U/blob/start") bytes in uniLoader"
+else
 	# What the kernel does is on the screen, from its first second: the only
 	# witness when it stops before the start-up image. The last of "quiet" and
 	# "loglevel" counts.

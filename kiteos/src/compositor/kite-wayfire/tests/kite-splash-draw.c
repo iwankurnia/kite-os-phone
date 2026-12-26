@@ -37,6 +37,7 @@ struct kernel
 	struct fb_fix_screeninfo fix;
 	int master;                 /* a compositor is DRM master */
 	int broken;                 /* not a framebuffer */
+	int asked;                  /* for its mode (FBIOPUT_VSCREENINFO) */
 	int lone_rows;              /* writes of exactly one whole row: DRM's framebuffers lose them */
 };
 
@@ -45,6 +46,12 @@ static volatile struct kernel *kernel;
 static int fake_ioctl(int fd, unsigned long request, void *data)
 {
 	(void)fd;
+	if ((request == FBIOPUT_VSCREENINFO) && !kernel->broken && !kernel->master)
+	{
+		kernel->asked++;
+		return 0;
+	}
+
 	if (kernel->broken || ((request != FBIOGET_VSCREENINFO) && (request != FBIOGET_FSCREENINFO)))
 	{
 		errno = (kernel->master && !kernel->broken) ? EBUSY : ENOTTY;
@@ -579,6 +586,194 @@ static void quiet_console(void)
 	chmod(state_path, 0660);
 }
 
+/* ------------------------------------------------------------------------------------- a phone that starts -- */
+
+#define WORDS_X 20u
+#define WORDS_Y 70u
+#define WORDS_W 150u
+#define WORDS_H 30u
+
+static char say_path[64];
+
+static uint8_t letter(int word, uint32_t x, uint32_t y)
+{
+	return ((x + y + (uint32_t)word) % 3) ? 0 : (uint8_t)(100 + 40 * word);
+}
+
+static void write_words(uint32_t width, long less)
+{
+	const char keys[3][KEY] = {"late", "stuck", "first"};
+	const struct words_header head = {{'K', 'I', 'T', 'E', 'W', 'R', 'D', '1'}, width, HEIGHT, WORDS_X, WORDS_Y, WORDS_W, WORDS_H, 3};
+	char path[128];
+	snprintf(path, sizeof(path), "%s/words-200x120.words", folder);
+	FILE *f = fopen(path, "wb");
+	fwrite(&head, sizeof(head), 1, f);
+	fwrite(keys, sizeof(keys), 1, f);
+	for (uint32_t i = 0; i < 3 * WORDS_W * WORDS_H; i++)
+	{
+		const uint32_t in = i % (WORDS_W * WORDS_H);
+		fputc(letter((int)(i / (WORDS_W * WORDS_H)), in % WORDS_W, in / WORDS_W), f);
+	}
+
+	fflush(f);
+	if (less && ftruncate(fileno(f), ftell(f) - less))
+	{
+		perror("ftruncate");
+	}
+
+	fclose(f);
+}
+
+static void say(const char *line)
+{
+	const int fd = open(say_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	if ((fd < 0) || (write(fd, line, strlen(line)) < 0))
+	{
+		perror(say_path);
+	}
+
+	close(fd);
+}
+
+/* The box of the words shows WORD (-1: none) on picture 1, within a second. */
+static int says(int word)
+{
+	const struct kernel k = *(const struct kernel*)(uintptr_t)kernel;
+	int right = 0;
+	for (int i = 0; !right && (i < 200); i++)
+	{
+		right = 1;
+		for (uint32_t n = 0; right && (n < WORDS_W * WORDS_H); n++)
+		{
+			const uint32_t x = n % WORDS_W, y = n / WORDS_W;
+			const uint8_t light = (word < 0) ? 0 : letter(word, x, y);
+			uint8_t bgr[3] = {light, light, light};
+			if (!light)
+			{
+				colour(1, -1, WORDS_X + x, WORDS_Y + y, bgr);
+			}
+
+			right = !memcmp(memory + (WORDS_Y + y + k.var.yoffset) * k.fix.line_length +
+				4 * (WORDS_X + x + k.var.xoffset), bgr, 3);
+		}
+
+		pause_ms(right ? 0 : 5);
+	}
+
+	return right;
+}
+
+static void phone(void)
+{
+	framebuffer(32, 16, 8, 0);
+	front("tty1\n");
+	blank(0xee);
+	state_set("0\n");
+	write_words(WIDTH, 0);
+	say("-\n");
+	starting   = 1;
+	say_file   = say_path;
+	quiet_for  = 10000;
+	late_after = ~0ull;
+	coming     = 7;
+
+	/* it waits for a framebuffer */
+	kernel->broken = 1;
+	pid_t child = start("a", 10);
+	pause_ms(150);
+	expect(!waitpid(child, NULL, WNOHANG) && untouched(), "start: no framebuffer yet: it waits");
+	kernel->broken = 0;
+	expect((shows_soon(1, -1) >= 0) && state_soon('1'), "start: and draws when there is one");
+	pause_ms(FADE_IN + 100);
+	expect((shows_soon(1, -1) >= 0) && (kernel->asked == 1), "start: the driver is asked for its mode, once");
+	pause_ms(400);
+	expect(!waitpid(child, NULL, WNOHANG) && (state_is() == '1'), "start: the console stays quiet for longer");
+
+	/* words come and go */
+	say("first\n");
+	expect(says(2), "start: words");
+	console_clears(0);
+	expect(says(2), "start: drawn again with the words");
+	say("");
+	pause_ms(60);
+	expect(says(2), "start: half written: they stay");
+	say("nonsense and much too long for a word\n");
+	pause_ms(60);
+	expect(says(2), "start: too long: they stay");
+	say("another\n");
+	expect(says(-1), "start: a word it does not know: none");
+	say("first\n");
+	expect(says(2), "start: words again");
+	say("-\n");
+	expect(says(-1) && (shows_soon(1, -1) >= 0), "start: and gone");
+
+	/* the real display driver comes: another framebuffer, which is black */
+	kernel->broken = 1;
+	pause_ms(60);
+	blank(0xee);
+	state_set("0\n");
+	kernel->broken = 0;
+	expect((shows_soon(1, -1) >= 0) && state_soon('1'), "start: goes on with the next framebuffer");
+	pause_ms(COPIED + 100);
+	expect(kernel->asked == 2, "start: and asks that one, too");
+
+	/* the login page's own takes over, with what is said at that moment, and asks nobody */
+	say("first\n");
+	expect(says(2), "start: words");
+	front("tty7\n");
+	const pid_t newer = start("a", 10);
+	expect(ended(child, 3000) >= 0, "start: the login page's goes on");
+	pause_ms(100);
+	expect(says(2) && (state_is() == '1') && (kernel->asked == 2), "start: with the same words");
+	kernel->master = 1;
+	expect(state_soon('0') && (ended(newer, 3000) >= 0), "start: until its compositor has the screen");
+	kernel->master = 0;
+
+	/* nobody says anything for too long */
+	coming      = 0;
+	late_after  = 0;
+	stuck_after = 300;
+	say("-\n");
+	child = start("a", 10);
+	expect(says(0), "start: it takes long");
+	char line[8] = "";
+	const int fd = open(say_path, O_RDONLY);
+	expect((read(fd, line, 7) == 5) && !strcmp(line, "late\n"), "start: and the next one will know");
+	close(fd);
+	expect(says(1), "start: it does not seem to start");
+	say("end\n");
+	expect((ended(child, 3000) >= 0) && (state_is() == '0'), "start: told to end: the console draws");
+	blank(0xee);
+	expect((ended(start("a", 10), 3000) >= 0) && untouched(), "start: told to end before it begins: nothing");
+
+	/* one word, whatever the file holds */
+	say_always = "first";
+	child = start("a", 10);
+	expect(says(2), "start: a word given");
+	kill(child, SIGKILL);
+	waitpid(child, NULL, 0);
+	say_always = NULL;
+
+	/* a damaged file of words, or none: the picture without */
+	late_after = ~0ull;
+	say("first\n");
+	for (int i = 0; i < 3; i++)
+	{
+		write_words(WIDTH + (i == 0), i);
+		blank(0xee);
+		state_set("0\n");
+		child = start("a", 10);
+		expect((shows_soon(1, -1) >= 0) && says(-1), "start: damaged words: the picture without them");
+		say("end\n");
+		expect(ended(child, 3000) >= 0, "start: ends all the same");
+		say("first\n");
+	}
+
+	starting  = 0;
+	quiet_for = QUIET;
+	front("tty7\n");
+}
+
 static void nothing(const char *name, const char *what)
 {
 	framebuffer(32, 16, 8, 0);
@@ -633,6 +828,7 @@ int main(void)
 	snprintf(active_path, sizeof(active_path), "%s/active", folder);
 	active_file = active_path;
 	snprintf(state_path, sizeof(state_path), "%s/state", folder);
+	snprintf(say_path, sizeof(say_path), "%s/say", folder);
 	note = silent;
 	unsetenv("XDG_VTNR");
 	front("tty7\n");
@@ -660,6 +856,8 @@ int main(void)
 	ends();
 	state_file = state_path;
 	quiet_console();
+	phone();
+	state_set("0\n");
 	state_file = "/nonexistent";
 	bad_files();
 

@@ -18,7 +18,7 @@ exit "$code"
 S
 chmod 755 "$W/bin/boot-partition"
 {
-	echo "STATE=$W/state FORMER=$W/former.img"
+	echo "STATE=$W/state FORMER=$W/former.img SCREEN=$W/tty"
 	cat <<'S'
 log() { :; }
 say() { echo "$*" >> "$OUT"; }
@@ -27,6 +27,7 @@ hush() { :; }
 unhush() { :; }
 deaf() { :; }
 sleep() { :; }
+picture() { :; }
 again() { echo RESTART >> "$OUT"; exit 0; }
 uname() { echo "$RUNS"; }
 battery() { echo "$LEVEL%"; }

@@ -19,6 +19,7 @@
 #   tools/local pin                   PINs with a real account and real PAM
 #   tools/local browser OUT [PART...] the browser: engine, screens, fields, or all (a quarter of an hour; the first time it makes its image)
 #   tools/local kiteos [SUITE...]     KiteOS's own tests (kiteos/src/tests/test-SUITE.sh), all without a name
+#   tools/local start OUT             the start screen: its pictures, uniLoader's drawing, kite-splash (a minute)
 #   tools/local lint                  shellcheck and the scripts' own tests, as the Image workflow begins
 #   tools/local round OUT             all of the above, one after the other, and a summary: before asking for a merge
 #   ~/.cache/kite-os-phone/local/free there: the owner does not need the laptop, three places
@@ -156,6 +157,14 @@ case $what in
 			cp -r /src /work && cd /work && git init -q . && git config --global --add safe.directory "*"
 			if [ $# = 0 ]; then exec tests/run-all.sh; fi
 			for t in "$@"; do tests/test-$t.sh || bad=1; done; exit ${bad:-0}' tests "$@"
+		;;
+	start)
+		out=$(mkdir -p "${1:?where to?}" && cd "$1" && pwd)
+		turn quick
+		podman image exists "$IMAGE-start" || printf 'FROM docker.io/library/debian:trixie-slim\nRUN apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends %s && rm -rf /var/lib/apt/lists/*\n' \
+			"gcc libc6-dev libfdt-dev git ca-certificates patch zstd python3 python3-lz4 librsvg2-bin fonts-inter bash" |
+			nice -n 19 ionice -c 3 podman build -q --cpu-quota=300000 --memory=2g -t "$IMAGE-start" -
+		box -v "$REPO:/repo:ro" -v "$out:/out" "$IMAGE-start" /repo/tests/start/run.sh /out
 		;;
 	lint) # what the Image workflow looks at first; a style fault in a script stops an image there
 		turn quick

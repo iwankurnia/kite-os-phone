@@ -55,9 +55,13 @@ if [ "${1:-}" = --print ]; then
     exit 0
 fi
 # The boot splash's own look stays until setup has drawn (kite-boot-handover, kite-cage).
-export KITE_COVER="${KITE_COVER_DIR:-/var/cache/kite-cover}/boot-%ux%u.cover"
+# A phone brings it along, and its start-up image has shown it from the first second on (kite-greeter-cage).
+START=${KITE_START_DIR:-/usr/share/kite/start}
+starting=--start
+[ -d "$START" ] || { START=${KITE_COVER_DIR:-/var/cache/kite-cover}; starting=; }
+export KITE_COVER="$START/boot-%ux%u.cover"
 SPLASH=/usr/lib/kite/compositor/kite-splash
-[ ! -x "$SPLASH" ] || "$SPLASH" "$KITE_COVER" </dev/null || true
+[ ! -x "$SPLASH" ] || "$SPLASH" ${starting:+"$starting"} "$KITE_COVER" </dev/null || true
 if systemd-cat -t kite-setup true 2>/dev/null; then
     exec systemd-cat -t kite-setup cage -s -d -- "$SETUP"
 fi

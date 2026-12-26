@@ -1,0 +1,17 @@
+# "Restarting…" under the kite while the phone does that: from the moment nothing else has the
+# screen until it goes dark. As plymouth's own, but with kite-splash. Nothing waits for it.
+[Unit]
+Description=KiteOS: "Restarting" on the screen
+DefaultDependencies=no
+ConditionPathIsDirectory=/usr/share/kite/start
+Before=systemd-reboot.service
+
+[Service]
+Type=forking
+RemainAfterExit=yes
+# "@": what ends all programs at the very end leaves it alone, the console would be seen else
+ExecStart=-@/usr/lib/kite/compositor/kite-splash @kite-splash --start --say restart /usr/share/kite/start/boot-%%ux%%u.cover
+TimeoutStartSec=5
+
+[Install]
+WantedBy=reboot.target
