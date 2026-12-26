@@ -113,7 +113,7 @@ def main(folder, address, out, *command):
             rgb[0::3], rgb[1::3], rgb[2::3] = data[2::4], data[1::4], data[0::4]
             make.Picture(width, height, rgb).png(os.path.join(out, "boot-former-kernel.png"))
             lit = sum(1 for y in range(height) if any(rgb[3 * width * y:3 * width * (y + 1)]))
-            good = 30 < lit < height // 2
+            good = 30 < lit < height // 2 and not any(rgb[:3 * width * 40])
             print("%s volume down: words on black instead of the start screen (%d rows)" % ("PASS" if good else "FAIL", lit))
             qemu.kill()
             return 0 if good else 1
