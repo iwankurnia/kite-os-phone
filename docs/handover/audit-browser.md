@@ -24,8 +24,8 @@ By an agent that had not written it: two rounds, the second over its own changes
 | low | At 160 % two of the menu's four buttons were cut off; the find field touched the bar's edge; a new tab was white in dark mode until its page came | | |
 
 ## What is left, and why
-- **A password store.** Not a fault but the first thing one will miss. It needs a decision of the owner's: own store, or gnome-keyring's.
-- A page that has taken over its process still reaches the microphone through the sound server, and the video devices. WebKitGTK has no switch for it. KiteOS could refuse recording to such clients in WirePlumber.
+- (A password store: there since 26 December, [passwords.md](passwords.md).)
+- (Mended on 27 December 2026, [browser-rest.md](browser-rest.md): the microphone and the video devices were in reach of a page that had taken over its process. WirePlumber could not have refused it.)
 - The `~/.cache` fault stands in WebKitGTK's newest source, too. A report to its makers would help everybody; it is the owner's to send.
 - A long chat stays a quarter slower than in Brave: not our rules (measured with and without), the engine.
 - A tab's 105 MB: 8 to 10 are the things to hide, see `BROWSER.md`.

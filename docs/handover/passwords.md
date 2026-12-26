@@ -79,7 +79,7 @@ before the tap, lies about the origin, nonsense, http, wrong certificates; readi
 - **A page can still put words of its own into the question "Save?"** once somebody has typed anything on it (WebKit marks what a script has typed for a page like what a person has). Only for its own site, only after a tap, and the six before stay.
 - What is deleted may stay readable in the flash memory itself: with the home encrypted that is nobody's; without, see BROWSER.md.
 - **Any program of the owner's can read the passwords**, as with every browser on Linux that uses the keyring. A wall would need programs in sandboxes, or a PIN for each filling in.
-- HTTP sign-in boxes, and a "previous password" beside a changed one: not asked for, small.
+- (HTTP sign-in boxes offer what is saved, and the last six passwords stay with each: done since, [browser-rest.md](browser-rest.md).)
 - An update of WebKitGTK that changes the form of its record of a tab: tabs then come back without their history, never with passwords; `engine_test.py` ("history survives a restart") fails at once.
 - Pictures with the menu on a screen that lies on its side end on the laptop for want of memory, `browser-menu-across` of before too; the new ones open their page directly.
 
