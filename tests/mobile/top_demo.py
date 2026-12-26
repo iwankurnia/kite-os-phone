@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """A page with something under its title (TOP), opened over another, whose content fits the screen: the first card has to
-stand under all of the title row. top_demo.py [CARDS] [foot] [later] [inside]     (screens/kit-top.screen, does.py)
+stand under all of the title row. top_demo.py [CARDS] [foot] [later] [inside [forget]]     (screens/kit-top.screen, does.py)
 INSIDE: the room is worked out while GTK lays out, as it happens when the window's size arrives with the page."""
 import os
 import sys
@@ -31,6 +31,8 @@ class Window(km.PhoneWindow):
             page.on_shown = lambda: self.fill_it(page)
         else:
             self.fill_it(page)
+        if "forget" in sys.argv:                # the fault itself, to look at
+            page._settle = lambda *_: False
         if "inside" in sys.argv:
             self.connect("size-allocate", lambda *_: page.column is not None and page._room())
         self.push(page)

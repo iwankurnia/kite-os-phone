@@ -1,0 +1,3 @@
+run = /repo/tests/mobile/top_demo.py 1 inside forget
+settle = 2200
+variants = light
