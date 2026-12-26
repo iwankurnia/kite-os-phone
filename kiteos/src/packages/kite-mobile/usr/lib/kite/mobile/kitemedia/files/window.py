@@ -357,7 +357,7 @@ class FilesWindow(km.PhoneWindow):
             self.changed(folder)
         leave = 0 if jobs.Guard([path], folder).outside else jobs.RESERVE       # as a copy does
         self.jobs.start("Unpacking %s" % jobs.items([path]), "package-x-generic-symbolic", "extract",
-                        lambda job: archive.extract(path, folder, None, job.cancel, leave), done=done)
+                        lambda job: archive.extract(path, folder, None, job.cancel, leave=leave), done=done)
 
     def open_item(self, item):
         if item.is_dir:

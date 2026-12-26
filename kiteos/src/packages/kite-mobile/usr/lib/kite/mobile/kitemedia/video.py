@@ -396,12 +396,12 @@ def window(Base, videodata):                    # noqa: N803 - a class
             if msg.type == Gst.MessageType.ERROR and hasattr(self.picture, "set_shown"):
                 self.picture.set_shown(False)
 
-        def _failed(self, message):
+        def _failed(self, message, unknown=False):
             if not self.error_holder.get_children():
                 self.error_page = Gtk.Box()     # the laptop's page has these three; ours is the kit's
                 for _ in range(3):
                     self.error_page.pack_start(Gtk.Label(), False, False, 0)
-            super()._failed(message)
+            super()._failed(message, unknown)
             for child in self.error_holder.get_children():
                 child.destroy()
             title, text = (label.get_text() for label in self.error_page.get_children()[1:3])
