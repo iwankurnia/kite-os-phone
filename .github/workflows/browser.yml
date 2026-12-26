@@ -21,7 +21,7 @@ jobs:
       - name: Scripts and plain tests
         run: |
           shellcheck kiteos/src/scripts/build-browser.sh kiteos/src/scripts/fetch-browser-lists.sh tests/browser/screens.sh tests/browser/all.sh tests/browser/pin_test.sh tests/browser/saved.sh
-          python3 tests/browser/test_address.py
+          python3 tests/browser/test_address.py; python3 tests/browser/test_kept.py
           for f in page signin reader links player; do node --check kiteos/src/packages/kite-browser/usr/share/kite/browser/$f.js; done
       - name: Machine
         run: |

@@ -2,6 +2,7 @@
 """For the pictures of saved passwords: shown.py save [shut] fills a keyring and a file with made-up ones; shown.py STATE
 ADDRESS... is the browser itself, brought into a state that takes a person: with the PIN given (there is no polkit
 here), with the question after a sign-in, with a file brought in."""
+import os
 import sys
 import time
 
@@ -61,6 +62,29 @@ def run(state):
     if state in ("offer", "update"):
         attempt = signin.Attempt("example.org", "login", "anna@example.org", "x", "")
         later(lambda b: b.show_offer(keeper.Offer(b, attempt, [{"id": "1", "name": "anna@example.org"}] if state == "update" else [])))
+    elif state == "downloads":
+        def fill(b):
+            from kitebrowser import downloads
+            folder, now = downloads.folder(), time.time()
+            os.makedirs(folder, exist_ok=True)
+            with open(folder + "/Programme 2027.pdf", "wb") as f:
+                f.write(b"%PDF-1.4\n" + b"x" * 420000)
+            for ago, host, url, name, size, how, why in (
+                    (60, "kitefestival.test", "", "Programme 2027.pdf", 420009, "done", ""), (3600, "maps.test", "https://maps.test/a", "Harbour, the whole map.zip", 73400320, "running", ""),
+                    (7200, "recipes.test", "https://recipes.test/b", "Soup after the beach.epub", 0, "failed", "the server closed the connection"),
+                    (90000, "weather.test", "", "Winds of December.csv", 18220, "done", "")):
+                b.app.store.download(None, now - ago, host, url, folder + "/" + name, name, size, how, why)
+            b.app.downloads.items = []
+            b.app.downloads.load(b.app.store)
+            b.app.show_downloads()
+        later(fill)
+    elif state == "fraud":
+        def known(b):
+            from kitebrowser import fraud
+            f = b.app.filters.fraud
+            f.data, f.count = b"".join(sorted(map(fraud.key, ("harbour.test",)))), 1
+            b.go("https://harbour.test/")
+        later(known)
     elif state == "list":
         later(lambda b: b.app.show_passwords())
     elif state == "brought":

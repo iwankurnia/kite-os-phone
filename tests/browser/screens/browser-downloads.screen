@@ -1,0 +1,3 @@
+setup = mkdir -p $HOME && cp -a /tmp/profile/. $HOME/
+run = /repo/tests/browser/shown.py downloads https://kitefestival.test/
+settle = 3500
