@@ -42,6 +42,10 @@ class Start(Surface):
         self.found_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         for part in (self.browse, self.found_box):
             self.sheet.pack_start(part, False, False, 0)
+        for box in (self.sheet, self.browse, self.found_box):
+            # They paint nothing themselves. A box that gets another height has all of it painted again else: the whole screen, twice
+            # for each letter of a search, for one row that came
+            box.set_redraw_on_allocate(False)
         self.column = self.browse
         self.scroller = self.glides(look.scroller(self.sheet))
         over.add(self.scroller)
@@ -424,11 +428,14 @@ class Found(Gtk.Box):
 
     def __init__(self, start, name):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.set_redraw_on_allocate(False)
         self.rows = {}                          # what it is -> its widget, in their order
         before, start.column = start.column, self
         if name not in ("Web", "Nothing"):
             start.heading(name)
         self.holder = CellGrid(start.columns) if name == "Apps" else Gtk.Box() if name == "Nothing" else km.Card()
+        if name == "Apps":
+            self.holder.set_redraw_on_allocate(False)
         start.put(self.holder)
         start.column = before
         self.show_all()

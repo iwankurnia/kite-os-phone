@@ -69,7 +69,7 @@ class rehearsal_t
         std::function<void(const wf::render_target_t&, const wf::geometry_t&)> work;
     };
 
-    static constexpr int SIZE = 16;
+    static constexpr int SIZE = 18;
     static constexpr int WAIT_MS = 5;     // between two, for all else that starts just now
     wf::output_t *output;
     painter_t *painter;

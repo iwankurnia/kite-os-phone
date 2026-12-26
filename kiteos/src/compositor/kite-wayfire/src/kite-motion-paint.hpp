@@ -156,6 +156,8 @@ class painter_t
      *  kite-motion-rehearsal.hpp. STEP counts from 0 to STEPS; WHERE is a place
      *  in TARGET that nobody sees. */
     static constexpr int STEPS = 7;
+    // The pictures are of no power of two, as windows are: a driver may read those in another way, with other code.
+    static constexpr int WIDE = 18, HIGH = 14;
 
     void practise(int step, const wf::render_target_t& target, const wf::geometry_t& where)
     {
@@ -186,16 +188,16 @@ class painter_t
             wf::framebuffer_t copy;
             GLuint own = 0;
             OpenGL::render_begin();
-            const std::vector<uint32_t> grey(16 * 16, 0xff808080);
+            const std::vector<uint32_t> grey(WIDE * HIGH, 0xff808080);
             if (step == 3)
             {
-                copy.allocate(16, 16);
+                copy.allocate(WIDE, HIGH);
             } else
             {
                 GL_CALL(glGenTextures(1, &own));
                 GL_CALL(glBindTexture(GL_TEXTURE_2D, own));
                 GL_CALL(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR));
-                GL_CALL(glTexImage2D(GL_TEXTURE_2D, 0, GL_BGRA_EXT, 16, 16, 0, GL_BGRA_EXT, GL_UNSIGNED_BYTE, grey.data()));
+                GL_CALL(glTexImage2D(GL_TEXTURE_2D, 0, GL_BGRA_EXT, WIDE, HIGH, 0, GL_BGRA_EXT, GL_UNSIGNED_BYTE, grey.data()));
                 GL_CALL(glBindTexture(GL_TEXTURE_2D, 0));
             }
 
@@ -224,7 +226,7 @@ class painter_t
 
           case 4: // what is drawn here with cairo: Back's bubble, names, signs (red and blue change places in the reading)
           {
-            auto drawn = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 16, 16);
+            auto drawn = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, WIDE, HIGH);
             wf::simple_texture_t tex;
             OpenGL::render_begin();
             cairo_surface_upload_to_texture(drawn, tex);
@@ -247,11 +249,11 @@ class painter_t
             OpenGL::render_end();
             wf::framebuffer_t copy;
             OpenGL::render_begin();
-            copy.allocate(16, 16);
+            copy.allocate(WIDE, HIGH);
             GL_CALL(glBindFramebuffer(GL_READ_FRAMEBUFFER, target.fb));
             GL_CALL(glBindFramebuffer(GL_DRAW_FRAMEBUFFER, copy.fb));
             GL_CALL(glDisable(GL_SCISSOR_TEST));
-            GL_CALL(glBlitFramebuffer(0, 0, 16, 16, 0, 0, 16, 16, GL_COLOR_BUFFER_BIT, GL_NEAREST));
+            GL_CALL(glBlitFramebuffer(0, 0, WIDE, HIGH, 0, 0, WIDE, HIGH, GL_COLOR_BUFFER_BIT, GL_NEAREST));
             copy.release();
             OpenGL::render_end();
             break;
@@ -261,9 +263,9 @@ class painter_t
           {
             wf::framebuffer_t from, to;
             OpenGL::render_begin();
-            from.allocate(16, 16);
+            from.allocate(WIDE, HIGH);
             OpenGL::render_end();
-            blur(wf::texture_t{from.tex}, to, 16, 16);
+            blur(wf::texture_t{from.tex}, to, WIDE, HIGH);
             OpenGL::render_begin();
             from.release();
             to.release();

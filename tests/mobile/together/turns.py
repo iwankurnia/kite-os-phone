@@ -102,7 +102,7 @@ def main():
             whole_way = sum(steps)
             check("%s: a quarter, evenly and by the short way" % name, 85 <= abs(whole_way) <= 95 and
                   all(v * math.copysign(1, whole_way) > -3 for v in steps) and max(map(abs, steps)) < 30,
-                  "%.0f degrees, the greatest step %.0f of %d" % (whole_way, max(map(abs, steps)), len(steps)))
+                  "%.0f degrees: %s" % (whole_way, " ".join("%.0f" % v for v in steps)))
             check("%s: the old picture and the new one lie on each other" % name, min(v[1] for v in seen) > .5 * min(seen[0][1], seen[-1][1]),
                   "bands %.0f apart at least, %.0f and %.0f at rest" % (min(v[1] for v in seen), seen[0][1], seen[-1][1]))
             before = to
