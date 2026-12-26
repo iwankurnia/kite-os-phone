@@ -85,6 +85,6 @@ before the tap, lies about the origin, nonsense, http, wrong certificates; readi
 
 ## Tests and runs
 `tools/local browser OUT passwords` (or `passwords=hostile,left`, by the names of its parts), `pin`, `screens=pw-`, `tools/local unit tests/browser/test_passwords.py`.
-- **GitHub, arm64, all green on 9469910: Browser 51836655256** (engine, saved passwords, PIN, 61 screens, dragging, the whole program, fields, the package). Before it 51831692600 and 51833979908, red for one picture each time
-  (the test's keyring; the handles in the corner, mended).
-- Laptop, on the same commit: `passwords`, `pin`, `engine`, `fields`, `unit`, `lint`, all good; `kiteos shell` (3941) before the last two merges with main.
+- **GitHub, arm64, all green on 9a6c85e5, with main of 26 December, 05:15, in it: Browser 51856867286** (engine, saved passwords, PIN, every picture, dragging, the whole program, fields, the package). Before the audit: 51836655256.
+- Laptop, the same commit: `lint`, `unit` (202) good; `passwords` with one red line, "a certificate that was passed all the same": the page with the wrong certificate had not opened after eight seconds, so nothing was tested there
+  (the laptop was full; the same part alone was good afterwards, and on GitHub). `engine`, `pin`, `fields` and the pictures `pw-` were good shortly before the merge.
