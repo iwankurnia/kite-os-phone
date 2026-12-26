@@ -432,7 +432,9 @@ def first_start(folder, out, r):
     r.check("nothing of the start-up image runs on", text == "0", text)
     _code, text = vm.run("ss -Hltunp; getent shadow root | cut -d: -f2; ls /home")
     r.note("What listens, root's password, accounts before the setup", text)
-    code, _text = vm.run("ss -Hltn | grep -v '127\\.0\\.0\\.\\|\\[::1\\]'")
+    # (the image for the first start on a phone answers ssh on the USB cable's address, with a key only, and nowhere else)
+    code, _text = vm.run("dpkg-query -W -f='${Status}' kite-device-phone-dev 2>/dev/null | grep -q 'ok installed' && usb=' 172\\.16\\.42\\.1:22 '; "
+                         "ss -Hltn | grep -v '127\\.0\\.0\\.\\|\\[::1\\]' | grep -v \"${usb:-^$}\"")
     r.check("no port is open to the network", code == 1, _text if code != 1 else "")
     try:
         walk(vm, r)
