@@ -172,7 +172,7 @@ def inside():
         """The finger on what says TEXT, wherever it stands."""
         until(lambda: any(text == w for w in words()), 6)
         for top in Gtk.Window.list_toplevels():
-            for label in every(top, Gtk.Label):
+            for label in reversed(every(top, Gtk.Label)):       # (the last one: a sheet's button can say what its title says)
                 if label.get_text() == text:
                     room = label.get_allocation()
                     x, y = label.translate_coordinates(label.get_toplevel(), room.width // 2, room.height // 2)

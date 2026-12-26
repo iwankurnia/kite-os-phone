@@ -61,9 +61,15 @@ def inside(films):
 
             def ask(script):
                 answer.clear()
-                view.evaluate_javascript(script, -1, None, None, None, lambda v, r: answer.append(v.evaluate_javascript_finish(r).to_string()))
+
+                def said(v, result):
+                    try:
+                        answer.append(v.evaluate_javascript_finish(result).to_string())
+                    except GLib.Error as why:
+                        answer.append(json.dumps({"error": why.message, "page": tab.there, "trouble": str(tab.trouble)}))
+                view.evaluate_javascript(script, -1, None, None, None, said)
                 until(lambda: answer, 10)
-                return answer[0] if answer else "{}"
+                return answer[0] if answer else json.dumps({"silent": tab.url, "trouble": str(tab.trouble), "progress": tab.progress})
             ask("(() => { const v = document.querySelector('video'); if (v) { v.muted = true; v.play(); } return '' })()")
             until(lambda: False, 10)
             print(film, "Shields up  " if shields else "Shields down", json.dumps(json.loads(ask(ASK)), ensure_ascii=False), flush=True)
