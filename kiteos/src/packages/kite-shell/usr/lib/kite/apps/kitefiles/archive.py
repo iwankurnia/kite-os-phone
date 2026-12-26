@@ -10,6 +10,7 @@ item straight in the folder and wraps several in a folder named after the
 archive, as people expect.
 """
 import os
+import re
 import shutil
 import subprocess
 
@@ -32,6 +33,13 @@ MIME_TYPES = ("application/zip", "application/x-tar", "application/x-compressed-
 FORMATS = (("zip", ".zip", "Zip (opens everywhere)"), ("tar.gz", ".tar.gz", "Tar, gzip (Linux)"))
 
 
+def why(said):
+    """bsdtar's words, but for a locked archive."""
+    if re.search(r"passphrase|encrypted file|encryption", said, re.I):
+        return "It is locked with a password. Files cannot open such archives."
+    return said.strip()
+
+
 def available():
     return shutil.which(BSDTAR) is not None
 
@@ -52,14 +60,14 @@ def archive_stem(name):
 
 
 def list_command(path):
-    return [BSDTAR, "-tf", path]
+    return [BSDTAR, "--passphrase", "none", "-tf", path]
 
 
 def list_entries(path, timeout=60):
     """The names inside the archive (folders end with /)."""
     out = subprocess.run(list_command(path), capture_output=True, timeout=timeout)
     if out.returncode != 0:
-        raise OSError(out.stderr.decode("utf-8", "replace").strip() or "This archive could not be read.")
+        raise OSError(why(out.stderr.decode("utf-8", "replace")) or "This archive could not be read.")
     return [l for l in out.stdout.decode("utf-8", "surrogateescape").splitlines() if l]
 
 
@@ -94,9 +102,9 @@ def list_details(path, limit=20000, timeout=60):
             return out
     except (OSError, EOFError, zipfile.BadZipFile, tarfile.TarError):
         out = []
-    proc = subprocess.run([BSDTAR, "-tvf", path], capture_output=True, timeout=timeout)
+    proc = subprocess.run([BSDTAR, "--passphrase", "none", "-tvf", path], capture_output=True, timeout=timeout)
     if proc.returncode != 0:
-        raise OSError(proc.stderr.decode("utf-8", "replace").strip() or "This archive could not be read.")
+        raise OSError(why(proc.stderr.decode("utf-8", "replace")) or "This archive could not be read.")
     for line in proc.stdout.decode("utf-8", "surrogateescape").splitlines()[:limit]:
         out.append(parse_verbose_line(line))
     return [e for e in out if e["name"]]
@@ -183,7 +191,8 @@ def top_level(entries):
 def extract_command(path, into):
     # --no-same-owner: files are the person's; -o-less defaults keep paths
     # inside INTO (bsdtar refuses '..' and absolute paths unless -P is given).
-    return [BSDTAR, "-xf", path, "-C", into, "--no-same-owner"]
+    # A passphrase, though a wrong one: without any a locked archive is asked about thousands of times for each file.
+    return [BSDTAR, "--passphrase", "none", "-xf", path, "-C", into, "--no-same-owner"]
 
 
 def run_cancellable(cmd, cancel=None, poll=0.2, words=None, room=None, leave=0):
@@ -234,7 +243,7 @@ def extract(path, folder, wrap=None, cancel=None, leave=0):
     try:
         code, err = run_cancellable(extract_command(path, stage), cancel, room=folder, leave=leave)
         if code != 0:
-            raise OSError(err or "This archive could not be extracted.")
+            raise OSError(why(err) or "This archive could not be extracted.")
         inside = sorted(os.listdir(stage))
         if wrap is None:
             wrap = len(inside) != 1

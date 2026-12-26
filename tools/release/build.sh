@@ -53,7 +53,7 @@ if [ -n "$before" ]; then
 fi
 echo "==> beside the last release"
 python3 "$T/tools/release/compare.py" "$LAST" "$OUT"
-for p in kite-system kite-shell kite-storage kite-mobile kite-firewall kite-wayfire kite-cage kite-wayfire-plugins kite-qt-style \
+for p in kite-system kite-shell kite-storage kite-mobile kite-firewall kite-browser kite-notes kite-wayfire kite-cage kite-wayfire-plugins kite-qt-style \
 	kite-device-phone "kite-device-$DEVICE" "kite-boot-$DEVICE" kite-modem kite-crypt; do
 	compgen -G "$OUT/${p}_*.deb" > /dev/null || { echo "release: $p is missing" >&2; exit 1; }
 done

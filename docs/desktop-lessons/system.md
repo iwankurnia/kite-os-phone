@@ -108,3 +108,24 @@ Read in kite-os's source as of 2026.12.16 (our copy, `kiteos/src`). Nothing here
 - **Change:** `kite-shell`, small: one helper in `kiteui` that every scroller goes through, which destroys the content in the scroller's `destroy` signal (ours: `_destroy_content` in `kitemobile/scroll.py`). Risk: code that takes the
   content out of a scroller it closes, to use it again, must `remove()` it first.
 - **How to check:** `tests/mobile/tools/leak.py` shows the way: open and close, `gc.collect()`, count.
+
+
+## 17. The proxy in Settings reaches nobody
+- **What:** Settings > Network > Proxy is saved and nothing uses it: in an office that lets nothing out but its proxy, no KiteOS app is online.
+- **Evidence:** measured on a KiteOS laptop, 26 December 2026: with the proxy set in GSettings, `Gio.ProxyResolver.get_default().lookup("https://debian.org/")` says `direct://` under `XDG_CURRENT_DESKTOP=KiteOS` and names the proxy
+  under `KiteOS:GNOME`. GLib's resolver (`glib-networking`) and libproxy (`config-gnome.c`) both ask the desktop's name first; no variable gets round it.
+- **In kite-os today:** `kite-session` exports `XDG_CURRENT_DESKTOP=KiteOS`. Brave asks the same variable in its own way (expected, not looked at).
+- **Change:** `kite-shell`, small: the second name for the programs that go online (App Centre, the portal: a drop-in for `xdg-desktop-portal.service` with `KiteOS:GNOME`; `kiteos-portals.conf` still comes first). For the whole session it
+  would also show launchers meant for GNOME only.
+- **How to check:** the two lines above.
+
+## 18. High contrast in dark mode, and a new wallpaper
+- **What:** GTK's `HighContrast` is a light theme. In dark mode KiteOS's dark surfaces stay and the theme's dark words stand on them (1.1 to 1 on the phone, before it was mended). There is a second one, `HighContrastInverse`.
+- **Evidence:** measured on the phone's kit; on a laptop expected from the same style sheets (`kite-dark.css` above the theme, `kite-ui-contrast.css` below it).
+- **Change:** `kite-shell`, small: `kite-accent` picks one of the two by the mode (ours: `CONTRAST` there, for phones only so far), `kite-ui-contrast.css` in both.
+- **How to check:** dark mode, then High contrast on: read Settings.
+
+## 19. Printers on the Wi-Fi are not in Settings
+- **What:** Settings > Printers lists what `lpstat -p` knows: printers with a queue. One that only says on the network that it is there (nearly all since 2015) is used by print dialogs, but the page says "No printers yet".
+- **In kite-os today:** `kitesettings/printers.py`; `cups-browsed`, which would make queues, is not in the package lists. The firewall drops their answers on a public network, and every new network is public.
+- **Change:** `kite-shell`, small: `lpstat -l -e` as well (five seconds, off the main loop), and the sentence about a public network.

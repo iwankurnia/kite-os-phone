@@ -24,6 +24,16 @@ def card_width():
     return min(look.output()[1] - 32, 440)
 
 
+def _on_button(event, top):
+    """Was that for a button or a field in TOP? GTK 3 tells what lies around a button of the end of a touch, too."""
+    widget = Gtk.get_event_widget(event)
+    while widget is not None and widget is not top:
+        if isinstance(widget, (Gtk.Button, Gtk.Entry)):
+            return True
+        widget = widget.get_parent()
+    return False
+
+
 class HeadsUp(Surface):
     """A notification over the app: one at a time, the newest. A tap opens it,
     up puts it away (it stays in the list), sideways clears it. Its time
@@ -56,7 +66,7 @@ class HeadsUp(Surface):
         # A tap by a gesture of its own. As a "button-release-event" it came after a swipe too, the box heard nothing of the
         # finger's way, and a notification that was swiped away opened its app instead (audit of 26 December 2026).
         tap = holder.kite_tap = Gtk.GestureMultiPress.new(holder)
-        tap.connect("released", lambda *_a: self._tapped())
+        tap.connect("released", lambda *_a: self._tapped(holder))
         holder.get_accessible().set_name(", ".join(t for t in (record.get("app_name"), record.get("summary"),
                                                                record.get("body")) if t))
         self.glass.pack_start(holder, True, True, 0)
@@ -123,19 +133,22 @@ class HeadsUp(Surface):
             self.shell.notes.dismiss([self.record["id"]])
             self.put_away()
         elif outcome == "away":
-            self.put_away()
+            self.put_away()                             # what rings comes again (Shell.ring_card)
         elif not self.held:
             self._count()
 
-    def _tapped(self):
+    def _tapped(self, holder):
+        event = Gtk.get_current_event()
+        if event is not None and _on_button(event, holder):
+            return False                                # its own buttons and field: that was no tap on the card
         record = self.record
         self.put_away()
-        self.shell.notes.invoke(record["id"])
-        self.shell.show_app_of(record)
+        self.shell.show_app_of(record, self.shell.notes.invoke(record["id"]))
         return True
 
     def parked(self):
         self._stop()
+        GLib.timeout_add(700, self.shell.ring_card)
 
 
 # ---------------------------------------------------------------------- volume --
@@ -379,8 +392,7 @@ class VolumePanel(Surface):
 # ------------------------------------------------------------------ power menu --
 class PowerMenu(Surface):
     """Shut down, Restart, Lock down, Screenshot, Emergency call. Over
-    everything, on the frosted wallpaper; nothing destroys without a second
-    look: Shut down and Restart ask when an app says it has unsaved work."""
+    everything, on the frosted wallpaper."""
     parks = False
 
     def __init__(self, shell):
@@ -399,8 +411,8 @@ class PowerMenu(Surface):
         close = km.Label("Tap outside to close", "ms-quiet", xalign=0.5)
         column.pack_start(close, False, False, 0)
         grid = self.grid = Gtk.Grid(column_homogeneous=True, row_spacing=12, column_spacing=12)
-        tiles = (("system-shutdown-symbolic", "Shut down", None, lambda: self.end("poweroff")),
-                 ("system-reboot-symbolic", "Restart", None, lambda: self.end("reboot")),
+        tiles = (("system-shutdown-symbolic", "Shut down", None, lambda: self.end("shutdown")),
+                 ("system-reboot-symbolic", "Restart", None, lambda: self.end("restart")),
                  ("system-lock-screen-symbolic", "Lock down", "Only your PIN", self.lock_down),
                  ("applets-screenshooter-symbolic", "Screenshot", "Of what is behind", self.screenshot))
         self.tiles, self.across = [self.tile(*tile) for tile in tiles], 0
@@ -414,7 +426,7 @@ class PowerMenu(Surface):
         call.get_accessible().set_name("Emergency call")
         call.connect("clicked", lambda *_a: (self.put_away(), self.shell.emergency()))
         column.pack_start(call, False, False, 0)
-        hint = km.Label("Hold Power and Volume up for 8 seconds for Safety options, even when the phone does not answer.",
+        hint = km.Label("Hold Power and Volume up for 4 seconds for Safety options, even when the phone does not answer.",
                         "ms-quiet", lines=5, xalign=0.5)
         hint.set_justify(Gtk.Justification.CENTER)
         column.pack_start(hint, False, False, 0)
@@ -535,6 +547,9 @@ class ShotCard(Surface):
             Gio.File.new_for_path(self.path).trash(None)
         except GLib.Error as e:
             log("screenshot: %s" % e.message)
+            self.shell.sorry("The screenshot could not be deleted: %s" % e.message)
+            return
+        self.shell.notes.dismiss([r["id"] for r in self.shell.notes.history() if r.get("file") == self.path])
 
     def _over(self):
         self.timer = 0

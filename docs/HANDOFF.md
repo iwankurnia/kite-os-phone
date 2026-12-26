@@ -13,13 +13,10 @@ the kit's and the browser's audits; a busy app loses no swipe; the power button 
 home** (core read by the main session, three audit rounds). Running: main's Image run with all of it, `wip/passwords` (saved passwords in the browser; the owner: yes; then an
 independent audit), `wip/audit-fluid` (the final audit of fluidity). Then: the phone sleeps before the first sign-in after a restart (`phonelock/dark.py` only goes black; the
 processor stays awake), the final audit of function on the full image, the image for the owner, the step for the laptops. Tests: the laptop first, then GitHub (`CLAUDE.md`).
-**State 26 December, 08:20.** Main 2e273b34 is green, Image 51856099684 with 140 of 140; the kernel with encryption is built (51835650544); the release trial with `kite-crypt` was green
-(51838766589). Merged since: saved passwords in the browser with their independent audit (`passwords.md`). Running: the final audit of function (`wip/audit-function`, with the work of
-four helpers). After it: main's round, a last short look at what changed, the image for the owner, the late lessons to the laptops' session. The week's usage limit
-stands at 83 % until 17:00 today.
-**The start screen** (owner, 26 December 2026: black, "nice kite os icon, name and spinner", "more nice and vibrant icon like the app icon"; of three kites "A"): `image/start/kite.svg`,
-built on `wip/start-screen`, from uniLoader to the sign-in; it comes before the owner's image.
-**For the owner:** should the list of saved sites and names ask for the PIN, too? (Now only opening one does, as in Chrome.)
+**State 26 December, 11:00.** On main: everything of the days before, saved passwords with their audit, the laptops' mends, **both final audits** (fluidity; function: 478 functions in
+`FUNCTIONS.md`, Image 51885109482 with 161 of 161). Running: `wip/start-screen` (its Image run). Then, in this order: merge it, one full round on main with Kernel first, the image for
+the owner (`gh workflow run image.yml -f upload=true`), download and check it, the late lessons to the laptops' session, clean-up. `FIRST-DAY.md` is the owner's page for the first day.
+The week's usage limit resets at 17:00 today.
 **Back from the laptops: merged at 08:50** (`from-laptops.md`; what waits for the next regular update of our copy stands there, first the hotspot's share of the modem's internet).
 **Before the owner's image, all of these:** main's Image run green; the Kernel run on main green with `CONFIG_FS_ENCRYPTION` and that very kernel in the image (Debian's, which the image
 test starts, does not prove ours); the Release workflow once with `kite-crypt` in it (a trial on a branch `wip/updates-…`, nothing published); both final audits passed. The first

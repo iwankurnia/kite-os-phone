@@ -437,7 +437,8 @@ class Screen(Gtk.Overlay):
         self._calls()
         if self.login:
             from . import dark
-            self.dark = dark.Dark(self, self._must_be_seen, lambda: self.stage == "other" or self.card.busy, self._lit)
+            self.dark = dark.Dark(self, self._must_be_seen, lambda: self.stage == "other" or self.card.busy, self._lit,
+                                  self._half_a_pin)
         self.tick()
         self.show_stage(self.stage, animate=False)
 
@@ -926,7 +927,8 @@ class Screen(Gtk.Overlay):
                           GLib.Variant("(u)", (self.after,)), None, Gio.DBusCallFlags.NO_AUTO_START, 2000, None, None)
         elif self.after:
             try:
-                GLib.spawn_async([self.after], flags=GLib.SpawnFlags.SEARCH_PATH)
+                # in a scope of its own, as from Home: what stays in the desktop's is never paused
+                GLib.spawn_async(["/usr/lib/kite/shell/kite-run-app", "--id", self.after, "--", self.after], flags=GLib.SpawnFlags.SEARCH_PATH)
             except GLib.Error as e:
                 phoneshell.log("%s: %s" % (self.after, e.message))
 
@@ -1021,6 +1023,12 @@ class Screen(Gtk.Overlay):
             return True
         return bool(self.stage == "other" and getattr(self.other, "busy", False))
 
+    def _half_a_pin(self):
+        """Nobody goes on with it: whoever comes later types a whole one, and the first digits would make it a wrong one."""
+        if not self.card.busy:
+            self.card.clear()
+            self.card.dots.set_filled(0)
+
     def _lit(self):
         """The sign-in can be seen again, or a minute has begun: what stood still in the dark, and while the phone slept."""
         self.tick()
@@ -1106,11 +1114,13 @@ class Screen(Gtk.Overlay):
         box.set_margin_bottom(40)
         for side in ("start", "end"):
             getattr(box, "set_margin_" + side)(16)
-        from kitelock import system
+        from phoneshell import ending
+        refused = label("", "ms-lock-error", lines=4)
+        box.pack_start(refused, False, False, 0)
         pair = Gtk.Box(spacing=12, homogeneous=True)
         for icon, words, action in (("system-shutdown-symbolic", "Shut down", "shutdown"),
                                     ("system-reboot-symbolic", "Restart", "restart")):
-            pair.pack_start(PowerMenu.tile(icon, words, None, lambda a=action: system.do(a, lambda _e: None)), True, True, 0)
+            pair.pack_start(PowerMenu.tile(icon, words, None, lambda a=action: ending.end(a, refused.set_text)), True, True, 0)
         box.pack_start(pair, False, False, 0)
         call = km.BigButton("Emergency call", self.show_emergency, "call-start-symbolic", "danger")
         box.pack_start(call, False, False, 0)

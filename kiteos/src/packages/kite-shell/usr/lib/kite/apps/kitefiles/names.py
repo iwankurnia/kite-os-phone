@@ -55,6 +55,11 @@ def format_eta(seconds):
     return "%d h %d min left" % (seconds // 3600, (seconds % 3600) // 60)
 
 
+def clock(t):
+    """"14:40". A phone whose clock has twelve hours puts its own function in this place (kitemedia.look)."""
+    return time.strftime("%H:%M", t)
+
+
 def format_date(ts, now=None):
     """Modified dates in the list: 'Today, 14:40', 'Yesterday, 09:12',
     '20 Nov, 14:40' this year, '20 Nov 2025' before."""
@@ -64,12 +69,12 @@ def format_date(ts, now=None):
     t = time.localtime(ts)
     n = time.localtime(now)
     if (t.tm_year, t.tm_yday) == (n.tm_year, n.tm_yday):
-        return "Today, %s" % time.strftime("%H:%M", t)
+        return "Today, %s" % clock(t)
     y = time.localtime(now - 86400)
     if (t.tm_year, t.tm_yday) == (y.tm_year, y.tm_yday):
-        return "Yesterday, %s" % time.strftime("%H:%M", t)
+        return "Yesterday, %s" % clock(t)
     if t.tm_year == n.tm_year:
-        return "%d %s, %s" % (t.tm_mday, time.strftime("%b", t), time.strftime("%H:%M", t))
+        return "%d %s, %s" % (t.tm_mday, time.strftime("%b", t), clock(t))
     return "%d %s %d" % (t.tm_mday, time.strftime("%b", t), t.tm_year)
 
 
@@ -77,7 +82,7 @@ def format_date_long(ts):
     if not ts:
         return "Unknown"
     t = time.localtime(ts)
-    return "%d %s %d, %s" % (t.tm_mday, time.strftime("%b", t), t.tm_year, time.strftime("%H:%M", t))
+    return "%d %s %d, %s" % (t.tm_mday, time.strftime("%b", t), t.tm_year, clock(t))
 
 
 def format_mode(mode):

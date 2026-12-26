@@ -5,7 +5,7 @@ import os
 import time
 
 import phoneshell  # noqa: F401  (paths)
-from phoneshell import arrange, glance, notes, pinpad, radios, tiles, words
+from phoneshell import arrange, ending, glance, notes, pinpad, radios, tiles, words
 
 FILES, MUSIC, CLOCK, CALC, NOTES, SETTINGS = ("kite-files.desktop", "kite-music.desktop", "kite-clock.desktop",
                                               "kite-calc.desktop", "org.kiteos.Notes.desktop", "kite-settings.desktop")
@@ -59,6 +59,14 @@ def test_moving():
     assert pushed["dock"] == ["a", FILES, "b", "c"] and pushed["pages"][0] == ["d", MUSIC]
     assert arrange.to_dock(home, "folder:1", 0) is home
     assert items(arrange.remove(home, MUSIC)) == [FILES, CLOCK]
+
+
+def test_a_step_that_leads_nowhere_is_not_offered():
+    home = {"version": 1, "pages": [[FILES, MUSIC], [CLOCK]], "dock": [NOTES], "folders": {}, "lost": {}}
+    assert arrange.stepped(home, FILES, 1)["pages"] == [[MUSIC, FILES], [CLOCK]]
+    assert arrange.stepped(home, MUSIC, 1)["pages"] == [[FILES], [MUSIC, CLOCK]]
+    assert arrange.stepped(home, CLOCK, -1)["pages"] == [[FILES, MUSIC, CLOCK]]
+    assert arrange.stepped(home, FILES, -1) is home and arrange.stepped(home, CLOCK, 1) is home and arrange.stepped(home, NOTES, 1) is home
 
 
 def test_a_broken_file_never_stops_home(tmp_path):
@@ -174,6 +182,72 @@ def test_the_modem_in_plain_words():
         found = radios.read_modem({"/m": {radios.MODEM: dict(modem, **change)}})
         assert found["sim"] == sim and radios.data_words(found, True) == said
     assert radios.read_modem({}) is None and radios.data_words(None, True) == "Not available"
+    # whose card it is, for the access point: the card's own word before the network's
+    objects = {"/m": {radios.MODEM: modem, radios.GPP: dict(gpp, OperatorCode="51001")}}
+    assert radios.read_modem(objects)["code"] == "51001"
+    assert radios.read_modem(dict(objects, **{"/s": {radios.SIM: {"OperatorIdentifier": "51010"}}}))["code"] == "51010"
+
+
+def test_the_phone_turns_only_when_auto_rotate_is_on(monkeypatch):
+    """To kiteshell.tablet a phone is a tablet for good (it has no keyboard), and one of those turned whatever was chosen."""
+    from kiteshell import tablet
+    from phoneshell.app import Shell
+    monkeypatch.setattr(tablet.Policy, "rotating", tablet.Policy.rotating)
+    Shell.phone_rotation()
+    done = []
+    io = type("IO", (), {"__getattr__": lambda self, name: lambda *a: done.append(name)})()
+    policy = tablet.Policy(io, True, True)
+    policy.set_tablet(True)
+    assert policy.locked_tile() and "claim" not in done
+    policy.set_unlocked(True)
+    assert done.count("claim") == 1 and not policy.locked_tile()
+    policy.set_unlocked(False)
+    assert "release" in done and policy.locked_tile()
+
+
+def test_why_the_phone_stays_on():
+    kernel = ("shutdown:sleep:idle:handle-power-key", "KiteOS", "The phone's kernel is being written", "block", 0, 7)
+    call = ("sleep", "Phone", "A call", "block", 1000, 8)
+    slow = ("shutdown", "Text", "Saving", "delay", 1000, 9)
+    assert ending.why_not([call, slow, kernel], "Operation denied") == "The phone's kernel is being written. Try again when that is done."
+    assert ending.why_not([call, slow], "Operation denied") == "The phone says: Operation denied."
+
+
+def test_what_is_printed():
+    import shutil
+    from phoneshell import share
+    which, shutil.which = shutil.which, lambda name: "/usr/bin/" + name
+    try:
+        assert share.can_print(["a.pdf"]) and share.can_print(["a.jpg", "b.png"]) and not share.can_print(["a.jpg", "b.mp4"])
+    finally:
+        shutil.which = which
+
+
+def test_logs_stay_small(tmp_path):
+    from phoneshell import logs
+    path = tmp_path / "shell.log"
+    path.write_bytes(b"".join(b"line %d\n" % i for i in range(200000)))
+    with open(path, "ab") as held:                      # as the shell and every app it started hold it
+        logs.trim([str(path), str(tmp_path / "none")], most=1 << 20, kept=1 << 16)
+        held.write(b"goes on\n")
+    text = path.read_bytes()
+    assert len(text) < 70000 and text.endswith(b"line 199999\ngoes on\n") and b"\0" not in text and b"cut off" in text.splitlines()[0]
+    logs.trim([str(path)], most=1 << 20)
+    assert path.read_bytes() == text
+
+
+def test_a_laptops_words():
+    assert words.in_phone_words("This computer's Wi-Fi card cannot be a hotspot.") == "This phone's Wi-Fi card cannot be a hotspot."
+    assert words.in_phone_words("Enter your password for the computer", True) == "Enter your PIN for the phone"
+
+
+def test_the_first_start_says_that_kiteos_is_in_english():
+    from phonesetup import words as setup
+    assert setup.english_only("en_US.UTF-8") == ""
+    said = {setup.english_only(code) for code, _name in setup.LANGUAGES if not code.startswith("en")} | {setup.english_only("ja_JP.UTF-8")}
+    assert len(said) == 4 and all("KiteOS" in s for s in said)
+    known = ("us", "gb", "de", "fr", "jp")
+    assert [setup.keyboard_for(c, known) for c in ("en_GB.UTF-8", "id_ID.UTF-8", "de_DE.UTF-8", "ja_JP.UTF-8", "eo")] == ["gb", "us", "de", "jp", "us"]
 
 
 def test_settings_search():
@@ -226,14 +300,14 @@ def test_rows_of_tiles():
 
 def test_the_steps_of_the_first_start():
     from phonesetup import words as plan
-    ready = {"online": True, "clock_ok": True, "sim": "ready", "face": False}
+    ready = {"online": True, "clock_ok": True, "sim": "ready", "face": False, "extras": ["kite-notes"]}
 
     def shown(**facts):
         return [s for s in plan.STEPS if plan.wanted(s, dict(ready, **facts))]
     assert shown() == ["hello", "wifi", "name", "pin", "battery", "apps", "safe", "gestures"]
     assert "sim" in shown(sim="puk") and "sim" in shown(sim="missing") and "sim" not in shown(sim=None)
     assert "sim" not in shown(sim="pin", sim_done=True)
-    assert "clock" in shown(clock_ok=False) and "apps" not in shown(online=False) and "face" in shown(finger=True)
+    assert "apps" not in shown(extras=[]) and "clock" in shown(clock_ok=False) and "apps" not in shown(online=False) and "face" in shown(finger=True)
     assert [plan.number(s) for s in plan.STEPS if s not in ("clock", "recovery")] == list(range(1, 11))
     assert shown(crypt=True)[3:5] == ["pin", "recovery"] and plan.number("recovery") == plan.number("pin")
     assert plan.number("finish") == 10
@@ -494,3 +568,69 @@ def test_a_laptops_question_in_a_phones_words():
     assert said("That password isn't right", True) == "That PIN isn't right" and said("Password", True) == "PIN"
     assert said("make changes to this computer") == "make changes to this phone"
     assert said("restart the computer although an app asked to wait") == "restart the phone although an app asked to wait"
+
+
+def test_the_emergency_pad_follows_the_call():
+    from gi.repository import GLib
+    from phoneshell import emergency
+    said, over, heard, asked = [], [], {}, []
+
+    class Bus:
+        def call(self, _name, path, _interface, method, _args, _type, _flags, _timeout, _stop, done):
+            asked.append(method)
+            if done:
+                done(self, method)
+
+        def call_finish(self, method):
+            return GLib.Variant("(o)", ("/call",)) if method == "CreateCall" else None
+
+        def signal_subscribe(self, _name, _interface, signal, path, _arg, _flags, call):
+            heard[1] = (signal, path, call)
+            return 1
+
+        def signal_unsubscribe(self, number):
+            heard.pop(number)
+    caller = emergency.Caller.__new__(emergency.Caller)
+    caller.numbers, caller.path, caller.bus = [], "/modem", Bus()
+    caller.call("112", said.append, lambda: over.append(True))
+    assert asked == ["CreateCall", "Start"] and said == ["Calling 112…"] and heard[1][:2] == ("StateChanged", "/call")
+
+    def state(old, new):
+        heard[1][2](None, None, None, None, None, GLib.Variant("(iiu)", (old, new, 0)))
+    state(1, 2)
+    assert len(said) == 1 and not over                          # it rings there: nobody has answered
+    state(2, 4)
+    assert said[-1] == "Connected to 112" and not over
+    state(4, 7)
+    assert said[-1] == "Call ended" and over == [True] and not heard
+    caller.path = None
+    caller.call("112", said.append, lambda: over.append(True))
+    assert "No mobile radio" in said[-1] and len(over) == 2
+
+
+def test_quick_settings_tell_what_failed_and_leave_the_modem_alone(monkeypatch):
+    from phoneshell import device
+    asked = []
+    made = device.Device.__new__(device.Device)
+    made.listeners, made._due, made.told, made.spot, made.sorry = [], 1, "", None, asked.append
+    spot = type("Spot", (), {"error": "", "listen": lambda self, call: asked.append("listened"), "toggle": lambda self: None})()
+    made.status = type("Status", (), {"hotspot": spot, "client": object()})()
+    made._hear_hotspot()
+    made._hear_hotspot()
+    assert asked == ["listened"]                                # once
+    spot.error = "This computer's Wi-Fi card cannot be a hotspot."
+    made._hear_hotspot()
+    made._hear_hotspot()
+    assert asked[1:] == ["This phone's Wi-Fi card cannot be a hotspot."]
+    made._press_hotspot()
+    made._hear_hotspot()
+    assert len(asked) == 3                                      # asked again: said again
+    made.modem = type("Modem", (), {"state": {"sim": "ready", "operator": "Lantern", "registered": True, "code": "00102"}})()
+    monkeypatch.setattr(device.celldata, "wanted", lambda client: True)
+    monkeypatch.setattr(device.celldata, "switch", lambda client, on, code, done: asked.append((on, code)))
+    monkeypatch.setattr(device.flight, "is_on", lambda: False)
+    assert made._face_data()["on"] and made._face_data()["words"] == "Lantern"
+    made._press_data()
+    assert asked[-1] == (False, "00102")
+    monkeypatch.setattr(device.flight, "is_on", lambda: True)
+    assert made._face_data() == {"on": False, "words": "Mobile data", "icon": "network-transmit-receive-symbolic", "here": False, "locked": False}

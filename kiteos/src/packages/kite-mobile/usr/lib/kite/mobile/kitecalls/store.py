@@ -242,6 +242,10 @@ class Store:
         self.db.execute("UPDATE threads SET last = ?, snippet = ?, unread = ? WHERE id = ?", (when, words, unread, thread))
 
     def set_draft(self, thread, draft):
+        """-> True when it was another"""
+        row = self.thread_row(thread)
+        if row is None or row["draft"] == draft:
+            return False
         with self:
             row = self.thread_row(thread)
             if row is not None and row["draft"] != draft:
@@ -249,6 +253,7 @@ class Store:
                                 "WHERE id = ?", (draft, draft, now_ms(), thread))
                 if not draft:
                     self._refresh(thread)
+        return True
 
     # ------------------------------------------------------------- texts --
     def add_in(self, number, text, sent=None, modem=None, state="in", read=False, now=None):
@@ -350,6 +355,10 @@ class Store:
             self.db.execute("UPDATE texts SET read = 0 WHERE id = (SELECT id FROM texts WHERE thread = ? AND out = 0 AND "
                             "deleted IS NULL ORDER BY time DESC, id DESC LIMIT 1)", (thread,))
             self._refresh(thread)
+
+    def has_come(self, thread):
+        """Is there a text of the other side in it, that could be unread?"""
+        return self._one("SELECT 1 FROM texts WHERE thread = ? AND out = 0 AND deleted IS NULL LIMIT 1", thread) is not None
 
     def unread(self):
         return self._one("SELECT coalesce(sum(unread), 0) FROM threads")[0]

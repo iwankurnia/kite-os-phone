@@ -40,6 +40,7 @@ case ${1:-} in
     --does) program=does.py; shift ;;
     --chip) program=chip.py; shift ;;
     --apps) program=apps.py; shift ;;
+    --rings) program=together/rings.py; shift ;;
     --lock) program=lock/try.py; shift ;;
 esac
 exec setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite PYTHONDONTWRITEBYTECODE=1 \

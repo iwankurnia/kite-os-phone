@@ -458,12 +458,13 @@ class App(km.Application):
             self.downloads_page.changed()
 
     def _download_done(self, item):
-        front = self._browse_in_front()
+        front, good, name = self._browse_in_front(), item.state == "done", item.name or "The file"
         if front is not None:
-            front.window_.snack("%s is in Downloads" % item.name, action="Show", on_action=self.show_downloads)
+            front.window_.snack("%s is in Downloads" % name if good else "%s was not saved: %s" % (name, item.why), action="Show",
+                                on_action=self.show_downloads)
         elif not item.private:
-            note = Gio.Notification.new("Download finished")
-            note.set_body(item.name)
+            note = Gio.Notification.new("Download finished" if good else "Download failed")
+            note.set_body(name if good else "%s: %s" % (name, item.why))
             note.set_default_action("app.downloads")
             self.send_notification("download", note)
 
@@ -555,6 +556,7 @@ class App(km.Application):
             self.style()
             window = km.PhoneWindow(application=self, title=found["name"])
             self.watch(window)
+            window.kite_app_id = ident
             window.connect("realize", lambda w: _app_id(w, ident))
             browse = window.browse = ui.Browse(self, window, web_app=found)
             tab = self._tab(found["url"])

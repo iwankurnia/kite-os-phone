@@ -8,7 +8,7 @@ from .. import desktop, host
 
 net = desktop.module("net")
 desk = desktop.module("pages.bluetooth")
-desktop.module("btfiles")
+btfiles = desktop.module("btfiles")
 obex = desktop.module("obex")
 
 
@@ -132,7 +132,19 @@ class Page(desk.Page):
                 self.power_row.set_subtitle("Others can find this phone while this page is open"
                                             if props.get("Powered") else "Off")
                 self.send_row.set_sensitive(bool(self.paired_devices))
+                self.send_shared(bool(props.get("Powered")))
         return result
+
+    to_send = ()            # files from another app's "Share": sent as soon as Bluetooth is on and a device is paired
+    told = None
+
+    def send_shared(self, on):
+        if on and Page.to_send and self.paired_devices:
+            files, Page.to_send = Page.to_send, ()
+            GLib.idle_add(lambda: btfiles.Sender(self.window, self.paired_devices, files).run() and False)
+        elif Page.to_send and self.told is not on:
+            self.told = on
+            self.window.snack("Pair the device first: then the files can go to it" if on else "Switch Bluetooth on to send the files")
 
     def search_row(self):
         """At the end of what was found; in place of "Looking for devices…", which is over."""

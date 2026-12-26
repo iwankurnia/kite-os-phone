@@ -83,6 +83,12 @@ xdg-desktop-portal
 xdg-desktop-portal-gtk
 flatpak
 
+# Pictures from the web and from iPhones: Preview, Files' small pictures and the chooser read what GdkPixbuf reads
+libavif-gdk-pixbuf
+heif-gdk-pixbuf
+# ssh in Terminal; GVfs starts it for sftp:// in Files' Shares, git for addresses with a key (Notes' sync)
+openssh-client
+
 # Printing without drivers, started when something prints
 cups
 cups-filters

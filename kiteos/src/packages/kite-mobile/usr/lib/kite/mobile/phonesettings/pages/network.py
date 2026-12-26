@@ -15,8 +15,8 @@ FIRST = 6                       # networks shown before "Show all"
 
 
 class Page(desk.Page):
-    rows = tuple(r for r in desk.Page.rows if not r[0].startswith("hotspot") and r[0] not in ("advanced", "details")
-                 and r[0] != "wifi-channels")
+    rows = tuple((r[0], desktop.phone_words(r[1]), *r[2:]) for r in desk.Page.rows
+                 if not r[0].startswith("hotspot") and r[0] not in ("advanced", "details", "wifi-channels"))
     all_shown = False
 
     def build(self):

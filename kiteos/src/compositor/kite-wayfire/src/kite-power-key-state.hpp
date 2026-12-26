@@ -48,6 +48,31 @@ inline bool screens_dark(const std::vector<source_t>& sources)
     return asleep;
 }
 
+// A phone's way out when its shell does not answer: the power key and Volume up,
+// both held for LONG_MS: less than the five seconds after which logind switches the phone off when no shell holds the key
+// (60-kite.conf). change() says what to do with the clock that counts it.
+class both_keys_t
+{
+  public:
+    static constexpr uint32_t LONG_MS = 4000;
+    enum class clock_t { leave, start, stop };
+
+    clock_t change(bool power, bool volume)
+    {
+        bool now = power && volume;
+        if (now == both)
+        {
+            return clock_t::leave;
+        }
+
+        both = now;
+        return now ? clock_t::start : clock_t::stop;
+    }
+
+  private:
+    bool both = false;
+};
+
 class power_key_state_t
 {
   public:

@@ -4,5 +4,10 @@
 		<_short>KiteOS power button</_short>
 		<_long>Tells the shell when the power button goes down and up, how long it was held and whether the screen was off, and switches the screen off on request until the next input, over IPC (kite-power-key/watch, screen-off, state).</_long>
 		<category>Utility</category>
+		<option name="both_held" type="string">
+			<_short>Power and Volume up held</_short>
+			<_long>The command that runs when the power button and Volume up are both held for 4 seconds; nothing when it is empty.</_long>
+			<default></default>
+		</option>
 	</plugin>
 </wayfire>

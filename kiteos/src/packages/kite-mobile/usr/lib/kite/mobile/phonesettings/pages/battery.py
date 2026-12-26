@@ -25,10 +25,12 @@ BUTTON = {"lock": "Lock and switch the screen off", "ask": "Ask me", "sleep": "S
 # What each mode does on a phone. kite-power's limits for the processor and the graphics are for Intel's and
 # AMD's chips and touch nothing here, so neither is promised; the screen's times follow the charger, not the mode.
 SAVES = ("Wi-Fi and idle parts of the phone sleep when not in use.",
-         "Blur behind sheets and shades is left out.",
+         "The blur behind the open apps is left out, and reading your files for the search pauses.",
          "Apps that wake now and then do so once an hour at most.")
 BALANCED = ("Idle parts save power as in Battery saver. Blur stays, and apps check for messages as often as you chose. The phone "
             "goes back to it by itself.")
+BEST = ("Wi-Fi and the idle parts of the phone stay awake, so that they answer at once; the battery empties sooner. The processor is as "
+        "quick as in the other two.")
 UNTIL = "Chosen: until you plug in or unplug the charger, or restart."
 # kite-power's own mode for a phone is Balanced (kite-device-phone, power.conf); the first two are a device's without that file
 MODE_WORDS = {"ac": "Plugged in. Battery saver comes on when you unplug.", "saving": "On battery. It goes when you plug in.",
@@ -108,9 +110,9 @@ class Page(desk.Page):
         host.show(self.health_section, False)
 
         saver = [host.note("•  " + line) for line in SAVES]
-        what = host.fold("What the power modes do", "Battery saver and Balanced, spelt out", km.Section("Battery saver"),
+        what = host.fold("What the power modes do", "The three, spelt out", km.Section("Battery saver"),
                          *saver, km.Section("Balanced"),
-                         host.note(BALANCED))
+                         host.note(BALANCED), km.Section("Best performance"), host.note(BEST))
         return host.body(self.battery_section, km.Section("Power mode"), self.mode_section, self.mode_line,
                          km.Section("Screen and sleep"),
                          km.Card(self.screen_battery, self.screen_plugged, self.lock_row, self.sleep), self.awake_section,
@@ -356,7 +358,7 @@ class Sleep(host.PhonePage):
         host.show(self.night_box, found)
         if not found:
             return
-        clock = lambda t: time.strftime("%H:%M", time.localtime(t))        # noqa: E731
+        clock = host.clock
         woke = life.woke_words(night.get("woke"))
         self.night.add_row(km.Row("Asleep %s" % life.lasted(night.get("asleep")),
                                   "%s to %s, used %s" % (clock(night["from"]), clock(night["to"]),
@@ -405,7 +407,7 @@ class Band(Gtk.DrawingArea):
         layout.set_font_description(Pango.FontDescription("Inter 9"))
         cr.set_source_rgba(ink.red, ink.green, ink.blue, 0.72)
         for moment, end in ((start, False), (self.night["to"], True)):
-            layout.set_text(time.strftime("%H:%M", time.localtime(moment)), -1)
+            layout.set_text(host.clock(moment), -1)
             cr.move_to(16 + width - layout.get_pixel_size()[0] if end else 16, 32)
             PangoCairo.show_layout(cr, layout)
         return False
@@ -571,7 +573,7 @@ class Chart(Gtk.DrawingArea):
         zone = time.localtime(end).tm_gmtoff
         moment, free = ((int(begin) + zone) // hour + 1) * hour - zone, left
         while moment < end:
-            layout.set_text(time.strftime("%H:%M", time.localtime(moment)), -1)
+            layout.set_text(host.clock(moment), -1)
             x = spot(moment, 0)[0] - layout.get_pixel_size()[0] / 2
             if free <= x and x + layout.get_pixel_size()[0] <= left + width:
                 cr.move_to(x, top + height + 6)

@@ -1,0 +1,8 @@
+run = /repo/tests/mobile/shell/demo.py notes
+window = kite-notifications
+settle = 600
+# in the corner only while the list is where it is in the picture
+allow = Button 'Clear all'
+# High contrast; kite-accent knows its dark side
+setup = gsettings set org.gnome.desktop.interface gtk-theme HighContrast && KITE_MOBILE=1 KITE_SESSION=wayland KITE_ACCENT_PRUNE_AFTER=0 /usr/lib/kite/desktop/kite-accent
+variants = light dark

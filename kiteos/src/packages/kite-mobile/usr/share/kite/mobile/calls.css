@@ -93,6 +93,7 @@ button.kc-send:active { background-color: shade(@kite_accent, 0.88); }
 /* ---- Clock ---- */
 .km-window .kc-off label { color: @km_second; }
 .km-window .kc-alarm .km-row-title { font-size: 21pt; font-weight: 400; font-feature-settings: "tnum"; }
+.km-window .kc-alarm .kc-again .km-row-title { font-size: 12pt; color: @theme_fg_color; }
 .kc-wheel { color: @theme_fg_color; }
 
 /* ---- the call's and the alarm's screen: white on the frosted wallpaper, in either mode ---- */

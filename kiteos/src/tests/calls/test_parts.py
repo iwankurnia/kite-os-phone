@@ -59,6 +59,26 @@ def test_emergency(monkeypatch):
 
 
 # ------------------------------------------------------------------ texts --
+def test_emergency_abroad(monkeypatch):
+    """Each country that Settings offers has its own numbers: the pad on the lock takes no other."""
+    from kitecalls import emergency, numbers
+    monkeypatch.delenv("KITE_EMERGENCY_TEST", raising=False)
+    assert emergency.is_one("911", "MX") and emergency.is_one("110", "DE") and emergency.is_one("119", "LK")
+    for region in emergency.BY_COUNTRY:
+        assert region in numbers.COUNTRIES
+        assert all(what and len(number) <= 6 for number, what in emergency.known(region)), region
+
+
+def test_twelve_hours(monkeypatch):
+    from kitecalls import conf
+    import time
+    monkeypatch.setenv("TZ", "Asia/Jakarta")
+    time.tzset()
+    assert conf.clock(1767250800) == "14:00"
+    monkeypatch.setattr(conf, "twelve", lambda: True)
+    assert [conf.clock(1767250800 + h * 3600) for h in (0, 10, 22)] == ["2:00 pm", "12:00 am", "12:00 pm"]
+
+
 def test_parts():
     assert texts.parts("") == (1, 160) and texts.parts("a" * 160) == (1, 0) and texts.parts("a" * 161)[0] == 2
     assert texts.parts("€" * 80) == (1, 0) and texts.parts("é" * 160)[0] == 1

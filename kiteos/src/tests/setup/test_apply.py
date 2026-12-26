@@ -339,6 +339,34 @@ def test_cleanup_without_reset_changes_nothing(tmp):
     assert not os.path.exists(os.path.join(root, "etc/kite/greetd.toml"))
 
 
+def test_mobile_data_of_a_phone(tmp):
+    root = prepared(tmp)
+    os.makedirs(os.path.join(root, "usr/share/mobile-broadband-provider-info"), exist_ok=True)
+    with open(os.path.join(root, "usr/share/mobile-broadband-provider-info/serviceproviders.xml"), "w", encoding="utf-8") as f:
+        f.write('<serviceproviders><country code="xx"><provider><name>Lantern</name><gsm><network-id mcc="001" mnc="02"/>'
+                '<apn value="internet.lantern"><usage type="internet"/><username>web</username></apn></gsm></provider></country></serviceproviders>')
+    folder = os.path.join(root, "etc/NetworkManager/system-connections")
+    phone = os.path.isdir("/usr/lib/kite/mobile/phonesettings")     # (its list of access points is that package's)
+    rc, out = apply(tmp, "mobile", "00102")
+    assert rc == 0 and "Online" in out, out
+    names = os.listdir(folder)
+    text = fixture.read(root, "etc/NetworkManager/system-connections/" + names[0])
+    assert len(names) == 1 and "id=Mobile data" in text and "type=gsm" in text and "home-only=true" in text and "metered=1" in text
+    assert ("apn=internet.lantern" in text and "username=web" in text) if phone else "auto-config=true" in text
+    assert apply(tmp, "mobile", "")[0] == 0 and os.listdir(folder) == names         # the same one again
+    assert "auto-config=true" in fixture.read(root, "etc/NetworkManager/system-connections/" + names[0])
+    for bad in ("1", "0010x", "00101; reboot"):
+        assert apply(tmp, "mobile", bad)[0] == 2
+
+
+def test_what_the_first_session_takes_over(tmp):
+    root = prepared(tmp)
+    assert apply(tmp, "choices", "checkins=rarely", "large-text=on", "calm=on")[0] == 0
+    import json
+    assert json.loads(fixture.read(root, "var/lib/kite/first-run.json")) == {"checkins": "rarely", "large-text": "on", "calm": "on"}
+    assert apply(tmp, "choices", "updates=off")[0] == 2            # nobody would read it
+
+
 def test_cleanup_leaves_the_setup_screen_alone(tmp):
     root = prepared(tmp)
     before = fixture.read(root, "etc/kite/greetd.toml")

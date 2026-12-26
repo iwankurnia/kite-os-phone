@@ -46,7 +46,8 @@ def screens():
         systemd's timers are brought up to date in one thread, in order."""
 
         def __init__(self):
-            self.path, self.listeners, self.ok = cd.settings_path(), [], True
+            self.path, self.listeners, self.ok, self.full = cd.settings_path(), [], True, False
+            self.not_started = lambda: None                 # says that a timer did not
             self.data = cd.load(self.path)
             self.worker = cd.SerialWorker(lambda fn, result: GLib.idle_add(lambda: (fn(result), False)[1]))
             self.monitor = Gio.File.new_for_path(self.path).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
@@ -69,8 +70,9 @@ def screens():
         def save(self):
             try:
                 cd.save(self.data, self.path)
+                self.full = False
             except OSError:
-                self.ok = False
+                self.full = True
             self.tell()
 
         def alarms_changed(self):
@@ -94,6 +96,7 @@ def screens():
                     found = cd.find(self.data["timers"], timer["id"])
                     if found is not None and cd.schedule_failed(found, unit, time.time()):
                         self.save()
+                        self.not_started()
             self.worker.run(lambda: cd.schedule(unit, deadline, "timer", timer["id"], "KiteOS Clock: timer %s" % name), done)
 
         def stop_timer(self, timer, reset=False):
@@ -111,9 +114,11 @@ def screens():
         screen reader have it as a number field."""
         HIGH = 56
 
-        def __init__(self, name, count, value=0, form="%02d", changed=None, start=0):
+        def __init__(self, name, count, value=0, form="%02d", changed=None, start=0, part=1.0):
+            """FORM: a format, or a function of the number. PART: how large its words are."""
             super().__init__()
-            self.name, self.count, self.form, self.changed, self.start = name, count, form, changed, start
+            self.name, self.count, self.changed, self.start, self.part = name, count, changed, start, part
+            self.form = form if callable(form) else lambda value: form % value
             self.at = float(value - start)                  # may lie between two while it moves
             self.set_size_request(88, 3 * self.HIGH)
             self.set_can_focus(True)
@@ -138,7 +143,7 @@ def screens():
             return int(round(self.at)) % self.count + self.start
 
         def said(self):
-            km.set_name(self, "%s, %s" % (self.name, self.form % self.value()))
+            km.set_name(self, "%s, %s" % (self.name, self.form(self.value())))
 
         def begin(self, gesture, _x, _y):
             claim(gesture)
@@ -204,8 +209,8 @@ def screens():
                 part = max(0.0, 1.0 - abs(away) * 0.62)
                 if part <= 0:
                     continue
-                layout = self.create_pango_layout(self.form % (index % self.count + self.start))
-                font.set_absolute_size((28 + 28 * max(0.0, 1 - abs(away))) * min(1.0, 288 / 288) * ui.Pango.SCALE)
+                layout = self.create_pango_layout(self.form(index % self.count + self.start))
+                font.set_absolute_size((28 + 28 * max(0.0, 1 - abs(away))) * self.part * ui.Pango.SCALE)
                 font.set_weight(ui.Pango.Weight.NORMAL)
                 layout.set_font_description(font)
                 w, h = layout.get_pixel_size()
@@ -271,9 +276,13 @@ def screens():
             self.set_state("ready")
             self.coming = km.Section("")
             alarms = sorted(self.store.data["alarms"], key=lambda a: (a.get("kind") == "bedtime", a["hour"], a["minute"]))
-            if not self.store.ok:
-                self.add(add_class(km.Card(km.Row("Alarms cannot ring", "KiteOS could not set the clock. Restart the phone, then look here again.",
-                                                  icon="dialog-warning-symbolic", lines=4)), "kc-warning"))
+            if not self.store.ok or self.store.full:
+                self.add(add_class(km.Card(km.Row(
+                    "Alarms cannot ring" if not self.store.ok else "The phone's storage is full",
+                    "The phone's storage is full. Free some space, then set them again." if not self.store.ok and self.store.full else
+                    "KiteOS could not set the clock. Restart the phone, then look here again." if not self.store.ok else
+                    "What you change here is kept only until the phone restarts. Free some space.",
+                    icon="dialog-warning-symbolic", lines=4)), "kc-warning"))
             if not alarms:
                 self.coming = km.Label()
                 self.set_state("empty", "No alarms yet", "They ring even when the phone sleeps.", icon="kite-clock-alarm-symbolic",
@@ -309,6 +318,9 @@ def screens():
             switch.connect("notify::active", turned)
             row = km.Row(clock, second, control=switch, on_activate=lambda: self.of.edit(alarm["id"]))
             card = km.Card(row)
+            if snoozed and snoozed["until"] > time.time():      # the switch is for the next days; one that rings once is off already
+                card.add_row(add_class(km.Row("Do not ring again", chevron=False, on_activate=lambda: (
+                    self.forget_snooze(alarm["id"]), self.store.save())), "kc-again"))
             add_class(card, "kc-alarm", None if alarm["on"] else "kc-off")
             return card
 
@@ -363,19 +375,34 @@ def screens():
             self.alarm = dict(alarm)
             super().__init__("Bedtime" if bedtime else "New alarm" if self.new else "Alarm", foot=km.BigButton("Save", self.save),
                              actions=[] if self.new else [km.IconButton("edit-delete-symbolic", "Delete", self.delete)])
-            self.hour = Wheel("Hour", 24, alarm["hour"], changed=self.look)
+            self.half = None
+            if self.store.twelve:
+                self.hour = Wheel("Hour", 12, alarm["hour"] % 12, lambda value: str(value or 12), self.look)
+                self.half = Wheel("Before or after noon", 2, alarm["hour"] // 12, ("AM", "PM").__getitem__, self.look, part=0.6)
+            else:
+                self.hour = Wheel("Hour", 24, alarm["hour"], changed=self.look)
             self.minute = Wheel("Minute", 60, alarm["minute"], changed=self.look)
             self.said = km.Label("", use="second", xalign=0.5)
-            self.add(wheels(self.hour, ":", self.minute), self.said)
+            self.add(wheels(self.hour, ":", self.minute, *([self.half] if self.half else [])), self.said)
+            self.playing = []
+            self.on_left = self.hush
             self.rest = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=GAP)
             self.add(self.rest)
             self.build()
             self.look()
 
+        def hush(self):
+            while self.playing:
+                self.playing.pop().stop()
+
+        def at(self):
+            """The hour, 0 to 23."""
+            return self.hour.value() + (12 * self.half.value() if self.half else 0)
+
         def look(self):
             """How long until it rings, as the wheels stand."""
             now = datetime.datetime.now(TZ)
-            when = cd.next_ring(dict(self.alarm, hour=self.hour.value(), minute=self.minute.value()), now, TZ)
+            when = cd.next_ring(dict(self.alarm, hour=self.at(), minute=self.minute.value()), now, TZ)
             words = cd.until_text((when - now).total_seconds())
             self.said.set_text(("Reminds you " if self.night else "Rings ") + words)
 
@@ -422,21 +449,19 @@ def screens():
 
         def sound(self):
             from kitecalls import sound
-            playing = []
 
             def chosen(name):
                 self.alarm["sound"] = name
                 self.build()
-                for player in playing:
-                    player.stop()
-                playing.append(sound.Player(cd.sound_file(name), "alarm", 0.6, loop=False))
+                self.hush()
+                self.playing.append(sound.Player(cd.sound_file(name), "alarm", 0.6, loop=False))
             km.choose(self.of, "Sound", list(cd.SOUNDS), self.alarm["sound"], chosen)
 
         def snooze(self):
             km.choose(self.of, "Snooze", list(cd.SNOOZES), self.alarm["snooze"], lambda v: (self.alarm.update(snooze=v), self.build()))
 
         def save(self):
-            self.alarm.update(hour=self.hour.value(), minute=self.minute.value(), on=True)
+            self.alarm.update(hour=self.at(), minute=self.minute.value(), on=True)
             alarms = self.store.data["alarms"]
             old = cd.find(alarms, self.alarm["id"])
             if old is None:
@@ -715,12 +740,22 @@ def screens():
         def __init__(self, app):
             super().__init__(application=app, title="Clock")
             self.store = Store()
+            self.store.not_started = lambda: self.snack("The timer did not start. Try again.")
+            self.connect("notify::is-active", self.again)
             if cd.readable():                               # or the alarms systemd knows would go
                 self.store.worker.run(lambda: cd.sync_units([dict(a) for a in self.store.data["alarms"]]), lambda r: None)
             self.set_tabs([("alarm", "Alarms"), ("world", "World clock"), ("timer", "Timer"), ("stopwatch", "Stopwatch")],
                           {"alarm": lambda: AlarmsPage(self), "world": lambda: WorldPage(self), "timer": lambda: TimersPage(self),
                            "stopwatch": lambda: StopwatchPage(self)}, on_change=self.tab)
             self.tab("alarm")
+
+        def again(self, *_):
+            """Another time zone, or 12 hours instead of 24, since somebody last looked."""
+            nonlocal TZ
+            found = cd.local_zone(), clockring.twelve_hours()
+            if self.is_active() and found != (TZ, self.store.twelve):
+                TZ, self.store.twelve = found
+                self.store.alarms_changed()                 # the hours that summer time leaves out are other ones
 
         def watch(self, page, callback):
             self.store.listeners.append(callback)

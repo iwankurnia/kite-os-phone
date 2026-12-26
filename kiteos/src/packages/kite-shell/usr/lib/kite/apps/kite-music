@@ -1645,8 +1645,20 @@ def make_app():
             self.save()
 
         def prepare_next(self):
-            nxt = self.queue.peek_next(auto=True)
+            nxt = self.queue.peek_next(auto=True) if not self.stop_after else None
             self.engine.next_uri = music.file_uri(nxt) if nxt else None
+
+        stop_after = False
+
+        def stop_after_this(self, on):
+            """A phone's sleep timer: this song to its end, and then the next one waits."""
+            if on != self.stop_after:
+                self.stop_after = on
+                self.prepare_next()
+
+        def _stopped_after(self):
+            self.stop_after = False
+            self.window.stopped_after_this()
 
         def play_pause(self):
             if self.status == "Playing":
@@ -1776,6 +1788,9 @@ def make_app():
                 self.prepare_next()
                 self.update_now()
                 self.window.show_position(0)
+                if self.stop_after:             # asked in the last seconds: this one was already on its way
+                    self._stopped_after()
+                    self.pause()
             elif t == Gst.MessageType.ASYNC_DONE and getattr(self, "pending_play", False):
                 self.pending_play = False
                 if self.resume_at > 0:
@@ -1783,8 +1798,11 @@ def make_app():
                 self.engine.state(Gst.State.PLAYING)
             elif t == Gst.MessageType.EOS:
                 nxt = self.queue.next(auto=True)
+                stops = self.stop_after
+                if stops:
+                    self._stopped_after()
                 if nxt is not None:
-                    self.start(nxt)
+                    self.start(nxt, play=not stops)
                 else:
                     self.stop()
             elif t == Gst.MessageType.ERROR:

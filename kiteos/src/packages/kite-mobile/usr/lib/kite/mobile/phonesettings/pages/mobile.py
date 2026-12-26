@@ -7,15 +7,13 @@ switch for data never turns the modem off: calls and texts go on.
 
 While the page is on the screen it hears both services' signals; no timer."""
 import kitemobile as km
-import kiteui
 from gi.repository import GLib, Gtk
 
-from .. import bus, desktop, forms, host, modem
+from .. import bus, celldata, desktop, forms, host, modem
 
 desk = desktop.module("pages.network")
 hotspot = desktop.module("hotspot")
 NM = desk.NM
-CONNECTION = "Mobile data"
 
 
 class Page(host.PhonePage):
@@ -33,7 +31,7 @@ class Page(host.PhonePage):
         self.path, self.modem, self.gpp, self.sim = None, {}, {}, {}
         self.flight = False
         self.queued = self.busy = 0
-        self.quiet = self.adding = False
+        self.quiet = False
 
         self.state = km.Row("", "", icon="network-cellular-offline-symbolic")
         self.unlock = km.BigButton("Enter the PIN", self.on_unlock)
@@ -133,15 +131,13 @@ class Page(host.PhonePage):
 
     # -- NetworkManager's side
     def connection(self):
-        return data_connection(self.client)
+        return celldata.connection(self.client)
 
     def device(self):
-        return next((d for d in self.client.get_devices() if isinstance(d, NM.DeviceModem)), None) \
-            if self.client is not None else None
+        return celldata.device(self.client)
 
     def active(self):
-        return next((a for a in self.client.get_active_connections() if a.get_connection_type() == "gsm"), None) \
-            if self.client is not None else None
+        return celldata.active(self.client)
 
     # -- showing
     def refresh(self):
@@ -195,98 +191,23 @@ class Page(host.PhonePage):
     # -- data
     def save(self, conn, change, then=None):
         """CHANGE(settings) and store the connection, its secret kept."""
-        def store(*_):
-            change(conn)
-
-            def saved(which, result, _data):
-                try:
-                    which.commit_changes_finish(result)
-                except GLib.Error as e:
-                    self.snack("Not saved: %s." % bus.reason(e))
-                else:
-                    if then:
-                        then()
-                self.queue()
-            conn.commit_changes_async(True, None, saved, None)
-
-        def secrets(which, result, _data):
-            try:
-                found = which.get_secrets_finish(result)
-                if found is not None:
-                    which.update_secrets("gsm", found)
-            except GLib.Error:
-                pass                            # none are stored
-            store()
-        conn.get_secrets_async("gsm", None, secrets, None)
+        def saved(e):
+            if e is not None:
+                self.snack("Not saved: %s." % bus.reason(e))
+            elif then:
+                then()
+            self.queue()
+        celldata.save(conn, change, saved)
 
     def on_data(self, on):
         if self.quiet or self.client is None:
             return
-        conn = self.connection()
-        if conn is None:
-            if on and not self.adding:          # tapped again while the first one is being made: one is enough
-                self.adding = True
-                self.first_time()
-            return
 
-        def then():
-            active = self.active()
-            if on and self.device() is not None:
-                self.client.activate_connection_async(conn, self.device(), None, None, self.on_activated, None)
-            elif not on and active is not None:
-                self.client.deactivate_connection_async(active, None, None, None)
-        self.save(conn, lambda c: c.get_setting_connection().set_property("autoconnect", on), then)
-
-    def first_time(self):
-        """The connection does not exist before data is switched on."""
-        code = self.sim.get("OperatorIdentifier") or self.gpp.get("OperatorCode")
-        kiteui.run_async(lambda: modem.read_apns(code), self.add_connection, lambda _e: self.add_connection([]))
-
-    def add_connection(self, found):
-        device = self.device()
-        if device is None:
-            self.adding = False
-            self.snack("The network service does not see the modem yet. Try again in a moment.")
+        def done(words):
+            if words:
+                self.snack(words)
             self.queue()
-            return
-        conn = NM.SimpleConnection.new()
-        base = NM.SettingConnection.new()
-        base.set_property("id", CONNECTION)
-        base.set_property("type", "gsm")
-        base.set_property("uuid", NM.utils_uuid_generate())
-        base.set_property("autoconnect", True)
-        base.set_property("metered", NM.Metered.YES)
-        gsm = NM.SettingGsm.new()
-        gsm.set_property("home-only", True)
-        if found:
-            self.put_apn(gsm, found[0])
-        else:
-            gsm.set_property("auto-config", True)
-        conn.add_setting(base)
-        conn.add_setting(gsm)
-        self.client.add_and_activate_connection_async(conn, device, None, None, self.on_added, None)
-
-    @staticmethod
-    def put_apn(gsm, apn):
-        gsm.set_property("auto-config", False)
-        gsm.set_property("apn", apn["apn"])
-        gsm.set_property("username", apn.get("user") or None)
-        gsm.set_property("password", apn.get("password") or None)
-
-    def on_added(self, client, result, _data):
-        self.adding = False
-        try:
-            client.add_and_activate_connection_finish(result)
-        except GLib.Error as e:
-            self.snack("Mobile data did not start: %s." % bus.reason(e))
-        self.queue()
-
-    def on_activated(self, client, result, _data):
-        try:
-            client.activate_connection_finish(result)
-        except GLib.Error as e:
-            self.snack("Mobile data did not start: %s." % bus.reason(e))
-        self.queue()
+        celldata.switch(self.client, on, self.sim.get("OperatorIdentifier") or self.gpp.get("OperatorCode"), done)
 
     def on_roaming(self, on):
         conn = self.connection()
@@ -401,14 +322,6 @@ class Page(host.PhonePage):
                           lambda e: self.told(e, "The PIN is changed", "PIN"))
 
 
-def data_connection(client):
-    """NetworkManager's connection for mobile data: KiteOS's own, else the first there is."""
-    if client is None:
-        return None
-    found = [c for c in client.get_connections() if c.get_connection_type() in ("gsm", "cdma")]
-    return next((c for c in found if c.get_id() == CONNECTION), found[0] if found else None)
-
-
 class Operators(host.PhonePage):
     """Which provider's network: automatic, or one that was found."""
     id, title = "mobile/operator", "Mobile provider"
@@ -509,7 +422,7 @@ class AccessPoints(host.PhonePage):
         NM.Client.new_async(None, got)
 
     def fill(self, found):
-        conn = self.conn = data_connection(self.client)
+        conn = self.conn = celldata.connection(self.client)
         gsm = conn.get_setting_gsm() if conn is not None else None
         now = gsm.get_apn() if gsm is not None and not gsm.get_auto_config() else None
         self.list.clear()
@@ -533,7 +446,7 @@ class AccessPoints(host.PhonePage):
                     gsm.set_property(name, None)
                 gsm.set_property("auto-config", True)
             else:
-                Page.put_apn(gsm, apn)
+                celldata.put_apn(gsm, apn)
 
         def then():
             self.snack("Mobile data connects again with it")

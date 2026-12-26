@@ -179,7 +179,9 @@ def main():
     os.setsid()
     with open(note, "w", encoding="ascii") as f:
         f.write(str(os.getpid()))
-    env = {"KITE_TEST_SPEED": "0.01", "KITE_CALL_SCREEN": "/bin/true"}
+    asked = os.path.join(os.environ["HOME"], "fake", "asked.log")
+    os.makedirs(os.path.dirname(asked), exist_ok=True)
+    env = {"KITE_TEST_SPEED": "0.01", "KITE_CALL_SCREEN": "/bin/true", "KITE_STANDIN_LOG": asked}
     if "headset" in what:
         env["KITE_PACTL"] = os.path.join(HERE, "pactl-headset")
     rig = Rig(session=os.environ["DBUS_SESSION_BUS_ADDRESS"], env=env, service=False)

@@ -376,6 +376,10 @@ class Life:
         wf = self.wf
         try:
             self.on_motion(dict(wf.call("kite-mobile/state", timeout=0.5), event="mobile", what="state"))
+        except wf.Busy:
+            if not self.stopped:
+                GLib.timeout_add(1000, lambda: self.look_again() and False)
+            return
         except (wf.Error, TypeError, ValueError):
             pass                                # not the phone's compositor plug-in: nothing covers the apps
         self.look_at_windows()

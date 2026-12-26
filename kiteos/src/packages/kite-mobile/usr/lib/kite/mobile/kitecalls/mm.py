@@ -13,6 +13,7 @@ from gi.repository import Gio, GLib
 
 NAME = "org.freedesktop.ModemManager1"
 ROOT = "/org/freedesktop/ModemManager1"
+AGAIN_S = 5                     # after a question that got no answer
 MODEM = NAME + ".Modem"
 VOICE = MODEM + ".Voice"
 MESSAGING = MODEM + ".Messaging"
@@ -103,11 +104,21 @@ class Modem:
         # both: after a restart of the phone the bus gives out the same names again
         self.run = "%s%s" % ((self.bus.get_guid() or "")[:16], owner)
 
-        def there(answer, _error):
+        run = self.run
+
+        def ask():
+            if self.run == run:
+                self.call(ROOT, MANAGER, "GetManagedObjects", None, "(a{oa{sa{sv}}})", there)
+            return False
+
+        def there(answer, error):
+            if error is not None and self.run == run:   # busy with the modem, perhaps: that is no "there is none"
+                GLib.timeout_add_seconds(AGAIN_S, ask)
+                return
             for path, interfaces in (answer[0] if answer else {}).items():
                 self._object(path, interfaces)
             self.looked = True
-        self.call(ROOT, MANAGER, "GetManagedObjects", None, "(a{oa{sa{sv}}})", there)
+        ask()
 
     def _vanished(self, *_):
         self.run, self.looked = "", False
@@ -315,11 +326,10 @@ class Modem:
             return                          # it is asked for its texts when it is back
         self.call(self.path, MESSAGING, "Delete", GLib.Variant("(o)", (path,)), None, done)
 
-    def send_text(self, number, text, report, done):
-        """done(None, delivery report asked) when it is sent, done(error, None) when not."""
+    def send_text(self, number, text, done):
+        """done(None) when it is sent, done(error) when not. No delivery report is asked for: kite-modemd passes
+        none on, and some operators charge for them."""
         what = {"number": GLib.Variant("s", number), "text": GLib.Variant("s", text)}
-        if report:
-            what["delivery-report-request"] = GLib.Variant("b", True)
 
         def created(answer, error):
             if error is not None:

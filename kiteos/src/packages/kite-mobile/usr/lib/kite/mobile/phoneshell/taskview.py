@@ -182,7 +182,7 @@ class TooWide(Surface):
         self.ways = km.TabPill([("fit", "Fit"), ("actual", "Actual size")], self._way, "fit")
         self.ways.set_valign(Gtk.Align.CENTER)
         row.set_center_widget(self.ways)
-        turn = km.IconButton("object-rotate-right-symbolic", "Turn sideways", shell.turn, size=24)
+        turn = km.IconButton("object-rotate-right-symbolic", "Turn the picture", shell.turn, size=24)
         turn.get_style_context().add_class("ms-floating")
         row.pack_end(turn, False, False, 0)
         self.column.pack_start(row, False, False, 0)
@@ -193,7 +193,11 @@ class TooWide(Surface):
 
     def follow(self, state):
         """The compositor says whether the app in front was made smaller."""
-        wanted = bool(state.get("fitted")) and state["base"] == "app" and not state["keyboard"] and not state["panel"]
+        turned = self.shell.hand_turned
+        if turned and (state["base"] != "app" or state["app_id"] != turned):
+            self.shell.turn(False)                      # it lay on its side for that app only
+            turned = None
+        wanted = (bool(state.get("fitted")) or bool(turned)) and state["base"] == "app" and not state["keyboard"] and not state["panel"]
         if not wanted:
             if self.get_visible():
                 self.put_away()

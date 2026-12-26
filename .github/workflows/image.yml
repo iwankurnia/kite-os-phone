@@ -97,14 +97,14 @@ jobs:
     needs: [packages, modem]
     runs-on: ubuntu-24.04-arm
     container: {image: 'debian:trixie', options: --privileged}
-    timeout-minutes: ${{ inputs.touches && 170 || 110 }}
+    timeout-minutes: ${{ inputs.touches && 220 || 190 }}
     steps:
       - name: Tools
         run: |
           apt-get update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates curl \
             mmdebstrap apt-utils gpg gpg-agent dpkg-dev e2fsprogs busybox-static cpio zstd xz-utils openssh-client kmod fdisk mount \
-            python3 procps qemu-system-arm qemu-system-gui- \
+            python3 procps qemu-system-arm qemu-utils qemu-system-gui- \
             python3-pil gcc make bc libc6-dev libssl-dev libpam0g-dev mkbootimg device-tree-compiler patch python3-lz4 librsvg2-bin fonts-inter
       - uses: actions/checkout@v4
         with: {fetch-depth: 50}
@@ -166,7 +166,7 @@ jobs:
           cat out/image/*/report.txt | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Test in QEMU
         id: vm
-        timeout-minutes: ${{ inputs.touches && 110 || 65 }}   # 30 to 45 are usual
+        timeout-minutes: ${{ inputs.touches && 170 || 140 }}   # 80 to 110 are usual
         env: {TOUCHES: '${{ inputs.touches }}'}
         run: |
           df -h /var/tmp .

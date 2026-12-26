@@ -70,11 +70,16 @@ class Item:
 
 
 class Downloads:
-    """ON_CHANGE() while something comes in (WebKit's own steps, no timer); ON_DONE(item)."""
+    """ON_CHANGE() while something comes in (WebKit's own steps, no timer); ON_DONE(item) when it is there or has failed."""
 
     def __init__(self, on_change=None, on_done=None, on_start=None):
         self.items = []
         self.on_change, self.on_done, self.on_start = on_change, on_done, on_start
+
+    def _lost(self, item, why):
+        item.state, item.why = "failed", why
+        if self.on_done:
+            self.on_done(item)
 
     def running(self):
         return [i for i in self.items if i.state == "running"]
@@ -94,7 +99,7 @@ class Downloads:
         try:
             os.makedirs(directory, exist_ok=True)
         except OSError as why:
-            item.why = why.strerror
+            self._lost(item, why.strerror)
             download.cancel()
             return True
         response = download.get_response()
@@ -102,7 +107,7 @@ class Downloads:
         space = os.statvfs(directory)
         item.name = address.file_name(suggested, download.get_request().get_uri() or "")
         if size and size > space.f_bavail * space.f_frsize - (50 << 20):
-            item.state, item.why = "failed", "there is no room for %s" % GLib.format_size(size)
+            self._lost(item, "there is no room for %s" % GLib.format_size(size))
             download.cancel()
             return True
         item.path = free_path(directory, item.name)
@@ -115,7 +120,10 @@ class Downloads:
     def _failed(self, _download, error, item):
         if item.state == "running":
             stopped = error.matches(WebKit2.download_error_quark(), WebKit2.DownloadError.CANCELLED_BY_USER)
-            item.state, item.why = "stopped" if stopped else "failed", item.why or error.message
+            if stopped:
+                item.state = "stopped"
+            else:
+                self._lost(item, error.message)
         if self.on_change:
             self.on_change()
 

@@ -103,3 +103,31 @@ kite-os read at v2026.12.16. Best first. The code named here is in `kiteos/src/p
     computer then still locks and sleeps in its time.
   - *A new idle time* (plugging in the charger changes `dpms_timeout`) no longer lights a dark screen either. That is meant so.
 - **How to check:** `dpms_timeout = 2`, let it go dark, start a full-screen video over ssh, press a key; and let one end in the dark. With and without a second screen, with the lid open and closed.
+
+## 12. Notification numbers begin at 1 again after a sign-in
+- **What:** the shell counts notifications from the highest number in its saved list. When the list was cleared, the next session gives out numbers that senders of the last one still hold: a button of one app's
+  notification is then heard by another program.
+- **Evidence:** read in `notify.py` (`Store.new_id`, `restore`); on the phone the calls service keeps its numbers over a restart, and an answer typed to a chat app would have gone out as a text to somebody else.
+- **In kite-os today:** the same lines. Who is hit there: a sender that outlives the shell or keeps its numbers (KiteOS Phone after a sign-out, an app that goes on over `kite-desktop-restart`).
+- **Change:** kite-shell, three lines: `Store.begin_ids()`, numbers from the seconds since 2025. Test `test_notify_store.py`.
+- **How to check:** clear the list, sign out and in, `notify-send -p x`: a number far above 1.
+
+## 13. Logs of a session that never ends
+- **What:** `shell.log` and `session.log` are begun anew at each sign-in and have no limit in between; a laptop that only sleeps and wakes keeps one session for weeks, and each app started from Start writes into the shell's.
+- **In kite-os today:** `kite-shell-guard` (looks at the size only when the shell ends), `kite-session`.
+- **Change:** kite-shell, small: ours is `phoneshell/logs.py`, looked at when the screen is locked, and `>>` in `kite-session` so that a file can be shortened while it is held open.
+
+## 14. An app that is open is asked for again, and stays behind
+- **What:** "Updates are ready" with App Centre open on another desktop or minimised, `kite-settings PAGE` from a service: the second process hands over on the bus, the window calls `present()`, and without an
+  activation token of the click GTK asks the compositor for nothing.
+- **Evidence:** on the phone six of six tries, with Calculator, Settings and Files (`tests/mobile/together/together.py`, `asked_again`). On a laptop expected where the caller has no token: the shell's own spawns and services.
+- **Change:** kite-shell: our `kitemobile/window.py`, `_present`, asks the compositor by its socket; there `window-rules/focus-view` with the window's id would do. Try first which callers have a token.
+
+## 15. A compositor that is busy at the sign-in is taken for one without KiteOS's plug-ins
+- **What:** at its start the shell asks Wayfire once what it offers and waits two seconds. No answer counted as "no such plug-in", until the next sign-in: no "Not responding", no sticky keys, and the power button stays logind's.
+- **Evidence:** the phone's image test on a slow machine: "power key not taken, logind keeps it (timed out)" in `shell.log`, and on another one the whole shell without its gestures.
+- **In kite-os today:** the same `wf.methods()`, `hang.py`, `stickykeys.py`, `power.py`; also `panel.py`, `gestures.py`, `taskbar.py`, `desktops.py`, `taskview.py`, which we do not run and did not change.
+- **Change:** kite-shell, small: `wf.knows()` (None: busy) and `wf.when_known()`; `PowerButton.take_key()`, which asks again, also after a cut connection. Test `test_wf_busy.py`.
+- **How to check:** `pkill -STOP wayfire` over ssh as the shell starts, `-CONT` ten seconds later.
+- **Laptops ask the same way**, also `kiteshell/feedback.py` (one question of a second, then no vibration or event sounds for the session), `kite-greeter` and `kite-scale --greeter` (ten seconds, then the
+  sign-in stays at scale 1). A compositor that stands still for ten seconds also refuses newcomers at once, because its queue is full (`BlockingIOError`): that is busy, too.

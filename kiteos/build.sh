@@ -33,13 +33,13 @@ else
 	PARTS=${KITE_BROWSER_PARTS:-$OUT-native/browser}
 fi
 
-# On the phone: the system, the desktop's parts, App Centre, the firewall, and
+# On the phone: the system, the desktop's parts, App Centre, the firewall, Notes, and
 # the phone's own shell, apps and browser. Not built: what is for laptops
 # (kite-chromebook, kite-quirks-*), what is for amd64 only (kite-git-credentials,
 # kite-phone, kite-wifi-channels), the package for computers that come from
 # KiteOS 1, and optional parts.
 if [ "$WHAT" != native ]; then
-	keep=" kite-system kite-shell kite-storage kite-firewall kite-mobile kite-browser "
+	keep=" kite-system kite-shell kite-storage kite-firewall kite-mobile kite-browser kite-notes "
 	for p in "$SRC"/packages/*/; do
 		name=$(basename "$p")
 		if [[ $keep != *" $name "* ]]; then rm -rf "$p"; continue; fi

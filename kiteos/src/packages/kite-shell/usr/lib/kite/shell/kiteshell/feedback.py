@@ -94,7 +94,7 @@ class Feedback:
     def __init__(self, bus=None, app_id=APP_ID):
         self.bus = bus
         self.app_id = app_id
-        self.there = None          # asked once: True / False
+        self.there = None          # asked until it is known: True / False
 
     def available(self):
         if self.there is None:
@@ -122,8 +122,8 @@ class Feedback:
                                        "ListActivatableNames", None, GLib.VariantType.new("(as)"),
                                        Gio.DBusCallFlags.NONE, CHECK_MS, None)
             return BUS_NAME in names.unpack()[0]
-        except GLib.Error:
-            return False
+        except GLib.Error as e:                 # no time to answer is no "no": asked again at the next event
+            return None if e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.TIMED_OUT) else False
 
     def trigger(self, event, profile=None, important=False, sound_file=None, timeout=ONCE, done=None):
         """Ask feedbackd for EVENT. True when it was asked (DONE, if given,

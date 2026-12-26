@@ -43,9 +43,21 @@ def path():
 class Contacts:
     def __init__(self, file=None, region=numbers.DEFAULT, patience=10):
         self.file, self.region, self.db, self.patience = file or path(), region, None, patience
+        self.broken = None                      # where a file that is none any more was put
         try:
-            self._open()
-        except sqlite3.Error:
+            try:
+                self._open()
+            except sqlite3.OperationalError:
+                raise
+            except sqlite3.DatabaseError:       # or whoever is added would be gone with the next start, each time
+                self.close()
+                aside = "%s.broken-%d" % (self.file, time.time())
+                for end in ("", "-wal", "-shm"):
+                    if os.path.exists(self.file + end):
+                        os.replace(self.file + end, aside + end)
+                self.broken = aside
+                self._open()
+        except (sqlite3.Error, OSError):
             # a full disk, or no database any more: names as far as they can be read, and calls in any case
             for name in ("file:%s?immutable=1" % urllib.parse.quote(self.file), "file::memory:"):
                 try:

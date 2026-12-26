@@ -40,7 +40,7 @@ def call_shown(self, yes): ...                              # put it over everyt
   widget with the country's numbers, a pad that takes only emergency numbers, and the question. The call itself is shown by `CallOverlay`.
 
 ### Keys
-Before you act on them, ask: `Key("power")`, `Key("volume-up")`, `Key("volume-down")`, `Key("volume-mute")` -> `true` when it was used up (it
+Before you act on them, ask (`phoneshell.app.phones_key` does): `Key("power")`, `Key("volume-up")`, `Key("volume-down")`, `Key("volume-mute")` -> `true` when it was used up (it
 silenced the ringing, snoozed an alarm, changed the call's volume, gave light back at the ear). The power key gives light during a call even
 if nobody asks: the service listens to `kite-power-key/watch` meanwhile.
 
@@ -95,7 +95,7 @@ as read), `im.error` (Try again), `x-kite.reminder`. The hint `x-kite-private` s
 | A long text lacks a part | After 10 minutes a line says so; when the part comes it takes that line's place. After three days, or with more than 20 such, the modem forgets the oldest: its places are few |
 | What comes has no words | MMS: a line says that it waits at the operator. Anything else for a program: one line, without a sound |
 | The storage is full | Texts stay with the modem and one notification says why; calls ring and are written later |
-| `phone.db` is damaged, also while it is in use | It rings all the same. Then the file is put aside (`phone.db.broken-…`), a new one begun, and a notification says so. `contacts.db` damaged: callers have no names |
+| `phone.db` is damaged, also while it is in use | It rings all the same. Then the file is put aside (`phone.db.broken-…`), a new one begun, and a notification says so. `contacts.db`: the same at the next start; until then callers have no names |
 | Another program writes to it, or was paused doing so | It waits a second and rings; texts are taken 2 s later |
 | A call rings | It is in the log from the first ring. Ringtone, vibration and light are the service's, not the screen's |
 | The service dies in a call | systemd starts it after 0.2 s. It takes the call up again; the sound card's old profile and the volume stand in files, so they come back afterwards |
@@ -110,6 +110,9 @@ as read), `im.error` (Try again), `x-kite.reminder`. The hint `x-kite-private` s
 | systemd does not take a snooze | The ring waits itself, keeps the phone awake and rings again |
 | Summer time begins and the alarm's hour does not exist | It rings an hour later by the clock (systemd would leave the day out) |
 | An alarm and a call ring together, or one ends the other | They share the loudspeaker's settings (`ring-sound.json`, who rings): the last one puts them back |
+| The shell, the service or the phone starts anew while notifications are in the list | Their buttons go on working: which is whose stands in `calls/notes.json` |
+| The phone restarts in a night that Bedtime keeps quiet | Do not disturb ends in the morning all the same (`bedtime-quiet`); one that somebody switched on stays on |
+| The SIM card is locked, after each start of the phone | A notification leads to the PIN |
 | A headset is connected and lies in a bag | Calls and alarms ring on the phone's own loudspeaker too |
 | Nobody answers an alarm | After 5 minutes it snoozes by itself, three times, then "Missed alarm" |
 | The phone restarts | Alarms are enabled units; snoozes and running timers are set again (`kite-clock-restore.service`). What is up to 10 minutes late still rings |
@@ -135,7 +138,7 @@ as read), `im.error` (Try again), `x-kite.reminder`. The hint `x-kite-private` s
 - **Codes** (`*123#`) are sent as such, with an answer field if the network asks back.
 
 ### Not there, and said so on the screen
-MMS and group texts; contacts from the SIM card (neither ModemManager nor `kite-modemd` gives them out: move them as a `.vcf` file); knowing whether
+MMS and group texts; delivery reports (`kite-modemd` passes none on); contacts from the SIM card (neither ModemManager nor `kite-modemd` gives them out: move them as a `.vcf` file); knowing whether
 there is voicemail (it is a number to call); video calls; VoLTE, so **no call without 2G** (`MODEM.md`); two SIM cards; CardDAV (the store is ready for it: whole vCards with their UIDs).
 
 ### Privacy

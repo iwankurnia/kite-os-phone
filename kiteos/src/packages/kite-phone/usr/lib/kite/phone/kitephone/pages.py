@@ -435,6 +435,7 @@ class PhotosPage(Page):
         self.pack_start(scroller, True, True, 0)
 
         # into Files: the selection; from Files: to the phone
+        kitetouch.safe_drag(self.flow)
         self.flow.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, URI_TARGETS, Gdk.DragAction.COPY)
         self.flow.connect("drag-begin", self.on_drag_begin)
         self.flow.connect("drag-data-get", self.on_drag_get)
@@ -797,6 +798,7 @@ class FilesPage(Page):
         # one pressed on
         self.pressed = None
         self.card.connect("button-press-event", self.on_card_press)
+        kitetouch.safe_drag(self.card)
         self.card.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, URI_TARGETS, Gdk.DragAction.COPY)
         self.card.connect("drag-begin", lambda _w, ctx: self.on_drag_begin(self.pressed, ctx))
         self.card.connect("drag-data-get", self.on_drag_get)
@@ -1133,6 +1135,7 @@ class ManagePage(Page):
         # right-click gives the app's menu, a drag into Files its APK
         self.pressed = None
         self.card.connect("button-press-event", self.on_card_press)
+        kitetouch.safe_drag(self.card)
         self.card.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, URI_TARGETS, Gdk.DragAction.COPY)
         self.card.connect("drag-begin", lambda _w, ctx: self.on_drag_begin(
             self.pressed, ctx, self.pressed.app if self.pressed is not None else None))

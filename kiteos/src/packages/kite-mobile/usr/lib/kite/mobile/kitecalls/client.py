@@ -60,7 +60,8 @@ class Client:
             try:
                 self._take(bus.call_finish(result).unpack()[0])
             except GLib.Error:
-                pass
+                if self.there:                          # it was busy: what is shown must not stay a guess
+                    GLib.timeout_add_seconds(2, lambda: self.there and self._read() or False)
         self.bus.call(*args, Gio.DBusCallFlags.NONE, 5000, None, read)
 
     def _came(self, *_):

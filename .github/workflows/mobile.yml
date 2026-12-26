@@ -32,7 +32,7 @@ jobs:
       fail-fast: false
       matrix: {part: "${{ fromJSON(inputs.only && '[\"1/1\"]' || '[\"1/4\", \"2/4\", \"3/4\", \"4/4\"]') }}"}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: ${{ inputs.only == 'why' && 50 || 20 }}
+    timeout-minutes: ${{ inputs.only == 'why' && 50 || 60 }}   # does: 190 taps through apps, two at a time
     steps:
       - uses: actions/checkout@v4
         with: {fetch-depth: "${{ inputs.only == 'why' && '0' || '1' }}"}

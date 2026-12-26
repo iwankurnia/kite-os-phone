@@ -705,6 +705,10 @@ def _make_start(app):
     gi.require_version("GdkPixbuf", "2.0")
     gi.require_version("GtkLayerShell", "0.1")
     from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, GtkLayerShell, Pango
+    ui = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "ui")
+    if ui not in sys.path:                      # (app.py has done it, but not when Start runs alone)
+        sys.path.append(ui)
+    import kitetouch
     from . import appicon, filesearch, tips
 
     def load_css():
@@ -1591,6 +1595,7 @@ def _make_start(app):
             ev.connect("button-press-event", self.on_button)
             if where in ("recent", "search", "phone") or ghost:
                 return ev
+            kitetouch.safe_drag(ev)
             ev.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, [], Gdk.DragAction.MOVE)
             ev.drag_source_add_text_targets()
             if kind == "app" and self.by_id[key]["info"].get_icon():

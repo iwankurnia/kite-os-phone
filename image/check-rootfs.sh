@@ -52,7 +52,7 @@ traces=$(grep -rIlE -e '/__w/|/home/runner|/github/' "$R/etc" "$R/var/lib" "$R/r
 [ -z "$traces" ] || fault "traces of the computer that built it: $traces"
 
 for p in kite-shell kite-system kite-storage kite-wayfire kite-cage kite-wayfire-plugins kite-qt-style kite-mobile kite-firewall \
-	kite-device-phone "kite-device-$DEVICE" kite-crypt kite-browser; do
+	kite-device-phone "kite-device-$DEVICE" kite-crypt kite-browser kite-notes; do
 	has "$p" || fault "$p is not installed"
 done
 if sed 's/#.*//' "$T/image/packages.list" | grep -qw brave-browser; then
@@ -114,6 +114,15 @@ for kind in x-scheme-handler/https x-scheme-handler/http text/html; do
 	[[ $default == *org.kiteos.Browser.desktop* ]] || fault "$kind does not open in the browser: $default"
 done
 [ "$(chroot "$R" readlink -f /usr/bin/x-www-browser)" = /usr/bin/kite-browser ] || fault "x-www-browser is not the phone's browser"
+# App Centre's two sources, and what Preview, Files and the share sheet need for what they offer
+grep -q '^\[remote "flathub"\]' "$R/var/lib/flatpak/repo/config" 2>/dev/null || fault "Flathub is not set up"
+for f in ssh git lp lpstat bsdtar grim wf-recorder pactl; do
+	[ -x "$R/usr/bin/$f" ] || fault "no $f"
+done
+loaders=$(cat "$R"/usr/lib/aarch64-linux-gnu/gdk-pixbuf-2.0/2.10.0/loaders.cache 2>/dev/null)
+for kind in image/avif image/heif image/webp image/svg+xml; do
+	[[ $loaders == *"\"$kind\""* ]] || fault "no reader for $kind"
+done
 [ -f "$R/usr/share/themes/Fluent-Light/gtk-3.0/gtk.css" ] || fault "no Fluent theme"
 
 if [ "$faults" = 0 ]; then echo "check-rootfs: good"; exit 0; fi
