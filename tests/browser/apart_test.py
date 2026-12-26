@@ -157,10 +157,44 @@ def inside():
     os.kill(int(e.sound.child.get_identifier()), 9)
     until(lambda: False, 2.5)
     check("sound comes back after a crash of what stands between", tried(page).get("play") == "yes", answers)
+    # a camera: PipeWire's, by the portal, which keeps one answer for the whole browser
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+
+    def portal_says():
+        try:
+            found = bus.call_sync("org.freedesktop.impl.portal.PermissionStore", "/org/freedesktop/impl/portal/PermissionStore",
+                                  "org.freedesktop.impl.portal.PermissionStore", "Lookup", GLib.Variant("(ss)", ("devices", "camera")), None, 0, 3000, None).unpack()
+            return found[0].get("org.kiteos.Browser")
+        except GLib.Error as why:
+            return why.message
+    subprocess.Popen(["gst-launch-1.0", "-q", "videotestsrc", "is-live=true", "!", "video/x-raw,format=YUY2,width=640,height=480,framerate=30/1", "!", "pipewiresink", "mode=provide",
+                      "stream-properties=props,media.class=Video/Source,media.role=Camera,node.name=testcam,node.description=Test"], stdout=log, stderr=log)
+    until(lambda: False, 3)
+    events.clear()
+    films = new("https://shop.test/")
+    js(films, WANTS.replace("audio:true", "video:true").replace("getAudioTracks", "getVideoTracks").replace("hears", "sees"))
+    until(lambda: [v for v in events if v[0] == "permission"], 10)
+    asked = [v for v in events if v[0] == "permission"]
+    print("     a page asks for the camera:", asked and asked[0][1], films.title, portal_says())
+    if asked:
+        asked[0][2](True)
+        until(lambda: films.title.startswith(("sees", "no")), 15)
+        print("     with a yes:", films.title, portal_says())
+        check("while a page films the portal says yes", portal_says() == ["yes"], portal_says(), films.title)
+        films.go("https://shop.test/later")
+        until(lambda: not films.films and not films.loading)
+        until(lambda: portal_says() == ["no"], 3)
+    else:                                       # (this WebKit sees no camera here: the portal's memory alone)
+        for yes in (True, False):
+            said = []
+            shut.camera(yes, lambda: said.append(1))
+            until(lambda: said, 5)
+            print("     told", yes, "->", portal_says())
+    check("and no when it has gone", portal_says() == ["no"], portal_says())
+    films.close()
     page.close()
 
     # --- what plays, in the shade and on the lock screen
-    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
 
     def players():
         names = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListNames", None, None, 0, 2000, None).unpack()[0]
