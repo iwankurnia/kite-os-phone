@@ -12,18 +12,24 @@ What the browser is and why: [BROWSER.md](../BROWSER.md), brought up to date wit
 | The shell's share sheet | `kite-share --text`, new in the shell: apps that take words, other browsers for a link, Copy | `phoneshell/share.py`, `usr/bin/kite-share` | "share", picture `shell-share-link` |
 | Microphone, cameras | out of reach of a page that has taken over its process, unless somebody has said yes to that page | `shut.py`, `browser/sound`, `kite-web.c` | `apart_test.py` runs an intruder in the page's own process |
 | A page with a film | the reason (GStreamer's list) was mended in the audit; now the list is there from the first second, and is made anew when the chip's decoder comes | `engine.media_right`, `DEBIAN/postinst`, `triggers` | `probe/film.py` (it had been broken: its server answered nothing) |
-| The chain of a web app's notification | tested as one in the machine of `life.yml` with the real browser | `tests/life/vm/chat.py`, `test_web_chat` | itself |
+| The chain of a web app's notification | tested as one in the machine of `life.yml` with the real browser, and mended: **after a start no site knew any more that it may send notifications**, so a chat was silent until somebody allowed it anew | `tests/life/vm/chat.py`, `test_web_chat` | itself |
 | Which app opens what | 40 kinds asked of the image; files are opened as Files does it, archives in Files | `image/check-rootfs.sh`, `sheets.open_file` | the image's build |
 | Adverts in films | YouTube's, by a script of our own of 30 lines; the lists bring no scripts, and why | `player.js`, BROWSER.md "Why the lists bring no scripts" | "films without adverts" (made-up answers) |
 | Known fraud | a warning, by a list on the phone, 300 kB, no address sent | `fraud.py` | "known fraud", `test_kept.py` |
-| The kit's page with `top` | KIT |
+| The kit's page with `top` | mended in the kit: a margin set while GTK lays out was forgotten, and the second asking found it "right" already | `kitemobile/window.py`, `_settle` | `does.py` "begins below that", picture `kit-top` |
 | Passwords | the one before was there already (the last six); the box of HTTP offers what is saved for the very host and asks to save | `sheets.password` | "sign-in box" |
 
 ## Found on the way
-RUNS
+| | What | Now |
+|---|---|---|
+| **high** | WebKit asks for the sites that may send notifications each time a process for pages begins (`initialize-notification-permissions`); nobody answered. `Notification.permission` was "default" after each start, and a page may ask again only after a tap | answered, with the sites of open tabs only: every process hears the whole list |
+| medium (read, not seen) | An app opened from Downloads lived in the browser's scope: paused and ended with it | a scope of its own |
+| medium | PipeWire's own rules cannot keep a sandboxed client from recording: its Pulse server believes what the client says of itself | our program between; `desktop-lessons/browser.md` |
+| medium, only while it was built | a page's own Print button brought the page's process down when its pages were asked for inside the signal; a page's sound was no longer known as the browser's, so that KiteOS would have paused it | asked for a moment later; the true process number is told |
+| low | `probe/film.py`, `hiding.py`, `flash.py` had measured nothing since the saved passwords came (their servers failed at each request) | mended |
 
 ## In others' areas, small
-- **Shell** (`smooth`): action `share-text`, `ShareSheet(words=)`, `kite-share --text`. `kitemedia.share.text` looked for exactly that and uses it from now on, for Text Editor and Calculator too.
+- **Shell** (`smooth`): action `share-text`, `ShareSheet(words=)`, `kite-share --text`. `kitemedia.share.text` looked for exactly that and uses it from now on, for Text Editor too.
 - **Calls** (`calls-rest`): `kite-messages "sms:?body=..."` without a number asks to whom, with the words; it did nothing.
 - **Camera**: `--for`, for the phone only.
 - **Kernel** (`kernel-rest`): `CONFIG_SECURITY`, `CONFIG_SECURITY_LANDLOCK`, `CONFIG_LSM="landlock"`.
