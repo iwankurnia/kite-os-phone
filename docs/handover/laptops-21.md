@@ -36,6 +36,9 @@ All 674 pictures and all words of the screens were laid beside main's (GitHub, r
 | Region said no language and no format, Date and time no zone: the laptops write into the label inside a button now | `phonesettings/desktop.py`, `_words` | `says = WORDS` in a `.screen` file |
 | Bluetooth, Notifications: the lines between rows began at the symbols: GTK says nothing of a row that is put in between | the kit's `Card.insert` | the grid's rule |
 
+**Music did not get further than the song itself**: the laptops' one-second tick asks the window for its label with the time, which the phone's window has not: an exception at each start of a song, no small player and no
+player page after the first time (run 52008712819). `kitemedia/music.py`, `_Pace`: it waits for the window's own paint, and draws nothing of its own.
+
 **No calls: found by the image's check** (run 52004782516). `kite-device-phone` stands in for printer drivers that `kite-system` asks for, and asks for `kite-system`: a circle, in which dpkg set
 `kite-system` up last, and that took ModemManager out of the start again. It now leaves it alone on a phone; `test-system.sh`.
 

@@ -3,3 +3,5 @@ setup = python3 /repo/tests/mobile/data/media.py folders notes
 settle = 900
 variants = light dark text160
 group = tools
+# paper is white, in dark mode too
+allow = bright in dark mode

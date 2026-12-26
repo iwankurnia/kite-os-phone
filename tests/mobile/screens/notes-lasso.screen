@@ -6,3 +6,5 @@ step = tap Lasso
 step = drag 40 180 330 185
 step = wait 300
 group = tools
+# paper is white, in dark mode too
+allow = bright in dark mode
