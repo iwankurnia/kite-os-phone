@@ -323,7 +323,8 @@ class Page(Gtk.Overlay):
         if self.column is None:
             return False
         height = self.head_height or self._insets[0] + (0 if self.kite_low else BAR)
-        if self.column.get_margin_top() != height + metrics.SMALL:      # 16 under the row's buttons
+        before = self.column.get_margin_top(), self.column.get_margin_bottom()
+        if before[0] != height + metrics.SMALL:      # 16 under the row's buttons
             self.column.set_margin_top(height + metrics.SMALL)
         if self.state is not None:
             self.state.set_margin_top(height)
@@ -335,8 +336,17 @@ class Page(Gtk.Overlay):
             foot = max(foot + metrics.WIDE, self._insets[1] + self.clear_of + metrics.GAP if self.clear_of else 0)
         elif self.foot is None:
             foot = self._insets[1] + self._under
-        if self.column.get_margin_bottom() != foot:
+        if before[1] != foot:
             self.column.set_margin_bottom(foot)
+        if (self.column.get_margin_top(), self.column.get_margin_bottom()) != before:
+            GLib.idle_add(self._settle, before[1] != foot)
+        return False
+
+    def _settle(self, ends_elsewhere):
+        """GTK forgets a margin that is set while it lays out (the window's size came, and this was asked from there): a page whose
+        content fits then stayed as it was, its first card under the title row. So once more, when that is over."""
+        if self.column is not None and (ends_elsewhere or self.column.get_allocation().y != self.column.get_margin_top()):
+            self.column.queue_resize()
         return False
 
 

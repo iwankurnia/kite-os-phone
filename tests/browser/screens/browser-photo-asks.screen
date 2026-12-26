@@ -1,5 +1,6 @@
 setup = mkdir -p $HOME && cp -a /tmp/profile/. $HOME/
 run = kite-browser https://forms.test/photo?capture
 settle = 2500
+variants = light dark
 step = drag 90 420 90 420
 step = wait 900

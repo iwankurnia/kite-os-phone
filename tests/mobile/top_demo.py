@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """A page with something under its title (TOP), opened over another, whose content fits the screen: the first card has to
-stand under all of the title row. top_demo.py [cards] [foot] (tests/mobile/screens/kit-top.screen, does.py)"""
+stand under all of the title row. top_demo.py [CARDS] [foot] [later] [inside]     (screens/kit-top.screen, does.py)
+INSIDE: the room is worked out while GTK lays out, as it happens when the window's size arrives with the page."""
 import os
 import sys
 
@@ -30,6 +31,8 @@ class Window(km.PhoneWindow):
             page.on_shown = lambda: self.fill_it(page)
         else:
             self.fill_it(page)
+        if "inside" in sys.argv:
+            self.connect("size-allocate", lambda *_: page.column is not None and page._room())
         self.push(page)
         GLib.timeout_add(1200, lambda: self.look(page) and False)
 
@@ -45,8 +48,9 @@ class Window(km.PhoneWindow):
         card = page.column.get_children()[0]
         top = card.translate_coordinates(page, 0, 0)[1]
         end = page.top.translate_coordinates(page, 0, 0)[1] + page.top.get_allocated_height()
-        print("TOP %s: the first card begins at %d, the title row ends at %d; margin %d" % ("good" if top >= end + 8 else "BAD", top, end,
-                                                                                         page.column.get_margin_top()), flush=True)
+        with open("top.log", "w", encoding="utf-8") as f:
+            f.write("%s: the first card begins at %d, the title row ends at %d; margin %d\n" % (
+                "good" if top >= end + 8 else "BAD", top, end, page.column.get_margin_top()))
 
 
 if __name__ == "__main__":

@@ -725,8 +725,8 @@ class Browse(Gtk.Overlay):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SMALL)
         box.set_margin_bottom(MARGIN)
         if kind == "fraud":
-            state = km.StateView("failed", "%s is known for fraud" % host, "It stands in a list of pages that pretend to be a bank, a shop or a service to get at "
-                                 "passwords and money. If you came here by a message, it is most likely one of those.",
+            state = km.StateView("failed", "%s is known for fraud" % host, "It is in a list of pages that pretend to be a bank, a shop or a service, to get at passwords "
+                                 "and money.",
                                  icon="security-low-symbolic", button=("Go back", self.leave_trouble))
             more, action = "Open it all the same", lambda: sheets.sure_fraud(self.window_, tab, host)
         elif kind == "insecure":

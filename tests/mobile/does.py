@@ -24,6 +24,7 @@ import does_apps  # noqa: E402
 from soak import prepared  # noqa: E402
 
 CASES = (                       # (name, screen whose data and program it has, steps, what must have been asked, in this order)
+    ("a page with something under its title begins below that", "kit-top", [], [r"\Agood"], "cat top.log"),
     ("the hotspot takes another name", "set-page-hotspot",
      ["tap Name and band", "wait 600", "tap Network name", "type Two ", "tap Save"], [r"Update2? .*802-11-wireless"]),
     ("a hidden network is joined", "set-page-network",
