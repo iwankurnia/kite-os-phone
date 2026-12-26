@@ -38,10 +38,12 @@ struct kernel
 	int master;                 /* a compositor is DRM master */
 	int broken;                 /* not a framebuffer */
 	int asked;                  /* for its mode (FBIOPUT_VSCREENINFO) */
+	int aloud;                  /* while the console could draw */
 	int lone_rows;              /* writes of exactly one whole row: DRM's framebuffers lose them */
 };
 
 static volatile struct kernel *kernel;
+static int state_is(void);
 
 static int fake_ioctl(int fd, unsigned long request, void *data)
 {
@@ -49,6 +51,7 @@ static int fake_ioctl(int fd, unsigned long request, void *data)
 	if ((request == FBIOPUT_VSCREENINFO) && !kernel->broken && !kernel->master)
 	{
 		kernel->asked++;
+		kernel->aloud += state_is() != '1';
 		return 0;
 	}
 
@@ -725,6 +728,8 @@ static void phone(void)
 	expect((shows_soon(1, -1) >= 0) && state_soon('1'), "start: goes on with the next framebuffer");
 	pause_ms(COPIED + 100);
 	expect(kernel->asked == 2, "start: and asks that one, too");
+
+	expect(!kernel->aloud, "start: only while the console is quiet, which clears the screen then");
 
 	/* the login page's own takes over, with what is said at that moment, and asks nobody */
 	say("first\n");
