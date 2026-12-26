@@ -451,6 +451,11 @@ class Store:
         self.absorbed = []                    # ids the last add() folded into a summary
         self.summary = None                   # the summary card the last add() changed
 
+    def begin_ids(self, now=None):
+        """Numbers no earlier session gave out, also when its list was cleared: senders keep theirs over a restart, and an
+        answer to a chat app's notification went to whoever had the same number before (as a text message, on a phone)."""
+        self.last_id = max(self.last_id, int(time.time() if now is None else now) - 1735689600)       # seconds since 2025
+
     def new_id(self):
         self.last_id = self.last_id % 0xFFFFFFFF + 1         # never 0
         return self.last_id
@@ -1318,6 +1323,7 @@ def _make_server(app):
                     except GLib.Error:
                         rec["picture"] = ""
             self.store.restore(records)
+            self.store.begin_ids()
 
         def save_soon(self):
             if not self.save_due:

@@ -103,3 +103,16 @@ kite-os read at v2026.12.16. Best first. The code named here is in `kiteos/src/p
     computer then still locks and sleeps in its time.
   - *A new idle time* (plugging in the charger changes `dpms_timeout`) no longer lights a dark screen either. That is meant so.
 - **How to check:** `dpms_timeout = 2`, let it go dark, start a full-screen video over ssh, press a key; and let one end in the dark. With and without a second screen, with the lid open and closed.
+
+## 12. Notification numbers begin at 1 again after a sign-in
+- **What:** the shell counts notifications from the highest number in its saved list. When the list was cleared, the next session gives out numbers that senders of the last one still hold: a button of one app's
+  notification is then heard by another program.
+- **Evidence:** read in `notify.py` (`Store.new_id`, `restore`); on the phone the calls service keeps its numbers over a restart, and an answer typed to a chat app would have gone out as a text to somebody else.
+- **In kite-os today:** the same lines. Who is hit there: a sender that outlives the shell or keeps its numbers (KiteOS Phone after a sign-out, an app that goes on over `kite-desktop-restart`).
+- **Change:** kite-shell, three lines: `Store.begin_ids()`, numbers from the seconds since 2025. Test `test_notify_store.py`.
+- **How to check:** clear the list, sign out and in, `notify-send -p x`: a number far above 1.
+
+## 13. Logs of a session that never ends
+- **What:** `shell.log` and `session.log` are begun anew at each sign-in and have no limit in between; a laptop that only sleeps and wakes keeps one session for weeks, and each app started from Start writes into the shell's.
+- **In kite-os today:** `kite-shell-guard` (looks at the size only when the shell ends), `kite-session`.
+- **Change:** kite-shell, small: ours is `phoneshell/logs.py`, looked at when the screen is locked, and `>>` in `kite-session` so that a file can be shortened while it is held open.

@@ -915,6 +915,7 @@ def test_the_way_back_to_what_rings(rig):
     number, = rig.calls("AlarmBegin", "(a{sv})", {"title": GLib.Variant("s", "Work"), "snooze": GLib.Variant("i", 10)})
     app.away(True)
     rig.wait(lambda: cards("x-kite.clock"), "a card for the alarm")
+    assert cards("x-kite.clock")[0]["app"] == "Clock"
     lock = Host(rig, "lock")
     rig.wait(lambda: not cards("x-kite.clock"), "the lock shows it")
     app.away(True)                                              # the lock lies over it: no news
