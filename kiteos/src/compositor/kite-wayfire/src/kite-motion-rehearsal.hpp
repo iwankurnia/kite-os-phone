@@ -8,6 +8,8 @@
 // pixels, before anybody can see or touch anything: while the sign-in's
 // picture (kite-cover) lies over the screen, in its corner under that picture,
 // one a frame, so that its ring goes on turning; and into a picture of its own.
+// The same for words: the first name over a card in Task view loads the fonts
+// and the icon theme (60 ms on a laptop whose disk had not read them yet).
 // Without a cover (the plug-in came late, a screen was plugged in) only the latter.
 //
 // Costs nothing afterwards: node, timer and pictures are gone. What it took is in
@@ -74,12 +76,14 @@ class rehearsal_t
     std::shared_ptr<corner_t> corner;
     wf::shared_data::ref_ptr_t<wf::ipc::method_repository_t> ipc;
     wf::wl_timer<false> next;
+    std::function<void()> words; // draws a name and an icon; empty once it has
     int unseen = 0, shown = 0; // the next step: into a picture, and onto the screen under the cover
     double all_ms = 0, most_ms = 0;
     bool done = false;
 
   public:
-    rehearsal_t(wf::output_t *output, painter_t *painter) : output(output), painter(painter)
+    rehearsal_t(wf::output_t *output, painter_t *painter, std::function<void()> words) :
+        output(output), painter(painter), words(std::move(words))
     {
         // Not before the other plug-ins are there, and the first frame.
         next.set_timeout(1, [this] () { begin(); });
@@ -112,8 +116,8 @@ class rehearsal_t
     {
         nlohmann::json j;
         j["done"]    = done;
-        j["steps"]   = unseen + shown;
-        j["of"]      = 2 * painter_t::STEPS;
+        j["steps"]   = unseen + shown + (words ? 0 : 1);
+        j["of"]      = 2 * painter_t::STEPS + 1;
         j["under_cover"] = shown;
         j["ms"]      = all_ms;
         j["most_ms"] = most_ms;
@@ -158,6 +162,14 @@ class rehearsal_t
             unseen++;
             next.set_timeout(WAIT_MS, [this] () { step(); });
             return;
+        }
+
+        if (words)
+        {
+            const double began = clock_ms();
+            words();
+            took(clock_ms() - began);
+            words = nullptr;
         }
 
         stop();

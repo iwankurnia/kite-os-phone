@@ -13,9 +13,9 @@
 
 #include "kite-motion-layout.hpp"
 
-#include <wayfire/cairo-util.hpp>
 #include <wayfire/geometry.hpp>
 #include <wayfire/opengl.hpp>
+#include <wayfire/plugins/common/cairo-util.hpp>
 #include <wayfire/region.hpp>
 #include <wayfire/util/log.hpp>
 

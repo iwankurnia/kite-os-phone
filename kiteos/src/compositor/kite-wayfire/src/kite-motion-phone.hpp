@@ -263,7 +263,13 @@ class phone_t
         settle();
         if (!broken)
         {
-            rehearsal = std::make_unique<rehearsal_t>(output, &painter);
+            rehearsal = std::make_unique<rehearsal_t>(output, &painter, [this] ()
+            {
+                task_t any;
+                any.app_id = "kite-settings";
+                any.title  = any.chip = "Aa";
+                make_label(any, 158);
+            });
         }
     }
 

@@ -2,11 +2,12 @@
 
 The very first finger along the bottom stood still for half a second in a virtual machine (26 December 2026): a graphics
 driver makes the chip's code for a drawing program when it is first drawn with. The plug-in uses each of them once,
-unseen, under the sign-in's picture (kite-motion-rehearsal.hpp). Each session here has a home of its own, so nothing a
-driver kept from the one before helps it. What is compared is the longest time the compositor worked at a frame."""
+unseen, under the sign-in's picture (kite-motion-rehearsal.hpp). Of each two sessions the second finds what the driver
+kept of the first, as after a restart of the phone. What is compared is the longest time the compositor worked at a frame."""
 import json
 import os
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -58,8 +59,9 @@ def ways(s):
     return out
 
 
-def once(out, check, number):
-    s = inside.Session(env={"KITE_COVER": "plain", "KITE_COVER_LIMIT": "60000"})
+def once(out, check, number, kept):
+    """KEPT: the folder in which the driver keeps what it made, over restarts (~/.cache/mesa_shader_cache of a person)."""
+    s = inside.Session(env={"KITE_COVER": "plain", "KITE_COVER_LIMIT": "60000", "MESA_SHADER_CACHE_DIR": kept})
     try:
         s.settings("light", 1.0)
         began = time.monotonic()
@@ -71,7 +73,9 @@ def once(out, check, number):
             time.sleep(.05)
         print("     rehearsal: %s, over %.1f s after the socket was there" % (json.dumps(told), time.monotonic() - began), flush=True)
         check("everything was used once under the cover", told.get("done") and told.get("steps") == told.get("of") and
-              told.get("under_cover") == told.get("of", 0) // 2, json.dumps(told))
+              told.get("under_cover") == (told.get("of", 1) - 1) // 2, json.dumps(told))
+        size = sum(os.path.getsize(os.path.join(at, f)) for at, _dirs, files in os.walk(kept) for f in files)
+        print("     kept by the driver for the next start: %d KB" % (size >> 10), flush=True)
         check("the cover is still there", s.call("kite-cover/state").get("covered"))
         s.call("kite-cover/release", fade=200)
         time.sleep(.6)
@@ -88,8 +92,10 @@ def once(out, check, number):
         first = dict(ways(s), opening=opening[0])
         second = dict(ways(s), opening=opening[2])
         print("     first:  %s\n     second: %s" % (json.dumps(first), json.dumps(second)), flush=True)
+        done = round(told.get("ms", 0))
         slow = {k: (v, second[k]) for k, v in first.items() if v > second[k] + MORE}
         check("the first movements are as quick as the second", not slow, str(slow))
+        return done
     finally:
         with open(os.path.join(out, "first-%d.txt" % number), "w", encoding="utf-8") as f:
             f.write(s.log_text())
@@ -103,8 +109,11 @@ def main():
         print("%s %s %s" % ("ok  " if true else "FAIL", name, more), flush=True)
         if not true:
             failed.append(name)
-    for number in range(int(sys.argv[2]) if len(sys.argv) > 2 else 3):
-        once(out, check, number + 1)
+    took = []
+    for number in range(int(sys.argv[2]) if len(sys.argv) > 2 else 2):
+        with tempfile.TemporaryDirectory() as kept:
+            took.append((once(out, check, 2 * number + 1, kept), once(out, check, 2 * number + 2, kept)))
+    print("     ms for all of it, the first start and the one after: %s" % took, flush=True)
     print("%d failed" % len(failed))
     return 1 if failed else 0
 
