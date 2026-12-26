@@ -34,7 +34,7 @@ jobs:
           apt-get update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates python3-pytest \
             pyflakes3 python3-gi python3-gi-cairo python3-pil python3-mutagen python3-cryptography python3-pampy \
-            gir1.2-gtk-3.0 gir1.2-gdkpixbuf-2.0 gir1.2-poppler-0.18 gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 \
+            gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 gir1.2-gdkpixbuf-2.0 gir1.2-poppler-0.18 gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-tools gstreamer1.0-gtk3 \
             gir1.2-gtksource-4 gir1.2-vte-2.91 librsvg2-common libarchive-tools shared-mime-info qpdf >/dev/null
       - uses: actions/checkout@v4

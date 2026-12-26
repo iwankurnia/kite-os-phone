@@ -11,3 +11,5 @@ env = KITE_POWER_STATE=$HOME/fake/run/power
 variants = light dark
 step = tap High contrast
 step = wait 1500
+# under "With a connected keyboard": there are such keys
+allow = or the Windows key, let go
