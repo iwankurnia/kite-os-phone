@@ -83,6 +83,9 @@ def forgotten(vm, r, account, pin, lit):
     _code, key = vm.run("printf '%s\\n' | kite-crypt recovery %s 2>/dev/null" % (pin, account), 60)
     vm.wait("pgrep -f shell/kite-greeter$", "the login page", 240)
     time.sleep(12 * SLOW)
+    if not lit(vm):                 # nobody has touched it for a minute; the touch that lights it is for nothing else
+        vm.key("power")
+        time.sleep(4 * SLOW)
     vm.pin("111111", *PAD)
     vm.wait("grep -q '^1 ' /var/lib/kite/tries/%s.root" % account, "the wrong PIN counted", 60)
     # the answer lights the page for a minute, and with it "Forgot your PIN?"
