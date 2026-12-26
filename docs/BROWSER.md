@@ -171,7 +171,8 @@ place on the page and form text, never passwords. Coming back, the picture stand
     takes what a client says of itself over what it has found out (`message.c`, `read_props`), so a page could call itself what it likes. It costs a copy of what is played, no timer, and less than a megabyte.
   - **Cameras and chips:** the part inside the process gives up the right to open them before the first page is in it (Landlock, which no process can take back). The chip's film decoder is a "video device" as well: the browser asks each what it is and
     lets that one stay. On the phone this needs `CONFIG_SECURITY_LANDLOCK` (`kernel/config/base.config`); with a kernel that has none it says so in the log and is as before.
-  - **The portal**, by which a page gets the camera, remembers one "yes" for the whole browser, for good. It is told "yes" while a page films with consent, "no" at all other times. While one page films another that has taken over its process could.
+  - **The portal**, by which a page gets the camera, remembers one answer for each app, for good. The browser itself needs one to look for cameras before it can ask anybody anything: KiteOS asks for it once, as for every app. Its pages go by a name of
+    their own there (`org.kiteos.Browser.Pages`), which is told "yes" while a page films with consent, and "no" at all other times. While one page films, another that has taken over its process could.
 - **What such a page still gets:** the graphics chip; the film decoder; a window of its own on the screen. Of the compositor's protocols only those an app in a sandbox may have (kite-wayfire knows it by `/.flatpak-info`): no pictures of the screen, no
   keyboard, no clipboard in the background.
 - **Each site has a process of its own, checked, not assumed.** WebKitGTK does this only when it is asked to in this API. `tests/browser/engine_test.py` walks one tab between sites (typed, link, redirect of the page and of
