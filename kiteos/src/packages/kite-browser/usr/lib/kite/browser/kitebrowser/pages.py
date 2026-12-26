@@ -464,11 +464,7 @@ class Downloads(km.Page):
             return self.browse.window_.snack("%s is not there any more" % item.name)
         if item.risky:
             return self.browse.window_.snack("%s is a program. It is not opened from here." % item.name)
-        try:
-            Gio.AppInfo.launch_default_for_uri(GLib.filename_to_uri(item.path, None), sheets.other_program())
-        except GLib.Error:
-            self.browse.window_.snack("No app on this phone opens this file")
-        return None
+        return sheets.open_file(self.browse.window_, item.path)
 
     def _more(self, item):
         def remove():

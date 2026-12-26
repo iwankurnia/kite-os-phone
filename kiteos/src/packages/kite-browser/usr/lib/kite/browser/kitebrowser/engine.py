@@ -44,6 +44,11 @@ BLOCKED_KEPT = 300                                  # addresses of blocked thing
 QUIET = ("Gamepads", "PrivateClickMeasurement", "SpeechSynthesisAPI", "SpeculationRulesPrefetch", "WebGLTimerQueries",
          "EnumeratingVisibleNetworkInterfaces", "GenericCueAPI", "SKAttribution")
 LOUD = ("GlobalPrivacyControl",)                    # and on: navigator.globalPrivacyControl
+# Whose player gives way to player.js. Everywhere else nothing of ours runs among a page's own scripts.
+PLAYER = ["https://%s/*" % host for host in ("www.youtube.com", "m.youtube.com", "music.youtube.com", "www.youtube-nocookie.com")]
+
+
+MADE = "/var/cache/kite-browser"                    # GStreamer's list as the package has made it (DEBIAN/postinst)
 
 
 def media_folder():
@@ -52,27 +57,51 @@ def media_folder():
 
 
 def media_lists():
+    """The lists of this account. (The package's knows no decoder of the chip: there was none where it was made.)"""
     if not os.path.isdir(media_folder()):
         return []
     return [e.path for e in os.scandir(media_folder()) if e.name.startswith("registry.") and e.name.endswith(".bin")]
 
 
-def media_register(done=None):
-    """GStreamer's list of what can play what: made here, again after an update of its plug-ins, and only read by
-    pages. A page's process has no place to keep one, so each page with a film looked through all plug-ins anew."""
-    lists = media_lists
+def _plugins_changed():
+    return max((os.stat(folder).st_mtime for folder in _plugin_folders("/usr/lib")), default=0)
 
+
+def media_right():
+    """The list that is right as it is, or None: newer than the plug-ins, and made while the chip's decoders were the same."""
+    newest, codecs = _plugins_changed(), " ".join(shut.decoders())
+    for path in sorted(media_lists(), key=lambda path: -os.stat(path).st_mtime):
+        try:
+            with open(path + ".decoders", encoding="ascii") as f:
+                before = f.read()
+        except OSError:
+            before = ""
+        if os.stat(path).st_mtime > newest and before == codecs:
+            return path
+    made = os.path.join(MADE, "codecs.bin")
+    return made if not codecs and os.path.exists(made) and os.stat(made).st_mtime > newest else None
+
+
+def media_register(done=None):
+    """GStreamer's list of what can play what: made here, again after an update of its plug-ins or when the chip's
+    decoder has come, and only read by pages. A page's process has no place to keep one, so each page with a film looked
+    through all plug-ins anew."""
     def end():
         use_media_list()
         if done:
             done()
-    newest = max((os.stat(folder).st_mtime for folder in _plugin_folders("/usr/lib")), default=0)
-    if any(os.stat(path).st_mtime > newest for path in lists()):
+    if media_right():
         return end()
+    codecs = " ".join(shut.decoders())
 
     def made(*_):
-        for path in lists():
+        for path in media_lists():
             os.utime(path)                      # (GStreamer leaves a list alone that is still right)
+            try:
+                with open(path + ".decoders", "w", encoding="ascii") as f:
+                    f.write(codecs)
+            except OSError:
+                pass
         end()
     code = "import gi; gi.require_version('Gst', '1.0'); from gi.repository import Gst; Gst.init(None)"
     try:
@@ -82,13 +111,15 @@ def media_register(done=None):
         launcher.spawnv(["nice", "-n", "15", sys.executable, "-I", "-c", code]).wait_async(None, made)
     except GLib.Error:
         return end()
+    return None
 
 
 def use_media_list():
-    """Pages take the list that is there: its name has the processor in it, in GStreamer's own words."""
-    found = media_lists()
+    """Pages take the list that is there: its name has the processor in it, in GStreamer's own words. One that is not quite
+    right any more is still better than none."""
+    found = media_right() or max(media_lists(), key=lambda path: os.stat(path).st_mtime, default=None)
     if found:
-        os.environ["GST_REGISTRY_1_0"] = max(found, key=lambda path: os.stat(path).st_mtime)
+        os.environ["GST_REGISTRY_1_0"] = found
 
 
 def _plugin_folders(top):
@@ -221,6 +252,8 @@ class Engine:
         os.makedirs(media_folder(), exist_ok=True)
         use_media_list()
         context.add_path_to_sandbox(media_folder(), True)
+        if os.path.isdir(MADE):
+            context.add_path_to_sandbox(MADE, True)
         # Pages kept whole for "back" cost a page each: on a phone they are loaded again from the cache.
         context.set_cache_model(MODEL)
         context.set_web_extensions_directory(os.path.join(LIB, "extension"))
@@ -632,7 +665,7 @@ class Tab:
         def asked(_content, value, reply):
             tab = speaker()
             return tab.signin.heard(value, reply) if tab is not None else signin.nobody(value, reply)
-        content.kite_filters, content.kite_links = None, None
+        content.kite_filters, content.kite_links, content.kite_player = None, None, None
         content.connect("script-message-received::kite", said)
         content.register_script_message_handler_in_world("kite", WORLD)
         content.connect("script-message-with-reply-received::" + signin.HANDLER, asked)
@@ -847,6 +880,12 @@ class Tab:
             self.content.kite_links = self.engine.filters.links if self.shields else None
             if self.content.kite_links is not None:
                 self.content.add_script(self.content.kite_links)
+            if self.content.kite_player is not None:
+                self.content.remove_script(self.content.kite_player)
+            self.content.kite_player = WebKit2.UserScript.new(_script("player.js"), WebKit2.UserContentInjectedFrames.ALL_FRAMES,
+                                                              WebKit2.UserScriptInjectionTime.START, PLAYER, None) if self.shields else None
+            if self.content.kite_player is not None:
+                self.content.add_script(self.content.kite_player)
 
     def set_shields(self, on):
         self.keep("shields", None if on else False)

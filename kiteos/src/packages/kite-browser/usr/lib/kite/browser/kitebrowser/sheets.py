@@ -29,12 +29,31 @@ def _host(tab):
 
 
 def other_program():
-    """How another program is started from here: it may come to the front, and gets nothing of what is meant for pages."""
-    context = Gdk.Display.get_default().get_app_launch_context()
+    """How another program is started from here: it may come to the front, lives in a scope of its own (in ours it would be
+    paused and ended with the browser), and gets nothing of what is meant for pages."""
+    try:
+        import kitemedia  # noqa: F401          (says where the shell's modules are)
+        from kiteshell import appscope
+        context = appscope.launch_context()
+    except ImportError:
+        context = Gdk.Display.get_default().get_app_launch_context()
     for name in FOR_PAGES:
         context.unsetenv(name)
     context.setenv("XDG_CURRENT_DESKTOP", DESKTOP)
     return context
+
+
+def open_file(window, path):
+    """With the app for it; an archive in Files, which unpacks it; and where there is none, the way to App Centre: as Files does."""
+    from kitemedia import launch
+    from kitefiles import archive
+    launch._context = lambda _window: other_program()
+    kind = launch.type_of(path)
+    if Gio.AppInfo.get_default_for_type(kind, False) is None and archive.is_archive(path, kind):
+        files = Gio.DesktopAppInfo.new("kite-files.desktop")
+        if files is not None:
+            return launch.start(files, [path], window)
+    return launch.open_files([path], window, kind)
 
 
 def _ask(window, title, text, yes, no, answer, extra=None, danger=False):
@@ -425,7 +444,7 @@ def files(browse, request, capture=False):
 
     def camera():
         context = other_program()
-        env = {**dict.fromkeys(FOR_PAGES), "PULSE_SERVER": None, "XDG_CURRENT_DESKTOP": DESKTOP}
+        env = {**dict.fromkeys(FOR_PAGES), "XDG_CURRENT_DESKTOP": DESKTOP}
         info = Gio.DesktopAppInfo.new("kite-camera.desktop") if shutil.which(pick.CAMERA) else None
         if info is not None:
             env["XDG_ACTIVATION_TOKEN"] = context.get_startup_notify_id(info, [])

@@ -53,14 +53,12 @@ class Sound:
         self.child = self.listener = None
         self.waiting = {}                       # line that was sent: what to do when it counts
         self.may = set()
-        self.folder = os.path.join(GLib.get_user_runtime_dir(), "kite-browser")
+        run = GLib.get_user_runtime_dir()
+        self.folder = os.path.join(run, "kite-browser")
         self.path = os.path.join(self.folder, "sound")
-        self.server = self._server()
-
-    @staticmethod
-    def _server():
-        told = os.environ.get("PULSE_SERVER") or ""
-        return told[5:] if told.startswith("unix:") else os.path.join(GLib.get_user_runtime_dir(), "pulse", "native")
+        told = (os.environ.get("PULSE_SERVER") or "").removeprefix("unix:")
+        # (ours, when the browser has started itself anew)
+        self.server = told if told.startswith("/") and not told.startswith(self.folder + "/") else os.path.join(run, "pulse", "native")
 
     def start(self):
         """Before the first page: WebKit puts into its sandbox what is there then."""

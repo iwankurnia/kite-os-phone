@@ -22,7 +22,7 @@ jobs:
         run: |
           shellcheck kiteos/src/scripts/build-browser.sh kiteos/src/scripts/fetch-browser-lists.sh tests/browser/screens.sh tests/browser/all.sh tests/browser/pin_test.sh tests/browser/saved.sh
           python3 tests/browser/test_address.py
-          for f in page signin reader links; do node --check kiteos/src/packages/kite-browser/usr/share/kite/browser/$f.js; done
+          for f in page signin reader links player; do node --check kiteos/src/packages/kite-browser/usr/share/kite/browser/$f.js; done
       - name: Machine
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -54,6 +54,9 @@ jobs:
       - name: What a page is kept from
         if: ${{ !cancelled() && inputs.parts == '' }}
         run: mkdir -p out/apart && chmod 777 out/apart && bash run bash tests/browser/all.sh /out/apart apart
+      - name: Printing, photos, downloads, sharing, fraud
+        if: ${{ !cancelled() && inputs.parts == '' }}
+        run: mkdir -p out/phone && chmod 777 out/phone && bash run bash tests/browser/all.sh /out/phone phone
       - name: Saved passwords
         if: ${{ !cancelled() && inputs.parts == '' }}
         run: |
