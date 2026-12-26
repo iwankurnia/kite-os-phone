@@ -10,7 +10,7 @@ The session that works on KiteOS for laptops took code from here, audited it and
 | It asked about links the copy itself had made; "skip all" left a hollow file of the copy's own; reading a large file could not be stopped | the same | the same |
 | It was offered again while it ran (twice at once), and never again after "not enough room" | `take()`, `written()` | the same |
 | Not offered at all: a card taken out during a copy, a restart of the phone while Files was open | the same; `Jobs.cancel_all` | the same |
-| A Flatpak's filter (`kite-sandbox.hpp`) replaced the one X11 programs are drawn sharply by, and Xwayland's own list of screens was shown to everybody | `patches/wayfire/22`: one place for both, in the compositor; the plug-in sets none. The list of what a sandbox is not shown is the one of our audit | scenes `x_sharp`, `sandboxed` (now a sandbox made by bubblewrap as Flatpak makes it) |
+| A Flatpak's filter (`kite-sandbox.hpp`) replaced the one of X11 scaling: every program was shown two lists of screens, Xwayland's own too, whose sizes are three times as large. X11 itself happened to stay sharp (measured, run 51877352865): it takes the later of the two | `patches/wayfire/22`: one place for both, in the compositor; the plug-in sets none. The list of what a sandbox is not shown is the one of our audit | scenes `x_sharp`, `sandboxed` (now a sandbox made by bubblewrap as Flatpak makes it) |
 | A lock screen that died left Wayfire's yellow picture | `patches/wayfire/19`, with 18 under it. Nothing seen, no finger, no key, no gesture until the next one unlocks | scene `lock_dies` |
 | A setting that is written lit a dark screen (the charger, dark mode at its hour, Battery saver) | `patches/wayfire/21` | scene `dark_stays` |
 | The keyboard and the shell heard nothing more of the compositor after they had stood still for seconds (full socket): no keys until the next sign-in | `kiteshell/wf.py`: `Watch` opens again; the shell asks for the state anew | `test_wf_watch.py` |
@@ -52,4 +52,10 @@ Worth having, not urgent; none of it was tried on the phone's screens.
 - `hotspot.py`: shares the modem's internet when Wi-Fi has to be left: **look at this one early**, a phone's hotspot is mostly that (`spare` in `plan()`).
 
 ## State
-See the end of this file for the runs. Nothing here was tried on the phone.
+Laptop: plug-ins, lint, unit (230), `kiteos shell` (3952), touch (148 checks), lock, locks, together, Files' 25 screens, no findings. GitHub: Motion 51877355923 (all five jobs), KiteOS tests
+51875094932, Shell and motion 51875098209. The new scenes on the compositor as it was, each failing: 51877352865. After the last two a note of the lock screen's changed (`covered.py`, `kite-session`): laptop only.
+
+Own round: the mend for a lock screen lost with its watcher would have done nothing on a phone (`XDG_SESSION_ID`); the check that said X11 was blurred was wrong, and is one that counts now;
+the made-up note of the picture `files-interrupted` was an old one; `x_menu` expected a menu three times as large.
+
+Nothing here was tried on the phone. For it: a copy to a card that is taken out half-way, then put back in; a restart during a copy.
