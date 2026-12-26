@@ -17,6 +17,8 @@ processor stays awake), the final audit of function on the full image, the image
 (51838766589). Merged since: saved passwords in the browser with their independent audit (`passwords.md`). Running: the final audit of function (`wip/audit-function`, with the work of
 four helpers). After it: main's round, a last short look at what changed, the image for the owner, the late lessons to the laptops' session. The week's usage limit
 stands at 83 % until 17:00 today.
+**The start screen** (owner, 26 December 2026: black, "nice kite os icon, name and spinner", "more nice and vibrant icon like the app icon"; of three kites "A"): `image/start/kite.svg`,
+built on `wip/start-screen`, from uniLoader to the sign-in; it comes before the owner's image.
 **For the owner:** should the list of saved sites and names ask for the PIN, too? (Now only opening one does, as in Chrome.)
 **Back from the laptops: merged at 08:50** (`from-laptops.md`; what waits for the next regular update of our copy stands there, first the hotspot's share of the modem's internet).
 **Before the owner's image, all of these:** main's Image run green; the Kernel run on main green with `CONFIG_FS_ENCRYPTION` and that very kernel in the image (Debian's, which the image

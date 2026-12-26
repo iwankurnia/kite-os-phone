@@ -45,7 +45,7 @@ def screen(svgtext, turn, size=150):
         c.set_line_cap(cairo.LINE_CAP_ROUND if i == 0 else cairo.LINE_CAP_BUTT); c.arc(W / 2, 606, 13, a - math.radians(5.6), a); c.stroke()
     return s
 if __name__ == "__main__":
-    for n, t in (("A", A), ("B", Bk), ("C", C)): open("kite-%s.svg" % n, "w").write(t)
+    open("kite.svg", "w").write(A)              # chosen; B and C were the other two
     gap = 60; o = cairo.ImageSurface(cairo.FORMAT_RGB24, 3 * W * S // 2 + 4 * gap, H * S // 2 + 2 * gap + 40); c = cairo.Context(o); c.set_source_rgb(.32, .34, .38); c.paint()
     for i, (n, t) in enumerate((("A", A), ("B", Bk), ("C", C))):
         f = screen(t, (-.6, 1.4, 3.4)[i]); x = gap + i * (W * S // 2 + gap)
