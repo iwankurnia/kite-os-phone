@@ -106,11 +106,13 @@ count_updates() {
 
 # ModemManager comes with KiteOS, but runs only where there is a modem
 # (90-kite-modem.rules starts it). Taken out of the start once, with a mark: who
-# enables it by hand (a modem that is only a serial port) keeps it so. A phone always
-# has a modem, and one without udev's word: kite-device-phone, set up after this, puts it back.
+# enables it by hand (a modem that is only a serial port) keeps it so. Never on a
+# phone: it always has a modem, and udev says nothing of it. (The two packages need each other,
+# so dpkg may set this one up last: kite-device-phone alone could not put it back.)
 MODEM_MARK=/var/lib/kite/modem-by-hardware
 modem_by_hardware() {
     [ -e "$MODEM_MARK" ] && return 0
+    if grep -qs handset /usr/share/kite/device/chassis; then return 0; fi
     # a modem's connection is set up already: a serial one would lose it
     if grep -qsE '^type=(gsm|cdma)' /etc/NetworkManager/system-connections/*; then return 0; fi
     systemctl disable ModemManager.service >/dev/null 2>&1 || return 0

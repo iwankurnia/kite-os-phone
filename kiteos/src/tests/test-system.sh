@@ -1649,12 +1649,14 @@ check "ModemManager comes with KiteOS and is started by a modem, not by the star
     "grep -q '^ modemmanager, ' '$REPO/packages/kite-system/DEBIAN/control' && [ \"\$(grep -c 'systemctl --no-block start ModemManager.service' '$MR')\" = 2 ]"
 M=$T/modem; mkdir -p "$M/bin" "$M/dev"
 printf '#!/bin/sh\necho "$*" >> "%s/calls"\n' "$M" > "$M/bin/systemctl"; chmod +x "$M/bin/systemctl"
-{ echo "MODEM_MARK=$M/kite/modem-by-hardware"; sed -n '/^modem_by_hardware() {/,/^}/p' "$SP/postinst" | sed "s#/dev/#$M/dev/#g; s#/run/systemd/system#$M#"; echo modem_by_hardware; } > "$M/once"
+{ echo "MODEM_MARK=$M/kite/modem-by-hardware"; sed -n '/^modem_by_hardware() {/,/^}/p' "$SP/postinst" | sed "s#/dev/#$M/dev/#g; s#/run/systemd/system#$M#; s#/usr/share/kite/device#$M/device#"; echo modem_by_hardware; } > "$M/once"
 modem() { : > "$M/calls"; PATH="$M/bin:$PATH" sh -e "$M/once" && tr '\n' ';' < "$M/calls"; }
 check "taken out of the start once, and stopped where there is no modem" test "$(modem)" = "disable ModemManager.service;--no-block stop ModemManager.service;"
 check "who enables it by hand keeps it" test "$(modem)" = ""
 rm -rf "$M/kite"; touch "$M/dev/cdc-wdm0"
 check "with a modem it goes on running" test "$(modem)" = "disable ModemManager.service;"
+rm -rf "$M/kite"; mkdir "$M/device"; echo handset > "$M/device/chassis"
+check "a phone keeps it in the start, whichever package is set up last" test "$(modem)" = ""
 
 UF=$REPO/packages/kite-system/usr/lib/systemd/system
 check "an update that was cut off is finished before the sign-in: the picture stays, and only the sign-in waits" bash -c \
