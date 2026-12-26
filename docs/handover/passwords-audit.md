@@ -50,3 +50,14 @@ copy the key file to a faster computer just as well.
 - How long the extra question before filling in takes: ask it by feel, tap to letters. On the laptop it cannot be told from before.
 - "PIN before filling in" with the shell's real card (the race above).
 - kitelife cut off by the real compositor: `journalctl --user -t kite-powerd | grep "asking again"`, and that the app in front goes on.
+
+## Runs
+- **GitHub, on 3dd3fa03 (after it only documents):** Browser 52005991025 (engine, saved passwords, PIN, 63 screens without a finding), Background apps 52005994998 (rules, the machine, the phone, five kinds of sleep), KiteOS tests 52005999091: green.
+  Shell and motion 52007232355: green. Phone screens 52007228128: all four parts green; the job that puts them together was still waiting for a machine.
+- **Laptop:** `lint`, `unit` (277), `browser ... passwords` in two calls, `engine`, `run --does`, the pictures `pw-unsaved` in light, dark and 160 % (looked at). **Not a whole `round`:** eight test containers stood beside mine and a picture took a minute; its pictures
+  and touch went to GitHub.
+- `tools/local browser OUT passwords="another process,names of the page,words for another,cannot be kept"` are the new parts.
+
+## For another track
+`wip/browser-rest` puts saved passwords into the box of HTTP (`sheets._place_of_box`, 34e68ec1): it compares the host only. A page at `https://example.org/` that loads something from `https://example.org:8443/` gets the
+box of the second server with the passwords of the first in it. `request.get_port()` has to be the page's, as everywhere else here ("another port is another server"). Read, not tried.
