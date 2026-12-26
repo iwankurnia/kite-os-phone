@@ -77,7 +77,7 @@ def after_the_pin(vm, r, account):
     r.note("kite-crypt's journal", text)
 
 
-def forgotten(vm, r, account, pin):
+def forgotten(vm, r, account, pin, lit):
     """At the sign-in of a restarted phone (with a keyboard on the cable): a wrong PIN, "Forgot your
     PIN?", the recovery key, a new PIN, and Home."""
     _code, key = vm.run("printf '%s\\n' | kite-crypt recovery %s 2>/dev/null" % (pin, account), 60)
@@ -85,7 +85,11 @@ def forgotten(vm, r, account, pin):
     time.sleep(12 * SLOW)
     vm.pin("111111", *PAD)
     vm.wait("grep -q '^1 ' /var/lib/kite/tries/%s.root" % account, "the wrong PIN counted", 60)
+    # the answer lights the page for a minute, and with it "Forgot your PIN?"
     time.sleep(8 * SLOW)
+    if not r.check("after a wrong PIN the page is there to be read", lit(vm)):
+        vm.key("power")
+        time.sleep(3 * SLOW)
     vm.shot("13-forgot", 2, 12)
     vm.touch(180, 228, 5 * SLOW)
     vm.shot("13-key", 2, 8)

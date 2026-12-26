@@ -130,6 +130,12 @@ def opacity(widget):
     return round(value, 3)
 
 
+def stands(window):
+    """Where a small surface of the shell says that it stands. (An app's window may have a function of that name.)"""
+    place = getattr(window, "place", None)
+    return place if isinstance(place, (tuple, list)) else (0, 0)
+
+
 def tree():
     windows = []
     for window in Gtk.Window.list_toplevels():
@@ -143,7 +149,9 @@ def tree():
         if focus is not None and focus.get_mapped():
             x, y = focus.translate_coordinates(window, 0, 0)
             rect = [x, y, focus.get_allocated_width(), focus.get_allocated_height()]
-        windows.append({"title": window.get_title() or "", "width": width, "height": height, "at": [0, 0],
+        windows.append({"title": window.get_title() or "", "width": width, "height": height,
+                        "at": list(stands(window)),
+                        "of": getattr(window, "kite_sheet_of", None),               # whose sheet it is
                         "active": window.is_active(), "focus": rect, "widgets": out,
                         "type": window.get_window_type().value_nick})
     return {"pid": os.getpid(), "windows": windows}

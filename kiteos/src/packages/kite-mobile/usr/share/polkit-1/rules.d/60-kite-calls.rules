@@ -1,13 +1,16 @@
 // The owner of the phone calls, writes and enters the SIM card's PIN through
 // ModemManager also while the screen is locked or nobody has signed in yet, and from a service of theirs that
 // belongs to no session (kite-calls.service). It keeps the phone awake while it rings, and switches the radio
-// on for an emergency call in aeroplane mode.
+// on for an emergency call in aeroplane mode. Their kite-powerd puts the phone to sleep before they have signed in, too;
+// the sign-in screen is a session of another account then, hence the second word for it.
 polkit.addRule(function(action, subject) {
     if ((action.id == "org.freedesktop.ModemManager1.Voice" ||
          action.id == "org.freedesktop.ModemManager1.Messaging" ||
          action.id == "org.freedesktop.ModemManager1.USSD" ||
          action.id == "org.freedesktop.ModemManager1.Device.Control" ||
          action.id == "org.freedesktop.NetworkManager.enable-disable-wwan" ||
+         action.id == "org.freedesktop.login1.suspend" ||
+         action.id == "org.freedesktop.login1.suspend-multiple-sessions" ||
          action.id == "org.freedesktop.login1.inhibit-block-sleep") &&
         (subject.isInGroup("netdev") || subject.isInGroup("sudo")))
         return polkit.Result.YES;

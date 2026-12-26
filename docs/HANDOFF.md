@@ -14,7 +14,14 @@ home** (core read by the main session, three audit rounds). Running: main's Imag
 independent audit), `wip/audit-fluid` (the final audit of fluidity). Then: the phone sleeps before the first sign-in after a restart (`phonelock/dark.py` only goes black; the
 processor stays awake), the final audit of function on the full image, the image for the owner, the step for the laptops. Tests: the laptop first, then GitHub (`CLAUDE.md`).
 **State 03:15: main 3c2b859f is green in all 14 workflows, Image 51835650318 with 120 of 120 checks; the kernel with encryption is built (51835650544); the release trial with `kite-crypt` is
-green (51838766589).** Running: the two final audits (`wip/audit-fluid`, `wip/audit-function`), `wip/passwords` (independent audit), `wip/signin-sleep`.
+green (51838766589).** Merged at 05:25: the final audit of fluidity (its open points are in `audit-fluid.md`: Notes paints its whole window each frame). Running: the final audit of function
+(`wip/audit-function`), `wip/passwords` (independent audit). Merged at 04:05: the sleep before the first sign-in, with four high faults of sleep in general mended
+(ModemManager lost the modem at every sleep). The image still masks sleep until the steps 1 to 4 of `POWER.md` are done on the phone.
+**Back from the laptops, to take over before the image** (their session, 05:10; readable in `~/Project/Personal/kite-os`, branch `claude/interrupted-copies`, never changed from here):
+(1) `kitemedia/files/journal.py`: Continue merges into a folder that was there before without asking, asks about links it made itself, can run twice, loses its offer when there is
+no room; theirs is mended (`kitefiles/journal.py`, `tests/shell/test_files_journal.py`). (2) A display has one filter for its globals: `kite-sandbox.hpp` replaces that of
+`patches/wayfire/01` (X11 programs at the screen's own resolution); their patch 22 joins both. (3) Their patch 21: a setting that is written lights a dark screen; 19: a plain colour
+instead of Wayfire's yellow picture when the lock screen dies; 18 and 23: look whether we need them.
 **Before the owner's image, all of these:** main's Image run green; the Kernel run on main green with `CONFIG_FS_ENCRYPTION` and that very kernel in the image (Debian's, which the image
 test starts, does not prove ours); the Release workflow once with `kite-crypt` in it (a trial on a branch `wip/updates-…`, nothing published); both final audits passed. The first
 day's steps for the encryption are in `docs/handover/encryption.md`: before anything of value is on the phone.
@@ -42,10 +49,9 @@ Then, in this order:
 3. The first flash together with the owner, by `PREPARE-PHONE.md` (steps 1 to 4, unlocking and backup, need no image). OEM unlocking is not
    switched on yet; a SIM without a PIN is still wanted for the modem's tests. The development image shows the kernel's messages.
 4. The ranked list for laptops is `desktop-lessons/RANKED.md`; bring it up to date with the shell's and the browser's lessons.
-5. **The very last step.** The owner, 25 December 2026, 19:50: "continue until all done, after everything is done, ask kite os desktop audit to implement all
-   desktop-lesson that you already collect during your implementation unattended until release". So, when all above is done and not before: bring
-   `desktop-lessons/RANKED.md` up to date with every file beside it, push it, and send the session "Kite OS desktop audit and fixes" the list, these words, and where
-   the mended versions are. Unattended, and a KiteOS release for laptops at the end is included; nothing for the phone is released or flashed by it.
+5. **The laptops' lessons: under way since 26 December, 03:10.** The session "Kite OS desktop audit and fixes" carries them out, up to its release v2026.12.20 (the owner asked for it themselves, it
+   says; their words to us: "ask kite os desktop audit to implement all desktop-lesson ... unattended until release"). It reads this repository's main. Still ours: bring
+   `desktop-lessons/RANKED.md` up to date when the final audits are merged and tell that session what is new.
 6. Later: encrypted storage, updates on the phone, GPS (question below), the clean-up of the laptop (`~/a8-tools/CLEAN-UP.md`; never the phone's backup).
 
 State of main: Kernel and Kernel boot green on 3571178d, Motion on b05db1f0; the image from our own KiteOS passed 38 of 38 checks (run 51673914305). "KiteOS

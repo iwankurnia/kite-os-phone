@@ -289,7 +289,10 @@ class Glass(Gtk.Box):
 
     def _draw(self, _widget, cr):
         w, h = self.get_allocated_width(), self.get_allocated_height()
-        at = self.translate_coordinates(self.get_toplevel(), 0, 0) or (0, 0)
+        page = self.get_parent()                # in a list it keeps the piece of wallpaper it has with the list at its top:
+        while page is not None and not getattr(page, "kite_glides", False):     # drawn once, it moves as it is
+            page = page.get_parent()
+        at = self.translate_coordinates(page or self.get_toplevel(), 0, 0) or (0, 0)
         origin = getattr(self.get_toplevel(), "place", (0, 0))
         glass(cr, self.kind, 0, 0, w, h, self.radius, (at[0] + origin[0], at[1] + origin[1]))
         return False

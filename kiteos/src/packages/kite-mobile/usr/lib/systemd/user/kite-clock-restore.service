@@ -2,6 +2,8 @@
 [Unit]
 Description=KiteOS Clock: timers from before the restart
 After=basic.target
+# not for the sign-in screen's own account
+ConditionUser=!@system
 
 [Service]
 Type=oneshot

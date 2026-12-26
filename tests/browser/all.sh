@@ -24,6 +24,7 @@ for part in "$@"; do
         screens=*) mkdir -p "$out/screens"; chmod 777 "$out/screens"          # some of them: screens=held,across
                    IFS=, read -ra names <<< "${part#screens=}"; bash tests/browser/screens.sh "$out/screens" "${names[@]}" || bad=1 ;;
         textures) mkdir -p "$out/textures"; chmod 777 "$out/textures"; bash tests/browser/screens.sh "$out/textures" textures || bad=1 ;;
+        ways) mkdir -p "$out/ways"; chmod 777 "$out/ways"; bash tests/browser/screens.sh "$out/ways" ways || bad=1 ;;     # every movement on film
         fields) for p in kite-shell kite-mobile kite-browser; do cp -a --no-preserve=ownership "kiteos/src/packages/$p/usr/." /usr/; done
                 # the lists made beforehand: the spinner that turns meanwhile fills this compositor's memory (a picture a frame)
                 install -d -o kite -g kite /home/kite

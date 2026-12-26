@@ -24,14 +24,21 @@ class Fling:
         self.v0 = min(abs(velocity), FLING_MAX)
         self.k, self.c = friction, drag
         self.duration = math.log(1.0 + self.v0 * self.k / self.c) / self.k
+        self.stretch = 1.0
         self.distance = self.sign * self._at(self.duration)
 
     def _at(self, t):
         a = self.v0 + self.c / self.k
         return a / self.k * (1.0 - math.exp(-self.k * t)) - self.c / self.k * t
 
+    def to_whole(self, start):
+        """From START on it comes to rest on a whole px, where GTK can keep it: nothing shifts when it has stopped."""
+        if abs(self.distance) > 1:
+            self.stretch = (round(start + self.distance) - start) / self.distance
+        return self
+
     def position(self, t):
-        return self.sign * self._at(min(max(t, 0.0), self.duration))
+        return self.sign * self._at(min(max(t, 0.0), self.duration)) * self.stretch
 
     def velocity(self, t):
         if t >= self.duration:

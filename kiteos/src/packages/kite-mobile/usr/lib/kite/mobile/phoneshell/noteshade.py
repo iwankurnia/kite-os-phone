@@ -192,7 +192,7 @@ class NoteShade(Surface):
         self.month = False
         self.running = []
         self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        self.scroller = look.scroller(self.column)
+        self.scroller = self.glides(look.scroller(self.column))
         over = Gtk.Overlay()
         over.add(self.scroller)
         self.veil = look.Veil(self.scroller, "shade")

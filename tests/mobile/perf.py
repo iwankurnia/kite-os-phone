@@ -119,7 +119,8 @@ def glide(session, more, words=False):
     found["compositor_ms"], found["for_s"] = session.used() - used, round(time.monotonic() - began, 2)
     found["went"] = app.ask("scroll")["values"][0]
     found["kib"] = app.ask("stats")["Pss"]
-    time.sleep(1.5)                             # its bar at the side has faded: nothing wakes the program now
+    # its bar at the side has faded, and the strips have been taken from under the window (strips.COOL): nothing wakes it now
+    time.sleep(6.5)
     slept = switches(app.child.pid)
     time.sleep(4)
     found["wakes_in_4s"] = switches(app.child.pid) - slept

@@ -115,6 +115,7 @@ struct page_move_t
     card_pose_t pose;    // where FROM starts (Back under a finger)
     bool posed  = false;
     double side = 1;     // which way it leaves
+    double dim = 0, lift = 0; // how dark it was behind it under the finger, and its shadow
 };
 
 struct task_t
@@ -202,6 +203,8 @@ struct panel_t
     bool open   = false;     // where it is going, or is
     bool parked = false;     // its node is off
     bool above  = true;      // Start: over the cards
+    page_move_t page;        // a page inside it on its way
+    std::shared_ptr<still_t> announced; // what page() found on it
 
     bool there() const
     {
@@ -218,6 +221,21 @@ struct panel_t
         auto w = view.lock();
         return w && v && (w.get() == v.get());
     }
+};
+
+/** The keyboard for a field that stands at the foot of a panel (Start's search):
+ *  the panel keeps its size and lays itself out above the keyboard in one go.
+ *  On the screen the field and what is below it go there with the keyboard,
+ *  over a list that stands still. */
+struct typing_t
+{
+    std::weak_ptr<wf::view_interface_t> of; // that panel
+    std::shared_ptr<still_t> before;        // as it was laid out before
+    bool up = false, fresh = false;         // FRESH: it has laid itself out
+    double was = -1, is = -1;               // the middle of the cursor, before and since
+    double from = 0;                        // the keyboard's part when that was
+    double until = 0;
+    double top = 0;             // and where its line was as it said so
 };
 
 struct keyboard_t
@@ -239,8 +257,10 @@ struct keyboard_t
     bool before_short  = false; // BEFORE was drawn for the room above the keyboard
     bool fresh = false;         // the app has answered
     double room = 0;            // how far the page has moved up when the keyboard is up
-    double room_drawn = 0;      // the same, as the app has drawn it itself
     double caret_y = -1;        // where its cursor was before
+    double from = 0;            // the part that was up when it said so: the way begins there
+    double gone = 0;            // and so far the page had come by then
+    double head = 0;            // BEFORE's title row, which does not move
     double until = 0;
     tween_t fade;
 
@@ -248,6 +268,29 @@ struct keyboard_t
     double part() const
     {
         return height > 0 ? std::clamp(in.value / height, 0.0, 1.0) : 0;
+    }
+
+    /** The same from FROM on: 0 there, 1 up. */
+    double rest() const
+    {
+        return from < 0.99 ? std::clamp((part() - from) / (1 - from), 0.0, 1.0) : 1;
+    }
+
+    /** How far the page is up now, in both its pictures: the field is one, not two on their way past each other. */
+    double went() const
+    {
+        if (up)
+        {
+            return gone + (room - gone) * rest();
+        }
+
+        if (before_short)
+        {
+            // Down: it stands until the app has drawn the longer page, whose upper part comes to sight.
+            return fresh ? room * (from > 0.01 ? std::clamp(part() / from, 0.0, 1.0) : 0) : room;
+        }
+
+        return room * part();
     }
 };
 

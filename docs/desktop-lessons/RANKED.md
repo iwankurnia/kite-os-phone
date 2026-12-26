@@ -4,7 +4,7 @@ Put together on 25 December 2026 from the files beside this one, for the owner t
 security, then battery, then comfort and tests. **Size:** S up to half a day, M a few days. Each names its file and number; there is what was seen, where the
 code is, and how to check it. Nothing here was changed in kite-os unless it says so.
 
-**Owner, 25 December 2026:** the phone first. When the phone is done, the session "Kite OS desktop audit and fixes" is asked "to implement all desktop-lesson ... unattended until release".
+**Since 26 December 2026** the session "Kite OS desktop audit and fixes" carries these lessons out, for KiteOS v2026.12.20; some are in v2026.12.19 already.
 
 **Done:** most of the faults of `apps.md` 8 (moves to a card, half photos, read-only files and the like): KiteOS 2026.12.17 and 2026.12.18.
 **Still open there, eight small ones of one to four lines each (the first table of `apps.md` 8); these two come before number 1 below:** "Paste" in Files can move files that
@@ -45,7 +45,10 @@ All of these are expected, not measured on a laptop. Measure 11 to 13 together, 
 | | What | Size | Where |
 |---|---|---|---|
 | 16 | The first picture of the lock screen can be missing until something else moves | S | `motion.md` 5 |
+| 16a | Turning a tablet: the movement is upside down, goes through the dark, begins before the windows are ready and jumps into place | S, patch ready | `audit-fluid.md` 1 |
+| 16b | Notes scrolls a full page at half the cost | S, two lines | `audit-fluid.md` 2 |
 | 17 | A colour asked for in the wrong state restyles a whole window at each drawing | S | `mobile-kit.md` 6 |
+| 17a | A laptop left at its login screen on battery never dims or sleeps | S | `signin-sleep.md` |
 | 18 | Pages of Settings and Files' Properties stay in the memory after they are closed | S | `system.md` 6, 16 |
 | 19 | 0.6 s less until the login with the Firewall installed | S | `image.md` 4 |
 | 20 | Task view without a full-size copy of every window | M | `motion.md` 2 |

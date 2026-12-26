@@ -18,6 +18,7 @@
 
 #include "kite-motion-paint.hpp"
 
+#include <wayfire/unstable/wlr-surface-node.hpp>
 #include <wayfire/core.hpp>
 #include <wayfire/opengl.hpp>
 #include <wayfire/output.hpp>
@@ -240,9 +241,11 @@ class live_t
             whole = true;
         }
 
-        if (!instances.empty() && (list != watched))
+        if (!instances.empty() && ((list != watched) || (shape_of(list) != shape)))
         {
-            whole = true; // another surface in it (Home's wallpaper was changed)
+            // Another surface in it: Home's wallpaper was changed, or a page has begun to glide and its strips lie
+            // under it now (kitemobile/strips.py). Nobody tells of a new one, and it would not be painted.
+            whole = true;
             watch();
         }
 
@@ -363,6 +366,18 @@ class live_t
     wf::region_t dirty;
     bool whole = true, busy = false, have = false, solid = false, awake = false, gone = false;
     double density = 1;
+    size_t shape   = 0; // which surfaces the instances are of
+
+    static size_t shape_of(const std::vector<wf::scene::node_ptr>& list)
+    {
+        size_t h = list.size();
+        for (auto& n : list)
+        {
+            h = (h ^ (reinterpret_cast<uintptr_t>(n.get()) >> 4)) * 1099511628211u + shape_of(n->get_children());
+        }
+
+        return h;
+    }
 
     /** How fine a copy of AREA is: as the screen, but less for something much
      *  larger than it. A window that cannot be as narrow as the phone is drawn
@@ -386,10 +401,47 @@ class live_t
 
         if (auto node = dynamic_cast<wf::scene::zero_copy_texturable_node_t*>(list.front().get()))
         {
-            return node->to_texture();
+            if (auto t = node->to_texture())
+            {
+                return t;
+            }
         }
 
-        return {};
+        // A window with others under it that cannot be seen: a page at rest keeps its strips there for the next
+        // glide (kitemobile/strips.py). Copying all of them for a card would cost a frame, just as a finger takes it.
+        std::vector<wf::scene::wlr_surface_node_t*> surfaces;
+        gather(list.front(), surfaces);
+        auto first = surfaces.empty() ? nullptr : surfaces.front();
+        auto top   = first ? first->get_surface() : nullptr;
+        if (!top)
+        {
+            return {};
+        }
+
+        const pixman_box32_t all{0, 0, top->current.width, top->current.height};
+        const auto box = list.front()->get_bounding_box();
+        const bool hides = (pixman_region32_contains_rectangle(&top->opaque_region, &all) == PIXMAN_REGION_IN) &&
+            (box.width == top->current.width) && (box.height == top->current.height);
+        return hides ? first->to_texture() : std::nullopt;
+    }
+
+    /** The surfaces in NODE that are there, the front one first. */
+    static void gather(const wf::scene::node_ptr& node, std::vector<wf::scene::wlr_surface_node_t*>& out)
+    {
+        if (!node->is_enabled())
+        {
+            return;
+        }
+
+        if (auto surface = dynamic_cast<wf::scene::wlr_surface_node_t*>(node.get()))
+        {
+            out.push_back(surface);
+        }
+
+        for (auto& child : node->get_children())
+        {
+            gather(child, out);
+        }
     }
 
     static bool covered(const std::vector<wf::scene::node_ptr>& list, const wf::geometry_t& area)
@@ -434,6 +486,7 @@ class live_t
             }
         };
         watched = nodes();
+        shape   = shape_of(watched);
         for (auto& n : watched)
         {
             n->gen_render_instances(instances, damaged, output);

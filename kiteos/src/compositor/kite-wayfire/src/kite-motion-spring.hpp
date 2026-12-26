@@ -39,6 +39,7 @@ class spring_t
         value    = target = at;
         velocity = 0;
         rest     = true;
+        landing  = false;
     }
 
     /** Under a finger: at AT now, moving at SPEED. */
@@ -47,6 +48,7 @@ class spring_t
         value    = target = at;
         velocity = speed;
         rest     = true;
+        landing  = false;
     }
 
     /** On to TO from where it is, with the speed it has. */
@@ -55,6 +57,7 @@ class spring_t
         target = to;
         spec   = how;
         rest   = false;
+        landing = false;
         settle();
     }
 
@@ -68,6 +71,21 @@ class spring_t
     {
         if (rest || !(dt > 0))
         {
+            return;
+        }
+
+        if (landing)
+        {
+            const double left = target - value, most = tuning::LAST_SPEED * unit * dt;
+            if (std::abs(left) <= most)
+            {
+                set(target);
+            } else
+            {
+                velocity = std::copysign(tuning::LAST_SPEED * unit, left);
+                value   += velocity * dt;
+            }
+
             return;
         }
 
@@ -102,14 +120,18 @@ class spring_t
 
   private:
     spring_spec_t spec = tuning::MOVE;
-    bool rest = true;
+    bool rest = true, landing = false;
 
     void settle()
     {
         if ((std::abs(value - target) < tuning::REST_DISTANCE * unit) &&
             (std::abs(velocity) < tuning::REST_SPEED * unit))
         {
-            set(target);
+            landing = true;
+            if (value == target)
+            {
+                set(target);
+            }
         }
     }
 };

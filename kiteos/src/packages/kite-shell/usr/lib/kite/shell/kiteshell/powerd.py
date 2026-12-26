@@ -83,6 +83,13 @@ not (the portal's request objects are its own). A clean end removes the file.
 The idle timeline is never carried over: after a restart it starts at
 "active" (a lock may come up to LOCK_AFTER late after a rare crash).
 
+On a phone, as a unit of the owner's systemd (KITE_POWERD_WAITS=1), it also runs
+while nobody is signed in: after a restart, before the first PIN, and after
+signing out. There is no compositor then and nothing to dim or lock, but the
+holds, the clock chip and sleep are the same (WAITING; kitelife/front.py). The
+session restarts the unit; when its compositor goes the daemon ends with
+status 5 and systemd starts it again, waiting.
+
 The live session (boot=live) never locks and never sleeps for being idle:
 no lock before sleep, no lock on logind's request; only the dim stays.
 
@@ -116,6 +123,7 @@ ALREADY = 3                     # exit status: another kite-powerd owns the name
 NOT_ANSWERING = 4               # exit status: the compositor is there but did not answer (the guard waits)
 HOLDS_MAX_AGE = 30.0            # seconds: holds carried over a restart only within this gap
 GONE = 0                        # exit status: the compositor has gone (the session is over)
+WAIT = 5                        # exit status: the same on a phone, to be started again for the sign-in screen
 
 XML = """
 <node>
@@ -299,29 +307,43 @@ class Daemon:
         self.machine = None
         self.block_weak = True
         self.life = None                # on a phone: apps and sleep (kite-mobile's kitelife)
+        self.waiting = False            # nobody is signed in: only sleep is looked after
 
     # ------------------------------------------------------------ start --
     def plan(self):
+        if self.waiting:                # the sign-in screen goes dark by itself, and there is nothing to lock
+            return powerpolicy.Plan(lock=0, dim=0, sleep_battery=0)
         conf = idlepolicy.settings()
         plan = powerpolicy.make_plan(conf, self.power_state, self.live, self.screen_default())
         if self.life is not None:       # a phone sleeps when its screen is off, not after a time of idleness
             plan.sleep_battery = plan.sleep_plugged = 0
         return plan
 
+    def on_phone(self):
+        """Is this a phone, with the package that looks after its sleep?"""
+        folder = os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile")
+        if self.live or not os.path.isdir(os.path.join(folder, "kitelife")):
+            return False
+        if folder not in sys.path:
+            sys.path.append(folder)
+        try:
+            import kitelife
+            return kitelife.active()
+        except Exception as e:
+            log("no phone: %r" % e)
+            return False
+
+    def may_wait(self):
+        return self.use_wayland and os.environ.get("KITE_POWERD_WAITS") == "1" and self.on_phone()
+
     def attach_life(self):
         """A phone (package kite-mobile): apps off the screen pause, and the
         phone sleeps (kitelife, docs/BACKGROUND.md there). In this process: it
         needs the holds, the power mode and logind's sleep that are here, and
         one daemon costs half of two."""
-        folder = os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile")
-        if self.live or not os.path.isdir(os.path.join(folder, "kitelife")):
+        if not self.on_phone():
             return
         try:
-            if folder not in sys.path:
-                sys.path.append(folder)
-            import kitelife
-            if not kitelife.active():
-                return
             from kitelife import service
             self.life = service.attach(self)
         except Exception as e:                  # the lock and the dim must work without it
@@ -374,8 +396,14 @@ class Daemon:
         # take the names and then live on without it.
         if self.use_wayland and os.environ.get("WAYLAND_DISPLAY"):
             status = self.connect_wayland()
-            if status is not None:
+            if status == GONE and self.may_wait():
+                self.waiting = True
+            elif status is not None:
                 return status
+        elif self.may_wait():
+            self.waiting = True
+        elif self.use_wayland and os.environ.get("KITE_POWERD_WAITS") == "1":
+            return GONE                 # no phone: the session starts it
         elif self.use_wayland:
             log("not a Wayland session: no idle timeline, only the keep-alive service")
         self.register()
@@ -422,7 +450,8 @@ class Daemon:
             self.wl_source = GLib.unix_fd_add_full(GLib.PRIORITY_DEFAULT, self.client.fd(),
                                                    GLib.IOCondition.IN | GLib.IOCondition.HUP
                                                    | GLib.IOCondition.ERR, self.on_wayland)
-        log("running: %s%s" % (self.describe(plan), ", live session" if self.live else ""))
+        log("running: %s%s" % (self.describe(plan), ", live session" if self.live else
+                               ", nobody is signed in" if self.waiting else ""))
         self.feed(self.machine.start(self.clock()))
         self.attach_life()
         self.watchdog()
@@ -526,7 +555,7 @@ class Daemon:
                 self.quit(1)
             else:
                 log("the compositor has gone: the session is over")
-                self.quit(GONE)
+                self.quit(WAIT if self.may_wait() else GONE)
             return False
         return True
 
@@ -602,6 +631,9 @@ class Daemon:
         again on waking: the release is tied to this sleep and this fd."""
         self.sleep_gen += 1
         gen, fd = self.sleep_gen, self.delay_fd
+        if self.waiting:                        # the sign-in screen is the lock
+            self.release_delay(gen, fd)
+            return
         if self.life is not None and self.lock_drawn():
             self.release_delay(gen, fd)         # a phone sleeps dozens of times under one lock screen
             return
@@ -773,7 +805,7 @@ class Daemon:
         self.changed("State")
 
     def lock(self, why):
-        if self.live:
+        if self.live or self.waiting:
             return
         log("lock (%s)" % why)
         self.spawn_lock()
@@ -1279,7 +1311,7 @@ class Daemon:
     def stop(self):
         if self.life is not None:
             self.life.stop()
-        if self.exit_status == GONE:
+        if self.exit_status in (GONE, WAIT):
             # A clean end (signed out, stopped): nothing to carry over. Kept
             # for a restart after status 1 (HOLDS_MAX_AGE bounds it), and when
             # a newer daemon took over (the file is its own by now).

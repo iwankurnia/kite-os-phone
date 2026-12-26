@@ -157,7 +157,7 @@ class Header(Gtk.EventBox):
         super().add(column)
         self.words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.words.set_valign(Gtk.Align.CENTER)
-        self.title_label = widgets.Label(title, "km-title", "km-small", use="title")
+        self.title_label = widgets.Title(title, "km-small")
         self.subtitle_label = widgets.Label("", "km-over-title", use="second")
         self.subtitle_label.set_no_show_all(True)
         self.words.pack_start(self.title_label, False, False, 0)
@@ -209,9 +209,7 @@ class Header(Gtk.EventBox):
     def _size_title(self):
         """28 on an app's first page, 18 beside a button that leads back."""
         big = self.page_words is None and not any(c.get_visible() for c in self.bar.starts)
-        ctx = self.title_label.get_style_context()
-        if big == ctx.has_class("km-small"):
-            (ctx.remove_class if big else ctx.add_class)("km-small")
+        self.title_label.look_as(big)
         return False
 
     def set_subtitle(self, text):
@@ -367,6 +365,7 @@ class Window(Gtk.ApplicationWindow):
         frame.base.connect("draw", self._kite_mica)
         self.header = Header(frame, title)
         frame.layers.add_overlay(self.header)
+        frame.head_height = lambda: self.header.get_allocated_height() - window.FADE if self.header.get_visible() else 0
         self.header.connect("size-allocate", lambda *_: GLib.idle_add(self._kite_fit))
         for signal in ("show", "hide"):
             self.header.connect(signal, lambda *_: GLib.idle_add(self._kite_fit))

@@ -179,6 +179,11 @@ class CallView(Gtk.Box):
                  audio["bluetooth"], audio["muted"], line.get("can_hold"))
         if shape != self.shape:
             self.shape = shape
+            face = (call["id"], call["state"], call["ringing"], other["id"] if other else None, self.lower)
+            frame = getattr(self.get_toplevel(), "kite_phone", None)
+            if frame is not None and self.get_mapped() and getattr(self, "face", face) != face:
+                frame.motion.page("replace")    # another arrangement of the same call: softly, not in one jump
+            self.face = face
             self.build(call, other)
         self.tick_on()
         return True

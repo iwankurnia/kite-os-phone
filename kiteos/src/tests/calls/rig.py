@@ -103,7 +103,7 @@ class Rig:
                                                     None, 0, 5000, None).unpack()[0])
 
     def world(self, what, _bus="system", **more):
-        kinds = {bool: "b", int: "i", str: "s"}
+        kinds = {bool: "b", int: "i", str: "s", float: "d"}
         return self._stand_in(_bus, "Do", GLib.Variant("(sa{sv})", (what, {k: GLib.Variant(kinds[type(v)], v) for k, v in more.items()})))
 
     def desk(self, what, **more):

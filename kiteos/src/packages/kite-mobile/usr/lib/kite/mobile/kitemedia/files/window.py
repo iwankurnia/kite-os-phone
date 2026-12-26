@@ -37,6 +37,8 @@ SORTS = [("name", "Name"), ("date", "Date"), ("size", "Size"), ("type", "Kind")]
 ORDERS = {"name": ("A to Z", "Z to A"), "date": ("Old first", "New first"), "size": ("Small first", "Large first"),
           "type": ("A to Z", "Z to A")}
 
+FIRST_WAIT = 0.04               # s a page waits for its folder before it shows itself without
+
 
 class Shared:
     """What all pages use, one for the app."""
@@ -161,6 +163,9 @@ class FilesWindow(km.PhoneWindow):
         self.shared.drives.connect_to(uri, self, lambda path: self.push(FolderPage(self, path)))
 
     def pushed(self, page):
+        if isinstance(page, FolderPage) and page.on_shown == page.reload:
+            page.on_shown = None                # its folder is read now: the page comes with what is in it, not empty
+            page.reload()
         self.push(page)
         self.feet()
 
@@ -463,7 +468,24 @@ class ListPage(FootPage):
                 self.failed(error)
                 return
             self.show_sections(sections)
-        kiteui.run_async(work, done)
+        if self.loaded:
+            kiteui.run_async(work, done)
+            return
+        # A folder is mostly read within a few ms: then the page comes with what is in it, not empty for one frame.
+        found, ready = [], threading.Event()
+
+        def first():
+            found.append(work())
+            ready.set()
+            GLib.idle_add(late)
+
+        def late():
+            if found:
+                done(found.pop())
+            return False
+        threading.Thread(target=first, daemon=True).start()
+        if ready.wait(FIRST_WAIT):
+            late()
 
     def show_sections(self, sections):
         self.loaded = True
@@ -789,6 +811,7 @@ class FolderPage(ListPage):
 class BrowsePage(FolderPage):
     """Browse's first page: everything on the phone, with short ways to what
     people look for most."""
+    turning = False                         # the list that is there is of the place before
 
     def __init__(self, window):
         self.source = "all"
@@ -834,13 +857,33 @@ class BrowsePage(FolderPage):
                       "downloads": ("No downloads yet", "What you save from the browser goes here.",
                                     "folder-download-symbolic")}.get(source, FolderPage.EMPTY)
         self.kind = kind
-        self.new_list()
-        self.to_top()
-        self.loaded = False
+        # What is there stays until the other place has been read: the page was empty for a moment each time
+        self.turning = self.loaded and self.state is None and bool(self.longs.sections)
+        if self.turning:
+            GLib.timeout_add(400, self._slow, source)
+        else:
+            self._turn()
         if self.monitor:
             self.monitor.cancel()
         self.monitor = False if self.folder is None else None
         self.reload()
+
+    def _turn(self):
+        self.turning = self.loaded = False
+        self.new_list()
+        self.to_top()
+
+    def _slow(self, source):
+        if self.turning and self.source == source:
+            self._turn()
+            self.set_state("loading")
+        return False
+
+    def show_sections(self, sections):
+        if self.turning:
+            self.files.kite_phone.motion.page("replace")
+            self._turn()
+        super().show_sections(sections)
 
     @staticmethod
     def _dir(key):
@@ -866,6 +909,7 @@ class BrowsePage(FolderPage):
         self.files.pushed(SearchPage(self.files, data.HOME, "Phone storage"))
 
     def failed(self, error):
+        self.turning = False
         super().failed(error)
         self.set_state("failed", "Could not open it", engine._message(error), button=("Try again", self.reload))
 

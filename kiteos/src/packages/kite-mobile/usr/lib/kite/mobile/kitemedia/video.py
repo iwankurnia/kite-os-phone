@@ -318,7 +318,8 @@ def window(Base, videodata):                    # noqa: N803 - a class
 
         def _place_texts(self):
             bottom = self.phone.insets()[2]
-            lift = bottom + space.MARGIN + (self.revealer.get_allocated_height() + space.HEAD_GAP
+            # (what the bars will take: they have no height yet when they come, and lay on the words for a moment)
+            lift = bottom + space.MARGIN + (self.revealer.get_child().get_preferred_height()[1] + space.HEAD_GAP
                                             if self.revealer.get_reveal_child() else 0)
             if self.sub_label.get_margin_bottom() != lift:
                 self.sub_label.set_margin_bottom(lift)
@@ -425,6 +426,7 @@ def window(Base, videodata):                    # noqa: N803 - a class
         def _show_controls(self):
             if not self.revealer.get_reveal_child():
                 self.revealer.set_reveal_child(True)
+                self._place_texts()
                 self.top_row.show()
                 GLib.idle_add(lambda: self._place_texts() and False)
             self._sync_tick()
@@ -434,6 +436,7 @@ def window(Base, videodata):                    # noqa: N803 - a class
             if not self.want_play or self.dragging or self.phone.frame.sheets:
                 return False
             self.revealer.set_reveal_child(False)
+            self._place_texts()
             self.top_row.hide()
             self._place_texts()
             self._sync_tick()

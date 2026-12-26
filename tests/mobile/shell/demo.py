@@ -26,10 +26,12 @@ APPS = (("kite-calendar", "Calendar", "kite-calendar", ""), ("kite-photos", "Pho
 NOW = datetime.datetime(2026, 12, 20, 10, 24, 5)
 
 
-def make_apps(many=0):
+def make_apps(many=0, real=False):
     os.makedirs(DATA, exist_ok=True)
     for app_id, name, icon, actions in APPS + tuple(("test-app-%d" % i, "Test app %d" % i, "kite-generic", "")
                                                     for i in range(many)):
+        if real and os.path.exists("/usr/share/applications/%s.desktop" % app_id):
+            continue
         with open(os.path.join(DATA, app_id + ".desktop"), "w", encoding="utf-8") as f:
             f.write("[Desktop Entry]\nType=Application\nName=%s\nIcon=%s\nExec=true\n" % (name, icon))
             keys = ["a%d" % i for i, _w in enumerate(filter(None, actions.split(";")))]
@@ -39,14 +41,21 @@ def make_apps(many=0):
                     f.write("\n[Desktop Action %s]\nName=%s\nExec=true\n" % (key, words))
 
 
-def together():
+FLUID = {"version": 1, "pages": [["kite-mobile-gallery.desktop", "kite-settings.desktop", "kite-files.desktop", "kite-calc.desktop",
+                                  "kite-clock.desktop", "kite-music.desktop", "kite-preview.desktop", "folder:1"],
+                                 ["kite-calendar.desktop", "kite-weather.desktop", "whatsapp.desktop"]],
+         "dock": ["kite-calls.desktop", "kite-messages.desktop", "kite-browser.desktop", "kite-camera.desktop"],
+         "folders": {"1": {"name": "Tools", "apps": ["kite-text.desktop", "kite-terminal.desktop", "org.kiteos.Notes.desktop"]}}}
+
+
+def together(layout=None):
     """An app that really opens, first on Home."""
     import json
     with open(os.path.join(DATA, "kite-mobile-gallery.desktop"), "w", encoding="utf-8") as f:
         f.write("[Desktop Entry]\nType=Application\nName=Gallery\nIcon=kite-photos\nExec=kite-mobile-gallery page\n")
     os.makedirs(os.path.expanduser("~/.config/kite"), exist_ok=True)
     with open(os.path.expanduser("~/.config/kite/home.json"), "w", encoding="utf-8") as f:
-        json.dump({"version": 1, "pages": [["kite-mobile-gallery.desktop", "kite-music.desktop", "kite-files.desktop",
+        json.dump(layout or {"version": 1, "pages": [["kite-mobile-gallery.desktop", "kite-music.desktop", "kite-files.desktop",
                                             "kite-calendar.desktop"], ["kite-settings.desktop"]],
                    "dock": ["kite-calls.desktop", "kite-messages.desktop", "kite-browser.desktop", "kite-camera.desktop"]}, f)
 
@@ -334,10 +343,13 @@ def main():
     if os.path.isdir(os.path.expanduser("~/.config/kite")) and os.path.exists(os.path.expanduser("~/.config/kite/home.json")):
         os.unlink(os.path.expanduser("~/.config/kite/home.json"))
     shutil.rmtree(os.path.expanduser("~/.local/state/kite"), ignore_errors=True)
-    make_apps(150 if what == "many" else 0)
+    make_apps(150 if what == "many" else 0, what == "fluid")
     if what != "bare":
         glance()
-    if what == "together":
+    if what == "fluid":                         # tests/mobile/fluid: as together, with KiteOS's own apps on Home
+        together(FLUID)
+        what = "together"
+    elif what == "together":
         together()
     if what.startswith("setup-"):
         return setup(what)

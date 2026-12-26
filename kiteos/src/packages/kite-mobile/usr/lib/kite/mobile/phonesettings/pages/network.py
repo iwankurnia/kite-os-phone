@@ -32,11 +32,22 @@ class Page(desk.Page):
         proxy = km.Card(self.proxy_row)
         self.proxy_section = proxy
         widgets.show(proxy, desk.proxy_schema() is not None)
+        widgets.show(self.wifi_section, False)  # its switch stood on "off" until the network service had answered
+        self.fill_flight(False)                 # as high as it will be: the rest does not move down
+        self.known = False
         return host.body(self.message, self.flight_card, self.empty, self.wifi_section, self.networks_section,
                          self.wired_section, proxy)
 
     def edit_proxy(self):
         self.on_proxy(None)
+
+    def refresh(self, *_):
+        frame = getattr(self.window, "kite_phone", None)
+        if not self.known and self.client is not None and self.on_screen:
+            self.known = True
+            if frame is not None:
+                frame.motion.page("replace")    # what is known a moment later comes softly
+        return super().refresh()
 
     def show_proxy(self):
         super().show_proxy()

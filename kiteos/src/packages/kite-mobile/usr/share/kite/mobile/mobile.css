@@ -31,7 +31,7 @@
 .km-window, .km-window.background { background-color: @kite_page; font-size: 12pt; font-weight: 400; }
 
 /* ---- words: one class for each use (metrics.WORDS) ---- */
-.km-t-title { font-size: 21pt; font-weight: 600; letter-spacing: -0.4px; transition: font-size 150ms cubic-bezier(.2, 0, 0, 1); }
+.km-t-title { font-size: 21pt; font-weight: 600; letter-spacing: -0.4px; }
 .km-t-title.km-small { font-size: 13.5pt; letter-spacing: -0.1px; }
 .km-t-number { font-size: 42pt; font-weight: 400; font-feature-settings: "tnum"; letter-spacing: -1px; }
 .km-t-head { font-size: 13.5pt; font-weight: 600; letter-spacing: -0.1px; }

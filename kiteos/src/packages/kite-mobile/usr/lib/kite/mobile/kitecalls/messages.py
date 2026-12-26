@@ -578,6 +578,7 @@ class Composer(Gtk.Box):
         self.pack_start(self.field, True, True, 0)
         self.button = add_class(km.IconButton("document-send-symbolic", "Send", self.send), "kc-send")
         self.button.set_valign(Gtk.Align.END)
+        self.button.set_focus_on_click(False)   # the words stay with the field, and the keyboard with them: one text follows another
         self.pack_end(self.button, False, False, 0)
         self.view.get_buffer().connect("changed", self.changed)
         for signal in ("focus-in-event", "focus-out-event"):

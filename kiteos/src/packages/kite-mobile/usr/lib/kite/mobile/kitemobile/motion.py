@@ -32,14 +32,14 @@ ROLES = {"app": 0, "sheet": 1, "shade_left": 2, "shade_right": 3, "start": 4, "h
 PAGES = {"push": 0, "pop": 1, "replace": 2, "cut": 3, "reset": 4}
 BACKS = {"leave": 0, "page": 1, "quiet": 2}
 DISMISS = {"none": 0, "drag": 1, "outside": 2, "back": 4, "all": 7}
-REASONS = ("drag", "outside", "back", "client", "other")
+REASONS = ("drag", "outside", "back", "client", "other", "aside")
 VISIBILITY = ("parked", "arriving", "shown", "leaving")
 
 # The messages of kite_motion_surface_v1 in the protocol file's order: (name,
 # signature). tests/mobile/test_motion.py compares them with the file.
 REQUESTS = (("destroy", ""), ("set_role", "u"), ("page", "uu"), ("set_back", "u"), ("ack_back", "u"),
             ("forget_pages", ""), ("set_page_colour", "u"), ("set_dismiss", "u"), ("follow_finger", ""), ("show", ""),
-            ("hide", ""))
+            ("hide", ""), ("set_field", "iiii"), ("set_head", "u"))
 EVENTS = (("page_done", "u"), ("back", "u"), ("dismissed", "u"), ("visibility", "u"), ("insets", "iiii"))
 OPCODE = {name: i for i, (name, _s) in enumerate(REQUESTS)}
 
@@ -138,23 +138,24 @@ class Client(Library):
 
     def __init__(self, display):
         super().__init__(display)
-        self.surface_iface = Interface(b"kite_motion_surface_v1", 1, *self.messages(REQUESTS), *self.messages(EVENTS))
+        self.surface_iface = Interface(b"kite_motion_surface_v1", 2, *self.messages(REQUESTS), *self.messages(EVENTS))
         types = (ctypes.c_void_p * 2)(ctypes.addressof(self.surface_iface),
                                       ctypes.addressof(ctypes.c_void_p.in_dll(self.wl, "wl_surface_interface")))
         methods = (Message * 2)(Message(b"destroy", b"", None),
                                 Message(b"get_surface", b"no", ctypes.cast(types, ctypes.POINTER(ctypes.c_void_p))))
         self._keep += [types, methods]
-        self.manager_iface = Interface(MANAGER, 1, 2, methods, 0, None)
-        self.manager = self.bind({MANAGER: (self.manager_iface, 1)}).get(MANAGER)
+        self.manager_iface = Interface(MANAGER, 2, 2, methods, 0, None)
+        self.manager = self.bind({MANAGER: (self.manager_iface, 2)}).get(MANAGER)
+        self.version = self.wl.wl_proxy_get_version(self.manager) if self.manager else 0
 
     def surface(self, wl_surface, listener):
         proxy = self.marshal(ctypes.c_void_p(self.manager), ctypes.c_uint32(1), ctypes.byref(self.surface_iface),
-                             ctypes.c_uint32(1), ctypes.c_uint32(0), ctypes.c_void_p(None), ctypes.c_void_p(wl_surface))
+                             ctypes.c_uint32(self.version), ctypes.c_uint32(0), ctypes.c_void_p(None), ctypes.c_void_p(wl_surface))
         self.wl.wl_proxy_add_listener(proxy, ctypes.byref(listener), None)
         return proxy
 
     def send(self, proxy, request, *values):
-        self.marshal(ctypes.c_void_p(proxy), ctypes.c_uint32(OPCODE[request]), ctypes.c_void_p(None), ctypes.c_uint32(1),
+        self.marshal(ctypes.c_void_p(proxy), ctypes.c_uint32(OPCODE[request]), ctypes.c_void_p(None), ctypes.c_uint32(self.version),
                      ctypes.c_uint32(1 if request == "destroy" else 0), *[ctypes.c_uint32(v & 0xffffffff) for v in values])
 
 
@@ -211,6 +212,7 @@ class Motion:
         self.serial = 0
         self.waiting = {}                       # serial -> (done, timer)
         self.back_serial = None
+        self.moves_back = True                  # the compositor shows the page below by itself (not in the shell's surfaces)
         self.state = {}                         # request -> its last arguments
         self.on_back = self.on_dismissed = self.on_insets = self.on_visibility = None
         if not self.available:
@@ -269,6 +271,16 @@ class Motion:
     def forget_pages(self):
         self._say("forget_pages")
 
+    def field(self, x, y, width, height):
+        """The line of the text cursor, in the frame that is painted now."""
+        if self.available and self.client.version >= 2:
+            self._say("set_field", x, y, width, height, keep=True)
+
+    def head(self, height):
+        """So much at the top stays when the page moves for the keyboard."""
+        if self.available and self.client.version >= 2:
+            self._say("set_head", height, keep=True)
+
     def follow_finger(self):
         self._say("follow_finger")
 
@@ -280,7 +292,7 @@ class Motion:
 
     def page(self, kind, done=None):
         """The next frame shows another page. DONE() when it is in place."""
-        if self.back_serial is not None and kind == "pop":
+        if self.back_serial is not None and kind == "pop" and self.moves_back:
             serial, self.back_serial = self.back_serial, None
             self._say("ack_back", serial)       # the compositor has moved it already
         elif self.proxy:

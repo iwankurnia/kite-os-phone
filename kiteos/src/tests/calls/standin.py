@@ -23,6 +23,7 @@ ROOT = "/org/freedesktop/ModemManager1"
 MODEM = ROOT + "/Modem/0"
 REAL = {"112", "110", "113", "115", "118", "119", "911", "999", "000", "111", "108", "117"}
 PROPERTIES = "org.freedesktop.DBus.Properties"
+LOGIND = "org.freedesktop.login1.Manager"
 
 MM_XML = """<node>
 <interface name="org.freedesktop.DBus.ObjectManager">
@@ -84,7 +85,14 @@ MM_XML = """<node>
 </interface>
 <interface name="org.freedesktop.NetworkManager"><property name="WwanEnabled" type="b" access="readwrite"/></interface>
 <interface name="org.freedesktop.login1.Manager"><method name="Inhibit"><arg type="s" direction="in"/><arg type="s" direction="in"/>
- <arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="h" direction="out"/></method></interface>
+ <arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="h" direction="out"/></method>
+ <method name="ListInhibitors"><arg type="a(ssssuu)" direction="out"/></method><method name="CanSuspend"><arg type="s" direction="out"/></method>
+ <method name="Suspend"><arg type="b" direction="in"/></method><signal name="PrepareForSleep"><arg type="b"/></signal>
+ <property name="BlockInhibited" type="s" access="read"/><property name="InhibitDelayMaxUSec" type="t" access="read"/></interface>
+<interface name="org.freedesktop.UPower"><property name="OnBattery" type="b" access="read"/><property name="LidIsClosed" type="b" access="read"/></interface>
+<interface name="org.freedesktop.systemd1.Manager"><method name="ListUnitsByPatterns"><arg type="as" direction="in"/><arg type="as" direction="in"/>
+ <arg type="a(ssssssouso)" direction="out"/></method></interface>
+<interface name="org.freedesktop.systemd1.Timer"><property name="NextElapseUSecRealtime" type="t" access="read"/></interface>
 <interface name="org.freedesktop.Notifications">
  <method name="Notify"><arg type="s" direction="in"/><arg type="u" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/>
   <arg type="s" direction="in"/><arg type="as" direction="in"/><arg type="a{sv}" direction="in"/><arg type="i" direction="in"/><arg type="u" direction="out"/></method>
@@ -168,6 +176,9 @@ class World:
     def StandIn_Do(self, _path, what, more, invocation):
         return GLib.Variant("(s)", (json.dumps(getattr(self, "do_" + what)(**more)),))
 
+    def do_rule(self, name, value):
+        self.rules[name] = value
+
     def StandIn_Seen(self, _path, invocation):
         return GLib.Variant("(s)", (json.dumps(self.log),))
 
@@ -179,7 +190,7 @@ class Trouble(Exception):
 
 
 class System(World):
-    NAMES = (MM, "net.hadess.SensorProxy", "org.freedesktop.NetworkManager", "org.freedesktop.login1")
+    NAMES = (MM, "net.hadess.SensorProxy", "org.freedesktop.NetworkManager", "org.freedesktop.login1", "org.freedesktop.UPower")
 
     def __init__(self, bus):
         super().__init__(bus)
@@ -191,7 +202,12 @@ class System(World):
             "HasProximity": True, "ProximityNear": False, "AccelerometerTilt": "face-up"}})
         self.nm = Thing(self, "/org/freedesktop/NetworkManager", ["org.freedesktop.NetworkManager"],
                         {"org.freedesktop.NetworkManager": {"WwanEnabled": True}})
-        Thing(self, "/org/freedesktop/login1", ["org.freedesktop.login1.Manager"], {})
+        self.blocks = {}                        # who asked logind to wait: number -> (what, who, why, mode, uid, pid)
+        self.asleep = False
+        self.logind = Thing(self, "/org/freedesktop/login1", ["org.freedesktop.login1.Manager"], {LOGIND: {
+            "BlockInhibited": "", "InhibitDelayMaxUSec": 5000000}})
+        self.power = Thing(self, "/org/freedesktop/UPower", ["org.freedesktop.UPower"], {"org.freedesktop.UPower": {
+            "OnBattery": True, "LidIsClosed": False}})
         self.modem = None
         self.do_modem()
 
@@ -224,8 +240,10 @@ class System(World):
         self.modem = None
         self.bus.emit_signal(None, ROOT, "org.freedesktop.DBus.ObjectManager", "InterfacesRemoved", GLib.Variant("(oas)", (MODEM, parts)))
 
-    def do_rule(self, name, value):
-        self.rules[name] = value
+    def do_state_of_modem(self, state):
+        was = self.modem.properties[MM + ".Modem"]["State"]
+        self.modem.set(MM + ".Modem", State=state)
+        self.bus.emit_signal(None, MODEM, MM + ".Modem", "StateChanged", GLib.Variant("(iiu)", (was, state, 1)))
 
     def do_set(self, interface, name, value):
         self.modem.set(MM + "." + interface, **{name: value})
@@ -468,13 +486,67 @@ class System(World):
     def SensorProxy_ReleaseAccelerometer(self, _path, invocation):
         self.note("release accelerometer")
 
+    # -- logind: who holds what, and a sleep in which nothing sleeps
+    def _peer(self, sender, what):
+        return self.bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetConnection" + what,
+                                  GLib.Variant("(s)", (sender,)), None, 0, 2000, None).unpack()[0]
+
+    def _told_blocks(self):
+        self.logind.set(LOGIND, BlockInhibited=":".join(sorted({w for b in self.blocks.values() if b[3] == "block" for w in b[0].split(":")})))
+
     def Manager_Inhibit(self, _path, what, who, why, mode, invocation):
         self.note("inhibit", kind=what, mode=mode)
         read, write = os.pipe()
-        os.close(write)
-        fds = Gio.UnixFDList.new_from_array([read])
-        invocation.return_value_with_unix_fd_list(GLib.Variant("(h)", (0,)), fds)
+        self.count += 1
+        number, sender = self.count, invocation.get_sender()
+        self.blocks[number] = (what, who, why, mode, self._peer(sender, "UnixUser"), self._peer(sender, "UnixProcessID"))
+
+        def closed(*_):
+            del self.blocks[number]
+            os.close(read)
+            self._told_blocks()
+            return False
+        GLib.io_add_watch(read, GLib.PRIORITY_DEFAULT, GLib.IO_HUP, closed)
+        invocation.return_value_with_unix_fd_list(GLib.Variant("(h)", (0,)), Gio.UnixFDList.new_from_array([write]))
+        self._told_blocks()
         return invocation
+
+    def Manager_ListInhibitors(self, _path, invocation):
+        if self.rules.get("logind") == "silent":
+            return invocation
+        return GLib.Variant("(a(ssssuu))", (list(self.blocks.values()),))
+
+    def Manager_CanSuspend(self, _path, invocation):
+        return GLib.Variant("(s)", (self.rules.get("suspend", "yes"),))
+
+    def Manager_Suspend(self, _path, _ask, invocation):
+        """Tells everybody, waits for who holds it back for a moment, and writes down the clock chip's alarm."""
+        end = time.monotonic() + 5
+        self.asleep = True
+        self._sleeps(True)
+
+        def ready():
+            if any("sleep" in b[0].split(":") and b[3] == "delay" for b in self.blocks.values()) and time.monotonic() < end:
+                return True
+            alarm = ""
+            try:
+                with open(os.environ["KITE_SYS"] + "/class/rtc/rtc0/wakealarm", encoding="ascii") as f:
+                    alarm = f.read()
+            except (KeyError, OSError):
+                pass
+            self.note("asleep", alarm=alarm, late=time.monotonic() >= end, at=time.time())
+            return False
+        GLib.timeout_add(20, ready)
+
+    def _sleeps(self, going):
+        self.bus.emit_signal(None, "/org/freedesktop/login1", LOGIND, "PrepareForSleep", GLib.Variant("(b)", (going,)))
+
+    def do_wake(self):
+        self.asleep = False
+        self._sleeps(False)
+
+    def do_plug(self, on):
+        self.power.set("org.freedesktop.UPower", OnBattery=not on)
 
 
 class Session(World):
@@ -529,6 +601,29 @@ class Session(World):
     def Power1_Release(self, _path, number, invocation):
         self.note("release", id=number)
 
+    # -- the owner's systemd, for Clock's timers; there from the first word about it on
+    units = None
+
+    def do_unit(self, name, due=0, state="active"):
+        """NAME.timer that is due at unix time DUE, or NAME.service; STATE "" when it has gone."""
+        if self.units is None:
+            self.units = {}
+            Thing(self, "/org/freedesktop/systemd1", ["org.freedesktop.systemd1.Manager"], {})
+            Gio.bus_own_name_on_connection(self.bus, "org.freedesktop.systemd1", Gio.BusNameOwnerFlags.NONE, None, None)
+        path = "/org/freedesktop/systemd1/unit/" + "".join(c if c.isalnum() else "_%02x" % ord(c) for c in name)
+        if name in self.units:
+            self.units.pop(name)
+            self.things[path].gone()
+        if state:
+            self.units[name] = (state, path)
+            Thing(self, path, ["org.freedesktop.systemd1.Timer"], {"org.freedesktop.systemd1.Timer": {"NextElapseUSecRealtime": int(due * 1e6)}})
+
+    def Manager_ListUnitsByPatterns(self, _path, _states, patterns, invocation):
+        self.note("asked for units", patterns=patterns)
+        if self.rules.get("systemd") == "silent":
+            return invocation
+        return GLib.Variant("(a(ssssssouso))", ([(n, "", "loaded", s, "", "", p, 0, "", "/") for n, (s, p) in self.units.items()],))
+
 
 def main():
     kind = sys.argv[1]
@@ -537,6 +632,7 @@ def main():
     world = (System if kind == "system" else Session)(bus)
     there = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListNames", None, None, 0, 5000,
                           None).unpack()[0]
+    there += os.environ.get("KITE_STANDIN_WITHOUT", "").split()
     for name in tuple(n for n in world.NAMES if n not in there) + ("org.kiteos.StandIn",):     # the real one is better
         Gio.bus_own_name_on_connection(bus, name, Gio.BusNameOwnerFlags.NONE, None, None)
     GLib.MainLoop().run()

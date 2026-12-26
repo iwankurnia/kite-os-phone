@@ -114,3 +114,13 @@ def test_a_flick_that_comes_in_one_jump_has_its_speed():
     speed.add(10.06, 120.0)                                 # all a busy app heard of its way
     assert speed.value(10.065) == pytest.approx(2000, rel=0.02)
     assert speed.value(10.30) == 0.0                        # it rested before the lift
+
+
+def test_a_fling_ends_on_a_whole_px():
+    """GTK keeps whole ones: a page that stopped between two of them shifted a moment later."""
+    for start in (0.0, 12.34, 800.5):
+        for v in (300, -900, 2345, 7000):
+            fling = curves.Fling(v).to_whole(start)
+            end = start + fling.position(fling.duration)
+            assert abs(end - round(end)) < 1e-6
+            assert abs(fling.position(fling.duration) - curves.Fling(v).distance) <= 0.5001

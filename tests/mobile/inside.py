@@ -137,7 +137,7 @@ def make_look(look):
 class Session:
     """One headless Wayfire with a home and a runtime folder of its own."""
 
-    def __init__(self, width=WIDTH, height=HEIGHT, env=None, xwayland=False, motion=True, without=()):
+    def __init__(self, width=WIDTH, height=HEIGHT, env=None, xwayland=False, motion=True, without=(), extra=""):
         self.motion = motion and os.path.exists(PHONE_INI)
         self.high = height // SCALE
         self.dir = tempfile.mkdtemp(prefix="kite-")
@@ -163,7 +163,7 @@ class Session:
         self.children, self.stalled = [], 0
         config = os.path.join(self.dir, "wayfire.ini")
         with open(config, "w", encoding="utf-8") as f:
-            f.write(settings_of_wayfire(self.motion, xwayland, (width, height), without))
+            f.write(settings_of_wayfire(self.motion, xwayland, (width, height), without) + extra)
         self.log = open(os.path.join(self.dir, "log"), "w+", encoding="utf-8", errors="replace")
         bus = subprocess.run(["dbus-daemon", "--session", "--fork", "--print-address=1", "--print-pid=1"], env=self.env,
                              stdout=subprocess.PIPE, text=True, check=True).stdout.split()
@@ -442,7 +442,7 @@ class App:
         in the window on top."""
         best = None
         for window in self.tree()["windows"]:
-            if self.front and window["title"] != self.front:
+            if self.front and self.front not in (window["title"], window.get("of")):
                 continue
             for w in window["widgets"]:
                 if w.get("target") and words.lower() in (w.get("name") or "").lower() or \
@@ -489,7 +489,15 @@ def step(session, app, line):
     elif word == "key":
         session.key(rest)
     elif word == "type":
-        app.ask("type", text=rest)
+        until = time.time() + 5                 # the page may still be on its way in: a field has the focus once it is there
+        while True:
+            try:
+                app.ask("type", text=rest)
+                break
+            except RuntimeError as e:
+                if "no field has the focus" not in str(e) or time.time() > until:
+                    raise
+                time.sleep(0.1)
     elif word == "wait":
         time.sleep(int(rest) / 1000.0)
     elif word == "until":                       # not a guess in ms: a slow machine takes three times as long

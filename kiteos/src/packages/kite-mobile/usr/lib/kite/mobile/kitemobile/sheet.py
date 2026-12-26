@@ -121,8 +121,11 @@ class Sheet:
         if metrics.text_scale() > metrics.CUT_SCALE + 0.01:
             add_class(self.body, "km-large")
         frame = self.frame
-        # a surface of the shell cannot be a window's parent: its sheets lie in it
-        if frame is None or (motion.client() is not None and not getattr(frame, "inline_sheets", False)):
+        # a surface of the shell cannot be a window's parent: it makes one of its own kind for them (phoneshell/surface.py)
+        host = getattr(frame, "sheet_host", None) if motion.client() is not None else None
+        if host is not None:
+            self.host = host(self)
+        elif frame is None or (motion.client() is not None and not getattr(frame, "inline_sheets", False)):
             self.host = _OwnWindow(self)
         else:
             self.host = _InWindow(self)
@@ -182,6 +185,9 @@ class Sheet:
         bottom = self.frame.get_insets()[2] if self.frame is not None else metrics.GESTURE_BAR
         width = (self.parent.get_allocated_width() if self.parent is not None else 0) or metrics.SCREEN[0]
         height = (self.parent.get_allocated_height() if self.parent is not None else 0) or metrics.SCREEN[1]
+        if getattr(self.host, "insets", None) is not None:      # the shell's: its parent keeps its height
+            bottom = self.host.insets[2]
+            height -= self.host.covered()
         low = self.frame is not None and self.frame.low()
         self.foot.set_no_show_all(low)
         self.foot.set_visible(not low)
@@ -213,7 +219,7 @@ class _OwnWindow:
 
     def __init__(self, sheet):
         self.sheet = sheet
-        self.window = w = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
+        self.window = w = self.make()
         w.set_decorated(False)
         w.set_app_paintable(True)
         visual = w.get_screen().get_rgba_visual()
@@ -222,9 +228,7 @@ class _OwnWindow:
         add_class(w, "km-sheet-window", "km-window")
         w.kite_at_foot = True
         win.never_pale(w)
-        if sheet.parent is not None:
-            w.set_transient_for(sheet.parent)
-            w.set_modal(True)
+        self.belong()
         w.add(sheet.body)
         w.set_title(sheet.title_label.get_text())
         self.motion = motion.Motion(w)
@@ -236,6 +240,14 @@ class _OwnWindow:
         self.size, self.links = None, []
         w.connect_after("check-resize", lambda *_: self._fit())
         self._fit()
+
+    def make(self):
+        return Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
+
+    def belong(self):
+        if self.sheet.parent is not None:
+            self.window.set_transient_for(self.sheet.parent)
+            self.window.set_modal(True)
 
     def _fit(self):
         """As high as the content is at the screen's width, also when that
@@ -293,6 +305,9 @@ class _OwnWindow:
             self.window.destroy()
             return False
         GLib.idle_add(later)
+
+
+OwnWindow = _OwnWindow                          # what the shell's are made from
 
 
 class _InWindow:
@@ -354,7 +369,8 @@ class _InWindow:
             self.stop()
 
         def step(t):
-            self.holder.set_opacity(faint + (full - faint) * t)
+            for part in (self.scrim, self.holder):      # the page darkens with it, not in one step before it
+                part.set_opacity(faint + (full - faint) * t)
             self._move(start + (end - start) * t)
         self.stop = metrics.animate(self.window, ms, step, done)
 
@@ -406,7 +422,7 @@ class _InWindow:
                 self.frame.base.covered = False
             if self.focus is not None and self.focus.get_mapped():
                 self.focus.grab_focus()
-        self.scrim.hide()
+        self.scrim.set_sensitive(False)         # it goes with the sheet, and is not asked again
         further = self.holder.get_allocated_height() if reason == "drag" else self.offset + self.RISE
         self._run(self.offset, further, 1.0, 0.0, 120, done)
 
