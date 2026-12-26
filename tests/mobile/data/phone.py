@@ -4,6 +4,7 @@ battery's day, apps that pause. `setup = python3 /repo/tests/mobile/data/phone.p
 
     no-sim, pin, puk, roaming       the SIM card
     offline                         no Wi-Fi
+    data-too                        mobile data is connected beside Wi-Fi
     saver                           Battery saver is on
     card                            a memory card that holds no apps yet
     no-sensors                      the sensor service has none
@@ -120,6 +121,14 @@ def network_manager():
             "Uuid": V("s", "11111111-1111-4111-8111-111111111111"), "Type": V("s", "802-11-wireless"),
             "Devices": V("ao", [wifi]), "State": V("u", 2), "StateFlags": V("u", 0), "Default": V("b", True),
             "Ip4Config": V("o", v4), "Default6": V("b", False), "Ip6Config": V("o", v6), "Vpn": V("b", False),
+            "Controller": V("o", "/"), "Dhcp4Config": V("o", "/"), "Dhcp6Config": V("o", "/")}})
+    if "data-too" in WORDS:
+        actives.append(root + "/ActiveConnection/2")
+        nm.object(actives[-1], {base + ".Connection.Active": {
+            "Connection": V("o", connections["data"]), "SpecificObject": V("o", "/"), "Id": V("s", "Mobile data"),
+            "Uuid": V("s", "33333333-3333-4333-8333-333333333333"), "Type": V("s", "gsm"),
+            "Devices": V("ao", [root + "/Devices/2"]), "State": V("u", 2), "StateFlags": V("u", 0), "Default": V("b", not on),
+            "Ip4Config": V("o", "/"), "Default6": V("b", False), "Ip6Config": V("o", "/"), "Vpn": V("b", False),
             "Controller": V("o", "/"), "Dhcp4Config": V("o", "/"), "Dhcp6Config": V("o", "/")}})
     devices = V("ao", [wifi, root + "/Devices/2"])
     nm.object(root, {base: {
