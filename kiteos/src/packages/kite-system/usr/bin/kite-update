@@ -1209,7 +1209,7 @@ def expected_removals(paths):
 
 def free_room():
     """Bytes free where packages are kept and where they are installed (one disk on nearly every computer)."""
-    return min(shutil.disk_usage(p).free for p in (os.path.dirname(CACHE), "/usr") if os.path.isdir(p))
+    return min(shutil.disk_usage(p).free for p in (CACHE, os.path.dirname(CACHE), "/usr") if os.path.isdir(p))
 
 
 def room_needed(paths):
