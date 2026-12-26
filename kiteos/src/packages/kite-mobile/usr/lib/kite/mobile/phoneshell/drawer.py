@@ -464,11 +464,12 @@ class Found(Gtk.Box):
     def take(self, rows):
         """ROWS: [(what it is, what makes it)]."""
         wanted = dict(rows)
-        for what in [w for w in self.rows if w not in wanted]:
+        gone = [w for w in self.rows if w not in wanted]
+        for what in gone:
             self.rows.pop(what).destroy()
         kept = list(self.rows)
         self.rows = {what: self.rows.get(what) or make() for what, make in wanted.items()}
-        if list(self.rows) == kept:
+        if list(self.rows) == kept and not gone:        # (what is left of a grid moves up into the gap)
             return
         for place, (what, widget) in enumerate(self.rows.items()):
             if isinstance(self.holder, CellGrid):

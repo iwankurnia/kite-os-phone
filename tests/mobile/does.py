@@ -126,6 +126,9 @@ CASES += (
     ("a hotspot that cannot start says why", "shell-quick-live", ["tap Hotspot, off", "read cannot share the Wi-Fi network"], [], r"Activate"),
     ("Enter in Start: what stands first, a setting", "shell-search-enter", ["tap Search apps", "type hotspot", "wait 900", "key KEY_ENTER"],
      [r"ran kite-settings hotspot"]),
+    # each letter takes some of the apps away; the ones that stay move up into the gaps (one stood open, 27 December 2026)
+    ("Start's search has no gap, whatever was typed before", "shell-search-enter",
+     ["tap Search apps", "type c", "wait 400", "grid", "type a", "wait 400", "grid", "type l", "wait 900", "grid", "over m", "wait 900", "grid"], [r""]),
     ("a notification that has nothing to open opens its app", "shell-notes-live",
      [NOTIFY % "Mail 0 '' 'Three new' 'Words' [] \"{'desktop-entry': <'kite-mail'>}\" -- -1", "wait 900", "drag 200 84 200 84"], [r"ran true"]),
     ("an answer that is typed outlives the next message", "shell-notes-live",
@@ -179,6 +182,12 @@ def case(what):
             elif line.startswith("read "):      # it says so, somewhere on the screen
                 session.wait(lambda: any(line[5:] in (w.get("text") or "") for v in app.tree()["windows"] for w in v["widgets"]), 6,
                              "nothing says %r" % line[5:])
+            elif line == "grid":                # the apps in sight stand in rows of four, without a gap
+                spots = sorted((round(w["rect"][1] / 20), round((w["rect"][0] + w["rect"][2] / 2 - 4) // 88)) for v in app.tree()["windows"]
+                               for w in v["widgets"] if w["type"].endswith("Cell") and w["shown"][3] > 0 and v["title"] == "kite-start")
+                rows = [[c for y, c in spots if y == row] for row in sorted({y for y, _c in spots})]
+                if not spots or any(row != list(range(len(row))) for row in rows) or any(len(row) < 4 for row in rows[:-1]):
+                    raise RuntimeError("a gap: columns of each row %s" % rows)
             elif line == "services stop":       # as when they crash
                 with open(os.path.join(fake, "services.pid"), encoding="ascii") as f:
                     os.kill(int(f.read()), signal.SIGKILL)
