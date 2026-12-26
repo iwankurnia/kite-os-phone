@@ -1,0 +1,36 @@
+# Hand-over: what was left of calls, Clock and the modem (branch wip/calls-rest)
+
+27 December 2026, from main 8a0f9b06. Nothing here has run on the phone. How it behaves: [MOBILE-CALLS.md](../MOBILE-CALLS.md), [MODEM.md](../MODEM.md), [BACKGROUND.md](../BACKGROUND.md).
+
+## Mended or built
+| Point | Now | Where | Test that fails without it |
+|---|---|---|---|
+| No ringtone, text or alarm sound of one's own | a page to choose, each row with a button to listen: KiteOS's (two new ones for texts), one's own, songs from Music; for one person, too. The first 30 s (5 for texts) are copied as WAV, without the silence before them and, if quiet, louder: rings when the song is gone, begins at once, was played before anybody relies on it | `kitecalls/tones.py`, `tonesui.py`; `sound.py`, `conf.py` (`tones`, `text_tone`), `clockdata.own_sound` | parts `test_a_song_becomes_a_ringtone`, `test_what_is_no_song`; service `test_a_ringtone_of_their_own` (listens to what is played) |
+| ... before the first sign-in | a copy under a name of figures in `/var/lib/kite/waiting/UID`, only of what is in use | `kite-waiting` | `crypt/test/test_waiting.py` |
+| A file played once that failed was silent (texts) | the usual sound at once | `sound.Player._retry` | |
+| A countdown followed the wall's clock; a snooze too: set forward, it became a "Missed alarm" | goes on as long as it would have; the stopwatch too | `clockdata.hold`, `follow_clock`; `ring.clock_set`; `kitelife/service.countdowns` | `test_a_countdown_and_the_clock` and two more; `test_clock_set` in the test machine |
+| Two people, one clock chip | the first alarm of all; a lock at logind until the ring has begun | `device.first_of_all`, `sleeper.lock_for_alarm`, `/run/kite-wakes` | `test_two_people_and_one_clock_chip`, `test_two_people_with_accounts` |
+| Telephone numbers turned round beside Arabic and Hebrew names | stay as they are, in every row; not in what is copied or said | `numbers.apart` | `test_a_number_beside_an_arabic_name` (asks Pango where each digit stands) |
+| Before the first sign-in nobody could answer | was done already (`phonelock/ringing.py`, `kiteclock/door.py`) | | |
+| `emergency_note` beside the sign-in's pad | was said for no radio at all only. Now also for no or a locked SIM card, **and the pad then really calls**, through the modem's daemon; `_greetd` joins the group `audio` for its socket | `phoneshell/emergency.py` | `test_the_emergency_pad_calls_past_modem_manager` |
+| NetworkManager took mobile data down at each sleep | it does not hear of the sleep: a policy for the system bus in `kite-modem` | `modem/files/dbus-sleep.conf` | `modem/test/test_sleep_policy.py` (real dbus-daemon); `modem/test/inside.sh`: the real NetworkManager, ModemManager, daemon and driver, without and with it |
+| Contacts from the SIM card | Contacts, Manage: read, shown, added after a tap. It only reads | `card.rs`, `kitecalls/simcard.py` | `contacts_on_the_sim_card`, `test_reading_a_sim_card`, and the page's own case |
+
+**Why countdowns are no monotonic systemd timers** (the obvious way): systemd 257 moves their end by the sleep that has been, each time it looks again, so they ring late. `clockdata.py` and BACKGROUND.md have the
+place in its source.
+
+## Left, with its reason
+- **Delivery reports, choice of the operator, cell broadcast, IPv6, a password in the S10's layout:** the table in MODEM.md, "Limits known today". Either nobody has written the message down, or trying it can cost calls or data.
+- MMS, VoLTE: out.
+- On the sign-in screen no key silences a call (Decline does): that screen may not speak to the owner's service, and one more door for it is not worth it for the hour after a restart.
+- A reminder ("Remind me in 30 minutes") goes by the wall's clock, as it names an hour.
+- A song outside the folders of Music cannot be chosen: move it there with Files.
+
+## What it costs
+- Mobile data that stays: a packet that comes while the phone sleeps wakes it, and it stays up for five seconds, as for a call: the driver has one wake-up source for both, and shorter could cost a call. Networks send little to a phone
+  that asks for nothing, but how much here only the phone can tell (`wakeup_sources` after a night, with and without `nmcli connection down Mobile`). It saves a new connection at each check-in.
+- A ringtone: 3 MB, twice when the home is encrypted. The page with songs reads the names of Music's files when it is opened. No new process, timer or poll; `kite-clock --clock-set` runs only when the clock is really set.
+
+## Only the phone can tell
+Whether this modem finds the SIM card's contacts without being told the folder; whether the data connection is alive after an hour of sleep (the network may have ended it; ModemManager then says so and NetworkManager connects
+again); what Wi-Fi does without NetworkManager's help at a sleep (`journalctl -u wpa_supplicant`: joined again within a few seconds?); how a song sounds from this loudspeaker.
