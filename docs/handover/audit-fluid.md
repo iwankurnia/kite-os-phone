@@ -91,3 +91,7 @@ audit's own faults (a field that was led under the keyboard). **Without a test:*
 3. Film the phone with another one at 240 a second: finger and card in one picture. More than three of its frames (50 ms) between them is a finding; the panel and the touch controller have their own share.
 4. Lock and pull up slowly; scroll a full page in Notes; turn the phone with a list, a photo and Home in front.
 5. After five minutes in the hand, warm: once more 1.
+
+**For the first day, from the main session (26 December):** the very first swipe along the bottom after a start stood still for half a second in the virtual machine (the compositor compiles
+what it draws with; software drawing). On the phone: restart, sign in, open two apps, swipe between them once, then `kite-wf call kite-mobile/frames`. If that first one is late by more
+than 50 ms, the drawing programs have to be used once, unseen, while the sign-in's Welcome picture stands.
