@@ -29,7 +29,7 @@ def launch(phone, desktop):
     """As Start does it."""
     phone.run("cat > /run/kite-test/open.py <<'E'\nimport sys\nfrom gi.repository import Gio\nsys.path.insert(0, '/usr/lib/kite/shell')\nfrom kiteshell import appscope\n"
               "info = Gio.DesktopAppInfo.new(sys.argv[1])\ninfo.launch([], appscope.launch_context(info))\nE")
-    phone.run(phone.user("python3 /run/kite-test/open.py %s.desktop" % desktop), 40)
+    phone.run(phone.user("setsid -w python3 /run/kite-test/open.py %s.desktop" % desktop), 40)
 
 
 def x11(phone):
@@ -92,28 +92,33 @@ def the_battery(phone):
     phone.settings("battery")
     ok = False
     for _i in range(20):
-        ok = any("57" in w for w in phone.ask("bar"))
+        ok = "57%" in phone.ask("bar")
         if ok:
             break
         time.sleep(3)
     phone.shot("battery")
     phone.check("the status bar has the battery's percentage", ok, phone.ask("bar"))
     phone.tap("Show battery percentage", 3)
-    phone.check("without it when the switch is off", not any("57" in w for w in phone.ask("bar")), phone.ask("bar"))
+    phone.check("without it when the switch is off", "57%" not in phone.ask("bar"), phone.ask("bar"))
     phone.shot("battery-no-percent")
     phone.tap("Show battery percentage", 3)
-    phone.check("and with it again", any("57" in w for w in phone.ask("bar")), phone.ask("bar"))
+    phone.check("and with it again", "57%" in phone.ask("bar"), phone.ask("bar"))
     phone.run("p=/sys/module/test_power/parameters; echo off > $p/ac_online; echo discharging > $p/battery_status; echo 19 > $p/battery_capacity")
     time.sleep(35)
-    phone.check("at 19 per cent Battery saver comes by itself", phone.until("grep -q saving /run/kite/power", "Battery saver", 60), phone.out("cat /run/kite/power; upower -d | grep -iE 'percentage|state|warning'"))
     phone.go_home()
     phone.run(phone.user("kite-shell-action notifications"), 20)
     time.sleep(3 * SLOW)
-    phone.check("and the phone says so", phone.see("attery", limit=20), " | ".join(phone.words())[:300])
+    phone.check("at 19 per cent the phone says so", phone.see("19 % left", limit=60), " | ".join(phone.words())[:300] + phone.out("upower -d | grep -iE 'percentage|state|warning'"))
     phone.shot("battery-low")
-    phone.run(phone.user("kite-shell-action close-popups"), 20)
+    phone.tap("Battery saver", 3)
+    phone.check("and its button switches Battery saver on", phone.until("grep -q saving /run/kite/power", "Battery saver", 30), phone.out("cat /run/kite/power"))
+    phone.run("p=/sys/module/test_power/parameters; echo 9 > $p/battery_capacity")
+    time.sleep(20)
     phone.run("p=/sys/module/test_power/parameters; echo on > $p/ac_online; echo charging > $p/battery_status; echo 80 > $p/battery_capacity")
-    phone.check("on the charger it ends", phone.until("! grep -q saving /run/kite/power", "the end of it", 60), phone.out("cat /run/kite/power"))
+    phone.check("on the charger Battery saver ends", phone.until("! grep -q saving /run/kite/power", "the end of it", 60),
+                phone.out("cat /run/kite/power /sys/class/power_supply/*/status; upower -d | grep -E 'state|percentage|on-battery'"))
+    phone.check("and the card goes", phone.gone("% left", 30), " | ".join(phone.words())[:400] + phone.out("upower -d | grep -E 'state|percentage'"))
+    phone.run(phone.user("kite-shell-action close-popups"), 20)
 
 
 def the_index(phone):

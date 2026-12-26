@@ -272,21 +272,23 @@ def unreadable(phone):
 
 def for_apps(phone):
     """App Centre sets the blank card up, an app moves onto it and back."""
-    phone.run(phone.user("setsid -f kite-app-centre --page storage >/dev/null 2>&1"), 30)
-    time.sleep(12 * SLOW)
+    phone.run("DEBIAN_FRONTEND=noninteractive apt-get update -q; DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends galculator", 400)
+    phone.open("kite-app-centre --page storage", "kite-apps")
+    time.sleep(6 * SLOW)
     phone.shot("store-storage")
-    phone.tap("Erase it and set it up", 3)
+    phone.tap("Memory card", 3)
     phone.shot("store-setup")
-    for button in ("Erase and set up", "Erase", "Set up"):
-        if phone.here(button, 2):
-            phone.tap(button, 3)
-            break
-    phone.pin_asked()
-    ok = phone.until("findmnt -rno SOURCE,OPTIONS | grep mmcblk0p1", "the card set up", 90)
+    phone.tap("Erase it and set it up", 4)
+    phone.check("App Centre asks for the PIN before it erases a card", phone.pin_asked(limit=40), " | ".join(phone.words())[:300])
+    ok = phone.until("findmnt -rno SOURCE,OPTIONS | grep mmcblk0p1", "the card set up", 120)
     options = phone.out("grep mmc /proc/mounts; grep -v '^#' /etc/fstab")
-    phone.check("App Centre erases the card and sets it up for apps", ok and "ext4" in options and "nosuid,nodev" in options, options)
+    phone.check("and sets it up for apps", ok and "ext4" in options and "nosuid,nodev" in options, options)
+    phone.see("The card is ready", limit=30)
     phone.shot("store-card")
-    phone.run("kite-storage install sl", 200)
+    phone.run("kite-storage move-app galculator", 60)
+    where = phone.out("kite-storage status")
+    phone.check("an app lies on the card", "galculator" in where and "[ok]" in where, where)
+    phone.run("kite-storage restore-app galculator", 60)
 
 
 def set_up_before(phone):

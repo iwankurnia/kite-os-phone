@@ -30,12 +30,8 @@ class Phone:
         return self.vm.run(command, timeout)[0] == 0
 
     def user(self, command):
-        """COMMAND as the person, in their session."""
-        a = self.account
-        return ("runuser -u %s -- env -C %s HOME=%s XDG_RUNTIME_DIR=/run/user/$(id -u %s) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u %s)/bus "
-                "WAYLAND_DISPLAY=$(ls /run/user/$(id -u %s) | grep -m 1 -x 'wayland-[0-9]') XDG_CURRENT_DESKTOP=KiteOS KITE_SESSION=wayland LANG=en_GB.UTF-8 "
-                "GDK_BACKEND=wayland _WAYFIRE_SOCKET=/run/user/$(id -u %s)/kite-wayfire.socket sh -c %s" % (
-                    a, self.home, self.home, a, a, a, a, shlex.quote(command)))
+        """COMMAND as the person, with what the shell gives its apps (DISPLAY, the buses, the compositor)."""
+        return "%sas-person.py %s sh -c %s" % (HERE, self.account, shlex.quote(command))
 
     def world(self, words, timeout=120):
         return self.vm.run("%sworld.sh %s" % (HERE, words), timeout)
@@ -154,26 +150,26 @@ class Phone:
 
     def settings(self, page):
         """Settings at PAGE, opened as Start's search opens it."""
-        self.run(self.user("setsid -f kite-settings %s >/dev/null 2>&1" % page), 30)
-        end = time.time() + 40 * SLOW
-        while time.time() < end:
-            state = self.state()
-            if state.get("base") == "app" and "ettings" in state.get("app_id", "") and not state.get("panel"):
-                break
-            time.sleep(1)
-        time.sleep(1.5 * SLOW)
+        self.open("kite-settings " + page, "kite-settings")
 
     def files(self, folder=""):
-        self.run(self.user("setsid -f kite-files %s >/dev/null 2>&1" % (folder and shlex.quote(folder))), 30)
-        end = time.time() + 40 * SLOW
+        self.open("kite-files " + (folder and shlex.quote(folder)), "kite-files")
+
+    def open(self, command, app_id, limit=40):
+        """An app, or the page of it that COMMAND names, as another part of KiteOS asks for it: open already or not, it comes to the front."""
+        self.run(self.user("setsid -f %s >/dev/null 2>&1" % command), 30)
+        end = time.time() + limit * SLOW
         while time.time() < end:
             state = self.state()
-            if state.get("base") == "app" and "iles" in state.get("app_id", ""):
-                break
+            if state.get("base") == "app" and state.get("app_id") == app_id and not state.get("panel"):
+                time.sleep(1.5 * SLOW)
+                return True
             time.sleep(1)
-        else:
-            print("     Files did not come: %s\n%s" % (state, self.out(self.user("kite-wf views") + "; pgrep -af 'kite-files|apphost'; journalctl -b --no-pager -o cat _UID=$(id -u %s) | tail -n 15" % self.account)), flush=True)
-        time.sleep(1.5 * SLOW)
+        self.check("%s comes to the front when it is asked for" % command, False, "%s | %s" % (
+            {k: v for k, v in state.items() if k in ("base", "app_id", "panel", "tasks")},
+            self.out(self.user("kite-wf views; busctl --user --json=short call org.kiteos.Life1 /org/kiteos/Life1 org.kiteos.Life1 GetApp s %s" % app_id) +
+                     "; pgrep -af 'kite-files|kite-settings|apphost'")))
+        return False
 
     def choose(self, name, folder="Downloads"):
         """A file in the kit's chooser, by its place."""
@@ -192,6 +188,8 @@ class Phone:
         if not good:
             self.shot("not-" + "".join(c if c.isalnum() else "-" for c in what)[:40])
             print("     on the screen: " + " | ".join(self.words())[:900], flush=True)
+            print("     said meanwhile:\n" + self.out("journalctl -b --no-pager -q -o short-monotonic --since -2min | grep -vE 'kite-test-shell|became a monitor|Monitoring conn|audit' "
+                                                      "| tail -n 22 | cut -c1-260; tail -n 4 %s/.cache/kite/shell.log" % self.home)[-4500:], flush=True)
         return good
 
 

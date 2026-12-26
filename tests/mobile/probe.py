@@ -306,6 +306,15 @@ def trace(event, *_data):
     Gtk.main_do_event(event)
 
 
+def named(widget, words):
+    """The fields called WORDS under WIDGET."""
+    if widget.get_mapped():
+        if isinstance(widget, Gtk.Entry) and widget.get_accessible().get_name() == words:
+            yield widget
+        for child in kids_of(widget):
+            yield from named(child, words)
+
+
 def bring(words, exact=True):
     """As a finger would scroll: the control named WORDS into the middle of its page, when it is not
     wholly in sight; without WORDS every page to its end."""
@@ -321,8 +330,9 @@ def bring(words, exact=True):
             if isinstance(widget, Gtk.ScrolledWindow):
                 adj = widget.get_vadjustment()
                 adj.set_value(adj.get_upper() - adj.get_page_size())
-        elif words in (widget.get_accessible().get_name(), widget.get_text() if isinstance(widget, Gtk.Label) else None) or \
-                not exact and acts(widget) and words.lower() in (widget.get_accessible().get_name() or "").lower():
+        elif widget is words or isinstance(words, str) and (
+                words in (widget.get_accessible().get_name(), widget.get_text() if isinstance(widget, Gtk.Label) else None)) or \
+                not exact and isinstance(words, str) and acts(widget) and words.lower() in (widget.get_accessible().get_name() or "").lower():
             page = up(widget)
             if page is not None:
                 adj, (_x, y) = page.get_vadjustment(), widget.translate_coordinates(page, 0, 0)
@@ -331,7 +341,12 @@ def bring(words, exact=True):
                     adj.set_value(adj.get_value() + y + height / 2 - room / 2)
             return True
         return any([walk(child) for child in kids_of(widget)]) if not words else any(walk(c) for c in kids_of(widget))
-    found = [walk(window) for window in Gtk.Window.list_toplevels() if window.get_mapped()]
+    tops = [window for window in Gtk.Window.list_toplevels() if window.get_mapped()]
+    if words and exact:                         # the field itself, not the words over it: they may stand clear of the page's button alone
+        field = next((w for top in tops for w in named(top, words)), None)
+        if field is not None:
+            words = field
+    found = [walk(window) for window in tops]
     if words and exact and not any(found):
         bring(words, False)
     return {}

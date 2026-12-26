@@ -103,6 +103,9 @@ CASES = (                       # (name, screen whose data and program it has, s
     ("Wi-Fi goes off", "set-page-network", ["tap Wi-Fi"], [r"set WirelessEnabled False"]),
     ("a proxy", "set-page-network", ["tap Proxy", "wait 600", "tap Use a proxy", "wait 500", "tap Manual", "wait 500",
                                      "tap Proxy server", "type proxy.example", "tap Save"], [r"host='proxy.example'"]),
+    ("a form that is saved while the keyboard is up: the page has the whole screen again", "set-page-network",
+     ["keyboard", "tap Proxy", "wait 600", "tap Use a proxy", "wait 500", "tap Manual", "wait 500", "tap Proxy server", "keyboard up",
+      "type proxy.example", "wait 300", "tap Save", "whole"], [r"host='proxy.example'"]),
     ("the mobile network page lives through a restart of its service", "set-page-mobile",
      ["services stop", "wait 900", "services start", "wait 2500", "tap Network type", "wait 500", "tap 2G only"],
      [r"SetCurrentModes \(\(2, 0\),\)"]),
@@ -186,6 +189,15 @@ def case(what):
             elif line == "services stop":       # as when they crash
                 with open(os.path.join(fake, "services.pid"), encoding="ascii") as f:
                     os.kill(int(f.read()), signal.SIGKILL)
+            elif line == "keyboard":            # the phone's own, as in a session
+                session.keyboard()
+            elif line == "keyboard up":
+                session.wait(session.keyboard_top, 12, "no keyboard")
+            elif line == "whole":               # no keyboard, and the app has the whole screen again
+                session.wait(lambda: session.keyboard_top() is None and any(
+                    v.get("pid") == app.tree()["pid"] and v["geometry"]["height"] >= session.high - 1
+                    for v in session.call("window-rules/list-views") if v.get("mapped")), 8, "the app is not as high as the screen: %s" % [
+                        (v.get("app-id"), v["geometry"]) for v in session.call("window-rules/list-views") if v.get("mapped")])
             elif line == "front":               # another app comes in front of this one
                 session.app("kite-mobile-gallery page").quiet()
             elif line.startswith("ask "):
