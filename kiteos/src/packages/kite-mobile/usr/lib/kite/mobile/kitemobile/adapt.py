@@ -765,6 +765,7 @@ def install(ui):
     if _done[0]:
         return
     _done[0] = True
+    look.own_contrast()
     for name, new in (("Window", Window), ("SideLayout", SideLayout), ("Row", widgets.Row), ("Card", widgets.Card),
                       ("page", page), ("page_title", _PageTitle), ("pill_group", pill_group),
                       ("choice_or_list", choice_or_list), ("popup_menu", popup_menu), ("confirm", confirm),
