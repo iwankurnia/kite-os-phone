@@ -36,3 +36,16 @@ Branch `wip/kernel-rest`, 27 December 2026. Nothing here has run on a phone. Pat
 - Wi-Fi with an address for each network: NetworkManager gives this driver random ones for its searches already. If joining fails, take the last three lines out of `/usr/lib/NetworkManager/conf.d/60-kite-phone.conf` and restart.
 - The notification light: that it blinks while the phone sleeps, and its brightness in a dark room.
 - iio-sensor-proxy still reads the sensors (`monitor-sensor`), as root.
+
+## Runs
+| Workflow | Run | Result |
+|---|---|---|
+| Kernel, with `tests/drivers` | 52004243483 (9927a573) | green; boot image 17.6 MB, with a second kernel 25.9 of 33.5 |
+| Kernel boot | 52004725554 | green |
+| Sensor hub | 52004729213 | green |
+| KiteOS tests | 52004904410 | green |
+| Shell screens | 52006465065 (e67c00a5) | green |
+| Phone screens | 52006459777 (e67c00a5) | see the end of this page |
+| Image | 52006470530 (e67c00a5) | see the end of this page |
+
+The laptop had no place for an hour, twice, so `tools/local round` was not run: GitHub's workflows above did the same work. `tools/local drivers` did run here.
