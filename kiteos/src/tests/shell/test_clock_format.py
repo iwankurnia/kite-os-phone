@@ -104,7 +104,8 @@ OWN = {"kite-machines/usr/lib/kite/machines/kitemachines/snapshots.py", "kite-ma
        "kite-shell/usr/lib/kite/shell/kiteshell/privacy.py", "kite-shell/usr/lib/kite/shell/kiteshell/powerd.py",
        "kite-shell/usr/lib/kite/shell/kitesettings/report.py", "kite-shell/usr/lib/kite/shell/kitesettings/pages/datetime.py",
        "kite-shell/usr/lib/kite/apps/kiteapps/clockdata.py", "kite-shell/usr/lib/kite/shell/kitesettings/nightlight.py",
-       # a phone's: the two ask for 12 hours themselves, one speaks with a program, one is typed in like that
+       # a phone's: three ask for 12 hours themselves, one speaks with a program, one is typed in like that
+       "kite-mobile/usr/lib/kite/mobile/phoneshell/app.py",
        "kite-mobile/usr/lib/kite/mobile/kiteclock/ring.py", "kite-mobile/usr/lib/kite/mobile/phoneshell/statusbar.py",
        "kite-mobile/usr/lib/kite/mobile/kiteclock/door.py", "kite-mobile/usr/lib/kite/mobile/phonesettings/pages/datetime.py"}
 
