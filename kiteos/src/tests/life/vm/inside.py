@@ -472,6 +472,48 @@ def test_clock_set():
     ok = wait(lambda: "life-later is due" in journal()[began:], 3)
     subprocess.run(["date", "-s", "@%d" % (time.time() - 3605)], stdout=subprocess.DEVNULL)
     check("the clock is set past the time of a reminder: it comes now", ok)
+    countdown_and_the_clock()
+
+
+COUNTDOWN = """
+import sys, time
+sys.path.insert(0, "/usr/lib/kite/apps")
+from kiteapps import clockdata as cd
+cd.on_phone()
+data = cd.load()
+timer = cd.new_timer(600, "Tea")
+data["timers"] = [timer]
+cd.timer_start(timer, time.time())
+cd.save(data)
+print(cd.schedule(timer["unit"], timer["deadline"], "timer", timer["id"], "x"), "held" in timer)
+"""
+
+
+def countdown_and_the_clock():
+    """A timer of Clock's for ten minutes, by the real systemd: the clock is put an hour forward, then two back."""
+    said = user("python3", "-c", COUNTDOWN)
+    check("(a timer of ten minutes)", said.stdout.split() == ["True", "True"], said.stdout)
+
+    def left():
+        """[seconds until each of Clock's timers starts]"""
+        units = user("systemctl", "--user", "list-units", "--no-legend", "--plain", "--type=timer", "--state=active", "kite-clock-timer-*").stdout
+        out = []
+        for unit in [line.split()[0] for line in units.splitlines() if line.strip()]:
+            when = user("systemctl", "--user", "show", "-P", "NextElapseUSecRealtime", "--timestamp=unix", unit).stdout.strip().lstrip("@")
+            out.append(float(when or 0) - time.time())
+        return out
+    began = time.monotonic()
+    for hours in (1, -2):
+        subprocess.run(["date", "-s", "@%d" % (time.time() + hours * 3600)], stdout=subprocess.DEVNULL)
+
+        def right():
+            now = left()
+            return len(now) == 1 and abs(now[0] - (600 - (time.monotonic() - began))) < 4
+        ok = wait(right, 15)
+        check("the clock is put %d h %s: the timer goes on for as long as it would have" % (abs(hours), "forward" if hours > 0 else "back"), ok, left())
+    subprocess.run(["date", "-s", "@%d" % (time.time() + 3600)], stdout=subprocess.DEVNULL)
+    wait(right, 15)
+    user("sh", "-c", "systemctl --user stop 'kite-clock-timer-*.timer'")
 
 
 def test_locks():
@@ -829,7 +871,7 @@ def test_sleep():
 
 # QEMU's machine sleeps to memory properly once: the second time the first
 # wake-up is still noted and it is awake at once. Hence a machine for each of these.
-ALONE = ("test_sleep", "test_check_in_asleep", "test_clock_rings", "test_woken_early", "test_before_the_sign_in")
+ALONE = ("test_sleep", "test_countdown_asleep", "test_check_in_asleep", "test_clock_rings", "test_woken_early", "test_before_the_sign_in")
 
 
 def test_check_in_asleep():
@@ -848,6 +890,27 @@ def test_check_in_asleep():
           "slept %.0f s" % (slept() - before))
     screen(True)
     say("     " + " | ".join(line for line in journal().split("\n") if "slept" in line or "check-in" in line))
+
+
+def test_countdown_asleep():
+    """Why Clock's countdowns are no OnActiveSec= timers (clockdata.py): what systemd makes of one with a sleep in it."""
+    seconds = 70
+    user("systemd-run", "--user", "--quiet", "--unit=life-mono", "--on-active=%d" % seconds, "--timer-property=WakeSystem=true",
+         "--timer-property=AccuracySec=1s", "sh", "-c", "date +%s.%N > /tmp/mono")
+    began, before = time.time(), slept()
+    due = began + seconds
+    user("systemd-run", "--user", "--quiet", "--unit=kite-clock-timer-x", "--timer-property=AccuracySec=1s", "--timer-property=WakeSystem=true",
+         "--on-calendar=" + time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(due)), "sh", "-c", "date +%s.%N > /tmp/rang")
+    screen(False)
+    ok = wait(lambda: os.path.exists("/tmp/rang"), 150, 0.2)
+    count = slept() - before
+    rang = float(read("/tmp/rang") or 0)
+    check("a timer by the wall's time rings when it should, with a sleep in it", ok and count > 10 and -1 < rang - due < 5,
+          "slept %.0f s, %.1f s after its time" % (count, rang - due))
+    screen(True)
+    wait(lambda: os.path.exists("/tmp/mono"), count + 20, 0.2)
+    late = float(read("/tmp/mono") or 0) - due
+    say("     systemd's own way (OnActiveSec=, WakeSystem=true): %.0f s after its time, with %.0f s of sleep" % (late, count))
 
 
 def test_clock_rings():
@@ -1356,7 +1419,7 @@ def main():
              test_second_start, test_two_scopes, test_terminal, test_locks, test_commands_and_transfers,
              test_asked_to_go_on, test_sound, test_shared_check_in,
              test_idle_cost, test_ended_by_the_kernel, test_memory, test_crash, test_hang, test_cut_off, test_forty, test_calls, test_event_while_asking,
-             test_sleep, test_check_in_asleep, test_clock_rings, test_woken_early, test_before_the_sign_in, test_accounts, test_clock_set, test_sign_out, shutdown]
+             test_sleep, test_countdown_asleep, test_check_in_asleep, test_clock_rings, test_woken_early, test_before_the_sign_in, test_accounts, test_clock_set, test_sign_out, shutdown]
     if PHONE:
         tests, only = list(PHONE_TESTS), []
     try:

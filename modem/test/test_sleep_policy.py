@@ -20,8 +20,8 @@ CONFIG = """<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configurat
  {ours}
  <policy user="{user}"><allow own="*"/><allow send_destination="org.freedesktop.login1"/><allow receive_sender="org.freedesktop.login1"/>
   <allow send_destination="org.freedesktop.NetworkManager"/></policy></busconfig>"""
-XML = """<node><interface name="org.freedesktop.login1.Manager"><method name="Inhibit"><arg type="ssss" direction="in"/>
-<arg type="s" direction="out"/></method><method name="CanSuspend"><arg type="s" direction="out"/></method></interface></node>"""
+XML = """<node><interface name="org.freedesktop.login1.Manager"><method name="Inhibit"><arg type="s" direction="in"/>
+<arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="out"/></method><method name="CanSuspend"><arg type="s" direction="out"/></method></interface></node>"""
 
 
 class Phone:
@@ -32,7 +32,7 @@ class Phone:
                              stdout=subprocess.PIPE, text=True, check=True).stdout.split()
         self.address, self.pid, self.heard = out[0], int(out[1]), []
         self.logind, self.nm, self.other = self.join(LOGIND), self.join(NM), self.join("org.example.Other")
-        node = Gio.DBusNodeInfo.new_for_xml(XML.replace('type="ssss"', 'type="(ssss)"'))
+        node = Gio.DBusNodeInfo.new_for_xml(XML)
         self.logind.register_object("/org/freedesktop/login1", node.interfaces[0], lambda *a: a[6].return_value(GLib.Variant("(s)", ("yes",))), None, None)
         for bus, name in ((self.nm, "nm"), (self.other, "other")):
             bus.signal_subscribe(LOGIND, LOGIND + ".Manager", None, None, None, Gio.DBusSignalFlags.NONE,

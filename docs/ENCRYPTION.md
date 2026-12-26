@@ -76,7 +76,7 @@ phone: `cryptsetup benchmark -c aes-xts -s 512`, and one hour of video with and 
 ## Before the first sign-in
 The home is shut, so a **waiting home** lies over it: a small folder in memory (tmpfs) at the same place, mounted at the start and gone with the sign-in.
 - **What it needs lies in the clear** in `/var/lib/kite/waiting/UID`, copied there whenever it changes: times, days and sound of the alarms and running timers (no names), ring mode, loudness,
-  ringtone, Do not disturb. Nothing else.
+  ringtone, Do not disturb; and a copy of the half minute of a song that somebody made their ringtone, text or alarm sound, under a name of figures: whoever has the storage can listen to it. Nothing else.
 - **Calls** ring with their number (names are in the home); the sign-in screen answers. They are in the log after the sign-in. **Texts** sound, stay with the modem's
   daemon and are read after the sign-in. **Alarms** ring. **Emergency calls** need nothing of the home. Blocked callers ring, too; with Do not disturb on, favourites do not,
   as nobody knows them yet, but who calls twice does. "Remind me" waits for the sign-in.

@@ -1,6 +1,7 @@
 """The phone itself: when it sleeps, what wakes it, the screen's touch panel, the
 battery's level. Files in /sys, which the package's rules open to the owner of
 the phone (group "video", as the brightness is); no root process."""
+import fcntl
 import os
 import re
 import time
@@ -8,6 +9,7 @@ import time
 SYS = os.environ.get("KITE_SYS", "/sys")
 COUNT = "/power/wakeup_count"
 CLOCK = os.environ.get("KITE_RTC", "")
+WAKES = os.environ.get("KITE_WAKES", "/run/kite-wakes")
 TIMESYNC = os.environ.get("KITE_TIMESYNC", "/run/systemd/timesync")
 
 # Names of wake-up sources and interrupts -> what the pages call them. First
@@ -74,9 +76,49 @@ def rtc():
     return None
 
 
+def first_of_all(when):
+    """Several people may have accounts on the phone, and a kite-powerd each, but there is one clock chip: each writes
+    down here when it wants to be awake. -> the first of WHEN and what the others wrote, while they live."""
+    own, wanted = str(os.getuid()), [when]
+    if when is None:
+        try:
+            os.unlink(os.path.join(WAKES, own))
+        except OSError:
+            pass
+    else:
+        with open(os.path.join(WAKES, own), "w", encoding="ascii") as f:
+            f.write("%d %d\n" % (os.getpid(), when))
+            os.fchmod(f.fileno(), 0o644)
+    for name in os.listdir(WAKES):
+        if not name.isdigit() or name == own:
+            continue
+        try:
+            with open(os.path.join(WAKES, name), encoding="ascii") as f:
+                pid, other = map(int, f.read().split())
+        except (OSError, ValueError):
+            continue
+        if os.path.isdir("/proc/%d" % pid):
+            wanted.append(other)
+    return min((w for w in wanted if w is not None), default=None)
+
+
 def set_alarm(when, now=None):
-    """Wake the phone at unix time WHEN (None: no alarm). In seconds from now,
-    so that it does not matter how the clock chip is set. True when it holds."""
+    """Wake the phone at unix time WHEN (None: not for us), or before it for somebody else with an account. True when
+    the clock chip holds it."""
+    try:
+        with open(os.path.join(WAKES, ".lock"), "a", encoding="ascii") as lock:
+            try:
+                os.fchmod(lock.fileno(), 0o664)
+            except OSError:
+                pass                    # somebody else's
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            return _set_alarm(first_of_all(when), now)
+    except OSError:                     # no such folder, or no room in it: only ours
+        return _set_alarm(when, now)
+
+
+def _set_alarm(when, now):
+    """In seconds from now, so that it does not matter how the clock chip is set."""
     name = rtc()
     if name is None:
         return when is None

@@ -239,6 +239,31 @@ def test_somebody_else_says_sleep(phone):
     assert slept["alarm"] and abs(slept["at"] + int(slept["alarm"]) - (phone.due - LEAD)) < 3 and not slept["late"], slept
 
 
+def test_two_people_with_accounts(phone):
+    """The other one's kite-powerd wants the phone awake before our alarm, and there is one clock chip. And who decides
+    about sleep knows nothing of an alarm of ours that is about to ring: a lock at logind says it."""
+    wakes = phone.tmp / "wakes"
+    wakes.mkdir()
+    phone.powerd(KITE_WAKES=str(wakes))
+    other = int(time.time()) + 900
+    (wakes / "4711").write_text("%d %d\n" % (os.getpid(), other))
+    phone.alarm(40)
+    phone.dark()
+    phone.falls_asleep()
+    [slept] = phone.sleeps()
+    assert abs(slept["at"] + int(slept["alarm"]) - (phone.due - LEAD)) < 3, slept
+    phone.spin(max(0, phone.due - LEAD - time.time()))
+    phone.wakes()
+
+    def locks():
+        return [b[2] for b in phone.buses["system"].call_sync(*LOGIND, "ListInhibitors", None, None, 0, 3000, None).unpack()[0] if b[3] == "block"]
+    phone.wait(lambda: "An alarm is about to ring" in locks(), "the lock")
+    with open(phone.clock_chip) as f:
+        assert abs(time.time() + int(f.read()) - other) < 4                    # ours is over: the chip has the other's
+    phone.desk("unit", name="kite-clock-alarm-a1.timer", due=0, state="")
+    phone.wait(lambda: "An alarm is about to ring" not in locks(), "its end", LEAD + 25)
+
+
 def test_where_it_waits(phone):
     """A session whose compositor is not there (any more) is a sign-in screen; and only on a phone."""
     gone = dict(WAYLAND_DISPLAY="wayland-9")

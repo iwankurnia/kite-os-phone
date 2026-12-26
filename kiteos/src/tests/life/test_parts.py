@@ -269,6 +269,32 @@ class Phone(unittest.TestCase):
         self.assertTrue(device.set_alarm(990, now=1000))
         self.assertEqual(device.read("/class/rtc/rtc0/wakealarm"), "+2")
 
+    def test_two_people_and_one_clock_chip(self):
+        """Whoever sets it last must not take it from the other."""
+        chip = self.root + "/class/rtc/rtc0/wakealarm"
+        wakes = os.path.join(self.root, "wakes")
+        put(chip, "")
+        os.mkdir(wakes)
+        old, device.WAKES = device.WAKES, wakes
+        self.addCleanup(setattr, device, "WAKES", old)
+        other = os.path.join(wakes, "4711")
+        put(other, "%d 1030\n" % os.getpid())
+        self.assertTrue(device.set_alarm(1060, now=1000))
+        self.assertEqual(device.read("/class/rtc/rtc0/wakealarm"), "+30")
+        with open(os.path.join(wakes, str(os.getuid()))) as f:
+            self.assertEqual(f.read().split(), [str(os.getpid()), "1060"])      # for the other one, who may come after us
+        self.assertTrue(device.set_alarm(1010, now=1000))
+        self.assertEqual(device.read("/class/rtc/rtc0/wakealarm"), "+10")
+        self.assertTrue(device.set_alarm(None, now=1000))                       # ours is over, theirs is not
+        self.assertEqual(device.read("/class/rtc/rtc0/wakealarm"), "+30")
+        self.assertFalse(os.path.exists(os.path.join(wakes, str(os.getuid()))))
+        for gone in ("999999999 1030", "half", ""):
+            put(other, gone)
+            self.assertTrue(device.set_alarm(1060, now=1000))
+            self.assertEqual(device.read("/class/rtc/rtc0/wakealarm"), "+60")
+        self.assertTrue(device.set_alarm(None, now=1000))
+        self.assertEqual(device.read("/class/rtc/rtc0/wakealarm"), "0")
+
     def test_battery(self):
         self.assertEqual(device.battery(), (None, None, False))
         base = self.root + "/class/power_supply/battery/"
