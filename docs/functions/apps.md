@@ -20,6 +20,7 @@ None of this has run on the phone.
 | A list | A file whose name has no ending | does: a text without an ending, too | the program with the path | mended (it said that no app opens it) |
 | A list | A kind nobody opens (.ods, .docx, .epub, .apk) | does: what nobody opens leads to App Centre | App Centre is started | mended (a list with Phone, Messages, Firewall and others that cannot open it, without a next step) |
 | A list | .zip, .7z, .rar, .tar.*: what is in it, Unpack here | screen; read window.py `ArchivePage`; unit test_audit.py | bsdtar, the new folder | ok |
+| A list | An archive with a password | unit test_an_archive_with_a_password_says_so | the sentence | mended (seconds of a whole processor for each file inside, then a program's words); it says that Files cannot open such archives |
 | A list | .deb, .flatpakref: App Centre asks | does: a package from a file | `kite-storage install --expect-sha256` | ok |
 | A list | Long press: choose; choose all; Share, Copy, Move, Delete, More (archive, details) | screen files-choose; the same calls as in the menu below | see there | ok |
 | A file's menu | Open with, "Always for this kind", Other apps, Look in App Centre | does; read launch.py `pick` | `mimeapps.list`, the program | mended (Paint was offered for photos and opens nothing) |

@@ -1,6 +1,7 @@
 """What the independent audit of the media apps found (docs/handover/audit-media.md): one test for each that can have one.
 What laptops had too is tested with KiteOS (kiteos/src/tests); here is what only the phone does, or root cannot show."""
 import os
+import subprocess
 import struct
 import threading
 
@@ -205,3 +206,13 @@ def test_edits_come_back_as_they_were(tmp_path):
     hist = pv.History(((), pv.ADJUST_NONE))
     hist.push(as_it_was(again["state"]))
     assert hist.dirty and pv.split_steps(hist.state[0])[1] == [shape]
+
+
+@pytest.mark.skipif(not archive.available(), reason="bsdtar not installed")
+def test_an_archive_with_a_password_says_so(tmp_path):
+    put(tmp_path / "a.txt")
+    locked = tmp_path / "locked.zip"
+    subprocess.run(["bsdtar", "--passphrase", "abc", "--options", "zip:encryption=aes256", "-C", str(tmp_path), "-acf", str(locked), "a.txt"], check=True)
+    with pytest.raises(OSError, match="locked with a password"):
+        archive.extract(str(locked), str(tmp_path))
+    assert archive.why("bsdtar: Error opening archive: Unrecognized archive format\n").endswith("format")
