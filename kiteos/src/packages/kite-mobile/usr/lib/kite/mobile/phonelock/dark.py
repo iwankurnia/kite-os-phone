@@ -34,7 +34,8 @@ class Dark:
     """Over SCREEN (a Gtk.Overlay). BUSY(): something is on it that must be seen; READING(): something that
     takes longer than a PIN. LIT(): it can be seen again, and at the start of each minute."""
 
-    def __init__(self, screen, busy, reading=lambda: False, lit=lambda: None):
+    def __init__(self, screen, busy, reading=lambda: False, lit=lambda: None, darkened=lambda: None):
+        self.darkened = darkened
         self.screen, self.busy, self.reading, self.lit = screen, busy, reading, lit
         self.last, self.button, self.bus = time.monotonic(), None, None
         self.touched = True                     # by somebody since it was lit; the first page gets the whole time
@@ -138,6 +139,7 @@ class Dark:
         self._note()
         self.screen.reorder_overlay(self.cloth, -1)     # over the keyboard and the emergency pad too
         self.cloth.show()
+        self.darkened()
         if self.bus is None:
             return
 
