@@ -150,6 +150,115 @@ class painter_t
         OpenGL::render_end();
     }
 
+    /** Draws, a small thing each time, all that a movement draws with: see
+     *  kite-motion-rehearsal.hpp. STEP counts from 0 to STEPS; WHERE is a place
+     *  in TARGET that nobody sees. */
+    static constexpr int STEPS = 6;
+
+    void practise(int step, const wf::render_target_t& target, const wf::geometry_t& where)
+    {
+        const rect_t all{(double)where.x, (double)where.y, (double)where.width, (double)where.height};
+        const auto whole = target.get_orthographic_projection();
+        item_t i;
+        i.key = 1;
+        i.dst = i.clip = all;
+        i.top = i.bottom = 4;
+        std::vector<item_t> items;
+        switch (step)
+        {
+          case 0: // plain colours, a shadow, the waiting ring
+            for (auto kind : {item_t::FILL, item_t::SHADOW, item_t::ARC})
+            {
+                i.kind  = kind;
+                i.alpha = kind == item_t::FILL ? 1 : 0.5;
+                items.push_back(i);
+            }
+
+            paint(target, wf::region_t{where}, items, [] (const item_t&) { return wf::texture_t{(GLuint)-1}; });
+            break;
+
+          case 1: // an app's picture as it hands it over, with and without clear parts, and a copy of one
+          case 2:
+          case 3:
+          {
+            wf::framebuffer_t copy;
+            GLuint own = 0;
+            OpenGL::render_begin();
+            const std::vector<uint32_t> grey(16 * 16, 0xff808080);
+            if (step == 3)
+            {
+                copy.allocate(16, 16);
+            } else
+            {
+                GL_CALL(glGenTextures(1, &own));
+                GL_CALL(glBindTexture(GL_TEXTURE_2D, own));
+                GL_CALL(glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR));
+                GL_CALL(glTexImage2D(GL_TEXTURE_2D, 0, GL_BGRA_EXT, 16, 16, 0, GL_BGRA_EXT, GL_UNSIGNED_BYTE, grey.data()));
+                GL_CALL(glBindTexture(GL_TEXTURE_2D, 0));
+            }
+
+            OpenGL::render_end();
+            wf::texture_t tex{step == 3 ? copy.tex : own};
+            tex.type = step == 2 ? wf::TEXTURE_TYPE_RGBX : wf::TEXTURE_TYPE_RGBA;
+            i.kind   = item_t::PICTURE;
+            i.opaque = true; // its middle is copied, its border is blended
+            items    = {i};
+            paint(target, wf::region_t{where}, items, [&] (const item_t&) { return tex; });
+            // Wayfire's own way, for windows at rest, moved and turned ones
+            OpenGL::render_begin(target);
+            target.logic_scissor(where);
+            OpenGL::render_transformed_texture(tex, where, whole, glm::vec4(1, 1, 1, 0.5));
+            OpenGL::render_end();
+            OpenGL::render_begin();
+            copy.release();
+            if (own)
+            {
+                GL_CALL(glDeleteTextures(1, &own));
+            }
+
+            OpenGL::render_end();
+            break;
+          }
+
+          case 4: // Wayfire's plain colour, and the screen as it is, kept (the lock, a turn)
+          {
+            OpenGL::render_begin(target);
+            target.logic_scissor(where);
+            OpenGL::render_rectangle(where, {0.5, 0.5, 0.5, 0.5}, whole);
+            OpenGL::render_end();
+            wf::framebuffer_t copy;
+            OpenGL::render_begin();
+            copy.allocate(16, 16);
+            GL_CALL(glBindFramebuffer(GL_READ_FRAMEBUFFER, target.fb));
+            GL_CALL(glBindFramebuffer(GL_DRAW_FRAMEBUFFER, copy.fb));
+            GL_CALL(glDisable(GL_SCISSOR_TEST));
+            GL_CALL(glBlitFramebuffer(0, 0, 16, 16, 0, 0, 16, 16, GL_COLOR_BUFFER_BIT, GL_NEAREST));
+            copy.release();
+            OpenGL::render_end();
+            break;
+          }
+
+          default: // the wallpaper behind Task view, melted
+          {
+            wf::framebuffer_t from, to;
+            OpenGL::render_begin();
+            from.allocate(16, 16);
+            OpenGL::render_end();
+            blur(wf::texture_t{from.tex}, to, 16, 16);
+            OpenGL::render_begin();
+            from.release();
+            to.release();
+            OpenGL::render_end();
+            break;
+          }
+        }
+
+        // A driver may put it off until the frame is handed over: not that.
+        OpenGL::render_begin();
+        GL_CALL(glFlush());
+        OpenGL::render_end();
+    }
+
   private:
     OpenGL::program_t plain, shaped, shapes, soft;
     const wf::render_target_t *target = nullptr;

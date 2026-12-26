@@ -26,6 +26,7 @@
 
 #include "kite-motion-parts.hpp"
 #include "kite-motion-pops.hpp"
+#include "kite-motion-rehearsal.hpp"
 #include "kite-motion-stage.hpp"
 #include "kite-motion-trace.hpp"
 #include "kite-sandbox.hpp"
@@ -100,6 +101,7 @@ class phone_t
     std::shared_ptr<stage_t> stage;
     std::shared_ptr<page_node_t> backing;
     std::unique_ptr<pops_t> pops;
+    std::unique_ptr<rehearsal_t> rehearsal; // while nothing has moved yet
     std::vector<std::weak_ptr<wf::view_interface_t>> cards_up; // role card, the topmost last
     std::function<void(const json_t&)> tell;
 
@@ -259,6 +261,10 @@ class phone_t
         adopt_strays(); // a dialog may have been looked at before its window
         finish_all();
         settle();
+        if (!broken)
+        {
+            rehearsal = std::make_unique<rehearsal_t>(output, &painter);
+        }
     }
 
     phone_t(const phone_t&) = delete;
@@ -284,6 +290,7 @@ class phone_t
         on_minimize.disconnect();
         on_config.disconnect();
         unhook();
+        rehearsal.reset();
         pops.reset();
         bring_back_menus();
         show_bars(true);
@@ -340,6 +347,11 @@ class phone_t
         out["moving"] = running;
         out["stage"]  = on;
         out["painted"] = stage->paint_area;
+        if (rehearsal)
+        {
+            out["rehearsal"] = rehearsal->report();
+        }
+
         out["runs"]    = json_t::array();
         for (const auto& r : trace.runs)
         {
@@ -410,6 +422,11 @@ class phone_t
         if (!on)
         {
             on = true;
+            if (rehearsal)
+            {
+                rehearsal->stop();
+            }
+
             show_bars(true);
             wf::scene::set_node_enabled(stage, true);
             hook();
@@ -497,7 +514,9 @@ class phone_t
         // A finger that slows down in the right place opens Task view, also
         // when it has stopped and says nothing more.
         const bool watching = (hold == hold_t::APP) && !armed && (lift.value > tuning::TASKS_AT * screen().h);
-        return watching || melt.running() || keyboard.fade.running() || waiting_ring();
+        // Start has not laid itself out for the keyboard yet (with reduced motion that is there at once).
+        const bool answers = typing.before && !typing.fresh;
+        return watching || answers || melt.running() || keyboard.fade.running() || waiting_ring();
     }
 
     /** An app that takes long to start shows that it works. */
@@ -1565,6 +1584,7 @@ class phone_t
         leave_keyboard(); // the app's before, or that of Start's search
 
         layer = layer_t::CARDS;
+        bool rises = false;
         card_t c;
         if (auto old = card_of(t.id))
         {
@@ -1577,12 +1597,16 @@ class phone_t
             c.has_icon = true;
         } else
         {
-            c.s.set(s.whole().scaled(0.9), 0);
+            // Nobody touched an icon: a call, a link in another app, a notification. It comes up from the foot of the
+            // screen as Start does, as wide as that, over what is there. (It grew in the middle, from nine tenths of its
+            // size, and the app before was seen all round it.)
+            c.s.set(s.whole().moved(0, s.h));
+            rises = true;
         }
 
         c.task = t.id;
         c.use  = card_t::ARRIVING;
-        c.s.to(s.whole(), tuning::MOVE, 1);
+        c.s.to(s.whole(), rises ? tuning::SHEET : tuning::MOVE, 1);
         for (auto& o : cards)
         {
             if (o.use == card_t::PLACED)
@@ -2345,7 +2369,7 @@ class phone_t
     /** Start, when it has the words and its search stands at the foot. */
     void begin_typing(bool up)
     {
-        auto v = start.open && !broken && !reduce_motion && start.there() && (start.in.value >= screen().h) ? start.view.lock() : nullptr;
+        auto v = start.open && !broken && start.there() && (start.in.value >= screen().h) ? start.view.lock() : nullptr;
         auto c = v ? caret_in(wayfire_view{v.get()}) : std::nullopt;
         typing = {};
         if (v)
@@ -3442,10 +3466,24 @@ class phone_t
         armed = false;
         layer = layer_t::HELD;
         hold  = hold_t::APP;
+        wake_beside(); // now, before the first frame of it is painted: the finger's next word waits behind that
         reveal.hold(home_seen(lift.value));
         tasks_in.to(0, tuning::FADE);
         tell_home(KITE_MOTION_SURFACE_V1_VISIBILITY_ARRIVING);
         go("app-hold");
+    }
+
+    /** Sideways means the app beside this one: it goes on while the finger is still on its way. */
+    void wake_beside()
+    {
+        const auto d  = finger.moved();
+        const int way = heads_aside(d.x, -d.y);
+        auto& woke    = way < 0 ? woke_before : woke_after;
+        if (auto beside = way && !woke ? neighbour(way) : nullptr)
+        {
+            woke = true;
+            wake(*beside);
+        }
     }
 
     /** Task view opens under a slow finger past a quarter of the screen; the
@@ -3539,19 +3577,7 @@ class phone_t
                 x = mix(rubber(x, s.w / 3), x, ramp(lift.value, 0, 0.2 * s.h));
             }
 
-            // Sideways means the app beside this one. On the way Home nobody is
-            // woken for a finger that is not quite straight.
-            const double aside = d.x;
-            if ((std::abs(aside) > 12) && (std::abs(aside) > lift.value - hold_lift))
-            {
-                auto& woke = aside > 0 ? woke_before : woke_after;
-                if (auto beside = woke ? nullptr : neighbour(aside > 0 ? -1 : 1))
-                {
-                    woke = true;
-                    wake(*beside);
-                }
-            }
-
+            wake_beside();
             shift.hold(x);
             reveal.hold(home_seen(lift.value));
             if (!armed)
@@ -4948,7 +4974,8 @@ class phone_t
             pose.radius, alpha * under, [&] (const rect_t& q) { return in(q.moved(0, dy)); });
     }
 
-    void put_card(frame_t& f, card_t& c)
+    /** FIRST: the first item of all cards. */
+    void put_card(frame_t& f, card_t& c, size_t first)
     {
         auto t = find(c.task);
         if (!t)
@@ -4968,7 +4995,9 @@ class phone_t
             return;
         }
 
-        const double left = s.w - at.w; // how far it is from the whole screen
+        // How far it is from the whole screen: smaller, or on its way up from the foot.
+        const bool rises  = (at.w > s.w - 0.5) && (at.y > 0);
+        const double left = rises ? at.y : s.w - at.w;
         double radius = tuning::CARD_RADIUS * ramp(left, 0, 40);
         double alpha  = std::clamp(c.s.alpha.value, 0.0, 1.0), icon = 0;
         if (c.has_icon)
@@ -4977,6 +5006,11 @@ class phone_t
             radius = mix(tuning::ICON_RADIUS * c.icon.w, radius, ramp(way, 0, 0.3));
             icon   = 1 - ramp(way, 0.06, 0.34);
             alpha *= c.use == card_t::ARRIVING ? ramp(way, -0.03, 0.05) : ramp(way, 0, 0.10);
+        }
+
+        if (rises && (first < f.items.size()))
+        {
+            dim(f, first, tuning::HOME_DIM * (1 - ramp(at.y, 0, s.h))); // the app below it; Home sees to itself
         }
 
         if ((base != base_t::TASKS) && (tasks_in.value <= 0))
@@ -5163,9 +5197,10 @@ class phone_t
             around(true);
         }
 
+        const size_t lowest = f.items.size();
         for (auto& c : cards)
         {
-            put_card(f, c);
+            put_card(f, c, lowest);
             if (tv > 0.002)
             {
                 put_label(f, c, tv * (1 - ramp(c.s.at().y - (c.use == card_t::PLACED ? scroll.value : 0), foot - 20, foot + 12)));
