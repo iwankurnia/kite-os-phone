@@ -73,7 +73,7 @@ def main(argv):
     from gi.repository import GLib
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (app.quit(), False)[1])
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: (app.quit(), False)[1])
-    return app.run(argv[:1])
+    return app.run(argv[:1] if handing else argv)
 
 
 def make_app(handing=None):
