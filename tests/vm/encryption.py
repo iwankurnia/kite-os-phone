@@ -82,9 +82,16 @@ def forgotten(vm, r, account, pin, lit):
     PIN?", the recovery key, a new PIN, and Home."""
     _code, key = vm.run("printf '%s\\n' | kite-crypt recovery %s 2>/dev/null" % (pin, account), 60)
     vm.wait("pgrep -f shell/kite-greeter$", "the login page", 240)
+    end = time.time() + 90 * SLOW               # a careful start draws with the processor: the pad may take its time
+    while not lit(vm) and time.time() < end:
+        time.sleep(2)
     time.sleep(12 * SLOW)
-    vm.pin("111111", *PAD)
-    vm.wait("grep -q '^1 ' /var/lib/kite/tries/%s.root" % account, "the wrong PIN counted", 60)
+    for _try in range(2):                       # digits that came before the pad did are taken away again
+        vm.pin("111111", *PAD)
+        if vm.wait("grep -q '^1 ' /var/lib/kite/tries/%s.root" % account, "the wrong PIN counted", 40):
+            break
+        for _digit in range(6):
+            vm.touch(276, 583, 0.35)
     # the answer lights the page for a minute, and with it "Forgot your PIN?"
     time.sleep(8 * SLOW)
     if not r.check("after a wrong PIN the page is there to be read", lit(vm)):
