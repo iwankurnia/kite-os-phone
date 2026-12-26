@@ -28,9 +28,11 @@ from gi.repository import Gio, GLib, Soup, WebKit2  # noqa: E402
 from . import CACHE, FOR_PAGES, LIB, SHARE, address, ime, memory, shut, signin  # noqa: E402
 
 VERSION = "%d.%d" % (WebKit2.get_major_version(), WebKit2.get_minor_version())
-AGENT = "Mozilla/5.0 (X11; Linux %s) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 %sSafari/605.1.15"
-MOBILE = AGENT % ("aarch64", "Mobile ")             # the same for every KiteOS phone
-DESKTOP = AGENT % ("x86_64", "")                    # and for every "desktop site"
+AGENT = "Mozilla/5.0 (%s) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 %sSafari/605.1.15"
+# The same for every KiteOS phone. Not "X11": YouTube, Facebook and others take that for a computer, whatever stands behind
+# it, and send their large pages (asked on 27 December 2026)
+MOBILE = AGENT % ("Linux; aarch64", "Mobile ")
+DESKTOP = AGENT % ("X11; Linux x86_64", "")         # and for every "desktop site"
 DESKTOP_WIDTH = 1000
 WORLD = "kite"
 MODEL = WebKit2.CacheModel.DOCUMENT_BROWSER

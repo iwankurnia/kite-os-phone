@@ -285,7 +285,7 @@ def inside():
     check("the page itself stays", js(news, "getComputedStyle(document.getElementById('text')).display") == "block")
     rows = requests("news.test")
     check("Sec-GPC is sent", all(r["gpc"] == "1" for r in rows if r["path"] == "/"), rows[:1])
-    check("one language, one name", rows[0]["language"].count(",") == 0 and "Mobile" in rows[0]["agent"], rows[0])
+    check("one language, one name", rows[0]["language"].count(",") == 0 and "Mobile" in rows[0]["agent"] and "X11" not in rows[0]["agent"], rows[0])
 
     js(news, "for(const u of ['https://localhost/house1','https://127.0.0.1/house2','https://10.1.2.3/x','https://printer.lan/x'])new Image().src=u;"
        "fetch('https://127.0.0.1/house3',{mode:'no-cors'}).catch(()=>{});''")
