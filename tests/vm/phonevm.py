@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Start a KiteOS phone image in QEMU and look at it.
 
-  phonevm.py <folder from prepare.sh> <folder for screenshots and logs> [one part, e.g. kernel_update]
+  phonevm.py <folder from prepare.sh> <folder for screenshots and logs> [one part, e.g. kernel_update, or services:wifi,vpn]
 
 An arm64 machine with a 1080 x 2220 screen and a touch screen, no keyboard: the
 first start from "Start" to Home with a finger, its keyboard and a PIN, the
@@ -27,6 +27,7 @@ import encryption  # noqa: E402
 import film  # noqa: E402
 import otherwise  # noqa: E402
 import nap  # noqa: E402
+import services  # noqa: E402
 
 WIDTH, HEIGHT, SCALE = 1080, 2220, 3
 KVM = os.access("/dev/kvm", os.R_OK | os.W_OK)
@@ -38,7 +39,7 @@ SHELL = "/usr/lib/kite/mobile/kite-mobile-shell"
 class VM:
     running = None
 
-    def __init__(self, folder, out, name, extra="", keyboard=False, initramfs="initramfs", quiet=False, disk=None):
+    def __init__(self, folder, out, name, extra="", keyboard=False, initramfs="initramfs", quiet=False, disk=None, more=()):
         self.out, self.name = out, name
         self.qmp_path = os.path.join(folder, name + ".qmp")
         self.shell_path = os.path.join(folder, name + ".shell")
@@ -55,7 +56,7 @@ class VM:
                 "-drive", "if=none,id=disk,format=%s,cache=unsafe,discard=unmap,file=%s" % ("qcow2" if disk else "raw", disk or os.path.join(folder, "disk.img")),
                 "-device", "virtio-blk-pci,drive=disk",
                 "-drive", "if=none,id=card,format=raw,cache=unsafe,file=" + os.path.join(folder, "card.img"),
-                "-device", "qemu-xhci,id=usb", "-device", "usb-storage,bus=usb.0,drive=card,removable=on",
+                "-device", "qemu-xhci,id=usb", "-device", "usb-storage,id=stick,bus=usb.0,drive=card,removable=on",
                 "-device", "virtio-gpu-pci,xres=%d,yres=%d" % (WIDTH, HEIGHT),
                 "-device", "virtio-multitouch-pci",
                 "-netdev", "user,id=net", "-device", "virtio-net-pci,netdev=net,romfile=",
@@ -64,6 +65,7 @@ class VM:
                 "-chardev", "socket,id=shell,server=on,wait=off,path=" + self.shell_path,
                 "-device", "virtio-serial-pci", "-device", "virtconsole,chardev=shell",
                 "-qmp", "unix:%s,server=on,wait=off" % self.qmp_path]
+        args += more
         if keyboard:
             args += ["-device", "virtio-keyboard-pci"]
         self.process = subprocess.Popen(args, stdout=subprocess.DEVNULL,
@@ -1185,6 +1187,10 @@ def main():
     parts = (otherwise_done, power_cut, first_start, second_start, start_time, damaged, kernel_update, faults, charging)
     if len(sys.argv) > 3 and sys.argv[3]:
         parts = [p for p in parts if p.__name__ == sys.argv[3] or p is first_start and sys.argv[3] != "otherwise_done"]
+        if sys.argv[3].startswith("services"):      # not in the ordinary run; its phone needs KITE_SERVICES=1 (prepare.sh)
+            def with_services(folder, out, r):
+                services.run(VM, folder, out, r, sys.argv[3].partition(":")[2])
+            parts = [with_services]
     for part in parts:
         try:
             part(folder, out, r)

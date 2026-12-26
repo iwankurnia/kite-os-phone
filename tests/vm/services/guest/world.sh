@@ -1,0 +1,193 @@
+#!/bin/bash
+# The world around the phone, in the same machine: a router with its Wi-Fi networks and the way to the internet, and a
+# stranger's device, each in a network namespace with a radio of its own (mac80211_hwsim). The phone keeps wlan0, and its
+# "cable" (the machine's own network) belongs to the router: what the phone reaches, it reaches over the air.
+#   world.sh air | internet on|off | router on|off | guest join NAME PASSWORD | guest leave | guest get URL | vpn FOLDER OWNER | ovpn on|off
+set -eu
+S=$(cd "$(dirname "$0")" && pwd)
+W=/run/kite-test
+mkdir -p "$W"
+in_router() { ip netns exec router "$@"; }
+in_guest() { ip netns exec guest "$@"; }
+later() { # UNIT COMMAND...: goes on by itself, its words in the journal
+	local unit=$1; shift
+	systemctl reset-failed "kite-test-$unit" 2>/dev/null || true
+	systemd-run --quiet --unit="kite-test-$unit" "$@"
+}
+
+air() {
+	modprobe mac80211_hwsim radios=3 channels=2
+	udevadm settle
+	for n in router guest; do ip netns add $n; ip -n $n link set lo up; done
+	iw phy "$(cat /sys/class/net/wlan1/phy80211/name)" set netns name router
+	iw phy "$(cat /sys/class/net/wlan2/phy80211/name)" set netns name guest
+	# the machine's own network goes over to the router
+	local cable; cable=$(basename "$(find /sys/class/net -name 'e*' | head -n 1)")
+	ip link set "$cable" netns router
+	in_router ip link set "$cable" name cable
+	in_router ip addr add 10.0.2.15/24 dev cable
+	in_router ip link set cable up
+	in_router ip route add default via 10.0.2.2
+	in_router ip link add home type bridge
+	in_router ip addr add 192.168.77.1/24 dev home
+	in_router ip link set home up
+	in_router sysctl -q -w net.ipv4.ip_forward=1
+	mkdir -p /etc/netns/router /etc/netns/guest
+	echo 'nameserver 10.0.2.3' | tee /etc/netns/router/resolv.conf > /etc/netns/guest/resolv.conf
+	internet on
+	certificates
+	router on
+	mkdir -p "$W/www"
+	echo 'the house itself' > "$W/www/index.html"
+	later www -p NetworkNamespacePath=/run/netns/router python3 -m http.server -d "$W/www" 8000
+}
+
+internet() {
+	in_router nft flush ruleset
+	[ "$1" = off ] && { in_router nft -f - <<-'X'
+		table ip shut { chain f { type filter hook forward priority 0; oifname "cable" drop; } }
+	X
+	return; }
+	in_router nft -f - <<-'X'
+		table ip out { chain p { type nat hook postrouting priority srcnat; oifname "cable" masquerade; } }
+	X
+}
+
+certificates() {
+	cd "$W"
+	openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=House CA" -keyout ca.key -out ca.crt 2>/dev/null
+	for who in server phone; do
+		openssl req -newkey rsa:2048 -nodes -subj "/CN=$who" -keyout $who.key -out $who.csr 2>/dev/null
+		openssl x509 -req -in $who.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 -out $who.crt \
+			-extfile <(echo "extendedKeyUsage=$([ $who = server ] && echo serverAuth || echo clientAuth)") 2>/dev/null
+	done
+}
+
+# Harbour has a password, Cellar one too and does not show its name, Attic takes WPA3 only, Square is open, Office asks for a name
+router() {
+	if [ "$1" = off ]; then systemctl stop kite-test-hostapd kite-test-dhcp; return; fi
+	printf '* PEAP\n"alex" MSCHAPV2 "maple-harbour" [2]\n' > "$W/people"
+	cat > "$W/hostapd.conf" <<-X
+		interface=wlan1
+		bridge=home
+		ctrl_interface=/run/kite-test/hostapd
+		hw_mode=g
+		channel=6
+		ieee80211n=1
+		wmm_enabled=1
+		eap_server=1
+		eap_user_file=$W/people
+		ca_cert=$W/ca.crt
+		server_cert=$W/server.crt
+		private_key=$W/server.key
+		ssid=Harbour
+		wpa=2
+		wpa_key_mgmt=WPA-PSK
+		rsn_pairwise=CCMP
+		wpa_passphrase=mapleharbour
+		bss=cellar
+		bridge=home
+		ssid=Cellar
+		ignore_broadcast_ssid=1
+		wpa=2
+		wpa_key_mgmt=WPA-PSK
+		rsn_pairwise=CCMP
+		wpa_passphrase=mapleharbour
+		bss=attic
+		bridge=home
+		ssid=Attic
+		wpa=2
+		wpa_key_mgmt=SAE
+		rsn_pairwise=CCMP
+		ieee80211w=2
+		sae_password=mapleharbour
+		bss=square
+		bridge=home
+		ssid=Square
+		bss=office
+		bridge=home
+		ssid=Office
+		ieee8021x=1
+		wpa=2
+		wpa_key_mgmt=WPA-EAP
+		rsn_pairwise=CCMP
+	X
+	later hostapd -p NetworkNamespacePath=/run/netns/router hostapd "$W/hostapd.conf"
+	for _ in $(seq 60); do in_router ip link show office up 2>/dev/null | grep -q LOWER_UP && break; sleep 1; done
+	later dhcp -p NetworkNamespacePath=/run/netns/router \
+		dnsmasq --keep-in-foreground --conf-file=/dev/null --no-resolv --server=10.0.2.3 --interface=home --bind-interfaces --log-dhcp \
+		--dhcp-range=192.168.77.50,192.168.77.99,1h --address=/router.house/192.168.77.1 --dhcp-leasefile="$W/leases" --user=root
+}
+
+guest() {
+	case $1 in
+		join)
+			guest leave
+			# (no key_mgmt: by what the network offers)
+			wpa_passphrase "$2" "$3" > "$W/guest.conf"
+			later guest -p NetworkNamespacePath=/run/netns/guest wpa_supplicant -i wlan2 -c "$W/guest.conf"
+			for _ in $(seq 60); do in_guest iw dev wlan2 link | grep -q "SSID: $2" && break; sleep 1; done
+			in_guest iw dev wlan2 link
+			in_guest timeout 60 udhcpc -i wlan2 -n -q -t 15 -s "$S/udhcpc.sh"
+			in_guest ip -br addr show wlan2 ;;
+		leave) systemctl stop kite-test-guest 2>/dev/null || true; in_guest ip addr flush dev wlan2 ;;
+		get) in_guest curl -sS -m 40 "$2" ;;
+		ping) in_guest ping -c 2 -W 10 "$2" ;;
+	esac
+}
+
+# Both kinds of server in the house, and the files a person gets for them in FOLDER
+vpn() { # FOLDER OWNER
+	cd "$W"
+	wg genkey | tee wg-server.key | wg pubkey > wg-server.pub
+	wg genkey | tee wg-phone.key | wg pubkey > wg-phone.pub
+	wg genkey > wg-other.key
+	in_router ip link add wg0 type wireguard
+	in_router wg set wg0 listen-port 51820 private-key wg-server.key peer "$(cat wg-phone.pub)" allowed-ips 10.99.0.2/32
+	in_router ip addr add 10.99.0.1/24 dev wg0
+	in_router ip link set wg0 up
+	mkdir -p "$1"
+	for kind in phone:Boathouse other:Boathouse-wrong; do
+		printf '[Interface]\nPrivateKey = %s\nAddress = 10.99.0.2/32\nDNS = 192.168.77.1\n\n[Peer]\nPublicKey = %s\nEndpoint = 192.168.77.1:51820\nAllowedIPs = 0.0.0.0/0\nPersistentKeepalive = 5\n' \
+			"$(cat "wg-${kind%%:*}.key")" "$(cat wg-server.pub)" > "$1/${kind#*:}.conf"
+	done
+	openssl dhparam -dsaparam -out dh.pem 2048 2>/dev/null
+	cat > ovpn.conf <<-X
+		dev tun
+		proto udp
+		port 1194
+		server 10.98.0.0 255.255.255.0
+		topology subnet
+		ca $W/ca.crt
+		cert $W/server.crt
+		key $W/server.key
+		dh $W/dh.pem
+		keepalive 5 20
+		push "redirect-gateway def1"
+		verb 3
+	X
+	ovpn on
+	{ printf 'client\ndev tun\nproto udp\nremote 192.168.77.1 1194\nnobind\nremote-cert-tls server\n'
+		for part in ca:ca.crt cert:phone.crt key:phone.key; do
+			printf '<%s>\n' "${part%%:*}"; cat "${part#*:}"; printf '</%s>\n' "${part%%:*}"
+		done; } > "$1/Lighthouse.ovpn"
+	# one whose key belongs to nobody the server knows
+	openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=stranger" -keyout stranger.key -out stranger.crt 2>/dev/null
+	{ printf 'client\ndev tun\nproto udp\nremote 192.168.77.1 1194\nnobind\nremote-cert-tls server\n'
+		for part in ca:ca.crt cert:stranger.crt key:stranger.key; do
+			printf '<%s>\n' "${part%%:*}"; cat "${part#*:}"; printf '</%s>\n' "${part%%:*}"
+		done; } > "$1/Stranger.ovpn"
+	echo 'this is no VPN' > "$1/Letter.conf"
+	chown -R "$2:" "$1"
+}
+ovpn() {
+	if [ "$1" = off ]; then systemctl stop kite-test-openvpn; return; fi
+	later openvpn -p NetworkNamespacePath=/run/netns/router openvpn --config "$W/ovpn.conf"
+}
+
+proxy() {
+	later proxy -p NetworkNamespacePath=/run/netns/router python3 "$S/proxy.py" "$W/proxy.log"
+	sleep 2
+}
+
+"$@"

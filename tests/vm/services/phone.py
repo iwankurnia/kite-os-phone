@@ -1,0 +1,211 @@
+"""The phone in QEMU as the tests of tests/vm/services use it: a finger that finds what it presses by its name, the words on
+the screen, the machine's own shell for what lies behind them, and the world around it (guest/world.sh)."""
+import json
+import os
+import shlex
+import time
+
+HERE = "/usr/share/kite-test/"
+SLOW = 2                        # emulated: as phonevm's
+
+
+class Lost(RuntimeError):
+    """What was to be pressed is not there."""
+
+
+class Phone:
+    def __init__(self, vm, r, account, pin):
+        self.vm, self.r, self.account, self.pin = vm, r, account, pin
+        self.home = "/home/" + account
+        self.shots = 0
+
+    # -- behind the screen
+    def run(self, command, timeout=60):
+        return self.vm.run(command, timeout)
+
+    def out(self, command, timeout=60):
+        return self.vm.run(command, timeout)[1]
+
+    def ok(self, command, timeout=60):
+        return self.vm.run(command, timeout)[0] == 0
+
+    def user(self, command):
+        """COMMAND as the person, in their session."""
+        a = self.account
+        return ("runuser -u %s -- env -C %s HOME=%s XDG_RUNTIME_DIR=/run/user/$(id -u %s) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u %s)/bus "
+                "WAYLAND_DISPLAY=$(ls /run/user/$(id -u %s) | grep -m 1 -x 'wayland-[0-9]') XDG_CURRENT_DESKTOP=KiteOS KITE_SESSION=wayland LANG=en_GB.UTF-8 "
+                "GDK_BACKEND=wayland _WAYFIRE_SOCKET=/run/user/$(id -u %s)/kite-wayfire.socket sh -c %s" % (
+                    a, self.home, self.home, a, a, a, a, shlex.quote(command)))
+
+    def world(self, words, timeout=120):
+        return self.vm.run("%sworld.sh %s" % (HERE, words), timeout)
+
+    def until(self, command, what, limit=60):
+        return self.vm.wait(command, what, limit)
+
+    # -- the screen
+    def ask(self, what, words="", timeout=50):
+        _code, text = self.vm.run("python3 -S -E %sask.py %s %s %s" % (HERE, self.account, what, shlex.quote(words)), timeout)
+        try:
+            return json.loads(text.splitlines()[-1])
+        except (ValueError, IndexError):
+            return {"error": text[-300:]}
+
+    def state(self):
+        found = self.ask("state")
+        return found if "error" not in found else {}
+
+    def words(self):
+        found = self.ask("words")
+        return found if isinstance(found, list) else ["(%s)" % found.get("error")]
+
+    def find(self, words, limit=30):
+        """(x, y, on) of the control called WORDS, once it is there."""
+        end = time.time() + limit * SLOW
+        while True:
+            found = self.ask("find", words)
+            if isinstance(found, list):
+                return found
+            if time.time() > end:
+                self.shot("lost-" + "".join(c if c.isalnum() else "-" for c in words)[:30])
+                raise Lost(found.get("error", ""))
+            time.sleep(1)
+
+    def tap(self, words, rest=1.0, limit=30, hold=0.15):
+        x, y, _on = self.find(words, limit)
+        time.sleep(.3)                          # a page that slides in: once more, where it has come to rest
+        again = self.ask("find", words)
+        if isinstance(again, list):
+            x, y = again[:2]
+        self.vm.touch(x, y, rest * SLOW, hold)
+
+    def long(self, words, rest=1.0):
+        self.tap(words, rest, hold=1.0 * SLOW)
+
+    def here(self, words, limit=0):
+        """Is a control of that name, or are those words, on the screen?"""
+        try:
+            self.find(words, limit)
+            return True
+        except Lost:
+            return False
+
+    def on(self, words):
+        """The state of the switch called WORDS."""
+        return self.find(words)[2]
+
+    def type(self, text):
+        found = self.ask("type", text)
+        if "error" in found:
+            raise Lost(found["error"])
+
+    def over(self, now, text):
+        """The field that says NOW gets TEXT in its place."""
+        self.tap(now, .5)
+        self.vm.key("ctrl", "a")                # a keyboard is there (QEMU's), as one by cable
+        self.type(text)
+
+    def pin_asked(self, pin=None, limit=20):
+        """The phone's question for the PIN before something is done as root, if one comes."""
+        if not self.see("PIN", limit=limit):
+            return False
+        self.shot("pin-asked")
+        self.type(pin or self.pin)
+        self.vm.key("ret")
+        return True
+
+    def fill(self, field, text, rest=.5):
+        self.tap(field, rest)
+        self.type(text)
+
+    def see(self, *any_of, limit=60):
+        """Until one of these words can be read somewhere on the screen -> the line that has them, or ""."""
+        end = time.time() + limit * SLOW
+        while True:
+            for line in self.words():
+                if any(w.lower() in line.lower() for w in any_of):
+                    return line
+            if time.time() > end:
+                return ""
+            time.sleep(1.5)
+
+    def gone(self, words, limit=30):
+        end = time.time() + limit * SLOW
+        while time.time() < end:
+            if not any(words.lower() in line.lower() for line in self.words()):
+                return True
+            time.sleep(1.5)
+        return False
+
+    def shot(self, name):
+        self.shots += 1
+        self.vm.shot("s%02d-%s" % (self.shots, name), 2, 10)
+
+    def go_home(self):
+        self.run(self.user("kite-shell-action home"), 20)
+        time.sleep(1.5 * SLOW)
+
+    def back(self, rest=1.5):
+        """The Back gesture, from the left edge."""
+        self.vm.drag(1, 300, 150, 300, rest)
+
+    def settings(self, page):
+        """Settings at PAGE, opened as Start's search opens it."""
+        self.run(self.user("setsid -f kite-settings %s >/dev/null 2>&1" % page), 30)
+        end = time.time() + 40 * SLOW
+        while time.time() < end:
+            state = self.state()
+            if state.get("base") == "app" and "ettings" in state.get("app_id", "") and not state.get("panel"):
+                break
+            time.sleep(1)
+        time.sleep(1.5 * SLOW)
+
+    def files(self, folder=""):
+        self.run(self.user("setsid -f kite-files %s >/dev/null 2>&1" % shlex.quote(folder)), 30)
+        end = time.time() + 40 * SLOW
+        while time.time() < end:
+            state = self.state()
+            if state.get("base") == "app" and "iles" in state.get("app_id", ""):
+                break
+            time.sleep(1)
+        time.sleep(1.5 * SLOW)
+
+    def choose(self, name, folder="Downloads"):
+        """A file in the kit's chooser, by its place."""
+        if not self.here(name, 3):
+            self.tap(folder, 2)
+        self.tap(name, 2)
+        for button in ("Choose", "Import", "Open"):         # with a button of its own when several may be chosen
+            if self.here(button) and self.here(name):
+                self.tap(button, 2)
+                break
+
+    # -- what is said about it
+    def check(self, what, good, detail=""):
+        """As the report's, and a picture with the words on the screen when it is not so."""
+        good = self.r.check(what, bool(good), str(detail)[-700:])
+        if not good:
+            self.shot("not-" + "".join(c if c.isalnum() else "-" for c in what)[:40])
+            print("     on the screen: " + " | ".join(self.words())[:900], flush=True)
+        return good
+
+
+def each(phone, tests):
+    """The parts of a group, one after the other: one that is lost does not take the others with it."""
+    for test in tests:
+        began = time.time()
+        try:
+            test(phone)
+        except Exception as e:                  # noqa: BLE001
+            phone.check(test.__name__.replace("_", " "), False, "%s: %s" % (type(e).__name__, e))
+        print("     %s: %d s" % (test.__name__, time.time() - began), flush=True)
+
+
+def card(vm, folder, name, megabytes):
+    """An empty image for a card or a stick."""
+    path = os.path.join(folder, name + ".img")
+    if os.path.exists(path):
+        os.unlink(path)
+    with open(path, "wb") as f:
+        f.truncate(megabytes << 20)
+    return path
