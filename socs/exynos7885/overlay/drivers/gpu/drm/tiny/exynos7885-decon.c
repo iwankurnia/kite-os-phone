@@ -349,8 +349,10 @@ static void decon_white_point(struct decon7885 *decon,
 		return;
 
 	if (state->gamma_lut) {
+		/* its own size: decon_check() does not see a commit without a plane */
 		const struct drm_color_lut *lut = state->gamma_lut->data;
-		const struct drm_color_lut *top = &lut[DECON_GAMMA_SIZE - 1];
+		const struct drm_color_lut *top =
+			&lut[drm_color_lut_size(state->gamma_lut) - 1];
 
 		white[0] = drm_color_lut_extract(top->red, 8);
 		white[1] = drm_color_lut_extract(top->green, 8);
