@@ -122,3 +122,10 @@ kite-os read at v2026.12.16. Best first. The code named here is in `kiteos/src/p
   activation token of the click GTK asks the compositor for nothing.
 - **Evidence:** on the phone six of six tries, with Calculator, Settings and Files (`tests/mobile/together/together.py`, `asked_again`). On a laptop expected where the caller has no token: the shell's own spawns and services.
 - **Change:** kite-shell: our `kitemobile/window.py`, `_present`, asks the compositor by its socket; there `window-rules/focus-view` with the window's id would do. Try first which callers have a token.
+
+## 15. A compositor that is busy at the sign-in is taken for one without KiteOS's plug-ins
+- **What:** at its start the shell asks Wayfire once what it offers and waits two seconds. No answer counted as "no such plug-in", until the next sign-in: no "Not responding", no sticky keys, and the power button stays logind's.
+- **Evidence:** the phone's image test on a slow machine: "power key not taken, logind keeps it (timed out)" in `shell.log`, and on another one the whole shell without its gestures.
+- **In kite-os today:** the same `wf.methods()`, `hang.py`, `stickykeys.py`, `power.py`; also `panel.py`, `gestures.py`, `taskbar.py`, `desktops.py`, `taskview.py`, which we do not run and did not change.
+- **Change:** kite-shell, small: `wf.knows()` (None: busy) and `wf.when_known()`; `PowerButton.take_key()`, which asks again, also after a cut connection. Test `test_wf_busy.py`.
+- **How to check:** `pkill -STOP wayfire` over ssh as the shell starts, `-CONT` ten seconds later.

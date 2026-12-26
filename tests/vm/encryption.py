@@ -87,6 +87,9 @@ def forgotten(vm, r, account, pin, lit):
         time.sleep(2)
     time.sleep(12 * SLOW)
     for _try in range(2):                       # digits that came before the pad did are taken away again
+        if not lit(vm):             # nobody has touched it for a minute; the touch that lights it is for nothing else
+            vm.key("power")
+            time.sleep(4 * SLOW)
         vm.pin("111111", *PAD)
         if vm.wait("grep -q '^1 ' /var/lib/kite/tries/%s.root" % account, "the wrong PIN counted", 40):
             break

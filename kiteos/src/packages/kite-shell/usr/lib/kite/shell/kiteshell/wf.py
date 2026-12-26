@@ -28,6 +28,10 @@ class Error(Exception):
     pass
 
 
+class Busy(Error):
+    """It is there, and had no time to answer."""
+
+
 def socket_path():
     path = os.environ.get("WAYFIRE_SOCKET")
     if path:
@@ -80,6 +84,8 @@ def call(method, data=None, timeout=2.0):
             s.connect(path)
             _send(s, method, data)
             answer = _receive(s)
+    except TimeoutError as e:
+        raise Busy("compositor did not answer: %s" % e)
     except (OSError, ValueError) as e:
         raise Error("compositor did not answer: %s" % e)
     if isinstance(answer, dict) and "error" in answer:
@@ -213,6 +219,32 @@ def methods():
     except Error:
         return set()
     return set(answer.get("methods", [])) if isinstance(answer, dict) else set()
+
+
+def knows(method, timeout=2.0):
+    """Does this compositor offer METHOD? None: it is there and has not answered in time. That is no "no": who took it for one
+    went without the plug-in until the next sign-in (the phone's gestures, its power key, "Not responding")."""
+    try:
+        answer = call("list-methods", timeout=timeout)
+    except Busy:
+        return None
+    except Error:
+        return False
+    return isinstance(answer, dict) and method in answer.get("methods", [])
+
+
+def when_known(method, then, tries=30, patience=20.0):
+    """THEN(does it offer METHOD?) on the main loop as soon as a busy compositor says so; asked beside it, nothing waits here."""
+    import threading
+    from gi.repository import GLib
+
+    def ask():
+        for _try in range(tries):
+            answer = knows(method, patience)
+            if answer is not None:
+                GLib.idle_add(lambda: then(answer) and False)
+                return
+    threading.Thread(target=ask, daemon=True).start()
 
 
 class Watch:

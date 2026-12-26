@@ -779,10 +779,15 @@ def second_start(folder, out, r):
     r.check("and its tab is in a sandbox of its own", code == 0)
     _code, text = vm.run("ps -eo rss,user,comm --sort=-rss | head -n 12; journalctl -b --no-pager | grep -i 'kite-browser\\|bwrap\\|webkit' | tail -n 20", 60)
     r.note("The browser's memory and messages", text)
-    vm.run(SESSION + "kite-shell-action task-view", 20)
-    time.sleep(3 * SLOW)
+    asked, base = time.time(), ""
+    code, text = vm.run(SESSION + "timeout 40 kite-shell-action task-view", 50)
+    answered = "answered %s after %d s %s" % (code, time.time() - asked, text[-200:])
+    while base != "tasks" and time.time() < asked + 60:         # some machines take three times as long as others for all of it
+        time.sleep(SLOW)
+        base = motion(vm).get("base")
+    time.sleep(2 * SLOW)
     vm.shot("06-task-view")
-    r.check("Task view opens", motion(vm).get("base") == "tasks")
+    r.check("Task view opens", base == "tasks", "%s; after %d s: %s" % (answered, time.time() - asked, base))
     vm.run(SESSION + "kite-shell-action home", 20)
     time.sleep(2 * SLOW)
     crashes(vm, r)

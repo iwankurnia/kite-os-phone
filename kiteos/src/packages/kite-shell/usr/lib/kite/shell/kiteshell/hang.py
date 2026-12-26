@@ -368,7 +368,10 @@ class Hang:
         """Watch the plug-in when it is loaded. True when watching."""
         from . import wf
         self.disconnect()
-        if WATCH not in wf.methods():
+        known = wf.knows(WATCH)
+        if known is None:                       # busy just now: as soon as it says so
+            wf.when_known(WATCH, lambda yes: yes and self.watch is None and self.connect())
+        if not known:
             return False
         try:
             answer = wf.call(STATE)
