@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -197,6 +198,20 @@ def test_kite_nightlight_helper(home, zones, tmp_path):
     assert out[0] == str(fake) and out[-4:] == ["-l", "-6.1667", "-L", "106.8000"]
     # outside a Wayland session nothing is started and it ends cleanly
     assert helper().returncode == 0 and helper("--restart").returncode == 0
+    # with one it is a part of the desktop, not of the program that asked: Settings pauses out of sight on a phone
+    shell = tmp_path / "shell"
+    shell.mkdir()
+    (shell / "kite-nightlight").write_text(open(NIGHTLIGHT, encoding="utf-8").read())
+    (shell / "kitesettings").symlink_to(os.path.join(SHELL, "kitesettings"))
+    (shell / "kite-run-app").write_text('#!/bin/sh\nprintf "%s\\n" "$*" > "$XDG_CONFIG_HOME/asked"\n')
+    for name in ("kite-nightlight", "kite-run-app"):
+        (shell / name).chmod(0o755)
+    subprocess.run([sys.executable, str(shell / "kite-nightlight"), "--restart"], env=dict(env, WAYLAND_DISPLAY="none"), timeout=30, check=True)
+    for _i in range(100):
+        if (home / "config" / "asked").exists() and (home / "config" / "asked").read_text().endswith("\n"):
+            break
+        time.sleep(0.05)
+    assert (home / "config" / "asked").read_text().split() == ["--desktop", "--id", "kite-nightlight", "--", str(shell / "kite-nightlight")]
     assert helper("--bogus").returncode == 2 and "kite-nightlight" in helper("--help").stdout
 
 

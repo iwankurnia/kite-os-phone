@@ -608,6 +608,41 @@ def test_the_emergency_pad_follows_the_call():
     assert "No mobile radio" in said[-1] and len(over) == 2
 
 
+def test_the_light_for_what_was_missed(tmp_path):
+    """On once when something comes in the dark, off once when somebody looks, or when it is taken back."""
+    from phoneshell import missed
+    assert missed.light(str(tmp_path)) is None
+    (tmp_path / "s2mu004:missed").mkdir()
+    path = missed.light(str(tmp_path))
+    said, wanted = [], [True]
+    lamp = missed.Missed(path, lambda name, value: said.append((name, value)), lambda: wanted[0])
+
+    def note(number, ringing=False):
+        return type("Note", (), {"id": number, "ringing": ringing})()
+    lamp.came(note(1), False, False)
+    assert said == []                                           # the screen is lit: it is seen
+    lamp.screen(False)
+    lamp.came(note(2), True, False)                             # Do not disturb
+    lamp.came(note(3), False, True)                             # nothing that matters
+    lamp.came(note(4, ringing=True), False, False)
+    assert said == []
+    lamp.came(note(5), False, False)
+    lamp.came(note(6), False, False)
+    assert said == [("s2mu004:missed", 1)]
+    lamp.there([1, 6])
+    assert len(said) == 1
+    lamp.there([1])                                             # read on another device
+    assert said[1:] == [("s2mu004:missed", 0)]
+    lamp.came(note(7), False, False)
+    lamp.screen(True)
+    lamp.there([])
+    assert said[2:] == [("s2mu004:missed", 1), ("s2mu004:missed", 0)]
+    wanted[0] = False
+    lamp.screen(False)
+    lamp.came(note(8), False, False)
+    assert len(said) == 4
+
+
 def test_quick_settings_tell_what_failed_and_leave_the_modem_alone(monkeypatch):
     from phoneshell import device
     asked = []

@@ -54,7 +54,12 @@ def main(args):
         stop()
         found = argv()
         if found and os.environ.get("WAYLAND_DISPLAY"):
-            # nobody's child: it outlives Settings, and nothing waits on it
+            # nobody's child: it outlives Settings, and nothing waits on it; and a part of the desktop, not of Settings'
+            # scope: a phone pauses that as soon as Settings is out of sight, and the colours would stay as they are
+            run_app = os.path.join(os.path.dirname(os.path.realpath(__file__)), "kite-run-app")
+            if os.access(run_app, os.X_OK):
+                # this program again, as at login: it looks at the choices once more, should they have changed meanwhile
+                found = [run_app, "--desktop", "--id", "kite-nightlight", "--", os.path.realpath(__file__)]
             subprocess.Popen(found, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, start_new_session=True)
         return 0

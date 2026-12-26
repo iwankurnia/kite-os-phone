@@ -66,7 +66,7 @@ class Shell(Gtk.Application):
         self.inks()
         self.follow_clock()
         log("Home after %d ms" % ((time.monotonic() - self.began) * 1000))
-        self.steps = [self.start_notes, self.start_shades, self.start_cards, self.start_keys, self.start_life, self.start_lock_watch,
+        self.steps = [self.start_notes, self.start_shades, self.start_cards, self.start_keys, self.start_life, self.start_missed, self.start_lock_watch,
                       self.phone_times, self.start_looks, self.start_cardslot] + \
                      [lambda n=name: self.start_service(n) for name in self.services]
         GLib.idle_add(self.lift_cover)
@@ -153,6 +153,12 @@ class Shell(Gtk.Application):
         self.take_running(self.life.value("Running") or [])
         self.life.get("ListApps", self.take_apps)
         self.first_run()
+
+    missed = None               # the light for what came while the screen was dark
+
+    def start_missed(self):
+        from . import missed
+        self.missed = missed.start(self)
 
     def first_run(self):
         """What was chosen at the first start and belongs to this session
@@ -503,6 +509,8 @@ class Shell(Gtk.Application):
     # -- notifications
     def on_note(self, note):
         """One came, or changed while its card is up."""
+        if self.missed is not None:
+            self.missed.came(note, self.notes.dnd(), note.urgency == notes.LOW)
         if hasattr(self, "heads") and self.heads.get_visible() and self.heads.held and not note.ringing:
             return                                      # an answer is being typed on that card: the new one is in the list
         record = next((r for r in self.notes.history() if r["id"] == note.id), None) or note.record()
@@ -536,6 +544,8 @@ class Shell(Gtk.Application):
 
     def on_notes(self):
         history = self.notes.history()
+        if self.missed is not None:
+            self.missed.there([r["id"] for r in history])
         from kiteshell.statusbar import note_apps
         self.bar.set_notes(*note_apps(history, 3))
         counts = self.apps.counts(history)

@@ -1,0 +1,148 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] firmware: samsung: acpm: keep to the SRAM when following its
+ tables
+
+Channels, queues and plugins are found over offsets that the power firmware has
+left in its SRAM, at a place known from Samsung's kernel alone (initdata-base,
+the same in the stock kernel of March 2026). Were anything else there, the driver
+would have read beyond the SRAM: a bus error during the start, long before a
+screen that could say why. Look at each offset first. What is missing then is the
+clock control of processors, memory and graphics chip: slow, but it starts.
+
+---
+diff --git a/drivers/firmware/samsung/exynos-acpm.c b/drivers/firmware/samsung/exynos-acpm.c
+index d624e83..51fdb94 100644
+--- a/drivers/firmware/samsung/exynos-acpm.c
++++ b/drivers/firmware/samsung/exynos-acpm.c
+@@ -598,6 +598,35 @@ static void acpm_chan_shmem_get_params(struct acpm_chan *achan,
+ 		 achan->id, achan->poll_completion, achan->mlen, achan->qlen);
+ }
+ 
++/*
++ * All that follows is read from tables the firmware left in its SRAM, at a
++ * place that is only known from Samsung's kernel. Reading beyond the SRAM is a
++ * bus error, and that ends the start of the whole machine. Without this
++ * firmware it runs on at the clocks of the boot loader.
++ */
++static bool acpm_in_sram(const struct acpm_info *acpm, u64 offset, u64 len)
++{
++	return offset % 4 == 0 && offset <= acpm->sram_size &&
++	       len <= acpm->sram_size - offset;
++}
++
++/* far more than any firmware has */
++#define ACPM_MAX_CHANS		64
++#define ACPM_MAX_PLUGINS	16
++
++static bool acpm_chan_shmem_ok(const struct acpm_info *acpm,
++			       struct acpm_chan_shmem __iomem *chan)
++{
++	u64 len = (u64)readl(&chan->qlen) * readl(&chan->mlen);
++
++	return acpm_in_sram(acpm, readl(&chan->rx_rear), 4) &&
++	       acpm_in_sram(acpm, readl(&chan->rx_front), 4) &&
++	       acpm_in_sram(acpm, readl(&chan->rx_base), len) &&
++	       acpm_in_sram(acpm, readl(&chan->tx_rear), 4) &&
++	       acpm_in_sram(acpm, readl(&chan->tx_front), 4) &&
++	       acpm_in_sram(acpm, readl(&chan->tx_base), len);
++}
++
+ /**
+  * acpm_achan_alloc_cmds() - allocate buffers for retrieving data from the ACPM
+  * firmware.
+@@ -655,9 +684,17 @@ static int acpm_channels_init(struct acpm_info *acpm)
+ 	struct acpm_shmem __iomem *shmem = acpm->shmem;
+ 	struct acpm_chan_shmem __iomem *chans_shmem;
+ 	struct device *dev = acpm->dev;
++	u32 chans = readl(&shmem->chans);
++	u32 num_chans = readl(&shmem->num_chans);
+ 	int i, ret;
+ 
+-	acpm->num_chans = readl(&shmem->num_chans);
++	if (!num_chans || num_chans > ACPM_MAX_CHANS ||
++	    !acpm_in_sram(acpm, chans, num_chans * sizeof(*chans_shmem)))
++		return dev_err_probe(dev, -ENODEV,
++				     "no table of channels: %u at %#x\n",
++				     num_chans, chans);
++
++	acpm->num_chans = num_chans;
+ 	acpm->chans = devm_kcalloc(dev, acpm->num_chans, sizeof(*acpm->chans),
+ 				   GFP_KERNEL);
+ 	if (!acpm->chans)
+@@ -667,13 +704,17 @@ static int acpm_channels_init(struct acpm_info *acpm)
+ 	if (ret)
+ 		return dev_err_probe(dev, ret, "Failed to add mbox free action.\n");
+ 
+-	chans_shmem = acpm->sram_base + readl(&shmem->chans);
++	chans_shmem = acpm->sram_base + chans;
+ 
+ 	for (i = 0; i < acpm->num_chans; i++) {
+ 		struct acpm_chan_shmem __iomem *chan_shmem = &chans_shmem[i];
+ 		struct acpm_chan *achan = &acpm->chans[i];
+ 		struct mbox_client *cl = &achan->cl;
+ 
++		if (!acpm_chan_shmem_ok(acpm, chan_shmem))
++			return dev_err_probe(dev, -ENODEV,
++					     "channel %d is not in the SRAM\n", i);
++
+ 		achan->acpm = acpm;
+ 
+ 		acpm_chan_shmem_get_params(achan, chan_shmem);
+@@ -746,15 +787,26 @@ static void __iomem *acpm_plugin_to_attach(struct acpm_info *acpm, u32 i,
+ 					   char *name, size_t len)
+ {
+ 	void __iomem *initdata = (void __iomem *)acpm->shmem;
+-	void __iomem *desc = acpm->sram_base +
+-			     readl(initdata + ACPM_FW_PLUGINS) +
+-			     i * ACPM_PLUGIN_DESC_SIZE;
++	u64 offset = (u64)readl(initdata + ACPM_FW_PLUGINS) +
++		     i * ACPM_PLUGIN_DESC_SIZE;
++	void __iomem *desc = acpm->sram_base + offset;
++
++	if (i >= ACPM_MAX_PLUGINS ||
++	    !acpm_in_sram(acpm, offset, ACPM_PLUGIN_DESC_SIZE))
++		return NULL;
+ 
+ 	if (readl(desc + ACPM_PLUGIN_IS_ATTACHED) & 0xff ||
+ 	    !(readl(desc + ACPM_PLUGIN_STAY_ATTACHED) & 0xff) ||
+ 	    !readl(desc + ACPM_PLUGIN_FW_NAME))
+ 		return NULL;
+ 
++	if (!acpm_in_sram(acpm, readl(desc + ACPM_PLUGIN_FW_NAME), len) ||
++	    !acpm_in_sram(acpm, readl(desc + ACPM_PLUGIN_BASE) & ~1,
++			  readl(desc + ACPM_PLUGIN_SIZE))) {
++		dev_err(acpm->dev, "plugin %u is not in the SRAM\n", i);
++		return NULL;
++	}
++
+ 	acpm_read_sram_string(acpm, readl(desc + ACPM_PLUGIN_FW_NAME), name, len);
+ 	return desc;
+ }
+@@ -769,7 +821,7 @@ static void __iomem *acpm_plugin_to_attach(struct acpm_info *acpm, u32 i,
+ static int acpm_plugins_available(struct acpm_info *acpm)
+ {
+ 	void __iomem *initdata = (void __iomem *)acpm->shmem;
+-	u32 num = readl(initdata + ACPM_FW_NUM_PLUGINS);
++	u32 num = min_t(u32, readl(initdata + ACPM_FW_NUM_PLUGINS), ACPM_MAX_PLUGINS);
+ 	char name[ACPM_PLUGIN_FW_NAME_MAX];
+ 	const struct firmware *fw;
+ 	u32 i;
+@@ -862,7 +914,7 @@ static int acpm_attach_plugins(struct acpm_info *acpm, unsigned int chan)
+ {
+ 	struct device *dev = acpm->dev;
+ 	void __iomem *initdata = (void __iomem *)acpm->shmem;
+-	u32 num = readl(initdata + ACPM_FW_NUM_PLUGINS);
++	u32 num = min_t(u32, readl(initdata + ACPM_FW_NUM_PLUGINS), ACPM_MAX_PLUGINS);
+ 	u32 i;
+ 
+ 	for (i = 0; i < num; i++) {
+@@ -950,6 +1002,8 @@ static int acpm_probe(struct platform_device *pdev)
+ 	if (!match_data)
+ 		return dev_err_probe(dev, -EINVAL,
+ 				     "Failed to get match data.\n");
++	if (size < match_data->initdata_base + sizeof(struct acpm_shmem))
++		return dev_err_probe(dev, -EINVAL, "the SRAM is too small\n");
+ 
+ 	acpm->shmem = acpm->sram_base + match_data->initdata_base;
+ 	acpm->dev = dev;
