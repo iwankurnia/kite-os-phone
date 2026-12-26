@@ -17,7 +17,7 @@ class Phone:
     def __init__(self, vm, r, account, pin):
         self.vm, self.r, self.account, self.pin = vm, r, account, pin
         self.home = "/home/" + account
-        self.shots = 0
+        self.shots, self.short = 0, ""
 
     # -- behind the screen
     def run(self, command, timeout=60):
@@ -139,6 +139,15 @@ class Phone:
     def shot(self, name):
         self.shots += 1
         self.vm.shot("s%02d-%s" % (self.shots, name), 2, 10)
+        if self.short:                          # said once
+            return
+        for _again in range(4):
+            self.short = self.ask("whole")
+            if not isinstance(self.short, str) or not self.short:
+                self.short = ""
+                return
+            time.sleep(4)
+        self.r.check("the app in front has the whole screen (picture %d)" % self.shots, False, self.short)
 
     def go_home(self):
         self.run(self.user("kite-shell-action home"), 20)

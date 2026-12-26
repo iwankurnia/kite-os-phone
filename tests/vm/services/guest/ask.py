@@ -7,6 +7,7 @@ with a window runs in here: guest/probed.py). The person's account is taken firs
   ask.py ACCOUNT controls         what takes a tap there, with place and state
   ask.py ACCOUNT type TEXT        into the field with the focus; over TEXT: in place of what is in it
   ask.py ACCOUNT bar              the words and symbols of the status bar
+  ask.py ACCOUNT whole            "" when the app in front has the screen it should have, else what is wrong
   ask.py ACCOUNT state            what the compositor says is in front
 
 In front: the shell's when a panel is open, Home shows or the shell asks something (the PIN), else the program of the open
@@ -126,6 +127,14 @@ def main():
     what, rest = sys.argv[2], " ".join(sys.argv[3:])
     if what == "state":
         return wayfire("kite-mobile/state")
+    if what == "whole":
+        state, views = wayfire("kite-mobile/state"), wayfire("window-rules/list-views")
+        view = next((t.get("view") for t in state.get("tasks", ()) if t.get("task") == state.get("task")), None)
+        g = next((v["geometry"] for v in views if v.get("id") == view), None)
+        if state.get("base") != "app" or state.get("keyboard") or g is None or g["height"] >= 739 or state.get("fitted"):
+            return ""
+        return "%s is %dx%d, with no keyboard; %s" % (state.get("app_id"), g["width"], g["height"], json.dumps(
+            {k: v for k, v in state.items() if k not in ("tasks", "event", "what")}))
     if what == "bar":
         return [w.get("text") or w.get("name") or "" for window in Program(shell()).ask("tree")["windows"] if "statusbar" in window["title"]
                 for w in window["widgets"] if w.get("text") or w.get("name")]
