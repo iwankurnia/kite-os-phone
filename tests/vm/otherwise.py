@@ -93,6 +93,7 @@ def first_start(vm_class, folder, out, r, sign_in):
         vm = vm_class(folder, out, "otherwise", disk=disk)
         if not r.check("a second new phone starts", vm.wait("pgrep -f /usr/lib/kite/setup/kite-setup$", "the first-start setup", 300)):
             return
+        vm.run("modprobe usb-storage; sleep 4; mkfs.exfat -L PHOTOS /dev/sda1; udevadm trigger -s block; udevadm settle", 60)      # a card from a camera
         time.sleep(5 * SLOW)
         seen = []
         walk(vm, seen, "battery", True)
@@ -126,7 +127,7 @@ def first_start(vm_class, folder, out, r, sign_in):
         ok = vm.wait(owner("busctl --user get-property org.kiteos.Life1 /org/kiteos/Life1 org.kiteos.Life1 Settings") + " | grep -q '\"checkins\" s \"often\"'",
                      "the check-ins", 90)
         r.check("how often to look for messages, too", ok, vm.run(owner("busctl --user get-property org.kiteos.Life1 /org/kiteos/Life1 org.kiteos.Life1 Settings"))[1])
-        for part in (every_app, printer, card, installing, aeroplane):
+        for part in (every_app, printer, card, backup, installing, aeroplane):
             try:
                 part(vm, r)
             except Exception as e:                  # noqa: BLE001 - the others still tell something
@@ -187,6 +188,17 @@ def card(vm, r):
     lines = text.splitlines()
     r.check("a memory card opens by itself", any("/dev/sd" in v and " mounted " in v for v in lines), text)
     r.check("and none of the phone's own partitions", not any("/dev/vd" in v and " mounted " in v for v in lines), text)
+
+
+def backup(vm, r):
+    """Settings > Backup's engine, onto that card, as "Back up now" starts it."""
+    home = "/home/" + ACCOUNT
+    vm.run("d=$(findmnt -rno SOURCE,TARGET | grep '^/dev/sd' | head -n 1 | cut -d' ' -f1); mkdir -p %s/.config/kite; "
+           "printf '{\"uuid\": \"%%s\", \"subpath\": \"\", \"label\": \"Card\", \"auto\": false}\\n' \"$(blkid -s UUID -o value $d)\" > %s/.config/kite/backup.json; "
+           "printf 'the letter\\n' > %s/kept.txt; chown %s: %s/.config/kite/backup.json %s/kept.txt" % (home, home, home, ACCOUNT, home, home))
+    code, text = vm.run(owner("/usr/lib/kite/kite-backup run"), 300)
+    found = vm.run("find $(findmnt -rno TARGET,SOURCE | grep '/dev/sd' | cut -d' ' -f1 | head -n 1) -name kept.txt | xargs -d '\\n' cat")[1]
+    r.check("a backup onto the card has the person's files", code == 0 and "the letter" in found, "%d %s; %s" % (code, text[-300:], found[-200:]))
 
 
 def installing(vm, r):
