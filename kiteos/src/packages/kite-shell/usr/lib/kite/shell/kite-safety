@@ -87,8 +87,9 @@ COMMANDS = {
     "retry": ["kite-desktop-restart"],
     "lock": ["kite-lock"],
     "terminal": ["kite-terminal"],
-    "reboot": ["systemctl", "reboot"],
-    "poweroff": ["systemctl", "poweroff"],
+    # (kiteshell/sessionend.py says why when it is refused)
+    "reboot": ["python3", os.path.join(HERE, "kiteshell", "sessionend.py"), "reboot"],
+    "poweroff": ["python3", os.path.join(HERE, "kiteshell", "sessionend.py"), "poweroff"],
 }
 
 for path in (UI_LIB, SHELL_LIB, HERE):
@@ -407,7 +408,11 @@ class Safety:
             button = self.row(cid, icon_name, label, line)
             column.pack_start(button, False, False, 0)
             self.first = self.first or button
-        card.pack_start(column, False, False, 0)
+        # On a low screen the choices scroll: the buttons under them are never off the screen.
+        scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True)
+        scroller.add(column)
+        column.set_focus_vadjustment(scroller.get_vadjustment())
+        card.pack_start(scroller, True, True, 0)
 
         foot = Gtk.Box(spacing=8, homogeneous=phone)
         for cid, icon_name, label, _cmd in power_choices({} if self.preview else logind_can()):

@@ -794,7 +794,7 @@ def test_front_page_can_restart_the_phone_link():
     assert "control=self.restart_button" not in app      # no longer a Phone settings row
     body = app[app.index("def on_restart_link"):app.index("def show_state_line")]
     assert "Gio.Subprocess.new(RESTART_COMMAND" in body and "wait_check_async" in body
-    assert 'restart_label.set_text("Restarting the phone link...")' in body and "set_sensitive(False)" in body
+    assert 'restart_label.set_text("Restarting the phone link…")' in body and "set_sensitive(False)" in body
     assert "subprocess.run" not in body          # never blocks the window
     # the unit it restarts is the one the package ships
     unit = os.path.join(ROOT, "packages", "kite-phone", "usr", "lib", "systemd", "user", "kite-phoned.service")
@@ -905,3 +905,12 @@ def test_launch_splash_has_no_title_bar_line():
     assert "bar.set_no_show_all(True)" in init and "self.set_titlebar(bar)" in init
     css = source[source.index('CSS = b"""'):source.index('"""', source.index('CSS = b"""') + 10)]
     assert "window.kite-phone-splash .titlebar" in css and "min-height: 0" in css
+
+
+def test_messages_are_put_where_they_show():
+    """The boxes for them show themselves on "add", which Gtk.Box.pack_start() does not emit: from
+    12 to 25 December 2026 no message of the Phone app was ever seen."""
+    app = open(os.path.join(PHONE, "kite-phone"), encoding="utf-8").read()
+    assert 'box.connect("add", lambda b, _child: b.show())' in app
+    assert "self.msg_box.add(b)" in app and "self.other_box.add(b)" in app
+    assert "msg_box.pack_start" not in app and "other_box.pack_start" not in app

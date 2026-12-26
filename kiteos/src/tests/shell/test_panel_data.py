@@ -469,6 +469,34 @@ def test_ap_secured():
     assert quick.ap_secured(0, 0x100, 0)
 
 
+def test_key_management():
+    assert quick.key_management(0, 0, 0) == ""
+    assert quick.key_management(1, 0, 0) == "none"                   # WEP
+    assert quick.key_management(1, 0, 0x188) == "wpa-psk"
+    assert quick.key_management(1, 0, 0x588) == "wpa-psk"            # WPA2 and WPA3
+    assert quick.key_management(1, 0, 0x488) == "sae"
+    assert quick.key_management(1, 0, 0x288) == "802.1x"             # work and school: Settings asks
+    assert quick.key_management(1, 0, 0x888) == "owe"                # encrypted, but no password to ask for
+    assert quick.key_management(0, 0, 0x1000) == "" and not quick.ap_secured(0, 0, 0x1000)
+
+
+def test_fewer_rows_of_tiles_on_a_small_screen():
+    assert quick.tile_rows(3, 77, -40) == 3 and quick.tile_rows(3, 77, 0) == 3
+    assert quick.tile_rows(3, 77, 1) == 2 and quick.tile_rows(3, 77, 100) == 1 and quick.tile_rows(3, 77, 900) == 1
+    assert quick.tile_rows(2, 77, -76) == 2 and quick.tile_rows(2, 77, -77) == 3        # room again: only when a whole row fits
+
+
+def test_a_list_pointed_at_keeps_its_order():
+    nets = [{"ssid": s} for s in ("new", "b", "a")]
+    assert [n["ssid"] for n in quick.keep_order(["a", "gone", "b"], nets, lambda n: n["ssid"])] == ["a", "b", "new"]
+
+
+def test_merge_networks_key():
+    nets = quick.merge_networks([{"ssid": "x", "strength": 10, "secured": True, "path": "/1", "key": "wpa-psk"},
+                                 {"ssid": "x", "strength": 90, "secured": False, "path": "/2", "key": ""}])
+    assert nets[0]["path"] == "/2" and nets[0]["key"] == "wpa-psk"
+
+
 def test_merge_networks_one_per_name_strongest_wins():
     aps = [
         {"ssid": "Home", "strength": 40, "secured": True, "path": "/ap/1"},
@@ -494,6 +522,8 @@ def test_merge_networks_ties_by_name():
 
 
 def test_network_subtitle_and_password():
+    assert quick.password_ok("abcde", True, "none") and not quick.password_ok("abcd", True, "none")
+    assert quick.password_ok("x", True, "sae") and not quick.password_ok("", True, "sae")
     assert quick.network_subtitle({"active": True, "secured": True}) == "Connected, secured"
     assert quick.network_subtitle({"active": True}) == "Connected"
     assert quick.network_subtitle({"secured": True}, connecting=True) == "Connecting…"

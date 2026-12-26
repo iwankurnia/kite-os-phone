@@ -171,15 +171,15 @@ def all_at_once(phone):
 def kept_off(phone):
     """An app that waits for Wi-Fi, with the real networks: on Wi-Fi it may, on mobile data it may not, by a VPN neither."""
     app = "org.kiteos.Terminal"
-    phone.run("/usr/lib/kite/firewall/kite-firewall-helper mobile %s off" % app, 30)
+    phone.run("/usr/lib/kite/firewall/kite-firewall-helper metered %s off" % app, 30)
     # a scope as the shell makes one for that app
     ask = phone.user("systemd-run --user --quiet --scope --slice=app.slice --unit=app-kite-%s-$$.scope ping -c 1 -W 5 8.8.8.8" % app)
     phone.run("nmcli dev disconnect wlan0; sleep 3")
     code, text = phone.run(ask, 40)
-    phone.check("an app that waits for Wi-Fi does not get out by the modem", code != 0, text[-300:] + phone.out("nft list table inet kite_firewall | grep -A8 mobile_data"))
+    phone.check("an app that waits for Wi-Fi does not get out by the modem", code != 0, text[-300:] + phone.out("nft list table inet kite_firewall | grep -A8 "chain metered""))
     code, text = phone.run(phone.user("ping -c 1 -W 5 8.8.8.8"), 40)
     phone.check("others do", code == 0, text[-200:])
-    phone.run("/usr/lib/kite/firewall/kite-firewall-helper mobile %s on; nmcli con up Harbour" % app, 60)
+    phone.run("/usr/lib/kite/firewall/kite-firewall-helper metered %s on; nmcli con up Harbour" % app, 60)
 
 
 def tile(phone):

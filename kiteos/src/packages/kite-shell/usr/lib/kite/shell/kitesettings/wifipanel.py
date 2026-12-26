@@ -73,7 +73,7 @@ class WifiPanel:
         def work():
             return wifichannels.status(), (self.names or wifichannels.countries())
 
-        self.page.later(work, lambda result: self.fill(*result))
+        self.page.later(work, lambda result: self.fill(*result), extra=True)
 
     def fill(self, data, names, after=""):
         self.names = names

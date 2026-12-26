@@ -1,0 +1,17 @@
+# A folder that was on its way to the external disk or back when the power went has
+# another name until the move is undone or finished: before anyone signs in, or their
+# programs begin with an empty one. Runs only when a move was broken off (moving.tsv);
+# what needs the disk waits for it. May be stopped at any moment: it goes on next time.
+[Unit]
+Description=Put right a folder move that was broken off
+ConditionPathExists=/var/lib/kite/storage/moving.tsv
+After=local-fs.target mnt-kite\x2dexternal.mount
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/kite-storage heal
+TimeoutStartSec=90
+
+[Install]
+WantedBy=multi-user.target

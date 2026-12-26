@@ -72,6 +72,18 @@ def _cut_at(word, room):
     return room
 
 
+def long_words(label):
+    """LABEL breaks a word that is longer than its line, without a hyphen: it
+    would look like part of a file's or a network's name. LABEL again."""
+    from gi.repository import Pango
+    label.set_line_wrap(True)
+    label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+    attributes = label.get_attributes() or Pango.AttrList()
+    attributes.insert(Pango.attr_insert_hyphens_new(False))
+    label.set_attributes(attributes)
+    return label
+
+
 def set_text(widget, text):
     widget.set_tooltip_text(wrap(text) if text else None)
 

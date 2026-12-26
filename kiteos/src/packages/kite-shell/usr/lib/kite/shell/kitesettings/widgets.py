@@ -68,6 +68,20 @@ class Clamp(Gtk.Bin):
         child.size_allocate(rect)
 
 
+class DialogColumn(Gtk.Box):
+    """What a dialog holds, WIDTH px wide at the normal text size and wider
+    with larger text. A label's own wish (60 characters) made a dialog of
+    440 px 690 wide at 125 %, with room under it for lines it did not have."""
+
+    def __init__(self, width, spacing=0):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=spacing)
+        self.kite_width = round(width * max(1.0, kiteui.text_scale()))
+
+    def do_get_preferred_width(self):
+        minimum = Gtk.Box.do_get_preferred_width(self)[0]
+        return min(minimum, self.kite_width), max(minimum, self.kite_width)
+
+
 def column(*children, spacing=18):
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=spacing)
     for child in children:
@@ -94,8 +108,9 @@ def note(text):
     return label
 
 
-def error_card(title, detail=None):
-    """What a page shows in place of itself when it could not be built."""
+def error_card(title, detail=None, button=None):
+    """What a page shows in place of itself when it could not be built or
+    filled in; BUTTON (Try again) goes under the words."""
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
     head = Gtk.Box(spacing=10)
     head.pack_start(kiteui.icon_image("dialog-warning-symbolic", 20), False, False, 0)
@@ -104,12 +119,159 @@ def error_card(title, detail=None):
     if detail:
         text = kiteui.label(detail, "kite-muted", "kite-small", "kite-mono", wrap=True, selectable=True)
         box.pack_start(text, False, False, 0)
+    if button is not None:
+        button.set_halign(Gtk.Align.START)
+        button.set_margin_top(6)
+        box.pack_start(button, False, False, 0)
     card = kiteui.card_box(box)
     kiteui.add_class(card, "kite-error-card")
     return card
 
 
+# ------------------------------------------------- rows that change by signals --
+def focusable(widget, found=None):
+    """The controls in WIDGET the keyboard can reach, in order."""
+    found = [] if found is None else found
+    if widget.get_can_focus():
+        found.append(widget)
+    if isinstance(widget, Gtk.Container):
+        widget.forall(focusable, found)
+    return found
+
+
+def row_of(widget):
+    while widget is not None and not isinstance(widget, Gtk.ListBoxRow):
+        widget = widget.get_parent()
+    return widget
+
+
+def row_key(row):
+    """What tells ROW from the others after its card was made again."""
+    title = getattr(row, "title", None)
+    return getattr(row, "kite_key", None) or (title.get_text() if isinstance(title, Gtk.Label) else None)
+
+
+def keep_focus(box, work):
+    """WORK() makes rows in BOX again; the keyboard's focus stays on the same
+    control of the same row (it went nowhere, and Tab began at the top)."""
+    window = box.get_toplevel()
+    focus = window.get_focus() if isinstance(window, Gtk.Window) else None
+    row = row_of(focus) if focus is not None and focus.is_ancestor(box) else None
+    if row is None:
+        work()
+        return
+    key, controls = row_key(row), focusable(row)
+    place = controls.index(focus) if focus in controls else 0
+    work()
+    if focus.is_ancestor(box):
+        if window.get_focus() is not focus:
+            focus.grab_focus()
+        return
+    for new in all_rows(box):
+        if row_key(new) == key and focusable(new):
+            controls = focusable(new)
+            controls[min(place, len(controls) - 1)].grab_focus()
+            return
+
+
+def all_rows(widget, found=None):
+    found = [] if found is None else found
+    if isinstance(widget, Gtk.ListBoxRow):
+        found.append(widget)
+    elif isinstance(widget, Gtk.Container):
+        widget.foreach(all_rows, found)
+    return found
+
+
+def sync_rows(card, wanted):
+    """Show WANTED in CARD: [(key, looks, make)] in order. MAKE() -> row is
+    called only for a new KEY or when LOOKS is not what its row shows now;
+    the other rows are left alone, so a click, an open drop-down or a switch
+    on its way is not lost to a signal that changed nothing to see."""
+    def work():
+        keys = [key for key, _looks, _make in wanted]
+        have = {}
+        for row in card.get_children():
+            if getattr(row, "kite_key", None) in keys:
+                have[row.kite_key] = row
+            else:
+                card.remove(row)
+        for place, (key, looks, make) in enumerate(wanted):
+            row = have.get(key)
+            if row is not None and row.kite_looks == looks:
+                if row.get_index() != place:
+                    card.remove(row)
+                    card.insert(row, place)
+                continue
+            if row is not None:
+                card.remove(row)
+            row = make()
+            row.kite_key, row.kite_looks = key, looks
+            card.insert(row, place)
+            row.show_all()
+        measure_rows(card)
+    keep_focus(card, work)
+
+
+def measure_rows(card):
+    """After rows of CARD came, went or moved: which one is last (it has no
+    line under it) changed, and GTK 3 may go on taking an earlier one for it,
+    without its line. Only a new look at its style helps."""
+    for row in card.get_children():
+        row.reset_style()
+
+
 # ---------------------------------------------------------------- controls --
+def speak(widget, name):
+    """What a screen reader calls a control that shows no words of its own."""
+    accessible = widget.get_accessible()
+    if accessible is not None and name:
+        accessible.set_name(name)
+    return widget
+
+
+def speak_inside(widget, name):
+    """The same for the nameless controls in WIDGET (a slider beside its
+    value): kiteui.Row names only a control that is the row's own."""
+    if isinstance(widget, (Gtk.Switch, Gtk.Scale, Gtk.ComboBox, Gtk.SpinButton)):
+        accessible = widget.get_accessible()
+        if accessible is not None and not accessible.get_name():
+            accessible.set_name(name)
+    elif isinstance(widget, Gtk.Container):
+        widget.foreach(speak_inside, name)
+
+
+def words_of(button):
+    """The label in BUTTON, beside its icon or alone."""
+    inside = button.get_child()
+    parts = inside.get_children() if isinstance(inside, Gtk.Box) else [inside]
+    return next((part for part in parts if isinstance(part, Gtk.Label)), None)
+
+
+def button_words(button, text):
+    """Change a button's words. Gtk.Button.set_label() puts a new label in
+    place of all it holds: the icon and the limit on long words go with it."""
+    label = words_of(button)
+    if label is not None:
+        label.set_text(text)
+    else:
+        button.set_label(text)
+
+
+def shrinkable(button, chars=12):
+    """BUTTON shows its words whole where there is room, and ends them in "…"
+    in a narrow window, down to CHARS characters (a language's or a font's
+    name). Change the words with button_words()."""
+    label = words_of(button)
+
+    def allow(*_):
+        label.set_ellipsize(Pango.EllipsizeMode.END)
+        label.set_width_chars(min(chars, len(label.get_text())))
+    allow()
+    label.connect("notify::label", allow)       # after kiteui.short_words's own
+    return button
+
+
 def set_quietly(widget, change):
     """Run CHANGE() on a control without its on_change being called."""
     widget.kite_quiet = True
@@ -168,13 +330,26 @@ def dropdown(items, active=None, on_change=None, width=None):
         if isinstance(cell, Gtk.CellRendererText):
             cell.set_property("ellipsize", Pango.EllipsizeMode.END)
 
+    def side(*_):
+        """With nothing to choose it reads as a value (settings.css), at the
+        right end of its row like the other values (owner, 2026-12-25)."""
+        for cell in combo.get_cells():
+            cell.set_property("xalign", 0.0 if combo.get_sensitive() else 1.0)
+    combo.connect("notify::sensitive", side)
+
     def fill(new_items, new_active=None):
+        new_items = [(str(item_id), label) for item_id, label in new_items]
+
         def work():
-            combo.remove_all()
-            for item_id, label in new_items:
-                combo.append(str(item_id), label)
-            if new_active is not None:
-                combo.set_active_id(str(new_active))
+            # the same list again (a signal, a refresh) leaves an open one open
+            if new_items != getattr(combo, "kite_items", None):
+                combo.kite_items = new_items
+                combo.remove_all()
+                for item_id, label in new_items:
+                    combo.append(item_id, label)
+            if new_active is not None and str(new_active) != combo.get_active_id():
+                if not combo.set_active_id(str(new_active)):
+                    combo.set_active(-1)
         set_quietly(combo, work)
         tip()
 
@@ -204,10 +379,12 @@ class _Slider(Gtk.Scale):
         return min(self.kite_width, SLIDER_SMALLEST), self.kite_width
 
 
-def slider(low, high, step, value, on_change=None, settle_ms=0, width=220, marks=None):
+def slider(low, high, step, value, on_change=None, settle_ms=0, width=220, marks=None, on_move=None):
     """A slider. With SETTLE_MS the callback waits until the knob has been
     still that long (for changes that are costly to apply); without it, it
-    is called for every change. `set_quietly(value)` moves the knob only."""
+    is called for every change. ON_MOVE(value) is called at once for each
+    move, from code too (the value shown beside it). `set_quietly(value)`
+    moves the knob only."""
     scale = _Slider(orientation=Gtk.Orientation.HORIZONTAL,
                     adjustment=Gtk.Adjustment(lower=low, upper=high, step_increment=step,
                                               page_increment=step * 10))
@@ -243,6 +420,8 @@ def slider(low, high, step, value, on_change=None, settle_ms=0, width=220, marks
             GLib.source_remove(scale.kite_timer)
             scale.kite_timer = 0
 
+    if on_move is not None:
+        scale.connect("value-changed", lambda s: on_move(s.get_value()))
     scale.connect("value-changed", changed)
     scale.connect("destroy", stop)
     scale.set_quietly = lambda v: set_quietly(scale, lambda: scale.set_value(v))
@@ -254,7 +433,7 @@ def value_label(text=""):
     """A value shown at the right of a row (read-only, can be copied)."""
     label = kiteui.label(text, "kite-muted", selectable=True, xalign=1.0)
     label.set_halign(Gtk.Align.END)
-    label.set_line_wrap(True)
+    kiteui.wrap_words(label)
     label.set_max_width_chars(36)
     label.set_justify(Gtk.Justification.RIGHT)
     return label
@@ -272,6 +451,14 @@ def buttons(*children):
     return box
 
 
+def spinner():
+    """A spinner that takes room only while it turns (start() and stop())."""
+    spin = Gtk.Spinner()
+    spin.set_no_show_all(True)
+    spin.connect("notify::active", lambda *_: spin.set_visible(spin.get_property("active")))
+    return spin
+
+
 def spinner_label(text):
     box = Gtk.Box(spacing=10)
     box.set_halign(Gtk.Align.CENTER)
@@ -285,9 +472,23 @@ def spinner_label(text):
 
 
 # ----------------------------------------------------------------- dialogs --
+CHOICES_AT_ONCE = 60       # rows a chooser makes at a time
+
+
+def choices_first(items, current, at_once=CHOICES_AT_ONCE):
+    """ITEMS with the one in use where it can be seen without making
+    thousands of rows before it: in its place when that is near the top,
+    else first."""
+    place = next((i for i, (item_id, _label) in enumerate(items) if item_id == current), None)
+    if place is None or place < at_once * 3:
+        return list(items)
+    return [items[place]] + items[:place] + items[place + 1:]
+
+
 def choose_from_list(parent, title, items, current=None, placeholder="Search"):
     """Pick one of many (a keyboard layout, a time zone): a list with a
-    search field. ITEMS is [(id, label)]; returns the id, or None."""
+    search field. ITEMS is [(id, label)]; returns the id, or None. Rows are
+    made as they are scrolled to: 3,970 headphones took three seconds."""
     dialog = Gtk.Dialog(title=title, transient_for=parent, modal=True, use_header_bar=True)
     dialog.set_default_size(420, 520)
     kiteui.add_class(dialog, "kite-window")
@@ -304,28 +505,44 @@ def choose_from_list(parent, title, items, current=None, placeholder="Search"):
     listbox = Gtk.ListBox()
     kiteui.add_class(listbox, "kite-choices")
     listbox.set_activate_on_single_click(False)
+    listbox.set_placeholder(nothing_found())
     scroller.add(listbox)
+    kiteui.let_go(scroller)
     box.pack_start(scroller, True, True, 0)
-    chosen_row = None
-    for item_id, label in items:
-        row = Gtk.ListBoxRow()
-        row.item_id = item_id
-        row.words = ("%s %s" % (label, item_id)).lower()
-        text = kiteui.label(label, ellipsize=True)
-        text.set_margin_top(8)
-        text.set_margin_bottom(8)
-        text.set_margin_start(12)
-        text.set_margin_end(12)
-        row.add(text)
-        listbox.add(row)
-        if item_id == current:
-            chosen_row = row
+    known = [(item_id, label, ("%s %s" % (label, item_id)).lower()) for item_id, label in
+             choices_first(items, current)]
+    waiting = []                    # matches whose rows are not made yet
 
-    def visible(row):
-        return all(word in row.words for word in entry.get_text().lower().split())
+    def add_more(count=CHOICES_AT_ONCE):
+        for item_id, label, _words in waiting[:count]:
+            row = Gtk.ListBoxRow()
+            row.item_id = item_id
+            text = kiteui.label(label, ellipsize=True)
+            text.set_margin_top(8)
+            text.set_margin_bottom(8)
+            text.set_margin_start(12)
+            text.set_margin_end(12)
+            row.add(text)
+            row.show_all()
+            listbox.add(row)
+        del waiting[:count]
 
-    listbox.set_filter_func(visible)
-    entry.connect("search-changed", lambda *_: listbox.invalidate_filter())
+    def show_matches(*_):
+        words = entry.get_text().lower().split()
+        for row in listbox.get_children():
+            listbox.remove(row)
+        waiting[:] = [item for item in known if all(word in item[2] for word in words)]
+        place = next((i for i, item in enumerate(waiting) if item[0] == current), 0)
+        add_more(max(CHOICES_AT_ONCE, place + 10))
+        adjustment.set_value(0)
+
+    def scrolled(adj):
+        if waiting and adj.get_value() + 2 * adj.get_page_size() > adj.get_upper():
+            add_more()
+
+    adjustment = scroller.get_vadjustment()
+    adjustment.connect("value-changed", scrolled)
+    entry.connect("search-changed", show_matches)
     listbox.connect("row-activated", kitetouch.unless_touch(lambda *_: dialog.response(Gtk.ResponseType.OK)))
     # touch (kitetouch): a tap picks a row, a tap on the picked row chooses
     # it (a double tap still does)
@@ -335,14 +552,16 @@ def choose_from_list(parent, title, items, current=None, placeholder="Search"):
     ok.set_sensitive(False)
 
     def first_visible(*_):
-        for row in listbox.get_children():
-            if visible(row):
-                listbox.select_row(row)
-                dialog.response(Gtk.ResponseType.OK)
-                return
+        show_matches()              # "search-changed" waits a moment; Enter does not
+        rows = listbox.get_children()
+        if rows:
+            listbox.select_row(rows[0])
+            dialog.response(Gtk.ResponseType.OK)
 
     entry.connect("activate", first_visible)
+    show_matches()
     dialog.show_all()
+    chosen_row = next((row for row in listbox.get_children() if row.item_id == current), None)
     if chosen_row is not None:
         listbox.select_row(chosen_row)
         GLib.idle_add(lambda: (chosen_row.grab_focus(), entry.grab_focus(), False)[2])
@@ -351,6 +570,14 @@ def choose_from_list(parent, title, items, current=None, placeholder="Search"):
     result = row.item_id if answer == Gtk.ResponseType.OK and row is not None else None
     dialog.destroy()
     return result
+
+
+def nothing_found():
+    """What a list shows when a search matches nothing (it was blank)."""
+    words = kiteui.label("Nothing found", "kite-muted", xalign=0.5)
+    words.set_margin_top(24)
+    words.show()
+    return words
 
 
 def choose_picture(parent, title):
@@ -478,7 +705,7 @@ class Picture(Gtk.DrawingArea):
             ctx = self.get_style_context()
             found, accent = ctx.lookup_color("theme_selected_bg_color")
             if not found:
-                accent = ctx.get_color(Gtk.StateFlags.NORMAL)
+                accent = ctx.get_color(self.get_state_flags())
             cr.set_source_rgba(accent.red, accent.green, accent.blue, 0.16)
             cr.paint()
             layout = self.create_pango_layout(self.initial)
@@ -490,7 +717,7 @@ class Picture(Gtk.DrawingArea):
             cr.move_to((w - tw) / 2, (h - th) / 2)
             PangoCairo.show_layout(cr, layout)
         else:
-            colour = self.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+            colour = self.get_style_context().get_color(self.get_state_flags())
             cr.set_source_rgba(colour.red, colour.green, colour.blue, 0.10)
             cr.paint()
         return False

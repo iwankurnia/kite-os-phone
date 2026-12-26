@@ -712,12 +712,15 @@ class kite_peek_t : public wf::plugin_interface_t, public wf::pointer_interactio
 
     // The title, and after it, muted, the shell's label for it ("Title ·
     // Desktop 2"); the label keeps up to half the room, the title the rest.
+    // The app's own name at its end is left out: all of them have it, and the
+    // button under the pop-up says it.
     void draw_title(cairo_t *cr, wayfire_toplevel_view view, double x, double cy, int room)
     {
+        const std::string title = title_without_app(view->get_title(), preview::app_name(view->get_app_id()));
         auto it = labels.find(view->get_id());
         if (it == labels.end())
         {
-            preview::draw_text(cr, font, view->get_title(), x, cy, room, text_color);
+            preview::draw_text(cr, font, title, x, cy, room, text_color);
             return;
         }
 
@@ -726,11 +729,11 @@ class kite_peek_t : public wf::plugin_interface_t, public wf::pointer_interactio
         int lw, lh;
         pango_layout_get_pixel_size(ll, &lw, &lh);
         g_object_unref(ll);
-        auto tl = preview::text_layout(cr, font, view->get_title(), std::max(1, room - lw));
+        auto tl = preview::text_layout(cr, font, title, std::max(1, room - lw));
         int tw, th;
         pango_layout_get_pixel_size(tl, &tw, &th);
         g_object_unref(tl);
-        preview::draw_text(cr, font, view->get_title(), x, cy, std::max(1, room - lw), text_color);
+        preview::draw_text(cr, font, title, x, cy, std::max(1, room - lw), text_color);
         wf::color_t muted = text_color;
         muted.a *= preview::is_dark(card_color) ? 0.55 : 0.66; // #A0A0A0 on #2C2C2C, #626262 on #ECECEC
         preview::draw_text(cr, font, suffix, x + tw, cy, std::min(lw, room - tw), muted, PANGO_ELLIPSIZE_END);

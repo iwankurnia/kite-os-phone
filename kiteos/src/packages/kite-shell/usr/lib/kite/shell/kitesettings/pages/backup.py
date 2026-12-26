@@ -91,6 +91,7 @@ class Page(BasePage):
         self.monitors = []
         self.volume_handlers = []
         self.refresh_pending = False
+        self.refresh_again = False      # something changed while it was being read
         self.engine_proc = None
 
         self.head = kiteui.label("", "kite-mode-title", wrap=True)
@@ -136,7 +137,8 @@ class Page(BasePage):
 
         about = widgets.note("Backups are not encrypted: anyone with the drive can read them. Caches, the "
                              "Trash and container images are left out; containers' volumes are in, "
-                             "except files that only the container may read. Each backup is a dated "
+                             "except files that only the container may read. Folders that App Centre keeps on "
+                             "the external disk are in; other drives and network folders are not. Each backup is a dated "
                              "folder; files that did not change are shared between them, so a backup costs only what changed. Old backups are thinned "
                              "out: every one from the last day, one a day for two weeks, one a week for three "
                              "months, one a month after that, and the oldest go first when the drive is "
@@ -183,18 +185,22 @@ class Page(BasePage):
 
     def refresh(self):
         if self.refresh_pending:
+            self.refresh_again = True
             return
-        self.refresh_pending = True
+        self.refresh_pending, self.refresh_again = True, False
 
-        def done(info):
+        def work():
+            try:
+                return gather()
+            finally:
+                GLib.idle_add(ended)
+
+        def ended():
             self.refresh_pending = False
-            self.fill(info)
+            if self.refresh_again and self.on_screen:
+                self.refresh()
 
-        def failed(error):
-            self.refresh_pending = False
-            print("kite-settings: backup: %s" % error)
-
-        kiteui.run_async(gather, lambda info: done(info) if self.on_screen else failed("left the page"), failed)
+        self.later(work, self.fill)
 
     # ----------------------------------------------------------------- showing --
     def fill(self, info):
@@ -285,6 +291,7 @@ class Page(BasePage):
                 engine.write_config(uuid=uuid, subpath="", folder="", mount="", label=engine.drive_label(mount))
         except OSError as e:
             kiteui.message(self.window, "The choice could not be saved", str(e), error=True)
+            self.refresh()
             return
         self.refresh()
         config = engine.read_config()
@@ -303,6 +310,7 @@ class Page(BasePage):
             engine.write_config(auto=bool(on))
         except OSError as e:
             kiteui.message(self.window, "The change could not be saved", str(e), error=True)
+            self.refresh()
 
     def on_now(self):
         """Through the shell (its notifications follow the backup); on our
@@ -312,6 +320,8 @@ class Page(BasePage):
         def answered(bus, result):
             try:
                 bus.call_finish(result)
+                # it tells through its files when it runs; look once, in case it did not
+                GLib.timeout_add_seconds(5, lambda: self.on_screen and self.refresh() and False)
             except GLib.Error:
                 self.run_engine()
 

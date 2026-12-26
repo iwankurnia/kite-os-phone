@@ -63,7 +63,7 @@ class World:
         monkeypatch.setattr(lid, "lid_closed", lambda: w.closed)
         monkeypatch.setattr(lid, "power_state", lambda: w.power)
         from kiteshell import wf
-        monkeypatch.setattr(wf, "call", lambda _name: w.idle())      # kite-power-key/screen-off
+        monkeypatch.setattr(wf, "order", lambda _name: w.idle() or True)      # kite-power-key/screen-off
         monkeypatch.setattr(lid, "GLib", type("GLib", (), {
             "SOURCE_REMOVE": False, "timeout_add": staticmethod(self.timeout_add),
             "source_remove": staticmethod(self.source_remove),

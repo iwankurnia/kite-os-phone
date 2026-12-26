@@ -1,0 +1,4 @@
+# KiteOS: a laptop whose speakers have an amplifier with firmware of its own
+# (Cirrus CS35L41 and CS35L56, TI TAS2781): once its driver has taken it, look
+# whether it found that firmware (kite-drivers). Nothing on other computers.
+ACTION=="bind", SUBSYSTEM=="i2c|spi", DRIVER=="cs35l41-hda|cs35l56-hda|tas2781-hda", RUN+="/usr/bin/systemctl --no-block start kite-amplifiers.service"

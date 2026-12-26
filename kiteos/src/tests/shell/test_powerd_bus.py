@@ -53,7 +53,9 @@ class World:
         self.daemon = self.start([sys.executable, POWERD, "--no-guard"])
         self.conns = []
         self.bus = self.connect()
-        assert self.wait(lambda: self.has_owner(NAME)), "kite-powerd did not come up"
+        # (its last name: on a busy computer the others are there a moment earlier)
+        assert self.wait(lambda: self.has_owner(NAME) and self.has_owner("org.freedesktop.impl.portal.desktop.kitepower")), \
+            "kite-powerd did not come up"
 
     def start(self, argv):
         proc = subprocess.Popen(argv, env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)

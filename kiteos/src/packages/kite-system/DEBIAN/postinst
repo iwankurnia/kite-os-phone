@@ -2,8 +2,12 @@
 set -e
 
 build_plymouth_theme() {
-    /usr/lib/kite/kite-plymouth-theme || return 0
     theme=/usr/share/plymouth/themes/kite/kite.plymouth
+    before=$(cat "$theme" "${theme%/*}/watermark.png" 2>/dev/null | cksum)
+    /usr/lib/kite/kite-plymouth-theme || return 0
+    if [ -n "${2:-}" ] && [ "$before" != "$(cat "$theme" "${theme%/*}/watermark.png" 2>/dev/null | cksum)" ]; then
+        picture_into_initramfs
+    fi
     if command -v plymouth-set-default-theme >/dev/null 2>&1; then
         # Debian
         plymouth-set-default-theme kite || true
@@ -15,7 +19,48 @@ build_plymouth_theme() {
     fi
 }
 
-# Rebuild grub.cfg when it does not have the current failed-boot mark yet:
+# An update with another start-up picture: the picture is shown from the
+# start-up image, which has a copy. Made anew by a service of its own, once
+# this installation has ended (kite-start-picture): one that cannot be made
+# must not leave the packages half set up.
+picture_into_initramfs() {
+    mkdir -p /var/lib/kite && : > /var/lib/kite/new-start-picture || true
+}
+
+# Is the black menu (/etc/grub.d/06_kite_black) in grub.cfg, or not wanted there?
+black_menu_fits() {
+    grep -q 'kite-black 1' "$1" 2>/dev/null && return 0
+    [ -x /etc/grub.d/06_kite_black ] || return 0
+    said=$(
+        set +e
+        for f in /etc/default/grub /etc/default/grub.d/*.cfg; do
+            # shellcheck disable=SC1090
+            if [ -e "$f" ]; then . "$f"; fi
+        done >/dev/null 2>&1
+        GRUB_BACKGROUND=${GRUB_BACKGROUND:-} GRUB_THEME=${GRUB_THEME:-} GRUB_COLOR_NORMAL=${GRUB_COLOR_NORMAL:-} \
+            GRUB_COLOR_HIGHLIGHT=${GRUB_COLOR_HIGHLIGHT:-} /etc/grub.d/06_kite_black
+    ) || return 0
+    [ -z "$said" ]
+}
+
+# Does the boot line in grub.cfg have what /etc/default/grub.d/kite-idle.cfg
+# asks for (or no longer asks for)? GRUB's own way of reading those files, in a
+# shell of its own.
+idle_words_fit() {
+    want=$(
+        set +e
+        for f in /etc/default/grub /etc/default/grub.d/*.cfg; do
+            # shellcheck disable=SC1090
+            if [ -e "$f" ]; then . "$f"; fi
+        done >/dev/null 2>&1
+        case " $GRUB_CMDLINE_LINUX $GRUB_CMDLINE_LINUX_DEFAULT " in *" rcu_nocbs=all "*) echo yes ;; *) echo no ;; esac
+    ) || want=no
+    if grep -q '^[[:space:]]*linux.* rcu_nocbs=all' "$1" 2>/dev/null; then have=yes; else have=no; fi
+    [ "$want" = "$have" ]
+}
+
+# Rebuild grub.cfg when it does not have the current failed-boot mark yet, or
+# not the boot line it should have:
 # only on an installed system that boots with GRUB, never in the live-build
 # chroot or the installer's target (Calamares runs update-grub itself).
 update_grub_once() {
@@ -25,7 +70,7 @@ update_grub_once() {
     if command -v ischroot >/dev/null 2>&1 && ischroot; then
         return 0
     fi
-    grep -q 'kite-failed-boot 1' "$cfg" 2>/dev/null && return 0
+    if grep -q 'kite-failed-boot 1' "$cfg" 2>/dev/null && black_menu_fits "$cfg" && idle_words_fit "$cfg"; then return 0; fi
     update-grub >/dev/null 2>&1 || echo "kite-system: update-grub failed; run it once by hand" >&2
 }
 
@@ -59,6 +104,24 @@ count_updates() {
     /usr/lib/kite/kite-updates-count >/dev/null 2>&1 || true
 }
 
+# ModemManager comes with KiteOS, but runs only where there is a modem
+# (90-kite-modem.rules starts it). Taken out of the start once, with a mark: who
+# enables it by hand (a modem that is only a serial port) keeps it so. A phone always
+# has a modem, and one without udev's word: kite-device-phone, set up after this, puts it back.
+MODEM_MARK=/var/lib/kite/modem-by-hardware
+modem_by_hardware() {
+    [ -e "$MODEM_MARK" ] && return 0
+    # a modem's connection is set up already: a serial one would lose it
+    if grep -qsE '^type=(gsm|cdma)' /etc/NetworkManager/system-connections/*; then return 0; fi
+    systemctl disable ModemManager.service >/dev/null 2>&1 || return 0
+    mkdir -p "${MODEM_MARK%/*}" && : > "$MODEM_MARK" || true
+    for d in /dev/cdc-wdm* /dev/wwan*; do
+        [ -e "$d" ] && return 0
+    done
+    # its own package has just started it
+    if [ -d /run/systemd/system ]; then systemctl --no-block stop ModemManager.service >/dev/null 2>&1 || true; fi
+}
+
 # An encrypted system (an entry in /etc/crypttab) cannot start without
 # cryptsetup and cryptsetup-initramfs. Before KiteOS listed them they came
 # only as a dependency of the installer's settings, marked as installed
@@ -81,8 +144,9 @@ keep_disk_encryption() {
 
 case "$1" in
     configure)
-        build_plymouth_theme
+        build_plymouth_theme "$@"
         mask_ctrl_alt_del
+        modem_by_hardware
         keep_disk_encryption
         if [ -d /run/systemd/system ]; then
             # (also runs the generators: kite-timers' shared housekeeping
@@ -111,10 +175,20 @@ case "$1" in
         systemctl enable kite-power.service >/dev/null 2>&1 || true
         # Settings a few computers need before their drivers load
         systemctl enable kite-hardware.service >/dev/null 2>&1 || true
+        # Brave's settings on a computer with little memory (kite-low-memory.service)
+        systemctl enable kite-low-memory.service >/dev/null 2>&1 || true
+        mkdir -p /etc/brave/policies/managed && ln -sfn /run/kite/brave-memory.json /etc/brave/policies/managed/kite-memory.json || true
+        # The start-up image with this computer's drivers only: a choice, off (kite-small-start)
+        systemctl enable kite-small-start.service >/dev/null 2>&1 || true
+        systemctl enable kite-start-picture.service >/dev/null 2>&1 || true
+        # Finishes an update that a power cut has broken off, before the sign-in
+        systemctl enable kite-update-finish.service >/dev/null 2>&1 || true
         if [ -d /run/systemd/system ]; then
             udevadm control --reload-rules >/dev/null 2>&1 || true   # (90-kite-pstore.rules: from the next start)
             systemctl restart tlp.service >/dev/null 2>&1 || true
             systemctl start kite-power.service >/dev/null 2>&1 || true
+            systemctl start kite-low-memory.service >/dev/null 2>&1 || true
+            systemctl start --no-block kite-start-picture.service >/dev/null 2>&1 || true   # (its condition: see above)
         fi
         # sysctl.d applies at boot; apply now if we are on a live system
         if [ -d /run/systemd/system ]; then

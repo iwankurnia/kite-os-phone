@@ -282,7 +282,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("GtkLayerShell", "0.1")
 from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell  # noqa: E402
 
-from . import autohide, oskmodel, popup, shellconf, symbolsize  # noqa: E402
+from . import appicon, autohide, oskmodel, popup, shellconf, symbolsize  # noqa: E402
 
 NAMESPACE = "kite-panel"
 HEIGHT = 40
@@ -354,7 +354,7 @@ def bar_css(m):
     if m["height"] == HEIGHT:
         return ""
     soft = m["soft"]
-    v = dict(m, time=9 * soft, date=8.5 * soft, count=6.5 * soft, dot=int(round(12 * soft)),
+    v = dict(m, time=9 * soft, date=9 * soft, count=6.5 * soft, dot=int(round(12 * soft)),
              bell=m["glyph"] + 8, tray=int(round(32 * soft)), more=int(round(28 * soft)),
              running=int(round(16 * m["mark"])), elsewhere=int(round(6 * m["mark"])),
              focused=int(round(20 * m["mark"])))
@@ -407,7 +407,8 @@ def dock_css(m):
     """The style sheet for the dock at metrics M (dock_metrics)."""
     return ("window.kite-panel .panel-bar.dock { border-radius: %(radius)dpx; }\n"
             "window.kite-panel .panel-bar.dock .panel-group button,\n"
-            "window.kite-panel .panel-bar.dock .panel-group button.task "
+            "window.kite-panel .panel-bar.dock .panel-group button.task,\n"
+            ".kite-taskbar-more button.task "
             "{ min-width: %(tile)dpx; min-height: %(tile)dpx; border-radius: %(pill)dpx; }\n" % m)
 
 
@@ -497,6 +498,7 @@ class Panel:
         # dock's ring, a hover left as a patch: owner, 2026-12-13).
         self.window.set_app_paintable(True)
         self.window.connect("draw", clear_window)
+        self.window.connect("notify::scale-factor", lambda *_a: self.refresh_group_icons())
         visual = self.window.get_screen().get_rgba_visual()
         if visual is not None:
             self.window.set_visual(visual)
@@ -778,6 +780,8 @@ class Panel:
         print("kiteshell.panel: %s left out (%s: %s)" % (name, type(error).__name__, error), flush=True)
 
     def on_bar_press(self, gesture, _n, _x, _y):
+        if popup.on_keyboard_button(gesture):
+            return                              # for typing into the card that is open
         popup.pressed_on_bar()
         if self.touch_due:
             self.touch_soon()                   # a bar up for a finger stays while it is used
@@ -821,15 +825,17 @@ class Panel:
             self.theme_handler = theme.connect("changed", lambda *_a: self.refresh_group_icons())
         return button
 
-    @staticmethod
-    def set_group_icon(image, names):
+    def set_group_icon(self, image, names):
         size = image.get_pixel_size()           # kept: the bar's or the dock's (size_dock)
-        image.set_from_icon_name(pick_icon(Gtk.IconTheme.get_default(), names), Gtk.IconSize.LARGE_TOOLBAR)
-        image.set_pixel_size(size)
+        appicon.show(image, Gio.ThemedIcon.new(pick_icon(Gtk.IconTheme.get_default(), names)), size, self.dock)
 
     def refresh_group_icons(self):
+        """Another icon theme, or the screen's scale: the dock's icons are pictures, which GTK does not draw anew."""
+        appicon.forget()
         for image, names in self.group_icons:
             self.set_group_icon(image, names)
+        if self.dock and self.taskbar is not None:
+            self.taskbar.show_icons()
 
     def button(self, icon, tip, handler):
         button = Gtk.Button()
@@ -961,9 +967,10 @@ class Panel:
         self.settle_window(extra)                   # shrinks the surface too
         icon = dock_icon if on else bar["icon"]
         if self.taskbar is not None:
-            self.taskbar.set_icon_size(icon)
-        for image, _names in self.group_icons:
+            self.taskbar.set_icon_size(icon, evened=on)
+        for image, names in self.group_icons:
             image.set_pixel_size(icon)
+            self.set_group_icon(image, names)
         if getattr(self, "key_button", None) is not None:
             self.place_key_button()
         self.apply_zone()
@@ -1035,7 +1042,21 @@ class Panel:
         if self.key_button is None:
             self.key_button = self.make_key_button()
         self.place_key_button()
+        self.raise_key_button()
         self.key_button.show_all()
+
+    def raise_key_button(self):
+        """Start and the cards lie over the whole screen: the button goes over
+        them, or a press on it would close what is to be typed in. Not over a
+        shade, unless one of its text fields has the focus."""
+        if self.key_button is None:
+            return
+        held = autohide.held()
+        card = popup.current()
+        over = "start" in held or "field" in held or (card is not None and not card.shade)
+        layer = GtkLayerShell.Layer.OVERLAY if over else GtkLayerShell.Layer.TOP
+        if GtkLayerShell.get_layer(self.key_button) != layer:
+            GtkLayerShell.set_layer(self.key_button, layer)
 
     def bar_hidden(self):
         """The auto-hiding bar is out of sight, or on its way out."""
@@ -1185,7 +1206,7 @@ class Panel:
             fake.button.time = event.time
             fake.button.device = event.get_device()
             self.drop_keys()
-            focus.emit("button-press-event", fake.button)
+            focus.emit("button-press-event", fake)      # (fake.button is refused: no menu came)
             return True
         return False
 
@@ -1314,10 +1335,7 @@ class Panel:
         if self.app.lookup_action("task-view") is not None:
             self.app.activate_action("task-view", None)
             return
-        try:
-            wf.call("scale/toggle")
-        except wf.Error as e:
-            print("kiteshell.panel: Task view: %s" % e)
+        wf.order("scale/toggle")
 
     def on_quick(self, button):
         from . import quick
@@ -1330,10 +1348,7 @@ class Panel:
     def on_show_desktop(self, _button):
         from . import wf
         popup.close_all()
-        try:
-            wf.call("wm-actions/toggle_showdesktop")
-        except wf.Error as e:
-            print("kiteshell.panel: Show desktop: %s" % e)
+        wf.order("wm-actions/toggle_showdesktop")
 
     # ---- the bell ----
     def watch_notes(self):
@@ -1391,7 +1406,12 @@ class Panel:
         except wf.Error as e:
             print("kiteshell.panel: keyboard layout: %s" % e)
             return
-        self.layout_watch = wf.Watch(self.on_layout_event, method="kite-keyboard/watch")
+        self.layout_watch = wf.Watch(self.on_layout_event, method="kite-keyboard/watch", again=self.layout_again)
+
+    def layout_again(self):
+        from . import wf
+        self.layout_state = wf.call("kite-keyboard/state")
+        self.show_layouts()
 
     def on_layout_event(self, event):
         if event.get("event") == "kite-keyboard/changed":
@@ -1404,11 +1424,12 @@ class Panel:
         if view["next"] is None:
             spawn(["kite-settings", "keyboard"])
             return
-        try:
-            self.layout_state = wf.call("kite-keyboard/next")
-        except wf.Error as e:
-            print("kiteshell.panel: keyboard layout: %s" % e)
-        self.show_layouts()
+        wf.order("kite-keyboard/next", then=self.layout_changed)
+
+    def layout_changed(self, state):
+        if state is not None:
+            self.layout_state = state
+            self.show_layouts()
 
     def on_layout_press(self, _button, event):
         if event.type == Gdk.EventType.BUTTON_PRESS and event.button == 3:
@@ -1510,6 +1531,7 @@ class Panel:
         self.show_key_button()
         self.show_keyboard_words(up)
         self.apply_zone()
+        autohide.set_keyboard(int(line.h) if line.state == oskmodel.SHOWN else 0)
         self.move_lift(line)
 
     def move_lift(self, line):
@@ -1687,7 +1709,7 @@ class Panel:
         if mode in ("overlap", "maximized"):
             from . import wf
             if self.cover_watch is None:
-                self.cover_watch = wf.Watch(lambda _e: self.cover_soon(), COVER_EVENTS)
+                self.cover_watch = wf.Watch(lambda _e: self.cover_soon(), COVER_EVENTS, again=self.cover_soon)
             self.cover_soon()
         else:
             if self.cover_watch is not None:
@@ -1720,6 +1742,7 @@ class Panel:
 
     def update_shown(self):
         """Up or down, from the pointer, the holds and the windows."""
+        self.raise_key_button()
         want = autohide.should_show(self.hide_mode, self.pointer_in, autohide.held(), self.covered)
         if want:
             if self.hide_due:

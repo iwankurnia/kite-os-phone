@@ -215,4 +215,4 @@ def test_an_archive_with_a_password_says_so(tmp_path):
     subprocess.run(["bsdtar", "--passphrase", "abc", "--options", "zip:encryption=aes256", "-C", str(tmp_path), "-acf", str(locked), "a.txt"], check=True)
     with pytest.raises(OSError, match="locked with a password"):
         archive.extract(str(locked), str(tmp_path))
-    assert archive.why("bsdtar: Error opening archive: Unrecognized archive format\n").endswith("format")
+    assert archive.plain("bsdtar: Error opening archive: Unrecognized archive format").endswith("format")

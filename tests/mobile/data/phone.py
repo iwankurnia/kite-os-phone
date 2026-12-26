@@ -418,7 +418,7 @@ def helpers():
     program("pkexec", '''log="$HOME/fake/asked.log"
 echo "pkexec $*" >> "$log"
 case "$1" in
-*/kite-firewall-helper|*/kite-firewall-mobile)
+*/kite-firewall-helper|*/kite-firewall-metered)
 	KITE_NFT=/bin/true "$@"; status=$?
 	echo "firewall.json $(tr -d '\\n' < "$HOME/fake/firewall.json")" >> "$log"
 	exit $status ;;

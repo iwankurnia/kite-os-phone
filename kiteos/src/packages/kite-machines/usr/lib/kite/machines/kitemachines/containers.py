@@ -10,6 +10,7 @@
     History(size)                                  the last SIZE values, for a graph
     image_rows(images, containers) -> [dict]       one row per tag
     volume_rows(volumes, containers, df=None) -> [dict]
+    network_rows(networks, containers) -> [dict]
     mount_rows(inspect) -> [dict]                  a container's mounts
     parse_ref(ref) -> (name, tag, digest)
     parse_port(spec), parse_env(text), parse_volume(spec)
@@ -25,6 +26,8 @@ import re
 import shlex
 import time
 
+import kitetime         # /usr/lib/kite/ui
+
 from . import util
 
 STATE_WORDS = {
@@ -32,6 +35,7 @@ STATE_WORDS = {
     "configured": "Created", "initialized": "Created", "paused": "Paused",
     "restarting": "Restarting", "removing": "Deleting", "dead": "Failed", "unknown": "Unknown",
 }
+HELPER_LABEL = "org.kiteos.machines.helper"      # the app's own short-lived ones (files.Helper): never shown
 PROJECT_LABELS = ("com.docker.compose.project", "io.podman.compose.project")
 SERVICE_LABELS = ("com.docker.compose.service", "io.podman.compose.service")
 WORKDIR_LABEL = "com.docker.compose.project.working_dir"
@@ -75,6 +79,11 @@ def _first(labels, keys):
     return None
 
 
+# Ports of databases, queues, mail and the like: a browser cannot do anything with them
+NOT_WEB = {21, 22, 23, 25, 53, 110, 143, 389, 465, 587, 636, 993, 995, 1433, 1521, 1883, 2181, 2379, 3306, 3389, 4222, 5432,
+           5433, 5671, 5672, 5900, 6379, 6380, 8883, 9042, 9092, 11211, 26257, 27017, 33060, 50051}
+
+
 def port_links(ports):
     """Published ports, one per host port and protocol (Docker lists the
     IPv4 and IPv6 binding of each): [{"host": 8080, "container": 80,
@@ -100,7 +109,7 @@ def port_links(ports):
             continue
         seen.add(key)
         url = None
-        if proto == "tcp":
+        if proto == "tcp" and inner not in NOT_WEB:
             where = "localhost" if ip in ("", "0.0.0.0", "::", "127.0.0.1", "::1") else ip
             if ":" in where:
                 where = "[%s]" % where
@@ -127,6 +136,11 @@ def parse_time(text):
     return t
 
 
+def when_width():
+    """The width of a column with when_words() in it: "yesterday 12:05 pm" is longer."""
+    return 138 if kitetime.twelve() else 118
+
+
 def when_words(when, now=None):
     """A moment as words that stay true without a timer: "12:13" today,
     "yesterday 18:02", "20 Dec", "20 Dec 2025"."""
@@ -134,12 +148,43 @@ def when_words(when, now=None):
     t = time.localtime(when)
     today = time.localtime(now)
     if t[:3] == today[:3]:
-        return time.strftime("%H:%M", t)
+        return kitetime.clock(t)
     yesterday = time.localtime(now - 86400)
     if t[:3] == yesterday[:3]:
-        return "yesterday " + time.strftime("%H:%M", t)
+        return "yesterday " + kitetime.clock(t)
     day = "%d %s" % (t.tm_mday, time.strftime("%b", t))
     return day if t.tm_year == today.tm_year else "%s %d" % (day, t.tm_year)
+
+
+_HEALTH_WORDS = {"healthy": ", healthy", "unhealthy": ", not healthy"}
+_SPANS = {"second": 1, "minute": 60, "hour": 3600, "day": 86400, "week": 604800, "month": 2592000, "year": 31536000}
+
+
+def _start_of(api, now):
+    """When it last started, as a unix time (0: never). Docker's list says it only in words."""
+    started = api.get("StartedAt")
+    if isinstance(started, (int, float)):
+        return started if started > 0 else 0
+    match = re.match(r"up (?:about )?(an?|\d+) (second|minute|hour|day|week|month|year)", (api.get("Status") or "").lower())
+    if match:
+        return int(now - (1 if match.group(1) in ("a", "an") else int(match.group(1))) * _SPANS[match.group(2)])
+    return 0
+
+
+def _exit_code(api, state):
+    if state not in ("exited", "stopped", "dead"):
+        return None
+    if isinstance(api.get("ExitCode"), int):
+        return api["ExitCode"]
+    match = re.search(r"Exited \((-?\d+)\)", api.get("Status") or "")
+    return int(match.group(1)) if match else None
+
+
+def _health(api):
+    if api.get("Health"):
+        return api["Health"]
+    match = re.search(r"\((health: )?(healthy|unhealthy|starting)\)", api.get("Status") or "")
+    return match.group(2) if match else None
 
 
 def _status_words(api, state, now):
@@ -150,7 +195,7 @@ def _status_words(api, state, now):
     started = api.get("StartedAt")
     if state == "running":
         if isinstance(started, (int, float)) and started > 0:
-            return "Running since %s" % when_words(started, now)
+            return "Running since %s%s" % (when_words(started, now), _HEALTH_WORDS.get(_health(api), ""))
         if status.lower().startswith("up "):
             rest = status[3:].split(" (")[0]            # Podman: "Up Less than a second"
             return "Up " + rest[:1].lower() + rest[1:]
@@ -205,12 +250,18 @@ def container_row(api, now=None):
         "running": state == "running",
         "paused": state == "paused",
         "pod": api.get("PodName") or None,
+        "started": _start_of(api, now),
+        "exit_code": _exit_code(api, state),
+        "health": _health(api),
+        "auto_remove": bool(api.get("AutoRemove")),
+        "restarts": api.get("Restarts") or 0,
+        "command": " ".join(api["Command"]) if isinstance(api.get("Command"), list) else api.get("Command") or "",
     }
 
 
 def _short_image(image):
     """docker.io/library/nginx:alpine -> nginx:alpine, as Docker shows it."""
-    for prefix in ("docker.io/library/", "docker.io/"):
+    for prefix in ("docker.io/library/", "docker.io/", "localhost/"):       # (localhost/: Podman's for what is built here)
         if image.startswith(prefix):
             return image[len(prefix):]
     return image
@@ -262,12 +313,15 @@ class LogDemux:
     0 for a TTY container's raw stream. TTY None: found from the first bytes
     (a frame header starts 0/1/2, 0, 0, 0)."""
 
-    def __init__(self, tty=None):
+    def __init__(self, tty=None, raw=False):
         self.tty = tty
+        self.raw = raw                          # bytes as they are, not text (a file's contents)
         self.buf = b""
         self.decoders = {}
 
     def _text(self, stream, data):
+        if self.raw:
+            return data
         dec = self.decoders.get(stream)
         if dec is None:
             dec = self.decoders[stream] = codecs.getincrementaldecoder("utf-8")("replace")
@@ -365,6 +419,10 @@ def stats_numbers(sample, previous=None):
            "net_rx": rx, "net_tx": tx, "blk_read": br, "blk_write": bw,
            "pids": (sample.get("pids_stats") or {}).get("current") or 0,
            "_cpu_total": total, "_cpu_system": system, "_time": _sample_time(sample)}
+    return with_rates(out, previous)
+
+
+def with_rates(out, previous):
     for key in ("net_rx", "net_tx", "blk_read", "blk_write"):
         rate = 0.0
         if previous:
@@ -373,6 +431,32 @@ def stats_numbers(sample, previous=None):
                 span = 1.0
             rate = max(0.0, (out[key] - previous.get(key, 0)) / span)
         out[key + "_rate"] = rate
+    return out
+
+
+def one_numbers(sample, previous=None):
+    """stats_numbers for either engine's sample (client.stats)."""
+    if "Stats" not in sample:
+        return stats_numbers(sample, previous)
+    for s in sample.get("Stats") or []:
+        out = libpod_stats({"Stats": [s]})[s.get("ContainerID") or ""]
+        out.update(cpus=0, mem_percent=out["mem"] / out["mem_limit"] * 100.0 if out["mem_limit"] else 0.0,
+                   _time=(s.get("SystemNano") or 0) / 1e9 or time.time())
+        return with_rates(out, previous)
+    return None
+
+
+def libpod_stats(report):
+    """One report of Podman's own stats of every container, as {id: numbers} (see stats_numbers)."""
+    out = {}
+    for s in report.get("Stats") or []:
+        nets = (s.get("Network") or {}).values() if isinstance(s.get("Network"), dict) else ()
+        limit = s.get("MemLimit") or 0
+        out[s.get("ContainerID") or ""] = {
+            "cpu": max(0.0, float(s.get("CPU") or 0)), "mem": s.get("MemUsage") or 0,
+            "mem_limit": 0 if limit >= 1 << 60 else limit, "pids": s.get("PIDs") or 0,
+            "net_rx": sum(n.get("RxBytes") or 0 for n in nets), "net_tx": sum(n.get("TxBytes") or 0 for n in nets),
+            "blk_read": s.get("BlockInput") or 0, "blk_write": s.get("BlockOutput") or 0}
     return out
 
 
@@ -430,7 +514,7 @@ def image_rows(images, containers=()):
         base = {"id": ident, "short_id": util.short_id(ident), "size": img.get("Size") or 0,
                 "created": img.get("Created") or 0, "in_use": bool(used_by),
                 "used_by": [u for u in used_by if not u.isdigit()],
-                "digests": img.get("RepoDigests") or []}
+                "digests": img.get("RepoDigests") or [], "made_here": made_here(img)}
         if not tags:
             row = dict(base, ref=ident, title="Untagged image", repo="", tag="", dangling=True)
             digest = (img.get("RepoDigests") or [""])[0]
@@ -447,6 +531,39 @@ def image_rows(images, containers=()):
                              dangling=False))
     rows.sort(key=lambda r: (r["dangling"], r["title"].lower()))
     return rows
+
+
+def made_here(image):
+    """Whether no registry is known to have the IMAGE (an entry of /images/json): built or saved here."""
+    names = [d.split("@")[0] for d in image.get("RepoDigests") or []]
+    tags = [t for t in image.get("RepoTags") or [] if t and "<none>" not in t]
+    return not [n for n in names if not n.startswith("localhost/")] or bool(tags) and all(t.startswith("localhost/") for t in tags)
+
+
+def images_to_delete(rows, every):
+    """What of the image ROWS can go: (free, kept). An image that a container uses (also one that does not
+    run) stays, but for a name of it beside others: only that name goes. EVERY: all rows there are."""
+    chosen = collections.Counter(r["id"] for r in rows)
+    names = collections.Counter(r["id"] for r in every)
+    free, kept = [], []
+    for r in rows:
+        (kept if r["in_use"] and chosen[r["id"]] >= names[r["id"]] else free).append(r)
+    return free, kept
+
+
+def again_words(rows, every):
+    """How the image ROWS that are deleted can be had again, in a sentence."""
+    chosen, names = collections.Counter(r["id"] for r in rows), collections.Counter(r["id"] for r in every)
+    gone = [r for r in rows if chosen[r["id"]] >= names[r["id"]]]
+    if not gone:
+        return "Only the name goes; the image stays under its other name." if len(rows) == 1 else "Only the names go; the images stay under others."
+    here = [r for r in gone if r["made_here"]]
+    if not here:
+        return "If %s from a registry, %s can be pulled again." % (("it came", "it") if len(gone) == 1 else ("they came", "they"))
+    if len(here) == len(gone):
+        return "%s made on this computer: only building %s again brings %s back." % (("It was", "it", "it") if len(gone) == 1 else ("They were", "them", "them"))
+    return "%s made on this computer and cannot be pulled again." % (", ".join(r["title"] if not r["dangling"] else r["short_id"] for r in here[:4]) + (
+        " was" if len(here) == 1 else " and %d more were" % (len(here) - 4) if len(here) > 4 else " were"))
 
 
 def _bare(ident):
@@ -514,6 +631,27 @@ def volume_rows(volumes, containers=(), df=None):
                      "created": v.get("CreatedAt") or "", "used_by": sorted(users.get(name, [])),
                      "anonymous": anonymous, "labels": labels, "project": project})
     rows.sort(key=lambda r: (r["anonymous"], r["name"].lower()))
+    return rows
+
+
+def network_rows(networks, containers=()):
+    """{"name", "id", "driver", "subnet", "gateway", "internal", "created", "own" (the engine's: it
+    stays), "used_by" ([container rows]), "project"}."""
+    users = collections.defaultdict(list)
+    for c in containers or []:
+        for name in ((c.get("NetworkSettings") or {}).get("Networks") or {}):
+            users[name].append(c)
+    rows = []
+    for n in networks or []:
+        name = n.get("Name") or ""
+        config = ((n.get("IPAM") or {}).get("Config") or [{}])[0] or {}
+        labels = n.get("Labels") if isinstance(n.get("Labels"), dict) else {}
+        rows.append({"name": name, "id": n.get("Id") or name, "driver": n.get("Driver") or "", "subnet": config.get("Subnet") or "",
+                     "gateway": config.get("Gateway") or "", "internal": bool(n.get("Internal")),
+                     "created": parse_time(n.get("Created")) or 0, "own": name in ("bridge", "podman", "host", "none"),
+                     "used_by": [container_row(c) for c in users.get(name, []) + (users.get("podman", []) if name == "bridge" else [])],
+                     "project": _first(labels, PROJECT_LABELS)})
+    rows.sort(key=lambda r: (not r["own"], r["name"].lower()))
     return rows
 
 
@@ -594,10 +732,18 @@ def parse_volume(spec):
     return source, dest, read_only
 
 
-def run_body(image, ports=(), env=(), volumes=(), restart="no", command="", tty=False, home=None):
+def run_body(image, ports=(), env=(), volumes=(), restart="no", command="", tty=False, home=None, memory=0, cpus=0,
+             network="", workdir="", user="", remove=False, read_only=False):
     """The body of POST /containers/create for the Run dialog. PORTS are
     parse_port tuples, ENV (key, value) pairs, VOLUMES parse_volume tuples,
-    COMMAND a shell-like string (split as the shell would)."""
+    COMMAND a shell-like string (split as the shell would), MEMORY in bytes
+    and CPUS a number (0: no limit)."""
+    if workdir and not workdir.startswith("/"):
+        raise ValueError("The working folder must start with /.")
+    if network == "host" and ports:
+        raise ValueError("On this computer's own network every port of the container is open already: remove the ports.")
+    if remove and restart not in ("", "no"):
+        raise ValueError("A container that is deleted when it stops cannot be started again: choose one of the two.")
     body = {"Image": image, "Tty": bool(tty), "OpenStdin": bool(tty), "AttachStdout": False,
             "AttachStderr": False}
     if command:
@@ -629,6 +775,20 @@ def run_body(image, ports=(), env=(), volumes=(), restart="no", command="", tty=
         host["RestartPolicy"] = {"Name": restart}
         if restart == "on-failure":
             host["RestartPolicy"]["MaximumRetryCount"] = 5
+    if memory:
+        host.update(Memory=int(memory), MemorySwap=int(memory) * 2)
+    if cpus:
+        host["NanoCpus"] = int(cpus * 1e9)
+    if network:
+        host["NetworkMode"] = network
+    if remove:
+        host["AutoRemove"] = True
+    if read_only:
+        host["ReadonlyRootfs"] = True
+    if workdir:
+        body["WorkingDir"] = workdir
+    if user:
+        body["User"] = user
     if host:
         body["HostConfig"] = host
     return body
@@ -656,6 +816,18 @@ def pull_error_words(ref, text):
     if any(w in low for w in ("no such host", "network is unreachable", "i/o timeout", "dial tcp",
                               "temporary failure in name resolution")):
         return "The registry cannot be reached. Is this computer online?"
+    return text
+
+
+def push_error_words(ref, text):
+    low = (text or "").lower()
+    registry = ref.split("/", 1)[0] if "/" in ref and ("." in ref.split("/", 1)[0] or ":" in ref.split("/", 1)[0]) else "docker.io"
+    if any(w in low for w in ("unauthorized", "denied", "authentication required", "no basic auth", "forbidden", "401", "403")):
+        return ("%s refused it. Sign in first (docker login%s in a terminal), and give the image a name of yours there, such as "
+                "%syour-name/app:1.0." % (registry, "" if registry == "docker.io" else " " + registry,
+                                          "" if registry == "docker.io" else registry + "/"))
+    if any(w in low for w in ("connection refused", "no such host", "network is unreachable", "dial tcp", "i/o timeout")):
+        return "%s cannot be reached. Is this computer online, and is the name right?" % registry
     return text
 
 

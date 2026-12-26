@@ -1,0 +1,373 @@
+#!/usr/bin/python3
+"""A picture of every window and pop-up of KiteOS from this checkout, and what is wrong with each.
+
+    pictures OUT [--variant light|dark|text|small] [--only WORDS ...] [--soft] [--fault]
+
+It opens them one after the other on a desk of its own (tests/desk/desk), photographs each as it
+settles, page after page where it scrolls, and looks at it with `desk check`. It fails on what is
+certain: words cut off without "…", words paler than 4.5:1 (both in the picture and by their style),
+a control without a name for a screen reader, something that reaches out of its window, a window that
+does not open, a traceback or a CRITICAL in the log. Everything else is only listed. What is known
+and stays is in tests/desk/known, with the reason.
+
+    light   1366 x 768                      dark    1920 x 1080 at 125 %
+    text    light, words at 125 %           small   every app at 360 x 400, which all of them have to go down to
+
+OUT gets VARIANT/NAME.jpg, report-VARIANT.txt and index-VARIANT.html. --fault is the proof of the measure:
+a window with one of each fault and the same things done well (tests/desk/ci/fault.py); it fails when a
+fault is not named or a good thing is. GitHub runs all of it (.github/workflows/pictures.yml)."""
+import argparse
+import fnmatch
+import html
+import importlib.machinery
+import importlib.util
+import os
+import re
+import sys
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+
+
+def module(name):
+    loader = importlib.machinery.SourceFileLoader(name, os.path.join(HERE, name))
+    made = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
+    loader.exec_module(made)
+    return made
+
+
+desk_module, stress = module("desk"), module("stress")
+SETTINGS = os.path.join(HERE, "../../packages/kite-shell/usr/lib/kite/shell/kitesettings/__init__.py")
+VARIANTS = {            # the desk's choices
+    "light": [],
+    "dark": ["--theme", "dark", "--size", "1920x1080", "--scale", "1.25"],
+    "text": ["--text", "1.25"],
+    "small": [],
+}
+SMALL = (360, 400)
+ALWAYS = ("KiteOS taskbar", "Window")       # there behind everything: judged once, on the empty desktop
+
+
+def settings_pages():
+    with open(SETTINGS, encoding="utf-8") as f:
+        return re.findall(r'"(\w+)"', re.search(r"PAGES = \((.*?)\)", f.read(), re.S).group(1))
+
+
+def app(name, command, *steps, pages=1, keep=False, full=False):
+    """FULL: it fills the screen, and is ended, not closed."""
+    return {"name": name, "app": True, "steps": [("open", command)] + list(steps), "pages": pages, "keep": keep, "full": full}
+
+
+def shell(name, *steps, pages=1, judged=True):
+    return {"name": name, "app": False, "steps": list(steps), "pages": pages, "keep": False, "full": True, "judged": judged}
+
+
+NOTES = """notify-send -a Files 'Copied' '1,204 files to the USB stick';
+notify-send -a 'A program with quite a long name' 'A message with a heading that is longer than the card is wide' 'And a text below it that goes on for some time, so that it has to wrap, and wrap again, before it ends at last.';
+notify-send -a Clock 'Tea' 'Four minutes are over'"""
+SCREENS = [
+    shell("desktop", ("settle",)),
+    app("files", "kite-files"),
+    app("files-names", "kite-files Documents"),
+    app("files-properties", "kite-files --properties Documents/notes.txt"),
+    app("calculator", "kite-calc"),
+    app("clock", "kite-clock"),
+    app("text-editor", "kite-text Documents/notes.txt"),
+    app("paint", "kite-paint"),
+    app("music", "kite-music"),
+    app("task-manager", "kite-tasks"),
+    app("terminal", "kite-terminal"),
+    app("screenshot", "kite-screenshot-app"),
+    app("fonts", "kite-fonts"),
+    app("preview", "kite-preview Pictures/Kites.jpg"),
+    app("preview-empty", "kite-preview"),
+    app("recorder", "kite-recorder"),
+    app("camera", "kite-camera"),
+    app("video", "kite-video"),
+    app("app-centre", "kite-app-centre", pages=2),
+    app("notes", "kite-notes"),
+    app("machines", "kite-machines"),
+    app("firewall", "/usr/lib/kite/firewall/kite-firewall", pages=2),
+    app("phone", "/usr/lib/kite/phone/kite-phone", pages=2),
+    app("launcher-editor", "kite-launcher-editor kite-calc.desktop"),
+    app("setup", "env KITE_SCALE=/none /usr/lib/kite/setup/kite-setup", full=True),
+    app("login", "python3 /desk/login.py 3", full=True),
+] + [app("settings-" + page, "kite-settings " + page, pages=4, keep=True) for page in settings_pages()] + [
+    shell("notifications", ("sh", NOTES), ("sleep", 0.6)),
+    shell("calendar", ("sh", "kite-shell-action calendar")),
+    shell("quick-settings", ("sh", "kite-shell-action quick-settings")),
+    shell("quick-networks", ("sh", "kite-shell-action quick-settings"), ("click", "Choose a network")),
+    shell("quick-devices", ("sh", "kite-shell-action quick-settings"), ("click", "Choose a device")),
+    shell("quick-sound", ("sh", "kite-shell-action quick-settings"), ("click", "Sound output")),
+    shell("quick-layout", ("sh", "kite-shell-action quick-settings"), ("click", "Choose a layout")),
+    shell("power-menu", ("sh", "kite-shell-action power-menu")),
+    shell("clipboard", ("sh", "kite-shell-action clipboard")),
+    shell("emoji", ("sh", "kite-shell-action emoji")),
+    shell("project", ("sh", "kite-shell-action project")),
+    shell("start", ("sh", "kite-start"), pages=3),
+    shell("start-folder-pinned", ("sh", "kite-start"), ("click", "Work"), ("wait", "Launch All")),
+    shell("start-folder-all-apps", ("sh", "kite-start"), ("reveal", "Sound and pictures"), ("click", "Sound and pictures"), ("wait", "Launch All")),
+    shell("start-search", ("sh", "kite-start"), ("type", "cal")),
+    shell("start-search-settings", ("sh", "kite-start"), ("type", "wifi")),
+    shell("start-search-nothing", ("sh", "kite-start"), ("type", "qzxqzx")),
+    shell("task-view", ("run", "kite-calc"), ("run", "kite-clock"), ("sleep", 3), ("sh", "kite-shell-action task-view"), judged=False),
+    shell("lock", ("run", "kite-lock"), ("sleep", 2)),
+    shell("lock-password", ("run", "kite-lock"), ("sleep", 2), ("key", "a"), ("sleep", 0.5)),
+]
+HOME = os.path.join(HERE, "home")           # a Start with pins and folders in it
+
+
+class Round:
+    def __init__(self, o, out):
+        self.o, self.out, self.log_seen = o, out, 0
+        self.small = o.variant == "small"
+        self.desk = desk_module.Desk("pictures-" + o.variant)
+        self.shot = os.path.join(self.desk.dir, "tmp/picture.png")
+        self.report, self.bad, self.pictures = [], 0, []
+        with open(os.path.join(HERE, "known"), encoding="utf-8") as f:
+            self.known = [[part.strip() for part in line.split("|")] for line in f if line.strip() and not line.startswith("#")]
+
+    def up(self):
+        choices = VARIANTS[self.o.variant] + (["--soft"] if self.o.soft else []) + (["--app", "python3 /desk/ci/fault.py"] if self.o.fault else [])
+        self.desk.up(desk_module.up_choices().parse_args(choices + ["--home", HOME] + [w for d in self.o.over for w in ("--over", d)]))
+
+    # ---- one screen
+    def views(self):
+        return [v for v in self.desk.wf("window-rules/list-views") if v.get("mapped") and v.get("role") == "toplevel"]
+
+    def until(self, ready, seconds, what):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            found = ready()
+            if found:
+                return found
+            time.sleep(0.1)
+        raise RuntimeError(what)
+
+    def settle(self, seconds=6.0):
+        """Until two pictures a moment apart are the same; what never rests is taken as it is."""
+        end, before = time.monotonic() + seconds, None
+        while True:
+            self.desk.shot(self.shot)
+            with open(self.shot, "rb") as f:
+                now = f.read()
+            if now == before or time.monotonic() > end:
+                return
+            before = now
+            time.sleep(0.25)
+
+    def step(self, what, *told):
+        desk = self.desk
+        if what == "open":
+            there = {v["id"] for v in self.views()}
+            desk.inside(told[0].split(), False)
+            if there and self.kept:                 # the same window shows another page
+                time.sleep(0.4)
+            else:
+                self.until(lambda: {v["id"] for v in self.views()} - there, 25, "no window came")
+            if self.small:
+                self.shrink()
+        elif what == "run":
+            desk.inside(told[0].split(), False)
+        elif what == "sh":
+            desk.inside(["bash", "-c", told[0]], True)
+            time.sleep(0.4)
+        elif what == "sleep":
+            time.sleep(told[0])
+        elif what == "wait":
+            self.until(lambda: desk.find(told[0]), 12, "nothing says %r" % told[0])
+        elif what == "click":
+            self.until(lambda: desk.find(told[0]), 12, "nothing says %r" % told[0])
+            self.settle(3)
+            desk.button(*desk.find(told[0]))
+            time.sleep(0.3)
+        elif what == "reveal":
+            self.settle(3)
+            desk.probes({"do": "reveal", "words": told[0]})
+            time.sleep(0.3)
+        elif what == "key":
+            desk.key(told[0])
+            time.sleep(0.2)
+        elif what == "type":
+            self.settle(3)
+            desk.type(told[0])
+            time.sleep(0.8)
+        elif what != "settle":
+            raise ValueError(what)
+
+    def shrink(self):
+        """The windows made as small as KiteOS's apps have to go; those that do not."""
+        for _ in range(4):
+            wide = [v for v in self.views() if v["geometry"]["width"] > SMALL[0] or v["geometry"]["height"] > SMALL[1]]
+            if not wide:
+                return []
+            for v in wide:
+                self.desk.wf("window-rules/configure-view", id=v["id"], geometry={"x": 500, "y": 150, "width": SMALL[0], "height": SMALL[1]})
+            time.sleep(0.4)
+        return [desk_module.Fault("LARGE", v.get("title") or "", "stays %d x %d and should go down to %d x %d" % (
+            v["geometry"]["width"], v["geometry"]["height"], *SMALL), True) for v in wide if self.o.variant == "small"]
+
+    def tidy(self, end=False):
+        """Everything closed again: Escape for a pop-up (and once more for what it lay on), then the windows."""
+        if end:
+            for v in self.views():
+                self.desk.inside(["kill", str(v["pid"])], True)
+            time.sleep(0.5)
+        self.desk.key("escape")
+        self.desk.key("escape")
+        for turn in range(40):
+            left = self.views()
+            if not left:
+                return
+            if turn % 8 == 0:
+                for v in left:
+                    self.desk.wf("window-rules/close-view", id=v["id"])
+            time.sleep(0.15)
+        for v in left:
+            self.note("", "a window that does not close: %s" % v.get("title"))
+            self.desk.inside(["kill", "-9", str(v["pid"])], True)
+
+    def note(self, sign, words):
+        self.report.append("  %-6s%s" % (sign, words))
+
+    def judge(self, name, faults):
+        """The faults of one picture into the report."""
+        for fault in faults:
+            known = next((k[3] for k in self.known if fnmatch.fnmatch(name, k[0]) and k[1] in (fault.kind, "*") and k[2].lower() in fault.lower()), None)
+            sign = "" if not fault.sure else "known" if known else "FAIL"
+            self.bad += sign == "FAIL"
+            self.note(sign, fault + ("  (%s)" % known if sign == "known" else ""))
+
+    def trouble(self):
+        """What the log says since the last look."""
+        lines = stress.log(self.desk).splitlines()
+        new, self.log_seen = lines[self.log_seen:], len(lines)
+        for i, line in enumerate(new):
+            if stress.TROUBLE.search(line) and not stress.KNOWN.search(line):
+                words = "\n    ".join(new[i:i + 16]) if "Traceback" in line else line
+                yield desk_module.Fault("LOG", "the log", words, True)
+
+    def screen(self, s):
+        began, name = time.monotonic(), s["name"]
+        self.report.append("== " + name)
+        try:
+            for step in s["steps"]:
+                self.step(*step)
+            if self.small and s["app"]:
+                self.settle()
+                self.judge(name, self.shrink())     # a page that came later may have made it larger again
+            seen = set()
+            for page in range(s["pages"] + (self.small and s["pages"] > 1)):
+                if page:
+                    if not any(a.get("moved") for _pid, a in self.desk.probes({"do": "scroll"})):
+                        break
+                    time.sleep(0.15)
+                self.settle()
+                self.keep(name + ("-%d" % (page + 1) if page else ""))
+                if s.get("judged", True):
+                    faults = desk_module.check(self.desk, self.shot)
+                    if any(f.sure for f in faults):     # a colour on its way to another, a page still arriving: only what is there a second time
+                        time.sleep(0.6)
+                        self.settle(3)
+                        still = {re.sub(r"  .*", "", f) for f in desk_module.check(self.desk, self.shot)}
+                        faults = [f for f in faults if not f.sure or re.sub(r"  .*", "", f) in still]
+                    faults = [f for f in faults if f not in seen and (name == "desktop" or f.window not in ALWAYS)]
+                    seen.update(faults)
+                    self.judge(name, faults)
+            if s["app"] and not self.views():
+                raise RuntimeError("the window is gone")
+        except Exception as e:
+            self.keep(name + "-trouble")
+            self.judge(name, [desk_module.Fault("LOST", name, "%s: %s" % (type(e).__name__, str(e)[-400:]), True)])
+        self.kept = s["keep"]
+        if name.startswith("lock"):
+            self.desk.type("kite\n") if name == "lock" else self.desk.key("backspace") or self.desk.type("kite\n")
+            time.sleep(2.5)
+        elif not s["keep"]:
+            if not s["app"]:
+                self.desk.inside(["kite-shell-action", "close-popups"], True)
+            self.tidy(s["app"] and s["full"])
+        self.judge(name, self.trouble())
+        self.report[self.report.index("== " + name)] += "   %.1f s" % (time.monotonic() - began)
+
+    def keep(self, name):
+        from PIL import Image
+        self.desk.shot(self.shot)
+        Image.open(self.shot).convert("RGB").save("%s/%s.jpg" % (self.out, name), quality=88, subsampling=0)
+        self.pictures.append((name, len(self.report)))
+
+    def all(self):
+        self.kept = False
+        chosen = [s for s in SCREENS if not (self.small and s["full"]) and (not self.o.only or any(w in s["name"] for w in self.o.only))]
+        for n, s in enumerate(chosen):
+            if self.kept and not s["keep"]:         # Settings stayed open for its next page
+                self.tidy()
+            self.screen(s)
+            told = self.report[self.report.index(next(r for r in self.report if r.startswith("== " + s["name"] + " "))):]
+            print("\n".join(line for line in told if not line.startswith("        ")), flush=True)     # the rest is in the report
+            if s is chosen[-1]:
+                self.tidy()
+
+    def write(self, seconds):
+        self.report.append("%d pictures of %s in %d s: %s" % (len(self.pictures), self.o.variant, seconds, "%d faults" % self.bad if self.bad else "nothing certain is wrong"))
+        print(self.report[-1])
+        with open(os.path.join(self.o.out, "report-%s.txt" % self.o.variant), "w", encoding="utf-8") as f:
+            f.write("\n".join(self.report) + "\n")
+        with open(os.path.join(self.o.out, "index-%s.html" % self.o.variant), "w", encoding="utf-8") as f:
+            f.write("<!doctype html><meta charset=utf-8><title>KiteOS, %s</title><style>body{font:14px sans-serif;margin:24px}figure{margin:0 0 40px}"
+                    "img{max-width:100%%;border:1px solid #aaa}pre{white-space:pre-wrap}</style>" % self.o.variant)
+            ends = [at for _n, at in self.pictures[1:]] + [len(self.report)]
+            for (name, at), end in zip(self.pictures, ends):
+                words = "\n".join(line for line in self.report[at:end] if not line.startswith("=="))
+                f.write("<figure><h2>%s</h2><img loading=lazy src='%s/%s.jpg'><pre>%s</pre></figure>\n" % (name, self.o.variant, name, html.escape(words)))
+
+
+def proof(round_):
+    """Every fault of tests/desk/ci/fault.py is found, and nothing that is well done is blamed."""
+    round_.until(round_.views, 20, "no window came")
+    round_.settle()
+    round_.keep("fault")
+    found = desk_module.check(round_.desk, round_.shot) + list(round_.trouble())
+    sure = [f for f in found if f.sure]
+    window = next(w for _pid, w, _spot in round_.desk.trees() if w["title"] == "Faults")
+    made = [e["text"] for e in window["widgets"] if e["type"] == "Label" and e["text"].startswith("bad")] + [".kite-bad", "Traceback"]
+    for words in made:
+        named = [f for f in sure if words in f]
+        print(named[0] if named else "NOT FOUND: " + words)
+        round_.bad += not named
+    for f in sure:
+        if "well done" in f:
+            print("BLAMED WRONGLY: " + f)
+            round_.bad += 1
+    print("the measure: %d faults made, %s" % (len(made), "all found" if not round_.bad else "%d wrong answers" % round_.bad))
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("out")
+    p.add_argument("--variant", choices=VARIANTS, default="light")
+    p.add_argument("--only", nargs="+")
+    p.add_argument("--soft", action="store_true")
+    p.add_argument("--over", action="append", default=[], help="as desk up: a compositor just built")
+    p.add_argument("--fault", action="store_true")
+    o = p.parse_args()
+    out, began = os.path.join(o.out, "fault" if o.fault else o.variant), time.monotonic()
+    os.makedirs(out, exist_ok=True)
+    round_ = Round(o, out)
+    round_.up()
+    try:
+        if o.fault:
+            proof(round_)
+        else:
+            round_.all()
+    finally:
+        with open(os.path.join(o.out, "log-%s.txt" % ("fault" if o.fault else o.variant)), "w", encoding="utf-8") as f:
+            f.write(stress.log(round_.desk))
+        round_.desk.down()
+    if not o.fault:
+        round_.write(time.monotonic() - began)
+    sys.exit(1 if round_.bad else 0)
+
+
+if __name__ == "__main__":
+    main()

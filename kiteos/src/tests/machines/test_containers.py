@@ -230,3 +230,21 @@ def test_pull_error_words():
     assert "too many pulls" in c.pull_error_words("x", "toomanyrequests: You have reached your pull rate limit")
     assert c.pull_error_words("x", "dial tcp: lookup registry-1.docker.io: no such host").startswith("The registry")
     assert c.pull_error_words("x", "Something else") == "Something else"
+
+
+def test_an_image_in_use_stays_but_not_each_of_its_names():
+    def image(ident, tags, digests=None):
+        return {"Id": ident, "RepoTags": tags, "RepoDigests": ["docker.io/library/x@sha256:1"] if digests is None else digests, "Size": 1}
+    rows = c.image_rows([image("one", ["docker.io/library/a:1", "docker.io/library/a:2"]), image("two", ["docker.io/library/b:1"]),
+                         image("mine", ["localhost/m:1"], ["localhost/m@sha256:2"]), image("old", [], [])],
+                        [{"ImageID": "one", "Names": ["/web"]}])
+    by = {r["title"]: r for r in rows}
+    free, kept = c.images_to_delete([by["a:1"], by["b:1"]], rows)
+    assert [r["title"] for r in free] == ["a:1", "b:1"] and kept == []
+    free, kept = c.images_to_delete([by["a:1"], by["a:2"], by["b:1"]], rows)
+    assert [r["title"] for r in free] == ["b:1"] and [r["title"] for r in kept] == ["a:1", "a:2"]
+    assert c.again_words([by["a:1"]], rows).startswith("Only the name goes")
+    assert "can be pulled again" in c.again_words([by["b:1"]], rows)
+    assert by["m:1"]["made_here"] and by["Untagged image"]["made_here"] and not by["b:1"]["made_here"]
+    assert "building it again" in c.again_words([by["m:1"]], rows)
+    assert c.again_words([by["b:1"], by["m:1"]], rows) == "m:1 was made on this computer and cannot be pulled again."

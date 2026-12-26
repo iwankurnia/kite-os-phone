@@ -8,6 +8,7 @@ and asks it to do things; it keeps no state of its own.
 """
 import json
 import os
+import re
 import sys
 import warnings
 
@@ -32,9 +33,9 @@ STATE_WORDS = {
     "authorizing": "Connecting",
 }
 PAIR_WORDS = {
-    "waiting": "Waiting for the phone to scan the code...",
-    "pairing": "Pairing...",
-    "connecting": "Paired. Connecting...",
+    "waiting": "Waiting for the phone to scan the code…",
+    "pairing": "Pairing…",
+    "connecting": "Paired. Connecting…",
     "done": "Paired.",
 }
 OTHER_WORDS = {
@@ -233,7 +234,7 @@ def make_app():
         def on_draw(self, _w, cr):
             import cairo
             ctx = self.get_style_context()
-            fg = ctx.get_color(Gtk.StateFlags.NORMAL)
+            fg = ctx.get_color(self.get_state_flags())
             ok, accent = ctx.lookup_color("theme_selected_bg_color")
             w, h = self.get_allocated_width(), self.get_allocated_height()
             pw, ph = 88, 172
@@ -284,6 +285,7 @@ def make_app():
             self.adding = False           # pairing another phone (Add a phone)
             self.phones = []              # every paired phone, the one in use first
             self.updating = False         # set_active from the state, not a click
+            self.lost = 0                 # how often the phone service was asked and was not there
 
             self.banner_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
             self.msg_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)      # the newest message
@@ -291,7 +293,9 @@ def make_app():
             self.banner_box.pack_start(self.msg_box, False, False, 0)
             self.banner_box.pack_start(self.other_box, False, False, 0)
             # An empty one is hidden, so no spacing strip lies under the title bar
-            # (it showed as a gap above the frosted phone column, owner 2026-12-12)
+            # (it showed as a gap above the frosted phone column, owner 2026-12-12).
+            # They are filled with add(): pack_start() does not say "add", and the
+            # box stayed hidden, with every message of the app in it
             for box in (self.msg_box, self.other_box):
                 box.set_no_show_all(True)
                 box.connect("add", lambda b, _child: b.show())
@@ -418,10 +422,34 @@ def make_app():
         def build_start(self):
             self.start_spinner = Gtk.Spinner()
             self.start_spinner.start()
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-            box.set_valign(Gtk.Align.CENTER)
-            box.pack_start(self.start_spinner, False, False, 0)
-            return box
+            self.start_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            self.start_box.set_valign(Gtk.Align.CENTER)
+            self.start_box.pack_start(self.start_spinner, False, False, 0)
+            return self.start_box
+
+        def show_lost(self, words):
+            """The phone service does not answer: said in place of the spinner,
+            with what helps (and nothing asks it again and again)."""
+            if self.state:
+                self.show_banner(words, "error")
+                return
+            for child in self.start_box.get_children():
+                child.destroy()
+            again = kiteui.pill_button("Restart the phone link", suggested=True)
+
+            def restart(*_):
+                for child in self.start_box.get_children():
+                    child.destroy()
+                spinner = Gtk.Spinner()
+                spinner.start()
+                spinner.show()
+                self.start_box.pack_start(spinner, False, False, 0)
+                self.lost = 0
+                self.on_restart_link()
+            again.connect("clicked", restart)
+            state = kiteui.empty_state("phone", "The phone service does not answer", words, again)
+            self.start_box.pack_start(state, False, False, 0)
+            state.show_all()
 
         def build_tools(self):
             # Only seen when the tools KiteOS Phone carries are gone (a broken
@@ -496,6 +524,7 @@ def make_app():
             self.phone_name.set_lines(2)            # a long name on two lines, then cut
             self.phone_name.set_ellipsize(3)
             self.phone_name.set_max_width_chars(18)
+            kiteui.tooltip_when_cut(self.phone_name)
             self.phone_android = kiteui.label("", "kite-muted", xalign=0.5)
             self.phone_state = kiteui.label("", "kite-subtitle", wrap=True, xalign=0.5)
             self.phone_state.set_justify(Gtk.Justification.CENTER)
@@ -554,6 +583,7 @@ def make_app():
             self.volume_icon.set_valign(Gtk.Align.CENTER)
             self.volume_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 15, 1)
             self.volume_scale.set_draw_value(False)
+            self.volume_scale.get_accessible().set_name("Phone media volume")
             self.volume_scale.set_size_request(196, -1)
             self.volume_scale.set_valign(Gtk.Align.CENTER)
             # change-value: only a move by hand (pointer or keys), never one
@@ -622,6 +652,16 @@ def make_app():
             self.reconnect_button.set_halign(Gtk.Align.CENTER)
             self.reconnect_button.connect("clicked", self.on_reconnect)
             self.reconnect_button.set_no_show_all(True)
+            # the switch that Quick settings has too, while the phone is away: it
+            # says why, and turns it on
+            self.link_switch = Gtk.Switch()
+            self.link_switch.get_accessible().set_name("Phone link")
+            self.link_switch.connect("notify::active", self.on_switch, "link")
+            self.link_row = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
+            self.link_row.pack_start(kiteui.label("Phone link"), False, False, 0)
+            self.link_row.pack_start(self.link_switch, False, False, 0)
+            self.link_row.show_all()
+            self.link_row.set_no_show_all(True)
             settings = kiteui.pill_button("Phone settings", icon="emblem-system-symbolic", flat=True)
             settings.set_halign(Gtk.Align.CENTER)
             settings.connect("clicked", lambda *_: (self.side_layout.close(), self.open_settings(True)))
@@ -665,6 +705,7 @@ def make_app():
             self.now_artist = kiteui.label("", "kite-muted", xalign=0)
             for w in (self.now_title, self.now_artist):
                 w.set_ellipsize(3)
+                kiteui.tooltip_when_cut(w)
                 w.set_width_chars(1)
                 w.set_max_width_chars(1)
                 w.set_halign(Gtk.Align.FILL)
@@ -685,10 +726,10 @@ def make_app():
             self.now.set_no_show_all(True)
             self.now.hide()
             for w in (self.art_click, self.now, self.phone_title, self.status_row, self.volume_row, self.phone_state,
-                      self.reconnect_button, self.sessions_label, self.sessions_card):
+                      self.link_row, self.reconnect_button, self.sessions_label, self.sessions_card):
                 top.pack_start(w, False, False, 0)
             scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
-            scroll.add(top)
+            kiteui.let_go(scroll).add(top)
             side.pack_start(scroll, True, True, 0)
             foot.set_margin_bottom(14)
             side.pack_start(foot, False, False, 0)
@@ -699,7 +740,9 @@ def make_app():
             # line and soft shadow once the grid has moved under it
             self.apps_title = kiteui.label("Apps", "kite-title")
             self.search = pages.small_search("Search apps")
-            self.search.connect("search-changed", lambda *_: self.fill_apps())
+            self.search.connect("search-changed", lambda *_: self.filter_apps())
+            self.search.connect("stop-search", lambda entry: entry.set_text(""))        # Escape
+            self.flow.set_filter_func(self.app_wanted)
             self.apps_head = Gtk.EventBox()
             self.apps_head.get_style_context().add_class("kite-phone-apps-head")
             head = Gtk.Box(spacing=8)
@@ -721,7 +764,7 @@ def make_app():
             body.pack_start(self.apps_empty, False, False, 0)
             body.pack_start(self.flow, False, False, 0)
             scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
-            scroller.add(body)
+            kiteui.let_go(scroller).add(body)
             self.apps_scroll = scroller
             # in a box: GTK's overlay keeps off a scrolled window's scroll bar strip
             holder = Gtk.Box()
@@ -793,6 +836,11 @@ def make_app():
             self.conn_card.add_row(kiteui.Row(
                 "Connect by address", "On the phone: Developer options > Wireless debugging > "
                 "IP address & Port", control=addr))
+            self.link_setting = Gtk.Switch()
+            self.link_setting.connect("notify::active", self.on_switch, "link")
+            self.conn_card.add_row(kiteui.Row(
+                "Phone link", "Off: this computer leaves the phone alone. Quick settings has this switch too.",
+                control=self.link_setting))
             self.cable_switch = Gtk.Switch()
             self.cable_switch.connect("notify::active", self.on_switch, "prefer_cable")
             self.conn_card.add_row(kiteui.Row(
@@ -845,7 +893,7 @@ def make_app():
             read.connect("clicked", lambda *_: self.phone and self.call("RefreshApps", self.phone["id"]))
             phone_card.add_row(kiteui.Row("Read the app list again", "After you install or remove apps "
                                           "on the phone", control=read))
-            forget = kiteui.pill_button("Forget...", destructive=True, compact=True)
+            forget = kiteui.pill_button("Forget…", destructive=True, compact=True)
             forget.connect("clicked", lambda *_: self.forget())
             phone_card.add_row(kiteui.Row("Forget this phone", "It is removed from this computer with its "
                                           "app list and icons.", control=forget))
@@ -873,7 +921,7 @@ def make_app():
                     not on and self.call("SetActivePhone", pid)))
                 menu.append(item)
             menu.append(Gtk.SeparatorMenuItem())
-            add = Gtk.MenuItem(label="Add a phone...")
+            add = Gtk.MenuItem(label="Add a phone…")
             add.connect("activate", lambda *_: self.add_phone())
             menu.append(add)
             menu.attach_to_widget(button, None)
@@ -916,6 +964,7 @@ def make_app():
             self.updating = True
             self.screen_switch.set_active(bool(conf.get("screen_off")))
             self.sound_switch.set_active(conf.get("sound", True))
+            self.link_setting.set_active(self.link_is_on())
             self.cable_switch.set_active(conf.get("prefer_cable", True))
             self.notes_switch.set_active(conf.get("notifications", True))
             self.clip_switch.set_active(conf.get("clipboard", True))
@@ -945,7 +994,7 @@ def make_app():
             try:
                 self.proxy = Gio.DBusProxy.new_for_bus_finish(res)
             except GLib.Error as e:
-                self.show_banner("The phone service could not be reached: %s" % e.message, "error")
+                self.show_lost(e.message)
                 return
             self.proxy.connect("g-signal", self.on_signal)
             self.refresh()
@@ -962,11 +1011,21 @@ def make_app():
                     remote = Gio.DBusError.get_remote_error(e) or ""
                     if remote in AGENT_GONE:
                         # the phone agent is restarting (an update, a crash):
-                        # not the owner's business; ask again in a moment
-                        GLib.timeout_add_seconds(2, lambda: (self.refresh(), False)[1])
+                        # not the owner's business; ask again in a moment, for half a minute
+                        self.lost += 1
+                        if self.lost <= 15:
+                            GLib.timeout_add_seconds(2, lambda: (self.refresh(), False)[1])
+                        else:
+                            self.show_lost("It has gone and does not come back by itself.")
                         return
-                    Gio.DBusError.strip_remote_error(e)
-                    self.show_banner(e.message, "error")
+                    # (Gio.DBusError.strip_remote_error() changes a copy of a Python error, not it)
+                    words = re.sub(r"^GDBus\.Error:[\w.]+: ", "", e.message)
+                    if method == "GetState":
+                        self.show_lost(words)
+                        return
+                    self.show_banner(words, "error")
+                    if method == "SetSetting":
+                        self.refresh()          # a switch that was refused goes back
                     return
                 if done:
                     done(out.unpack()[0] if out.n_children() else None)
@@ -991,6 +1050,7 @@ def make_app():
             self.call("GetState", done=self.on_state)
 
         def on_state(self, text):
+            self.lost = 0
             self.state = json.loads(text)
             phones = self.state["phones"]
             self.phones = phones
@@ -1042,7 +1102,7 @@ def make_app():
             b.set_margin_top(8)
             for child in self.msg_box.get_children():
                 child.destroy()
-            self.msg_box.pack_start(b, False, False, 0)
+            self.msg_box.add(b)
             b.show_all()
 
         def show_other(self):
@@ -1051,7 +1111,7 @@ def make_app():
             for o in self.state.get("other", []):
                 b = kiteui.banner(OTHER_WORDS.get(o["why"], o["why"]), "warning")
                 b.set_margin_top(8)
-                self.other_box.pack_start(b, False, False, 0)
+                self.other_box.add(b)
                 b.show_all()          # (the box shows itself once it holds one)
 
         # --------------------------------------------------------- pairing
@@ -1080,10 +1140,14 @@ def make_app():
                 for child in self.msg_box.get_children():
                     if getattr(child, "kite_away", False):
                         child.destroy()
-            self.reconnect_button.set_visible(ph["state"] != "device")
-            self.reconnect_button.set_sensitive(True)
             link_on = self.link_is_on()
-            self.reconnect_button.set_label("Reconnect" if link_on else "Turn on")
+            self.link_row.set_visible(ph["state"] != "device")
+            self.updating = True
+            self.link_switch.set_active(link_on)
+            self.updating = False
+            self.reconnect_button.set_visible(ph["state"] != "device")
+            self.reconnect_button.set_sensitive(link_on)
+            self.reconnect_button.set_label("Reconnect")
             words = STATE_WORDS.get(ph["state"], ph["state"]) if link_on else "Phone link is off"
             self.photos.set_phone(ph)
             self.files.set_phone(ph)
@@ -1091,7 +1155,7 @@ def make_app():
             if ph["state"] == "device":
                 words += " by Wi-Fi" if ph["wifi"] else " by cable"
             if ph.get("refreshing"):
-                words += ". Reading its apps..."
+                words += ". Reading its apps…"
             # the Apps tab's rescan turns while the agent reads the apps
             pages.scanning(self.apps_again, bool(ph.get("refreshing")))
             sub = words
@@ -1232,12 +1296,8 @@ def make_app():
         def on_reconnect(self, *_):
             if not self.phone:
                 return
-            if not self.link_is_on():
-                # Phone is switched off in Quick settings: on again
-                self.call("SetSetting", "link", "true")
-                return
             self.reconnect_button.set_sensitive(False)
-            self.reconnect_button.set_label("Reconnecting...")
+            self.reconnect_button.set_label("Reconnecting…")
             self.call("Reconnect", self.phone["id"])
             # the agent says Changed when it connects, or a Message when it cannot
             GLib.timeout_add_seconds(8, lambda: (self.refresh(), False)[1])
@@ -1246,7 +1306,7 @@ def make_app():
             """Restart the phone service (kite-phoned), off the main loop; the
             agent reconnects the phone and says Changed when it is back."""
             self.restart_button.set_sensitive(False)
-            self.restart_label.set_text("Restarting the phone link...")
+            self.restart_label.set_text("Restarting the phone link…")
 
             def back(*_):
                 self.restart_label.set_text("Restart the phone link")
@@ -1322,9 +1382,20 @@ def make_app():
                 self.set_focus(None)
                 GLib.timeout_add(300, lambda: self.apps_scroll.get_vadjustment().set_value(0) or False)
 
-        def fill_apps(self):
+        def app_wanted(self, child):
             term = self.search.get_text().strip().lower()
-            shown = [a for a in self.apps if not term or term in a["label"].lower() or term in a["package"]]
+            return not term or term in child.label.lower() or term in child.package
+
+        def filter_apps(self):
+            """The search changed: the tiles stay, only which of them show."""
+            self.flow.invalidate_filter()
+            if self.flow.get_children():
+                found = any(self.app_wanted(c) for c in self.flow.get_children())
+                self.apps_empty.set_text("No app is called that.")
+                self.apps_empty.set_visible(not found)
+
+        def fill_apps(self):
+            shown = self.apps
             connected = bool(self.phone) and self.phone.get("state") == "device"
             # the same tiles as now: nothing redrawn (the agent says Changed
             # after every status read, and the grid flickered each time)
@@ -1341,10 +1412,8 @@ def make_app():
                 self.apps_empty.set_text("The phone is not connected. Its apps show here when it is.")
             elif not self.apps:
                 ph = self.phone or {}
-                self.apps_empty.set_text("Reading the phone's apps..." if ph.get("refreshing") else
+                self.apps_empty.set_text("Reading the phone's apps…" if ph.get("refreshing") else
                                          "The phone's apps show here once it is connected.")
-            elif not shown:
-                self.apps_empty.set_text("No app is called that.")
             self.apps_empty.set_visible(not shown)
             for a in shown:
                 # a tile as Start's: a soft fill under the pointer (not from a
@@ -1390,11 +1459,12 @@ def make_app():
                     e.detail != Gdk.NotifyType.INFERIOR and t.get_style_context().remove_class("hover")) or False)
                 child = Gtk.FlowBoxChild()
                 child.add(hover)
-                child.package = a["package"]
+                child.package, child.label = a["package"], a["label"]
                 child.badge = badge
                 child.set_tooltip_text(a["label"])
                 self.flow.add(child)
             self.flow.show_all()
+            self.filter_apps()
             self.show_badges()
 
         # ---- a badge on the apps with notifications in the list ----
@@ -1441,7 +1511,7 @@ def make_app():
                     use = kiteui.pill_button("Use", compact=True)
                     use.connect("clicked", lambda _b, pid=ph["id"]: self.call("SetActivePhone", pid))
                     controls.pack_start(use, False, False, 0)
-                forget = kiteui.pill_button("Forget...", flat=True, compact=True)
+                forget = kiteui.pill_button("Forget…", flat=True, compact=True)
                 forget.connect("clicked", lambda _b, p=ph: self.forget(p))
                 controls.pack_start(forget, False, False, 0)
                 if ph.get("active"):
@@ -1449,7 +1519,7 @@ def make_app():
                 else:
                     words = "Paired · Android %s" % ph["android"] if ph.get("android") else "Paired"
                 self.phones_card.add_row(kiteui.Row(ph["name"], words, icon="phone", control=controls))
-            add = kiteui.pill_button("Add a phone...", compact=True)
+            add = kiteui.pill_button("Add a phone…", compact=True)
             add.connect("clicked", lambda *_: self.add_phone())
             self.phones_card.add_row(kiteui.Row("Add a phone", "Pair another phone. One phone is connected at "
                                                 "a time: choose it here or in Quick settings.", control=add))

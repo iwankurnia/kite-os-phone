@@ -20,6 +20,7 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 
 import gi
 
@@ -28,8 +29,9 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 import kiteui  # noqa: E402
+from kiteapps import common  # noqa: E402
 
-from . import archive, dialogs, drivetools, engine, jobs, names, openwith, places, properties, selectmode, tabs, trash, udisks, undo  # noqa: E402,E501
+from . import archive, dialogs, drivetools, engine, jobs, journal, names, openwith, places, properties, selectmode, tabs, trash, udisks, undo  # noqa: E402,E501
 from .computer import ComputerView, home_and_folders  # noqa: E402
 from .preview import PreviewPane, PreviewRow  # noqa: E402
 from .sidebar import DIR_ICONS, Sidebar, add_bookmark, user_dirs  # noqa: E402
@@ -81,12 +83,14 @@ class Page:
         self.view.sort_key, self.view.sort_desc, self.view.show_hidden = sort_key, sort_desc, hidden
         self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.banner_revealer = Gtk.Revealer(transition_duration=120)
-        banner = Gtk.Box(spacing=12)
-        kiteui.add_class(banner, "kite-banner", "kite-files-banner")
         self.banner_label = kiteui.label("", wrap=True)
-        banner.pack_start(self.banner_label, True, True, 0)
+        # GTK asks how tall the narrowest window would have to be, and makes this one that tall: with
+        # room for two letters beside the buttons, the Trash's words made it taller than the screen
+        self.banner_label.set_width_chars(24)
         self.banner_buttons = Gtk.Box(spacing=8)
-        banner.pack_end(self.banner_buttons, False, False, 0)
+        banner = Gtk.Box()                  # draws the note's colour, which a Reflow does not
+        kiteui.add_class(banner, "kite-banner", "kite-files-banner")
+        banner.pack_start(kiteui.Reflow(self.banner_label, self.banner_buttons), True, True, 0)
         self.banner_revealer.add(banner)
         self.box.pack_start(self.banner_revealer, False, False, 0)
         self.box.pack_start(self.view, True, True, 0)
@@ -122,6 +126,7 @@ class Page:
         for b in buttons:
             self.banner_buttons.pack_start(b, False, False, 0)
         self.banner_buttons.show_all()
+        self.banner_buttons.set_visible(bool(buttons))
         self.banner_revealer.set_reveal_child(True)
 
     def stop_special(self):
@@ -254,6 +259,7 @@ class FilesWindow(kiteui.Window):
         self.side_layout = kiteui.SideLayout(self, self.sidebar, content, tooltip="Places")
         outer.pack_start(self.side_layout, True, True, 0)
         content.pack_start(self._build_select_bar(), False, False, 0)
+        content.pack_start(self._build_interrupted(), False, False, 0)
         self.pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE)
         self.preview = PreviewPane()
         # the preview pane steps aside while the files have no room for it
@@ -308,6 +314,68 @@ class FilesWindow(kiteui.Window):
         self.select_bar.add(bar)
         return self.select_bar
 
+    # --------------------------------------- a copy that was cut short --
+    def _build_interrupted(self):
+        """The note over the files: "Copying 12 items to STICK was interrupted"
+        with Continue and Leave it (kitefiles/journal.py)."""
+        self.interrupted = None
+        self.interrupted_bar = Gtk.Revealer(transition_duration=120)
+        self.interrupted_words = kiteui.label("", wrap=True)
+        self.interrupted_words.set_width_chars(24)
+        buttons = Gtk.Box(spacing=8)
+        leave = kiteui.pill_button("Leave it", compact=True)
+        leave.set_tooltip_text("Keep what was copied")
+        leave.connect("clicked", lambda *_: self._leave_interrupted())
+        go_on = kiteui.pill_button("Continue", suggested=True, compact=True)
+        go_on.connect("clicked", lambda *_: self._continue_interrupted())
+        buttons.pack_start(leave, False, False, 0)
+        buttons.pack_start(go_on, False, False, 0)
+        banner = Gtk.Box()
+        kiteui.add_class(banner, "kite-banner", "kite-files-banner")
+        banner.pack_start(kiteui.Reflow(self.interrupted_words, buttons), True, True, 0)
+        self.interrupted_bar.add(banner)
+        return self.interrupted_bar
+
+    def show_interrupted(self, entry):
+        self.interrupted = entry
+        if entry is not None:
+            self.interrupted_words.set_text(journal.words(entry))
+        self.interrupted_bar.set_reveal_child(entry is not None)
+
+    def _take_interrupted(self):
+        """The one on show, unless another window has answered it."""
+        entry, self.interrupted = self.interrupted, None
+        self.interrupted_bar.set_reveal_child(False)
+        if entry is not None and journal.take(entry):
+            return entry
+        self.app.look_for_interrupted()
+        return None
+
+    def _continue_interrupted(self):
+        entry = self._take_interrupted()
+        if entry is None:
+            return
+        for w in self.app.get_windows():            # never twice
+            if hasattr(w, "show_interrupted"):
+                w.show_interrupted(None)
+
+        def done(result, error):
+            self._after_transfer(result, error, op=entry.op)
+            self.app.look_for_interrupted()         # the next one, if there is one
+        if not self.jobs.transfer(entry.op, journal.left(entry), entry.dest, done, instead=entry):
+            journal.give_back(entry)
+
+    def _leave_interrupted(self):
+        entry = self._take_interrupted()
+        if entry is None:
+            return
+
+        def work():
+            journal.clean(entry)
+            journal.end(entry.path)
+            GLib.idle_add(lambda: (self.app.look_for_interrupted(), False)[1])
+        threading.Thread(target=work, name="files-leave", daemon=True).start()
+
     def set_select_mode(self, on):
         action = self.lookup_action("select-mode")
         if action is not None and action.get_state().get_boolean() != bool(on):
@@ -341,7 +409,8 @@ class FilesWindow(kiteui.Window):
             "wallpaper": self.set_wallpaper, "extract-here": self.extract_here, "extract-to": self.extract_to,
             "compress": self.compress, "bookmark": self.bookmark, "search": self.start_search,
             "location": self.edit_path, "show-contents": self.archive_contents,
-            "open-folder": self.open_containing_folder, "close": self.close,
+            "open-folder": self.open_containing_folder,
+            "close": lambda: self.close(),      # not the method itself: PyGObject hides it from the collector, for good
             "start-selecting": lambda: self.set_select_mode(True),
             "done-selecting": lambda: self.set_select_mode(False),
         }
@@ -425,6 +494,7 @@ class FilesWindow(kiteui.Window):
         v.connect("loaded", mine(lambda *_: self._selection_changed()))
         v.connect("dropped", lambda _v, paths, folder, op: self._drop_transfer(op, paths, folder))
         v.connect("failed", mine(lambda _v, msg: self._load_failed(msg)))
+        v.connect("gone", lambda _v, folder: self._folder_gone(page, folder))
 
     def select_tab(self, tab):
         if tab is None or tab is self.tab:
@@ -654,6 +724,15 @@ class FilesWindow(kiteui.Window):
         if self.page is not None and not isinstance(self.get_focus(), Gtk.Entry):
             self.view.widget.grab_focus()
         return False
+
+    def _folder_gone(self, page, folder):
+        """What a tab shows was deleted, renamed or went with its drive: the
+        tab goes to what is left of the way there, or Home."""
+        if page.tab.page is not page or page.tab.location != folder:
+            return
+        up = places.nearest(folder) or HOME
+        if self._go_in(page.tab, up):
+            page.banner("“%s” is no longer there." % names.base(folder))
 
     def _load_failed(self, message):
         kiteui.message(self, "Could not open this folder", message, error=True)
@@ -1249,6 +1328,8 @@ class FilesWindow(kiteui.Window):
             mode = layouts[base]
             self.activate_action("view", GLib.Variant.new_string(mode))
             return True
+        if mods & (ctrl | alt):
+            key = Gdk.keyval_to_lower(key)          # Caps Lock makes Ctrl+L a "L"
         # Keys that always work.
         table = {
             (K.KEY_l, ctrl): self.edit_path, (K.KEY_d, alt): self.edit_path, (K.KEY_F4, 0): self.edit_path,
@@ -1516,7 +1597,7 @@ class FilesWindow(kiteui.Window):
 
     def _launch(self, app, paths):
         files = [Gio.File.new_for_path(p) for p in paths]
-        ctx = self.get_display().get_app_launch_context()
+        ctx = common.launch_context(self)
         try:
             if app.supports_files() or not app.supports_uris():
                 app.launch(files, ctx)
@@ -1561,6 +1642,7 @@ class FilesWindow(kiteui.Window):
             kiteui.message(self, "Could not make the folder", engine._message(e), error=True)
             return
         self._show_new(path)
+        self.remember(undo.Record("new", [(None, path)]), "Made “%s”" % names.base(path), banner=False)
 
     def new_text_file(self):
         if not self.is_folder():
@@ -1577,6 +1659,7 @@ class FilesWindow(kiteui.Window):
             kiteui.message(self, "Could not make the file", engine._message(e), error=True)
             return
         self._show_new(path)
+        self.remember(undo.Record("new", [(None, path)]), "Made “%s”" % names.base(path), banner=False)
 
     def _show_new(self, path):
         self.view.update_entry(Entry(path))
@@ -1604,7 +1687,7 @@ class FilesWindow(kiteui.Window):
         self.remember(undo.Record("rename", [(old, target)]), "Renamed “%s”" % names.base(old),
                       banner=False)
         if self.view.folder == os.path.dirname(old):
-            self.view.remove_entry(old)
+            self.view.remove_entries([old])
             self.view.update_entry(Entry(target))
             self.view.select_paths([target])
 
@@ -1647,7 +1730,7 @@ class FilesWindow(kiteui.Window):
             self.paste(into=entries[0].path)
 
     def _after_transfer(self, result, error, clear_cut=False, op="copy"):
-        if clear_cut and result is not None and not result.cancelled:
+        if clear_cut and result is not None and not result.cancelled and not result.trouble:
             self.app.clipboard.clear()
         if result is not None and (result.pairs or result.replaced or result.emptied):
             self.remember(undo.Record(op, result.pairs, result.emptied), undo.transfer_words(op, result),
@@ -1679,16 +1762,15 @@ class FilesWindow(kiteui.Window):
         def done(res, err):
             if res is None:
                 return
-            for p in paths:
-                if not os.path.lexists(p):
-                    view.remove_entry(p)
+            view.remove_entries([p for p in paths if not os.path.lexists(p)])
             view._show_page()
             if self.page is not None:
                 self._update_header()
             if getattr(res, "no_trash", None):
                 n = len(res.no_trash)
-                if kiteui.confirm(self, "This drive has no Trash",
-                                  "%s cannot be moved to the Trash. Delete %s for ever? This cannot be undone." % (
+                if kiteui.confirm(self, "Delete for ever?",
+                                  "%s %s cannot be moved there. Delete %s for ever? This cannot be undone." % (
+                                      res.why_no_trash,
                                       "“%s”" % names.base(res.no_trash[0]) if n == 1
                                       else "%d items" % n, "it" if n == 1 else "them"),
                                   ok="Delete for ever", destructive=True):
@@ -1702,34 +1784,57 @@ class FilesWindow(kiteui.Window):
 
     # --------------------------------------------------------------- undo --
     def remember(self, record, text, banner=True):
-        """Keep RECORD as the thing Ctrl+Z reverses (A4-8) and say what was
+        """Keep RECORD as the next thing Ctrl+Z reverses (A4-8) and say what was
         done; after a move to the Trash a notice offers Undo, as Windows'
         does."""
-        self.app.last_undo = record if record else None
-        if not record:
+        if record:
+            self.app.undos = self.app.undos[1 - undo.STEPS:] + [record]
+        else:
             self.status.set_text(text)
             return
         self.status.set_text("%s · Ctrl+Z to undo" % text)
         if banner and self.page is not None and self.is_folder():
             button = kiteui.pill_button("Undo", compact=True)
-            button.connect("clicked", lambda *_: self.undo())
+            button.connect("clicked", lambda *_: self.undo(record))     # this one, whatever came after it
             self.page.banner(text, [button])
 
-    def undo(self):
-        record = getattr(self.app, "last_undo", None)
-        if not record:
+    def undo(self, record=None):
+        """Reverse RECORD, or the last thing that was done. One at a time: the
+        one before may need what this one puts back."""
+        if self.app.undoing:
+            self.app.undo_next.append((self, record))
+            return
+        if record is not None and record not in self.app.undos:
+            return                      # done already
+        if not self.app.undos:
             self.status.set_text("Nothing to undo")
             return
-        self.app.last_undo = None
+        if record is None:
+            record = self.app.undos[-1]
+        self.app.undos.remove(record)
+        self.app.undoing = True
         if self.page is not None:
             self.page.banner(None)
 
         def done(result, err):
+            self.app.undoing = False
             back, failed = result if result else ([], [])
+            following, self.app.undo_next = self.app.undo_next, []
+            if record.stopped:
+                self.app.undos.append(record)
+            elif not failed and following:
+                (window, wanted), self.app.undo_next = following[0], following[1:]
+                GLib.idle_add(lambda: (window.undo(wanted), False)[1])
             if failed:
+                # the steps before it count on this one: undone alone they would take the wrong things
+                self.app.undos.clear()
                 kiteui.message(self, "Some things could not be put back",
                                "\n".join("%s: %s" % (names.base(p), m) for p, m in failed[:6]), error=True)
-            self.status.set_text("Undone: %s" % record.label()[5:])
+            elif record.stopped:
+                self.status.set_text("Stopped. Ctrl+Z undoes the rest.")
+            elif result:
+                self.status.set_text("Undone: %s%s" % (record.label()[5:], " · Ctrl+Z for the one before"
+                                                       if self.app.undos else ""))
             if self.page is not None and self.is_folder():
                 self.reload()
                 if back:
@@ -1755,13 +1860,13 @@ class FilesWindow(kiteui.Window):
 
         def done(res, err):
             for item in items:
+                if os.path.lexists(item.path):      # stopped, or it could not go: still in the Trash,
+                    continue                        # with where it came from
                 try:
                     os.unlink(item.info)
                 except OSError:
                     pass
-            for p in paths:
-                if not os.path.lexists(p):
-                    view.remove_entry(p)
+            view.remove_entries([p for p in paths if not os.path.lexists(p)])
             view._show_page()
             if self.page is not None:
                 self._update_header()
@@ -1847,9 +1952,10 @@ class FilesWindow(kiteui.Window):
         full = exe or openwith.pick_terminal(shutil.which)
         if full:
             try:
-                subprocess.Popen(openwith.terminal_argv(full, folder), cwd=folder, start_new_session=True,
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL)
+                proc = subprocess.Popen(openwith.terminal_argv(full, folder), cwd=folder, start_new_session=True,
+                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL)
+                common.own_scope(proc.pid, os.path.basename(full))
                 return
             except OSError:
                 pass
@@ -1898,7 +2004,7 @@ class FilesWindow(kiteui.Window):
         kiteui.message(self, "Archives need bsdtar", "Install the package libarchive-tools.", error=True)
         return False
 
-    def extract_here(self, path=None, folder=None):
+    def extract_here(self, path=None, folder=None, password=None):
         e = None if path else self._archive_entry()
         path = path or (e.path if e else None)
         if not path or not self._need_bsdtar():
@@ -1906,10 +2012,19 @@ class FilesWindow(kiteui.Window):
         folder = folder or os.path.dirname(path)
 
         def done(made, err):
+            if isinstance(err, archive.Locked):
+                told = kiteui.ask_text(self, "“%s” is locked" % names.base(path),
+                                       "That password is not right. Try again." if err.wrong else "Type the password it was made with.",
+                                       ok="Extract", password=True)
+                if told:
+                    self.extract_here(path, folder, told)
+                return
             if made and os.path.dirname(made) == self.location:
                 self._show_new(made)
+            if made:
+                self.remember(undo.Record("new", [(None, made)]), "Extracted “%s”" % names.base(path), banner=False)
         self.jobs.run("Extracting “%s”" % names.base(path), "package-x-generic-symbolic",
-                      "extract", lambda cancel: archive.extract(path, folder, None, cancel), done)
+                      "extract", lambda cancel: archive.extract(path, folder, None, cancel, password), done)
 
     def extract_to(self, path=None):
         e = None if path else self._archive_entry()

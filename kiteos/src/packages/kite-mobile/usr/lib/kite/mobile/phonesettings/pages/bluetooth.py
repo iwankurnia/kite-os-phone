@@ -43,20 +43,6 @@ class Page(desk.Page):
                             "start Bluetooth again.", icon="bluetooth-disabled-symbolic",
                             button=("Troubleshoot", lambda: self.window.show_page("troubleshoot")))
 
-    # -- found by others, as the page says: BlueZ shows the phone only when it is told to, and then for
-    # three minutes. (The laptop's page says so too, and does not tell it.)
-    seen = asked = False
-
-    def be_seen(self, props):
-        if not props.get("Powered"):
-            self.seen = self.asked = False
-            return
-        seen = bool(props.get("Discoverable"))
-        if not seen and (self.seen or not self.asked):          # at first, and when BlueZ's time has run out
-            self.asked = True
-            self.set_visible(True)
-        self.seen = seen
-
     # -- searching: half a minute, then on a tap. It keeps the radio and the screen's drawing busy.
     pause = 0
     enough = False
@@ -82,9 +68,7 @@ class Page(desk.Page):
         self.queue_refresh()
 
     def hidden(self):
-        if self.asked:
-            self.set_visible(False)
-        self.seen = self.asked = self.enough = False
+        self.enough = False
         if self.pause:
             GLib.source_remove(self.pause)
             self.pause = 0
@@ -125,12 +109,11 @@ class Page(desk.Page):
             if adapter is not None:
                 self.host.set_state("ready")
                 props = self.props(adapter)
-                self.be_seen(props)
                 if self.enough and props.get("Powered"):
                     self.search_row()
                 self.name_row.set_subtitle(props.get("Alias") or props.get("Name") or "")
-                self.power_row.set_subtitle("Others can find this phone while this page is open"
-                                            if props.get("Powered") else "Off")
+                self.power_row.set_subtitle("Off" if not props.get("Powered") else
+                                            "Others can find this phone while this page is open" if props.get("Discoverable") else "On")
                 self.send_row.set_sensitive(bool(self.paired_devices))
                 self.send_shared(bool(props.get("Powered")))
         return result
@@ -156,8 +139,8 @@ class Page(desk.Page):
         self.nearby.add_row(km.Row("Search again", icon="view-refresh-symbolic", on_activate=self.search_again,
                                    chevron=False)).show_all()
 
-    def device_row(self, adapter, path, props, proxy):
-        name, busy = net.bluetooth_name(props), self.busy.get(path)
+    def device_row(self, adapter, path, props):
+        name, busy, proxy = net.bluetooth_name(props), self.busy.get(path), self.proxies[path]
         if busy:
             act, words = None, busy
         elif props.get("Connected"):

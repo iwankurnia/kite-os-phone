@@ -112,12 +112,72 @@ def test_vpn_files():
     assert netconf.parse_import_uuid("Error: failed") is None
 
 
+@pytest.fixture
+def vpn_page():
+    gi = pytest.importorskip("gi")
+    try:
+        gi.require_version("Gtk", "3.0")
+        gi.require_version("NM", "1.0")
+    except ValueError:
+        pytest.skip("no GTK or libnm")
+    sys.path.insert(0, os.path.join(ROOT, "usr", "lib", "kite", "ui"))
+    from kitesettings.pages import vpn
+    return vpn
+
+
+def test_a_refused_vpn_file_says_why(tmp_path, monkeypatch, vpn_page):
+    # what nmcli 1.52 says, on its error output
+    nmcli = tmp_path / "nmcli"
+    nmcli.write_text("#!/bin/sh\necho \"Error: failed to import '$6': unknown VPN plugin.\" >&2\nexit 1\n")
+    nmcli.chmod(0o755)
+    monkeypatch.setenv("PATH", "%s:/usr/bin:/bin" % tmp_path)
+    ok, why = vpn_page.import_file("openvpn", "/x/a.ovpn")
+    assert not ok and vpn_page.net_error(why) == "unknown VPN plugin."
+    bad = tmp_path / "wg-bad.conf"
+    bad.write_text("[Interface]\nPrivateKey = broken\n")
+    ok, why = vpn_page.import_file("wireguard", str(bad))
+    assert not ok and vpn_page.net_error(why) == "invalid secret 'PrivateKey' (line 2 of the file)"
+    ok, why = vpn_page.import_file("wireguard", str(tmp_path / "gone.conf"))
+    assert not ok and why
+    assert vpn_page.net_error("GDBus.Error:org.freedesktop.NetworkManager.Settings.PermissionDenied: Not allowed") \
+        == "Not allowed"
+
+
+def test_a_wireguard_vpn_waits_to_be_switched_on(tmp_path, monkeypatch, vpn_page):
+    """It is handed over with that set: added first and changed after, as by
+    "nmcli connection import", NetworkManager has connected it by then."""
+    added = []
+
+    class Bus:
+        def call_sync(self, name, _path, _interface, method, args, *_rest):
+            added.append((name, method, args.unpack()[0]))
+    monkeypatch.setattr(vpn_page.Gio, "bus_get_sync", lambda *_a: Bus())
+    monkeypatch.setattr(vpn_page.util, "run", lambda argv, **_k: pytest.fail("ran %s" % argv))
+    form = {"name": "Office VPN", "private_key": KEY, "address": "10.8.0.2/32", "dns": "", "public_key": KEY2,
+            "endpoint": "192.0.2.1:51820", "allowed": "", "preshared": "", "keepalive": ""}
+    path = tmp_path / "The whole firm's network.conf"             # no name for a network interface
+    path.write_text(netconf.wireguard_conf(form))
+    ok, uuid = vpn_page.import_file("wireguard", str(path))
+    assert ok, uuid
+    assert vpn_page.add_wireguard(form)[0]
+    assert [a[:2] for a in added] == [("org.freedesktop.NetworkManager", "AddConnection")] * 2
+    first, second = (a[2]["connection"] for a in added)
+    assert first["autoconnect"] is False and second["autoconnect"] is False
+    assert first["id"] == "The whole firm's network" and first["uuid"] == uuid
+    assert second["id"] == "Office VPN" and second["interface-name"] == "wg-office-vpn"
+    assert len(first["interface-name"]) <= 15
+    assert added[0][2]["wireguard"]["private-key"] == KEY
+
+
 def test_proxy_form():
     assert netconf.check_proxy({"mode": "none"}) == ""
     assert netconf.check_proxy({"mode": "auto", "url": "http://p.example/proxy.pac"}) == ""
     assert netconf.check_proxy({"mode": "auto", "url": "p.example"})
     assert netconf.check_proxy({"mode": "manual", "host": "proxy.example.com", "port": "3128"}) == ""
     assert netconf.check_proxy({"mode": "manual", "host": "proxy.example.com", "port": "70000"})
+    assert netconf.check_proxy({"mode": "manual", "host": "[fd00::1]", "port": "3128"}) == ""
+    for host in ("http://proxy.example.com", "proxy.example.com:8080", "proxy/"):
+        assert netconf.check_proxy({"mode": "manual", "host": host, "port": "3128"})
     assert netconf.ignore_list("localhost, 127.0.0.1;.example.com") == ["localhost", "127.0.0.1", ".example.com"]
 
 

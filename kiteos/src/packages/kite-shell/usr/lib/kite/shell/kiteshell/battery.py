@@ -12,6 +12,8 @@ Windows 11 does:
   UPower's (CriticalPowerAction in /etc/UPower/UPower.conf, set to Hibernate
   by kite-hibernate-setup, as in 1.x; else Debian's HybridSleep, which falls
   back to switching off): it happens even with the shell gone.
+* once, when the charger is plugged in and the battery has aged: that charging
+  can stop at 80 % (kiteshell.chargehint);
 * a warning stays until it is closed or the charger is plugged in, which
   takes it away; each warning is shown once
   per discharge.
@@ -26,6 +28,8 @@ import os
 import sys
 
 from gi.repository import Gio, GLib
+
+from . import chargehint
 
 LOW = 10                       # %
 CRITICAL = 5                   # %
@@ -130,6 +134,8 @@ class Battery:
         self.handlers = []
         self.note_id = 0
         self.signal = 0
+        self.hint = chargehint.Hint(app)
+        self.plugged = False
 
     def start(self):
         action = Gio.SimpleAction.new("battery-saver", None)
@@ -178,6 +184,9 @@ class Battery:
 
     def check(self):
         percent, discharging, level, seconds = self.reading()
+        plugged, self.plugged = self.plugged, percent is not None and not discharging
+        if self.plugged and not plugged:
+            self.hint.look()
         what = self.warner.update(percent, discharging, level)
         if what == "withdraw":
             self.withdraw()

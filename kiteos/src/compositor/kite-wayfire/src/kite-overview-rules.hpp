@@ -62,11 +62,14 @@ constexpr int ROW_MS    = 1500; // a finger's last tap on "New desktop" or a thu
 constexpr int SAME_MS   = 700;  // a click in the row at the same place this soon after the last one means the same
 constexpr int WHEEL_MS  = 150; // one notch of the wheel, one desktop, at most this often
 
+/** A moment or a stretch of time in ms. Not whole ones: a refresh is 16.67. */
+using ms_t = double;
+
 /** A number on its way from one value to another. Times are ms. */
 struct glide_t
 {
     double from = 0, to = 0;
-    int64_t start = 0;
+    ms_t start = 0;
     int ms = 0;
     curve_t curve = OUT_QUAD;
 
@@ -77,7 +80,7 @@ struct glide_t
     }
 
     /** To V from wherever it is NOW; nothing when it is already going there. */
-    void go(double v, int64_t now, int length, curve_t c = OUT_QUAD)
+    void go(double v, ms_t now, int length, curve_t c = OUT_QUAD)
     {
         if ((v == to) && ((length > 0) || (ms == 0)))
         {
@@ -91,17 +94,18 @@ struct glide_t
         curve = c;
     }
 
-    double at(int64_t now) const
+    double at(ms_t now) const
     {
         if ((ms <= 0) || (now - start >= ms))
         {
             return to;
         }
 
-        return from + (to - from) * ease(curve, (double)(now - start) / ms);
+        // (a frame may stand for a moment just before the one it was asked for in)
+        return from + (to - from) * ease(curve, std::max(0.0, now - start) / ms);
     }
 
-    bool running(int64_t now) const
+    bool running(ms_t now) const
     {
         return (ms > 0) && (now - start < ms);
     }
@@ -128,7 +132,7 @@ constexpr int HISTORY_MS  = 150;
 class swipe_t
 {
   public:
-    void begin(swipe_kind_t kind, double value, double distance, double lowest, double highest, int64_t now)
+    void begin(swipe_kind_t kind, double value, double distance, double lowest, double highest, ms_t now)
     {
         this->kind = kind;
         this->distance = std::max(1.0, distance);
@@ -146,7 +150,7 @@ class swipe_t
     }
 
     /** The fingers went UNITS further towards higher values. */
-    double move(double units, int64_t now)
+    double move(double units, ms_t now)
     {
         value = std::max(lo, std::min(hi, value + units / distance));
         history.push_back({now, units});
@@ -160,7 +164,7 @@ class swipe_t
     }
 
     /** Units per ms over the last HISTORY_MS (0 after a rest). */
-    double speed(int64_t now)
+    double speed(ms_t now)
     {
         trim(now);
         if (history.size() < 2)
@@ -174,7 +178,7 @@ class swipe_t
             sum += history[i].units;
         }
 
-        const double time = std::max<int64_t>(1, now - history.front().t);
+        const double time = std::max<ms_t>(1, now - history.front().t);
         return sum / time;
     }
 
@@ -185,7 +189,7 @@ class swipe_t
     };
 
     /** The fingers lifted: where it goes, and how long that takes. */
-    end_t end(int64_t now)
+    end_t end(ms_t now)
     {
         on = false;
         const double v = speed(now);
@@ -203,7 +207,7 @@ class swipe_t
     }
 
     /** It was called off: back to where it began. */
-    end_t cancel(int64_t now)
+    end_t cancel(ms_t now)
     {
         on = false;
         const double to = std::max(lo, std::min(hi, std::round(origin)));
@@ -213,7 +217,7 @@ class swipe_t
   private:
     struct moment_t
     {
-        int64_t t;
+        ms_t t;
         double units;
     };
 
@@ -222,7 +226,7 @@ class swipe_t
     std::deque<moment_t> history;
     bool on = false;
 
-    void trim(int64_t now)
+    void trim(ms_t now)
     {
         while ((history.size() > 1) && (now - history.front().t > HISTORY_MS))
         {
@@ -342,9 +346,9 @@ struct same_click_t
 {
     int what = 0;
     double x = 0, y = 0;
-    int64_t t = 0;
+    ms_t t = 0;
 
-    void done(int kind, double px, double py, int64_t now)
+    void done(int kind, double px, double py, ms_t now)
     {
         what = kind;
         x = px;
@@ -352,7 +356,7 @@ struct same_click_t
         t = now;
     }
 
-    bool astray(int kind, double px, double py, int64_t now, double near) const
+    bool astray(int kind, double px, double py, ms_t now, double near) const
     {
         return (what != 0) && (kind != what) && (now - t < SAME_MS) && (std::hypot(px - x, py - y) <= near);
     }

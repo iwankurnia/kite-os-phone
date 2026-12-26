@@ -3,7 +3,8 @@ set -e
 # Only on removal: an upgrade keeps the units and postinst enables them again.
 # earlyoom and fstrim.timer belong to other packages and stay as they are.
 if [ "$1" = remove ]; then
-    for unit in kite-zswap.service kite-hibernate-firstboot.service kite-power.service kite-hardware.service; do
+    for unit in kite-zswap.service kite-hibernate-firstboot.service kite-power.service kite-hardware.service kite-update-finish.service kite-start-picture.service kite-low-memory.service \
+        kite-small-start.service; do
         systemctl disable "$unit" >/dev/null 2>&1 || true
         if [ -d /run/systemd/system ]; then
             systemctl stop "$unit" >/dev/null 2>&1 || true
@@ -14,5 +15,10 @@ if [ "$1" = remove ]; then
     if [ -d /run/systemd/system ]; then
         systemctl set-property --runtime system.slice AllowedCPUs= >/dev/null 2>&1 || true
     fi
+fi
+# apt would go on using a proxy that nothing can switch off any more: gone with
+# kite-system, or back to one from before kite-proxy.
+if [ "$1" = remove ] || { [ "$1" = upgrade ] && [ -n "${2:-}" ] && dpkg --compare-versions "$2" lt 1.5.25; }; then
+    rm -f /etc/apt/apt.conf.d/62kite-proxy /etc/kite/proxy
 fi
 exit 0

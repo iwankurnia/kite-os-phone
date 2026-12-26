@@ -283,6 +283,17 @@ int main()
         expect(l.up(0), "held and lifted without a drag: the right click");
         expect(!l.held(0), "lifting ends it");
 
+        // A busy compositor: its timer ran out before the lift was read.
+        l.down(0, 1000, 100, 100);
+        l.fire(1500);
+        expect(!l.up(0, 1156), "a finger that lifted after 156 ms was a tap, whatever the timer says");
+        l.down(0, 2000, 100, 100);
+        l.fire(2500);
+        expect(l.up(0, 2500), "one that lifted when the time was over was not");
+        l.down(0, 0xffffff00u, 100, 100);
+        l.fire(0xffffff00u + 500);
+        expect(l.up(0, 0xffffff00u + 700), "nor when the clock begins anew");
+
         // The drag threshold: kitetouch's (4 mm, at least 16 px).
         expect(l.drag_px() == 20, "5 px/mm: 20 px");
         l.px_per_mm = 3.0;

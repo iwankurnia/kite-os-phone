@@ -1,0 +1,33 @@
+{
+ "order": [],
+ "known": [],
+ "pins_made": true,
+ "recent": [
+  "kite-calc.desktop",
+  "kite-text.desktop",
+  "org.kiteos.Notes.desktop"
+ ],
+ "folders": {
+  "Work": [
+   "kite-calc.desktop",
+   "kite-text.desktop",
+   "org.kiteos.Notes.desktop",
+   "kite-preview.desktop",
+   "kite-clock.desktop"
+  ],
+  "Sound and pictures": [
+   "kite-music.desktop",
+   "kite-video.desktop",
+   "kite-paint.desktop",
+   "kite-camera.desktop"
+  ]
+ },
+ "pinned": [
+  "folder:Work",
+  "kite-files.desktop",
+  "kite-settings.desktop",
+  "kite-terminal.desktop",
+  "kite-apps.desktop",
+  "kite-tasks.desktop"
+ ]
+}

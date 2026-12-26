@@ -2,6 +2,7 @@
 archive (Properties: properties.py). Each fits a 1366 x 768 screen with room to
 spare."""
 import os
+import threading
 
 import gi
 
@@ -20,11 +21,19 @@ def _dialog(parent, title, width=460):
     kiteui.dialog_look(d)       # its title is the first line inside, as every KiteOS dialog
     d.set_default_size(width, -1)
     d.set_resizable(False)          # its own height, not the parent's
-    area = d.get_content_area()
-    area.set_spacing(12)
+    return d, column(d, width, 12)
+
+
+def column(dialog, width, spacing):
+    """What DIALOG holds, WIDTH px wide with its margins (more with larger
+    text): a long name makes the dialog taller, not wider."""
+    area = dialog.get_content_area()
     for m in ("top", "bottom", "start", "end"):
         getattr(area, "set_margin_" + m)(18)
-    return d, area
+    inner = kiteui._PageColumn(round((width - 36) * kiteui.text_scale()), orientation=Gtk.Orientation.VERTICAL,
+                               spacing=spacing)
+    area.pack_start(inner, True, True, 0)
+    return inner
 
 
 def _enter_submits(entry, dialog, ok):
@@ -132,7 +141,7 @@ def choose_folder_app(parent, folder_name, choices):
     kiteui.add_class(listbox, "kite-sidebar", "kite-files-apps")
     scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
     scroller.set_size_request(-1, 300)
-    scroller.add(listbox)
+    kiteui.let_go(scroller).add(listbox)
     frame = Gtk.Box()
     kiteui.add_class(frame, "kite-card", "kite-files-chooser")
     frame.pack_start(scroller, True, True, 0)
@@ -275,15 +284,23 @@ def compress(parent, paths):
     folder = os.path.dirname(os.path.abspath(paths[0]))
     d, area = _dialog(parent, "Compress", 440)
     area.pack_start(kiteui.label("Make an archive", "kite-title", "small"), False, False, 0)
-    total = 0
-    for p in paths:
-        try:
-            total += engine.count_tree(p)[0]
-        except OSError:
-            pass
-    area.pack_start(kiteui.label("%s · %s · saved in %s" % (
-        "1 item" if len(paths) == 1 else "%d items" % len(paths), names.format_size(total),
-        names.base(folder) or names.shown(folder)), "kite-muted", wrap=True), False, False, 0)
+    items = "1 item" if len(paths) == 1 else "%d items" % len(paths)
+    where = "saved in %s" % (names.base(folder) or names.shown(folder))
+    facts = kiteui.label("%s · %s" % (items, where), "kite-muted", wrap=True)
+    area.pack_start(facts, False, False, 0)
+    closed = threading.Event()
+    d.connect("destroy", lambda *_: closed.set())
+
+    def count():                # a folder can hold a hundred thousand files: the dialog does not wait
+        total = 0
+        for p in paths:
+            try:
+                total += engine.count_tree(p, closed)[0]
+            except OSError:
+                pass
+        return total
+    kiteui.run_async(count, lambda total: closed.is_set() or facts.set_text(
+        "%s · %s · %s" % (items, names.format_size(total), where)), lambda _e: None)
     area.pack_start(kiteui.section_label("Name"), False, False, 0)
     state = {"fmt": "zip"}
     entry = Gtk.Entry(text=names.shown(archive.default_archive_name(paths, "zip")), activates_default=True)
@@ -315,6 +332,9 @@ def compress(parent, paths):
     d.destroy()
     if r != Gtk.ResponseType.OK or names.valid_name(name) is not None:
         return None
+    ext = dict((f, e) for f, e, _l in archive.FORMATS)[state["fmt"]]
+    if not name.lower().endswith(ext) and names.valid_name(name + ext) is None:
+        name += ext             # without it nothing would know the file for an archive
     return os.path.join(folder, name), state["fmt"]
 
 
@@ -371,6 +391,8 @@ def archive_contents(parent, path, entries, extract_here, extract_to):
     name_col.pack_start(cell, True)
     name_col.add_attribute(cell, "text", 1)
     name_col.set_expand(True)
+    name_col.set_sizing(Gtk.TreeViewColumnSizing.FIXED)     # or a long name pushes the dates out of sight
+    name_col.set_fixed_width(160)
     name_col.set_sort_column_id(1)
     tree.append_column(name_col)
     for title, column, sort in (("Size", 2, 4), ("Modified", 3, 3)):
@@ -393,6 +415,8 @@ def archive_contents(parent, path, entries, extract_here, extract_to):
     kiteui.add_class(d.add_button("Extract here", 2), "suggested-action")
     d.set_default_response(2)
     d.show_all()
+    # the dates are measured after the names have taken their room: share it out again
+    GLib.idle_add(lambda: (tree.columns_autosize(), False)[1])
     r = d.run()
     d.destroy()
     if r == 2:

@@ -1,0 +1,151 @@
+name: Pictures
+
+# Every window and pop-up of KiteOS opened from this checkout on a private desktop (tests/desk), without
+# KiteOS or a graphics chip on the computer: photographed in light, dark, with large text and as small
+# as it goes, and red for what is certainly wrong (tests/desk/pictures says what). Then random use of
+# the whole desktop for a minute, twice (tests/desk/stress), windows opened and closed until it is certain
+# that they leave the memory (tests/desk/memory), and the Wi-Fi code against cards made of
+# software (tests/wifi). The pictures are kept for seven days.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'claude/**']
+    paths:
+      - 'packages/**'
+      - 'compositor/**'
+      - 'patches/wayfire/**'
+      - 'tests/desk/**'
+      - 'tests/wifi/**'
+      - '.github/workflows/pictures.yml'
+concurrency:
+  group: pictures-${{ github.ref }}
+  cancel-in-progress: true
+permissions: {contents: read}
+env:
+  GH_TOKEN: ${{ github.token }}
+  IMAGE: kite-desk
+
+jobs:
+  # An installed KiteOS of the last release, and this checkout's plug-ins when they differ from its: once for all.
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    outputs:
+      release: ${{ steps.release.outputs.tag }}
+      image: ${{ steps.image.outputs.cache-primary-key }}
+      plugins: ${{ steps.plugins.outputs.cache-primary-key }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: The last release
+        id: release
+        run: |
+          tag=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases -L 1 --json tagName -q '.[0].tagName')
+          echo "tag=$tag" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v5
+        id: image
+        with:
+          path: /tmp/image.tar.zst
+          key: desk-image-${{ steps.release.outputs.tag }}-${{ hashFiles('tests/desk/ci/Dockerfile', 'live/config/hooks/normal/0600-kite-layout-themes.hook.chroot') }}
+      - name: The image
+        if: steps.image.outputs.cache-hit != 'true'
+        run: |
+          RELEASE=${{ steps.release.outputs.tag }} tests/desk/ci/run.sh /tmp/none
+          docker save "$IMAGE" | zstd -T0 -3 > /tmp/image.tar.zst
+          ls -lh /tmp/image.tar.zst
+      - uses: actions/cache/save@v5
+        if: steps.image.outputs.cache-hit != 'true'
+        with: {path: /tmp/image.tar.zst, key: '${{ steps.image.outputs.cache-primary-key }}'}
+      - uses: actions/cache/restore@v5
+        id: plugins
+        with:
+          path: plugins
+          key: desk-plugins-${{ steps.release.outputs.tag }}-${{ hashFiles('compositor/**', 'patches/wayfire/**', 'scripts/build-compositor.sh', 'scripts/build-patched.sh') }}
+      - name: This checkout's plug-ins and Wayfire
+        if: steps.plugins.outputs.cache-hit != 'true'
+        run: tests/desk/ci/plugins.sh ${{ steps.release.outputs.tag }}
+      - uses: actions/cache/save@v5
+        if: steps.plugins.outputs.cache-hit != 'true'
+        with: {path: plugins, key: '${{ steps.plugins.outputs.cache-primary-key }}'}
+
+  pictures:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [light, dark, text, small]
+    name: ${{ matrix.variant }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache/restore@v5
+        with: {path: /tmp/image.tar.zst, key: '${{ needs.prepare.outputs.image }}', fail-on-cache-miss: true}
+      - uses: actions/cache/restore@v5
+        with: {path: plugins, key: '${{ needs.prepare.outputs.plugins }}', fail-on-cache-miss: true}
+      - name: The image
+        run: zstd -dc /tmp/image.tar.zst | docker load && rm /tmp/image.tar.zst
+      - name: The checks find what they should
+        run: tests/desk/ci/run.sh out pictures --fault --variant ${{ matrix.variant }}
+      - name: Pictures
+        run: tests/desk/ci/run.sh out pictures --variant ${{ matrix.variant }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: '${{ matrix.variant }}', path: out, retention-days: 7, if-no-files-found: ignore}
+
+  stress:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [1, 2]
+    name: random use, seed ${{ matrix.seed }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache/restore@v5
+        with: {path: /tmp/image.tar.zst, key: '${{ needs.prepare.outputs.image }}', fail-on-cache-miss: true}
+      - uses: actions/cache/restore@v5
+        with: {path: plugins, key: '${{ needs.prepare.outputs.plugins }}', fail-on-cache-miss: true}
+      - name: The image
+        run: zstd -dc /tmp/image.tar.zst | docker load && rm /tmp/image.tar.zst
+      - name: A minute of random use
+        run: tests/desk/ci/run.sh out stress --seed ${{ matrix.seed }} --seconds 60
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'stress-${{ matrix.seed }}', path: out, retention-days: 7, if-no-files-found: ignore}
+
+  memory:
+    needs: prepare
+    name: what stays in the memory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache/restore@v5
+        with: {path: /tmp/image.tar.zst, key: '${{ needs.prepare.outputs.image }}', fail-on-cache-miss: true}
+      - uses: actions/cache/restore@v5
+        with: {path: plugins, key: '${{ needs.prepare.outputs.plugins }}', fail-on-cache-miss: true}
+      - name: The image
+        run: zstd -dc /tmp/image.tar.zst | docker load && rm /tmp/image.tar.zst
+      - name: A loss made on purpose is found
+        run: tests/desk/ci/run.sh out memory --leak 32
+      - name: Windows and pop-ups opened and closed many times
+        run: tests/desk/ci/run.sh out memory
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: memory, path: out, retention-days: 7, if-no-files-found: ignore}
+
+  wifi:
+    needs: prepare
+    name: Wi-Fi, hotspot, flight mode
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache/restore@v5
+        with: {path: /tmp/image.tar.zst, key: '${{ needs.prepare.outputs.image }}', fail-on-cache-miss: true}
+      - name: The image
+        run: zstd -dc /tmp/image.tar.zst | docker load && rm /tmp/image.tar.zst
+      - name: Networks, the hotspot and flight mode
+        run: tests/wifi/run.sh

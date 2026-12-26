@@ -4,7 +4,7 @@
 set -e
 if [ "$1" = purge ]; then
     rm -f /etc/kite/firewall.json
-    rm -rf /run/kite/firewall
+    rm -rf /run/kite/firewall /var/lib/kite/firewall
 fi
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload >/dev/null 2>&1 || true

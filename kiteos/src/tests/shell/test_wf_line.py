@@ -84,13 +84,49 @@ def test_a_call_that_gives_up_is_lost_and_an_order_is_not(busy):
 
 def test_an_answer_that_takes_too_long_does_not_get_mixed_up_with_the_next(busy):
     line = wf.Line()
-    assert line.ask("first", timeout=.1) is None
+    with pytest.raises(wf.Error):
+        line.ask("first", timeout=.1)
     assert line.ask("second", timeout=2) == {"result": "ok", "method": "second"}
-    assert busy.done == ["first", "second"]
+    with pytest.raises(wf.Error):
+        line.ask("bad", timeout=2)
+    assert busy.done == ["first", "second", "bad"]
     line.close()
+
+
+def test_who_ordered_hears_of_it_from_the_main_loop_only(busy):
+    line, heard = wf.Line(), []
+    line.order("one", then=heard.append)
+    assert line.ask("two", timeout=2)["method"] == "two"
+    assert heard == [], "called in the middle of what somebody else asked"
+    spin(.05)
+    assert [h["method"] for h in heard] == ["one"]
+    line.order("bad", then=heard.append)
+    spin(.2)
+    assert heard[-1] is None
+    line.close()
+
+
+def test_a_compositor_that_goes_away_answers_everybody(busy):
+    line, heard = wf.Line(), []
+    line.order("one", then=heard.append)
+    line.close()
+    assert heard == [None]
 
 
 def test_without_a_compositor(tmp_path, monkeypatch):
     monkeypatch.setenv("WAYFIRE_SOCKET", str(tmp_path / "none"))
     line = wf.Line()
-    assert line.order("x") is False and line.ask("x") is None
+    assert line.order("x") is False
+    with pytest.raises(wf.Error):
+        line.ask("x")
+
+
+def test_what_changes_something_goes_as_an_order():
+    """call() is for questions: what it asks for is lost when the compositor is busy."""
+    import glob
+    import re
+    asks = r"list-|get-|/state$|kite-hang/|kite-rotate/prepare|desktop-picture"
+    for path in glob.glob(os.path.join(SHELL, "kiteshell", "*.py")):
+        with open(path) as f:
+            for method in re.findall(r'wf\.call\("([^"]+)"', f.read()):
+                assert re.search(asks, method), (os.path.basename(path), method)

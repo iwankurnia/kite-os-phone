@@ -22,7 +22,8 @@ def test_command_hardware_whole_screen():
 
 def test_command_software_when_no_va_device():
     assert screenrec.recorder_command(OUT) == [
-        "wf-recorder", "-c", "libx264", "-p", "preset=veryfast", "-x", "yuv420p", "-f", OUT]
+        "wf-recorder", "-c", "libx264", "-p", "preset=veryfast", "-F", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
+        "-p", "colorspace=bt709", "-p", "color_primaries=bt709", "-p", "color_trc=bt709", "-p", "color_range=tv", "-f", OUT]
 
 
 def test_command_area_or_window_geometry():

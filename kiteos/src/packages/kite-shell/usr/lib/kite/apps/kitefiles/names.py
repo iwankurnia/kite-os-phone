@@ -1,11 +1,14 @@
 """Names, sizes, sorting and the small text formats a file manager reads and
 writes. No GTK here: tested by tests/shell/test_files_names.py."""
+import functools
 import locale
 import os
 import re
 import time
 import unicodedata
 from urllib.parse import quote, unquote, urlparse
+
+from kiteapps.common import kitetime
 
 # ------------------------------------------------------------------ sizes --
 
@@ -55,26 +58,21 @@ def format_eta(seconds):
     return "%d h %d min left" % (seconds // 3600, (seconds % 3600) // 60)
 
 
-def clock(t):
-    """"14:40". A phone whose clock has twelve hours puts its own function in this place (kitemedia.look)."""
-    return time.strftime("%H:%M", t)
-
-
 def format_date(ts, now=None):
     """Modified dates in the list: 'Today, 14:40', 'Yesterday, 09:12',
-    '20 Nov, 14:40' this year, '20 Nov 2025' before."""
+    '20 Nov, 14:40' this year, '20 Nov 2025' before (2:40 pm on a clock of 12 hours)."""
     if not ts:
         return ""
     now = time.time() if now is None else now
     t = time.localtime(ts)
     n = time.localtime(now)
     if (t.tm_year, t.tm_yday) == (n.tm_year, n.tm_yday):
-        return "Today, %s" % clock(t)
+        return "Today, %s" % kitetime.clock(t)
     y = time.localtime(now - 86400)
     if (t.tm_year, t.tm_yday) == (y.tm_year, y.tm_yday):
-        return "Yesterday, %s" % clock(t)
+        return "Yesterday, %s" % kitetime.clock(t)
     if t.tm_year == n.tm_year:
-        return "%d %s, %s" % (t.tm_mday, time.strftime("%b", t), clock(t))
+        return "%d %s, %s" % (t.tm_mday, time.strftime("%b", t), kitetime.clock(t))
     return "%d %s %d" % (t.tm_mday, time.strftime("%b", t), t.tm_year)
 
 
@@ -82,7 +80,7 @@ def format_date_long(ts):
     if not ts:
         return "Unknown"
     t = time.localtime(ts)
-    return "%d %s %d, %s" % (t.tm_mday, time.strftime("%b", t), t.tm_year, clock(t))
+    return "%d %s %d, %s" % (t.tm_mday, time.strftime("%b", t), t.tm_year, kitetime.clock(t))
 
 
 def format_mode(mode):
@@ -99,6 +97,7 @@ def format_mode(mode):
 _DIGITS = re.compile(r"(\d+)")
 
 
+@functools.lru_cache(maxsize=16384)       # a changing folder is sorted again and again
 def natural_key(name):
     """Sort key that reads numbers as numbers ("file 2" before "file 10"),
     ignores case and accents, and still orders by the locale where it can."""
@@ -119,10 +118,8 @@ def natural_key(name):
 SORT_KEYS = ("name", "size", "type", "date", "created")
 
 
-def sort_entries(entries, key="name", descending=False, folders_first=True):
-    """Sort a list of objects with .name, .is_dir, .size, .mtime and
-    .type_name (or .content_type). Folders stay first whichever way the rest
-    is sorted; ties fall back to the name."""
+def sort_key(key="name"):
+    """The function that sort_entries() sorts by."""
     def k(e):
         name = natural_key(e.name)
         if key == "size":
@@ -136,8 +133,34 @@ def sort_entries(entries, key="name", descending=False, folders_first=True):
         else:
             primary = ()
         return primary + (name,)
+    return k
 
-    out = sorted(entries, key=k, reverse=descending)
+
+def place_for(entry, order, key="name", descending=False):
+    """Where ENTRY goes in ORDER, a list as sort_entries() makes it: a few
+    comparisons, where sorting thousands of files again for each one that
+    comes in holds the window up."""
+    k = sort_key(key)
+
+    def first(low, high, before):
+        while low < high:
+            mid = (low + high) // 2
+            if before(order[mid]):
+                low = mid + 1
+            else:
+                high = mid
+        return low
+    folders = first(0, len(order), lambda e: e.is_dir)
+    low, high = (0, folders) if entry.is_dir else (folders, len(order))
+    mine = k(entry)
+    return first(low, high, (lambda e: k(e) >= mine) if descending else (lambda e: k(e) <= mine))
+
+
+def sort_entries(entries, key="name", descending=False, folders_first=True):
+    """Sort a list of objects with .name, .is_dir, .size, .mtime and
+    .type_name (or .content_type). Folders stay first whichever way the rest
+    is sorted; ties fall back to the name."""
+    out = sorted(entries, key=sort_key(key), reverse=descending)
     if folders_first:
         out = [e for e in out if e.is_dir] + [e for e in out if not e.is_dir]
     return out
@@ -290,6 +313,16 @@ def numbered_name(name, n, is_dir=False):
     return "%s (%d)%s" % (stem, n, ext)
 
 
+def without_number(name):
+    """'Invoice (2).pdf' -> 'Invoice.pdf': the name a kept-both one began as."""
+    for is_dir in (False, True):
+        stem, ext = split_ext(name, is_dir)
+        m = _NUMBERED.match(stem)
+        if m:
+            return m.group(1) + ext
+    return name
+
+
 def free_name(name, exists, is_dir=False, start=2):
     """NAME if EXISTS(NAME) is false, else the first free 'NAME (n)'."""
     if not exists(name):
@@ -432,9 +465,10 @@ def clipboard_uri_list(paths):
     return "".join(path_to_uri(p) + "\r\n" for p in paths)
 
 
-def parse_clipboard(text):
+def parse_clipboard(text, plain=False):
     """('copy' | 'cut', [paths]) from either format, or plain text paths;
-    (None, []) when it is not a list of files."""
+    (None, []) when it is not a list of files. PLAIN: words, which come from
+    anywhere, a web page too: what they name is copied, never moved."""
     if not text:
         return None, []
     lines = [l.strip() for l in text.replace("\r\n", "\n").split("\n")]
@@ -442,6 +476,8 @@ def parse_clipboard(text):
     op = "copy"
     if lines and lines[0] in ("copy", "cut"):
         op = lines.pop(0)
+        if plain:
+            op = "copy"
     paths = []
     for line in lines:
         if line.startswith("file://"):

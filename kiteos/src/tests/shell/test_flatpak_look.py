@@ -110,7 +110,8 @@ def test_the_shell_starts_it_and_the_portal_asks_it_first():
     dot = configparser.ConfigParser()
     dot.read(os.path.join(PORTALS, "portals", "kite.portal"))
     assert dot["portal"]["DBusName"] == portal.BUS_NAME
-    assert dot["portal"]["Interfaces"] == portal.INTERFACE        # Settings only: nothing else is taken from GTK
+    # Settings and the permission questions (kiteshell.access): nothing else is taken from GTK
+    assert dot["portal"]["Interfaces"].split(";") == [portal.INTERFACE, "org.freedesktop.impl.portal.Access"]
     assert "UseIn" not in dot["portal"]                          # used where the config names it, nowhere else
 
 

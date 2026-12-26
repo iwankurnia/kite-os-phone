@@ -99,6 +99,8 @@ keys that always work.
   written as `~`. IP addresses and app names are kept.
 
 **An update went wrong.**
+- One that the power cut off is finished by the next start by itself, before the sign-in, with what it had
+  fetched (`journalctl -b -u kite-update-finish`). When that was not possible, the commands below do it.
 - `sudo kite-update --repair` (Settings > Troubleshoot > **Repair updates**)
   finishes an update that was cut short (a power cut, a closed window: it runs
   `dpkg --configure -a` and `apt-get -f install`, but never removes a package

@@ -112,7 +112,7 @@ class Page(desk.Page):
             words = ", ".join(w for w in ("Saved" if point["saved"] else "" if point["secure"] else "Open",
                                           net.strength_words(point["strength"])) if w)
             words = words[:1].upper() + words[1:].lower()
-            act = lambda: self.connect_to(wifi, ap, ssid)              # noqa: E731
+            act = lambda: self.connect_to(wifi, self.points.get(ssid, ap), ssid)       # noqa: E731
         end = None
         if busy:
             end = Gtk.Spinner()

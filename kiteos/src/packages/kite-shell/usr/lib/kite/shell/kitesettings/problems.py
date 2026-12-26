@@ -47,7 +47,7 @@ def show_in_files(path):
 
 def open_file(path):
     try:
-        Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(path).get_uri(), None)
+        Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(path).get_uri(), kiteui.launch_context())
     except GLib.Error as e:
         print("kite-settings: troubleshoot: %s" % e.message)
 
@@ -81,6 +81,7 @@ def show_entry(parent, entry):
     scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
     kiteui.add_class(scroller, "kite-card", "kite-list-frame")
     scroller.add(view)
+    kiteui.let_go(scroller)
     box.pack_start(scroller, True, True, 0)
     kiteui.dialog_look(dialog)
     dialog.show_all()
@@ -151,8 +152,15 @@ class LogView(Gtk.Box):
         head.pack_start(widgets.note("The messages apps and the system write as they run, newest first. Look "
                                      "for errors near the time something went wrong."), False, False, 0)
 
-        self.boots = kiteui.pill_group([(i, label) for i, label, _b in journal.BOOTS], self.on_boot, self.boot)
-        self.levels = kiteui.pill_group([(i, label) for i, label, _p in journal.LEVELS], self.on_level, self.level)
+        # (a drop-down of the same choices in a narrow window)
+        boots = [(i, label) for i, label, _b in journal.BOOTS]
+        levels = [(i, label) for i, label, _p in journal.LEVELS]
+        self.boots = kiteui.pill_group(boots, self.on_boot, self.boot)
+        self.levels = kiteui.pill_group(levels, self.on_level, self.level)
+        for group in (self.boots, self.levels):
+            group.set_halign(Gtk.Align.START)
+        self.boots = kiteui.choice_or_list(self.boots, boots)
+        self.levels = kiteui.choice_or_list(self.levels, levels)
         self.sources = widgets.dropdown([(ANY_SOURCE, "All apps and services")], ANY_SOURCE, self.on_source)
         choices = kiteui.Card()
         choices.add_row(kiteui.Row("Start", "Since the computer was last started, or the time before.",
@@ -190,7 +198,7 @@ class LogView(Gtk.Box):
                                                          "\".old\" is from the start before."))
         self.logs_section.set_no_show_all(True)
 
-        for child in (head, widgets.section("System log", choices), bar, self.message, self.count, self.list,
+        for child in (head, choices, bar, self.message, self.count, self.list,
                       self.empty, self.more, self.logs_section):
             self.pack_start(child, False, False, 0)
 

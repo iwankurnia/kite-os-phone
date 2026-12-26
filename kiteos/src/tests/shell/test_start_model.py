@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SHELL = os.path.join(HERE, "..", "..", "packages", "kite-shell", "usr", "lib", "kite", "shell")
 sys.path.insert(0, os.path.abspath(SHELL))
 
-from kiteshell import start  # noqa: E402
+from kiteshell import start, startdata as data  # noqa: E402
 from kiteshell.start import fkey  # noqa: E402
 
 
@@ -55,12 +55,12 @@ def test_connection_editor_lives_in_settings():
                  ["GTK", "Settings", "X-GNOME-NetworkSettings"])
     assert start.classify(editor) == "hidden"
     apps = APPS + [app("pavucontrol2", "Sound", ["Settings"]), app("printers", "Print Settings", ["Settings"])]
-    cfg = {"order": [fkey(start.SETTINGS_FOLDER)],
-           "folders": {start.SETTINGS_FOLDER: ids("nm-connection-editor", "pavucontrol2", "printers")},
+    cfg = {"order": [fkey(data.SETTINGS_FOLDER)],
+           "folders": {data.SETTINGS_FOLDER: ids("nm-connection-editor", "pavucontrol2", "printers")},
            "known": ids("nm-connection-editor", "pavucontrol2", "printers"),
            "recent": ids("nm-connection-editor")}
     out = start.sync_config(cfg, apps + [editor])
-    assert "nm-connection-editor.desktop" not in out["folders"][start.SETTINGS_FOLDER]
+    assert "nm-connection-editor.desktop" not in out["folders"][data.SETTINGS_FOLDER]
     assert "nm-connection-editor.desktop" not in out["recent"] + out["order"]
 
 
@@ -74,7 +74,7 @@ def test_old_editor_words_find_settings():
     words = [w for w in line.strip()[len("Keywords="):].split(";") if w]
     settings = app("kite-settings", "Settings", ["Settings"], keywords=words)
     for query in ("advanced network", "Advanced Network Configuration", "connection editor", "vpn"):
-        assert start.search([settings], query, {settings["id"]}) == ([], [settings["id"]]), query
+        assert data.search([settings], query, {settings["id"]}) == ([], [settings["id"]]), query
 
 
 def test_utility_apps_stay_loose():
@@ -86,9 +86,17 @@ def test_utility_apps_stay_loose():
     assert start.classify(app("x", cats=["Utility", "System"])) == "system"
 
 
+def older():
+    """An arrangement as KiteOS made it at the first run until 2026.12.19."""
+    folders = {"More settings": ids("kite-bluetooth", "kite-power-settings"), "System": ids("thunar", "pavucontrol")}
+    loose = [i for i in start.sync_config(None, APPS)["order"] if not any(i in v for v in folders.values())]
+    return {"order": loose + [fkey(n) for n in folders], "folders": folders, "known": start.sync_config(None, APPS)["known"], "recent": [],
+            "pinned": ids("brave-browser"), "pins_made": True}
+
+
 def test_old_settings_folder_renamed():
     """A2-12: the folder beside the Settings app is not also "Settings"."""
-    cfg = start.sync_config(None, APPS)
+    cfg = older()
     old = dict(cfg, order=[fkey("Settings") if k == fkey("More settings") else k for k in cfg["order"]],
                folders={("Settings" if n == "More settings" else n): v for n, v in cfg["folders"].items()})
     new = start.sync_config(old, APPS)
@@ -97,35 +105,27 @@ def test_old_settings_folder_renamed():
     assert new["order"] == cfg["order"]
 
 
-def test_default_favourites_take_ours_first():
-    installed = set(ids("kite-files", "thunar", "kite-terminal", "brave-browser", "kite-settings"))
-    assert start.default_favourites(installed) == ids("brave-browser", "kite-files", "kite-terminal",
-                                                      "kite-settings")
-    assert start.default_favourites(set(ids("thunar"))) == ids("thunar")
-
-
 # -------------------------------------------------------------- first run --
-def test_first_run_layout():
+def test_a_fresh_installation_has_no_pins_and_no_folders():
+    """Owner, 2026-12-26: "by default after fresh install no pinned apps and no app in folder"."""
     cfg = start.sync_config(None, APPS)
-    order = cfg["order"]
-    assert order[:4] == ids("brave-browser", "kite-files", "kite-terminal", "kite-settings")
-    assert order[-2:] == [fkey("More settings"), fkey("System")]
-    assert "kite-start.desktop" not in order
-    assert cfg["folders"]["More settings"] == ids("kite-bluetooth", "kite-power-settings")
-    assert cfg["folders"]["System"] == ids("thunar", "pavucontrol")      # by name: Thunar, Volume Control
-    # favourites are only loose, never also in a folder
-    assert "kite-files.desktop" not in cfg["folders"]["System"]
-    assert cfg["recent"] == [] and "kite-start.desktop" not in cfg["known"]
+    assert cfg["pinned"] == [] and cfg["folders"] == {} and cfg["recent"] == [] and cfg["pins_made"]
+    assert "kite-start.desktop" not in cfg["order"] + cfg["known"]
+    assert set(cfg["order"]) == {a["id"] for a in start.visible(APPS)} and len(set(cfg["order"])) == len(cfg["order"])
+    again = start.sync_config(cfg, APPS + [app("foot", "Foot", ["System"])])
+    assert again["folders"] == {} and again["pinned"] == [] and "foot.desktop" in again["order"]
+    # the live stick alone has the installer: it stands on top
+    assert start.sync_config(None, APPS + [app("kite-install", "Install KiteOS", ["System"])])["pinned"] == ids("kite-install")
 
 
-def test_first_run_given_favourites():
-    cfg = start.sync_config(None, APPS, favourites=ids("gimp", "not-installed", "gimp"))
-    assert cfg["order"][0] == "gimp.desktop" and cfg["order"].count("gimp.desktop") == 1
+def test_what_somebody_has_arranged_stays():
+    new = start.sync_config(older(), APPS)
+    assert new["folders"] == older()["folders"] and new["pinned"] == ids("brave-browser")
 
 
 # --------------------------------------------------------------- updates --
 def test_new_apps_placed_never_resorted():
-    cfg = start.sync_config(None, APPS)
+    cfg = older()
     mine = dict(cfg, order=list(reversed(cfg["order"])))
     more = APPS + [app("foot", "Foot", ["System", "TerminalEmulator"]),
                    app("inkscape", "Inkscape", ["Graphics"]),
@@ -138,7 +138,7 @@ def test_new_apps_placed_never_resorted():
 
 
 def test_removed_apps_go_and_folders_dissolve():
-    cfg = start.sync_config(None, APPS)
+    cfg = older()
     fewer = [a for a in APPS if a["id"] not in ids("thunar", "brave-browser")]
     new = start.sync_config(cfg, fewer)
     assert "brave-browser.desktop" not in new["order"]
@@ -148,7 +148,7 @@ def test_removed_apps_go_and_folders_dissolve():
 
 
 def test_known_app_moved_out_stays_out():
-    cfg = start.sync_config(None, APPS)
+    cfg = older()
     cfg = start.remove_from_folder(cfg, "More settings", "kite-bluetooth.desktop")
     again = start.sync_config(cfg, APPS)
     assert "kite-bluetooth.desktop" in again["order"]
@@ -159,11 +159,6 @@ def test_tidy():
     assert start.tidy(cfg)["order"] == ["a", "b"] and start.tidy(cfg)["folders"] == {}
     dup = {"order": ["b", fkey("F")], "folders": {"F": ["b"]}}
     assert start.tidy(dup)["order"] == ["b"]                              # never a second copy
-
-
-def test_grid():
-    cfg = {"order": ["a", fkey("F"), "gone", fkey("Missing")], "folders": {"F": ["b", "c"]}}
-    assert start.grid([{"id": "a"}, {"id": "b"}], cfg) == [("app", "a"), ("folder", "F")]
 
 
 # ---------------------------------------------------------------- folders --
@@ -180,10 +175,10 @@ def test_make_and_fill_folder():
 
 def test_rename_and_unfold():
     cfg = {"order": ["x", fkey("Folder")], "folders": {"Folder": ["a", "b"], "Games": ["c", "d"]}}
-    renamed = start.rename_folder(cfg, "Folder", "  Work ")
+    renamed = data.rename_folder(cfg, "Folder", "  Work ")
     assert renamed["order"] == ["x", fkey("Work")] and "Work" in renamed["folders"]
-    assert start.rename_folder(cfg, "Folder", "Games") is cfg                # taken
-    assert start.rename_folder(cfg, "Folder", "   ") is cfg                  # empty
+    assert data.rename_folder(cfg, "Folder", "Games") is cfg                # taken
+    assert data.rename_folder(cfg, "Folder", "   ") is cfg                  # empty
     unfolded = start.unfold(renamed, "Work")
     assert unfolded["order"] == ["x", "a", "b"] and "Work" not in unfolded["folders"]
 
@@ -194,17 +189,15 @@ def test_remove_from_folder_goes_after_it():
     assert out["order"] == ["x", fkey("F"), "b", "y"] and out["folders"]["F"] == ["a", "c"]
 
 
-def test_commit_drop():
-    cfg = {"order": ["a", fkey("F"), "b"], "folders": {"F": ["c", "d", "e"]}}
-    # within All apps: the live order wins
-    out = start.commit_drop(cfg, "b", None, None, ["b", "a", fkey("F")])
-    assert out["order"] == ["b", "a", fkey("F")]
-    # out of the folder into All apps
-    out = start.commit_drop(cfg, "d", "F", None, ["a", "d", fkey("F"), "b"])
-    assert out["order"] == ["a", "d", fkey("F"), "b"] and out["folders"]["F"] == ["c", "e"]
-    # from All apps into a folder, at a place
-    out = start.commit_drop(cfg, "a", None, "F", ["c", "a", "d", "e"])
+def test_place_in_folder():
+    cfg = {"order": ["a", fkey("F"), "b"], "folders": {"F": ["c", "d", "e"], "G": ["g", "h", "i"]}}
+    # from All Apps into a folder, at a place
+    out = data.place_in_folder(cfg, "a", "F", ["c", "a", "d", "e"])
     assert out["folders"]["F"] == ["c", "a", "d", "e"] and "a" not in out["order"]
+    # within the folder, and out of another one
+    assert data.place_in_folder(cfg, "e", "F", ["e", "c", "d"])["folders"]["F"] == ["e", "c", "d"]
+    out = data.place_in_folder(cfg, "g", "F", ["c", "d", "e", "g"])
+    assert out["folders"] == {"F": ["c", "d", "e", "g"], "G": ["h", "i"]}
 
 
 def test_move_item_and_drop_zone():
@@ -219,53 +212,33 @@ def test_move_item_and_drop_zone():
 
 
 # ------------------------------------------------------------- open folder --
-def test_folder_size_follows_its_apps():
-    """An open folder fits its apps: one row of up to 4, then rows of 4, up
-    to 3 rows; past 12 it stays 3 x 4 and turns pages (owner, 2026-12-03)."""
-    assert (start.FOLDER_COLUMNS, start.FOLDER_ROWS) == (4, 3)
-    expect = {0: (1, 1, False), 1: (1, 1, False), 2: (2, 1, False), 3: (3, 1, False),
-              4: (4, 1, False), 5: (4, 2, False), 8: (4, 2, False), 9: (4, 3, False),
-              12: (4, 3, False), 13: (4, 3, True), 25: (4, 3, True), 200: (4, 3, True)}
-    for count, size in expect.items():
-        assert start.folder_grid(count) == size, count
-    # the two limits are the only numbers: 4 rows of 3 would be one change
-    assert start.folder_grid(4, columns=3, rows=4) == (3, 2, False)
-    assert start.folder_grid(12, columns=3, rows=4) == (3, 4, False)
-    assert start.folder_grid(13, columns=3, rows=4) == (3, 4, True)
-
-
-def test_folder_pages():
-    # (pages, blank rows at the end so the last page starts on a whole page)
-    assert start.folder_pages(13) == (2, 2)              # rows 4: page 2 is 1 row + 2 blank
-    assert start.folder_pages(24) == (2, 0)
-    assert start.folder_pages(25) == (3, 2)
-    assert start.folder_pages(36) == (3, 0)
-    assert start.folder_pages(1) == (1, 2)
-    # a drawer too short for 3 rows (large text, a small screen): pages of 2 rows, or 1
-    assert start.folder_pages(25, rows_per_page=2) == (4, 1)
-    assert start.folder_pages(25, rows_per_page=1) == (7, 0)
-    assert start.folder_pages(25, columns=0, rows_per_page=0) == (25, 0)   # never divides by 0
-
-
-def test_page_of():
-    assert [start.page_of(i) for i in (0, 11, 12, 23, 24)] == [0, 0, 1, 1, 2]
-    assert start.page_of(-1) == 0
-    assert start.page_of(8, rows_per_page=2) == 1                  # pages of 8
+def test_an_open_folder_is_as_square_as_its_apps_let_it():
+    """(columns, rows, pages); owner, 2026-12-26: "make the popup grid more square, based on the app in folder"."""
+    expect = {0: (2, 1, 1), 1: (2, 1, 1), 2: (2, 1, 1), 3: (2, 2, 1), 4: (2, 2, 1), 5: (3, 2, 1), 6: (3, 2, 1), 7: (3, 3, 1), 9: (3, 3, 1),
+              10: (4, 3, 1), 12: (4, 3, 1), 13: (4, 4, 1), 16: (4, 4, 1), 17: (4, 4, 2), 33: (4, 4, 3)}
+    assert {count: data.folder_shape(count) for count in expect} == expect
+    # a low screen with room for two rows: wider first, then pages
+    assert [data.folder_shape(n, 2) for n in (4, 6, 8, 9, 16)] == [(2, 2, 1), (3, 2, 1), (4, 2, 1), (4, 2, 2), (4, 2, 2)]
+    assert data.folder_shape(3, 1) == (4, 1, 1) and data.folder_shape(9, 0)[1] == 1
+    for count in range(1, 60):
+        for room in range(1, 6):
+            columns, rows, pages = data.folder_shape(count, room)
+            assert columns <= 4 and rows <= min(4, room) and columns * rows * pages >= count > columns * rows * (pages - 1)
 
 
 def test_wheel_flip_one_page_a_gesture():
     # a mouse wheel notch (1.0) turns at once
-    assert start.wheel_flip(0.0, 1.0, False) == (0.0, 1, True)
-    assert start.wheel_flip(0.0, -1.0, False) == (0.0, -1, True)
+    assert data.wheel_flip(0.0, 1.0, False) == (0.0, 1, True)
+    assert data.wheel_flip(0.0, -1.0, False) == (0.0, -1, True)
     # a touchpad's small steps add up, then turn once; the rest is ignored
     total, flip, locked = 0.0, 0, False
     turns = []
     for delta in (0.4, 0.5, 0.4, 0.6, 2.0, 3.0):
-        total, flip, locked = start.wheel_flip(total, delta, locked, 1.5)
+        total, flip, locked = data.wheel_flip(total, delta, locked, 1.5)
         turns.append(flip)
     assert turns == [0, 0, 0, 1, 0, 0] and locked
     # back and forth that never reaches a step turns nothing
-    assert start.wheel_flip(0.7, -0.7, False, 1.5) == (0.0, 0, False)
+    assert data.wheel_flip(0.7, -0.7, False, 1.5) == (0.0, 0, False)
 
 
 # ------------------------------------------------------------ recent, search --
@@ -274,23 +247,22 @@ def test_recent():
     for i in range(12):
         cfg = start.record_use(cfg, "app%d" % i)
     cfg = start.record_use(cfg, "app5")
-    assert cfg["recent"][0] == "app5" and len(cfg["recent"]) == start.RECENT_KEEP
+    assert cfg["recent"][0] == "app5" and len(cfg["recent"]) == data.RECENT_KEEP
     assert cfg["recent"].count("app5") == 1
     assert "app0" not in cfg["recent"]                          # the oldest fell off
-    assert start.recent_row(cfg, {"app5", "app11", "app0"}) == ["app5", "app11"]
 
 
 def test_search_ranking():
     shown = start.visible(APPS)
     settings = {a["id"] for a in shown if start.classify(a) == "settings"}
-    best, sett = start.search(shown, "ter", settings)
+    best, sett = data.search(shown, "ter", settings)
     assert best[0] == "kite-terminal.desktop"
-    best, sett = start.search(shown, "ed", settings)
+    best, sett = data.search(shown, "ed", settings)
     assert best == ["zed.desktop"]                              # a word of the name starts with it
-    best, sett = start.search(shown, "pair", settings)
+    best, sett = data.search(shown, "pair", settings)
     assert best == [] and sett == ["kite-bluetooth.desktop"]    # keywords, and it is a setting
-    assert start.search(shown, "   ", settings) == ([], [])
-    assert start.search(shown, "start", settings) == ([], [])   # hidden apps are not found
+    assert data.search(shown, "   ", settings) == ([], [])
+    assert data.search(shown, "start", settings) == ([], [])   # hidden apps are not found
 
 
 # ------------------------------------------------------------ config, place --
@@ -324,5 +296,63 @@ def test_placement(tmp_path):
 def test_search_natural_order():
     """A2-22: numbers in names sort as numbers."""
     apps = [app("b%d" % n, "Brave %d" % n) for n in (108, 18, 8, 188, 1)]
-    best, _ = start.search(apps, "brave", set())
+    best, _ = data.search(apps, "brave", set())
     assert best == ids("b1", "b8", "b18", "b108", "b188")
+
+
+def test_a_page_of_settings_goes_before_an_app_that_only_has_the_word_among_its_keywords():
+    from kiteshell import startdata
+
+    def page(title, row=None):
+        return {"page": title.lower(), "row": row, "title": title}
+    drivers = {"name": "Drivers", "generic": "", "keywords": ["bluetooth", "wifi"]}
+    before = startdata.page_before
+    assert before([page("Bluetooth"), page("Bluetooth", "power")], drivers, "bluetooth")["row"] is None
+    assert before([page("Network"), page("Drivers"), page("Restart Wi-Fi", "wifi")], drivers, "wifi")["title"] == "Network"
+    assert before([page("Network")], drivers, "internet") is None                       # no title has it: the app stays
+    assert before([page("Sound")], {"name": "Sound Recorder"}, "sound")["title"] == "Sound"
+    assert before([page("Drivers")], drivers, "drivers") is None
+    assert before([page("Default browser", "web")], {"name": "Brave", "generic": "Web Browser"}, "browser") is None
+    assert before([page("Check for updates", "check")], drivers, "update") is None
+    assert before([], drivers, "wifi") is None
+
+
+def test_an_arrangement_that_cannot_be_read_is_no_first_run(tmp_path):
+    """A disk or rights error is not a missing file: Start must not write its
+    first arrangement over it."""
+    import pytest
+    from kiteshell import startdata
+    assert startdata.load_config(str(tmp_path / "none.json")) is None
+    (tmp_path / "folder.json").mkdir()
+    with pytest.raises(OSError):
+        startdata.load_config(str(tmp_path / "folder.json"))
+    assert (tmp_path / "folder.json").is_dir()
+
+
+def test_settings_is_the_best_match_when_only_its_name_begins_so():
+    from kiteshell import startdata
+    names = {"brave": "Brave Web Browser", "settings": "Settings", "sheets": "Sheets"}
+    best = startdata.best_of
+    assert best(["brave"], ["settings"], names, "se") == ["settings"]
+    assert best(["sheets"], ["settings"], names, "s") == ["sheets"]         # both begin: the app
+    assert best(["brave"], ["settings"], names, "web") == ["brave"]
+    assert best([], ["settings"], names, "tt") == ["settings"] and best(["brave"], [], names, "se") == ["brave"]
+    assert best([], [], names, "x") == []
+
+
+def test_a_folder_gets_a_name_of_its_own():
+    """A name another folder has was silently not taken."""
+    cfg = {"order": [fkey("Work"), fkey("Work 2"), fkey("Play")], "folders": {"Work": ids("a", "b"), "Work 2": ids("c", "d"), "Play": ids("e", "f")}}
+    assert data.free_name(cfg, "Tools") == "Tools" and data.free_name(cfg, "Work") == "Work 3"
+    new = data.rename_folder(cfg, "Play", data.free_name(cfg, "Work"))
+    assert new["folders"]["Work 3"] == ids("e", "f") and new["folders"]["Work"] == ids("a", "b")
+
+
+def test_a_row_called_just_that_comes_before_an_app_with_the_word_among_its_keywords():
+    from kiteshell import startdata
+    app = {"name": "Settings", "generic": "Settings"}
+    proxy = {"page": "network", "row": "proxy", "title": "Proxy"}
+    more = {"page": "network", "row": "x", "title": "Proxy for something"}
+    assert startdata.page_before([more, proxy], app, "proxy") is proxy
+    assert startdata.page_before([proxy], app, "prox") is None
+    assert startdata.page_before([proxy], {"name": "Proxy Manager", "generic": ""}, "proxy") is None

@@ -18,5 +18,16 @@
 /* Overview */
 .kite-machines-quick button { min-height: 32px; }
 .kite-machines-summary { min-height: 150px; }
+.kite-machines-summaries > flowboxchild { padding: 0; }      /* in line with the cards below */
 .kite-machines-card-title { font-weight: 600; font-size: 11pt; }
 .kite-machines-big { font-size: 15pt; font-weight: 600; margin-top: 4px; }
+
+/* the engine at the foot of the side bar */
+button.kite-machines-foot { margin: 0 8px; padding: 6px 8px; border: none; background-color: transparent; box-shadow: none; font-weight: normal; }
+button.kite-machines-foot:hover { background-color: @kite_fill_hover; }
+.kite-machines-foot-title { font-weight: 500; }
+
+/* tiles beside each other, and the ways to begin on an empty page */
+.kite-machines-tiles-row > flowboxchild { padding: 0; }
+button.kite-machines-example { padding: 12px 14px; font-weight: normal; }
+button.kite-machines-example:hover { background-color: @kite_fill; }

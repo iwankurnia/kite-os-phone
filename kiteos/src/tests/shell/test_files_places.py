@@ -70,3 +70,44 @@ def test_search_always_ends(tmp_path):
     assert found == []
     seen = [p for b in search.walk(str(tmp_path), "d", max_folders=1) for p in b]
     assert len(seen) == 30          # the root's own names, no folder below it
+
+
+def test_which_drive_a_folder_is_on(tmp_path):
+    info = tmp_path / "mountinfo"
+    info.write_text("22 1 8:2 / / rw - ext4 /dev/sda2 rw\n"
+                    "40 22 8:17 / /media/k/MY\\040STICK rw shared:9 - vfat /dev/sdb1 rw\n"
+                    "41 22 0:50 / /media/k/MY\\040STICK/inside rw - fuseblk /dev/sdc1 rw\n")
+    m = lambda p: places.mount_of(p, str(info))                 # noqa: E731
+    assert m("/home/k") == ("/", "ext4", "/dev/sda2")
+    assert m("/media/k/MY STICK/a/b") == ("/media/k/MY STICK", "vfat", "/dev/sdb1")
+    assert m("/media/k/MY STICKER") == ("/", "ext4", "/dev/sda2")
+    assert m("/media/k/MY STICK/inside") == ("/media/k/MY STICK/inside", "fuseblk", "/dev/sdc1")
+    assert places.mount_of("/home", str(tmp_path / "missing")) == ("/", "", "")
+
+
+def test_which_drives_can_be_pulled_out(tmp_path, monkeypatch):
+    sys_, blocks = tmp_path / "sys", tmp_path / "sys" / "class" / "block"
+    blocks.mkdir(parents=True)
+    for name, path, files in (("nvme0n1p2", "pci/nvme/nvme0n1/nvme0n1p2", {}),
+                              ("sdb1", "pci/usb1/1-2/sdb/sdb1", {}),
+                              ("mmcblk0p1", "pci/mmc0/mmcblk0/mmcblk0p1", {"../removable": "0", "../device/type": "MMC"}),
+                              ("mmcblk1p1", "pci/mmc1/mmcblk1/mmcblk1p1", {"../removable": "0", "../device/type": "SD"}),
+                              ("dm-0", "virtual/dm-0", {"slaves/sdb1": ""}), ("dm-1", "virtual/dm-1", {"slaves/nvme0n1p2": ""})):
+        d = sys_ / "devices" / path
+        d.mkdir(parents=True)
+        for file, text in files.items():
+            (d / file).parent.mkdir(parents=True, exist_ok=True)
+            (d / file).write_text(text + "\n")
+        (blocks / name).symlink_to(d)
+    monkeypatch.setattr(places, "SYS", str(sys_))
+    got = {}
+    for name in ("nvme0n1p2", "sdb1", "mmcblk0p1", "mmcblk1p1", "dm-0", "dm-1"):
+        monkeypatch.setattr(places, "mount_of", lambda _p, n=name: ("/x", "ext4", "/dev/" + n))
+        got[name] = places.can_be_pulled_out("/x")
+    assert got == {"nvme0n1p2": False, "sdb1": True, "mmcblk0p1": False, "mmcblk1p1": True, "dm-0": True, "dm-1": False}
+
+
+def test_where_a_tab_goes_when_its_folder_is_gone(tmp_path):
+    (tmp_path / "a").mkdir()
+    assert places.nearest(str(tmp_path / "a" / "b" / "c")) == str(tmp_path / "a")
+    assert places.nearest("/nothing-like-this/deep") is None and places.nearest("/media/nobody-x/STICK/dir") is None

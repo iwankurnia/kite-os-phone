@@ -16,6 +16,7 @@ The page contract (every page is a Gtk.Widget, usually a Gtk.Box):
     page.shown()       the page came on screen: read, start listening
     page.hidden()      it left the screen (another page, window hidden or
                        closed): stop every stream, timer and thumbnail
+    page.closing()     optional: the window closes
     page.open(**kw)    optional: show something on it (a container's
                        details: ctx.show_page("containers", container=ID))
 

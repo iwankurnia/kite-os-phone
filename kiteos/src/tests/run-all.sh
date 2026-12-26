@@ -25,7 +25,7 @@ echo "== package build"
 d=$(mktemp -d); KITE_NO_DOWNLOADS=1 scripts/build-packages.sh "$d"; rm -rf "$d"
 # All of them, also after one that failed: a run here takes minutes, and one fault at a time takes hours.
 red=()
-for part in system hardware bios graphics howdy storage shell flavour firewall notes machines git-credentials installer installer-app setup; do
+for part in system update hardware bios graphics howdy storage password-guard shell flavour firewall notes machines git-credentials installer installer-app setup; do
     "tests/test-$part.sh" || red+=("$part")
 done
 [ ${#red[@]} = 0 ] || { echo "failed: ${red[*]}"; exit 1; }

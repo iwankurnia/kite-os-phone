@@ -11,6 +11,10 @@
 // Shell surfaces (layer-shell) are left alone: they animate themselves.
 // Maximise and snapping are the grid plug-in's (type = crossfade).
 //
+// Even steps: every frame stands for a whole number of refreshes after the one
+// before (kite-beat.hpp), whenever its painting began; "kite-animate/frames"
+// over IPC says how many came late.
+//
 // Battery: nothing runs while no window animates. An animation connects one
 // pre-render hook to its view's output and damages only that view; the hook
 // is removed the frame the animation ends.
@@ -41,12 +45,17 @@
 #include <wayfire/view.hpp>
 
 #include <algorithm>
-#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
+#ifdef KITE_HAVE_IPC
+#include <wayfire/plugins/common/shared-core-data.hpp>
+#include <wayfire/plugins/ipc/ipc-method-repository.hpp>
+#endif
+
+#include "kite-beat.hpp"
 #include "kite-easing.hpp"
 
 // -DKITE_ANIMATE_VERBOSE logs every animation's start and end (for the rig).
@@ -154,8 +163,8 @@ class snapshot_node_t : public wf::scene::node_t
 class window_animation_t : public wf::custom_data_t
 {
   public:
-    window_animation_t(wayfire_view v, std::function<void(wayfire_view)> when_done) :
-        view(v->shared_from_this()), done(std::move(when_done))
+    window_animation_t(wayfire_view v, beats_t& beats, std::function<void(wayfire_view)> when_done) :
+        view(v->shared_from_this()), beats(beats), done(std::move(when_done))
     {
         transformer = std::make_shared<wf::scene::view_2d_transformer_t>(v);
         view->get_transformed_node()->add_transformer(transformer, wf::TRANSFORMER_HIGHLEVEL,
@@ -182,15 +191,10 @@ class window_animation_t : public wf::custom_data_t
     window_animation_t(const window_animation_t&) = delete;
     window_animation_t& operator =(const window_animation_t&) = delete;
 
-    // The pose the view is drawn in now.
+    // The pose the view was last drawn in.
     pose_t current() const
     {
-        if (finished)
-        {
-            return to;
-        }
-
-        return mix(from, to, windows_decelerate(progress()));
+        return finished ? to : drawn;
     }
 
     void run(kind_t new_kind, const pose_t& start, const pose_t& end, int duration_ms)
@@ -199,7 +203,7 @@ class window_animation_t : public wf::custom_data_t
         from     = start;
         to       = end;
         length   = std::max(1, duration_ms);
-        began    = clock_t::now();
+        began    = beats.time.now();
         finished = false;
         if (kind == kind_t::CLOSE)
         {
@@ -253,9 +257,8 @@ class window_animation_t : public wf::custom_data_t
     }
 
   private:
-    using clock_t = std::chrono::steady_clock;
-
     std::shared_ptr<wf::view_interface_t> view;
+    beats_t& beats;
     std::function<void(wayfire_view)> done;
     std::shared_ptr<wf::scene::view_2d_transformer_t> transformer;
     std::shared_ptr<snapshot_node_t> snapshot;
@@ -265,19 +268,19 @@ class window_animation_t : public wf::custom_data_t
     wf::region_t touched;
 
     kind_t kind = kind_t::SHOW;
-    pose_t from, to;
+    pose_t from, to, drawn;
     int length = 1;
-    clock_t::time_point began;
+    double began  = 0;
     bool finished = false;
 
-    double progress() const
+    static const char *name_of(kind_t kind)
     {
-        const double ms = std::chrono::duration<double, std::milli>(clock_t::now() - began).count();
-        return std::clamp(ms / length, 0.0, 1.0);
+        return (kind == kind_t::SHOW) ? "open" : (kind == kind_t::CLOSE) ? "close" : "minimise";
     }
 
     void apply(const pose_t& pose)
     {
+        drawn = pose;
         auto node = view->get_transformed_node();
         node->begin_transform_update();
         transformer->scale_x = pose.scale;
@@ -316,7 +319,7 @@ class window_animation_t : public wf::custom_data_t
             return;
         }
 
-        const double t = progress();
+        const double t = std::clamp((beats.of(output).frame() - began) / length, 0.0, 1.0);
         apply(mix(from, to, windows_decelerate(t)));
         if (t >= 1.0)
         {
@@ -348,12 +351,14 @@ class window_animation_t : public wf::custom_data_t
         if (output)
         {
             output->render->rem_effect(&step);
+            beats.of(output).end();
         }
 
         output = new_output;
         if (output)
         {
             damage_on = output;
+            beats.of(output).begin(name_of(kind));
             output->render->add_effect(&step, wf::OUTPUT_EFFECT_PRE);
             output->render->schedule_redraw();
         }
@@ -438,11 +443,23 @@ class kite_animate_t : public wf::plugin_interface_t, private wf::per_output_tra
     // Finished animations, dropped on the next idle.
     std::vector<std::weak_ptr<wf::view_interface_t>> finished_views;
     wf::wl_idle_call reaper;
+    beats_t beats;
+
+#ifdef KITE_HAVE_IPC
+    wf::shared_data::ref_ptr_t<wf::ipc::method_repository_t> ipc;
+    wf::ipc::method_callback on_frames = [this] (nlohmann::json data)
+    {
+        return beats.report(data.is_object() && data.value("clear", false));
+    };
+#endif
 
   public:
     void init() override
     {
         reaper.set_callback([this] () { reap(); });
+#ifdef KITE_HAVE_IPC
+        ipc->register_method("kite-animate/frames", on_frames);
+#endif
         init_output_tracking();
     }
 
@@ -452,6 +469,9 @@ class kite_animate_t : public wf::plugin_interface_t, private wf::per_output_tra
         drop_all(nullptr);
         reaper.disconnect();
         finished_views.clear();
+#ifdef KITE_HAVE_IPC
+        ipc->unregister_method("kite-animate/frames");
+#endif
     }
 
     void handle_new_output(wf::output_t *output) override
@@ -464,6 +484,7 @@ class kite_animate_t : public wf::plugin_interface_t, private wf::per_output_tra
     void handle_output_removed(wf::output_t *output) override
     {
         drop_all(output);
+        beats.forget(output);
     }
 
   private:
@@ -589,7 +610,7 @@ class kite_animate_t : public wf::plugin_interface_t, private wf::per_output_tra
             }
         } else
         {
-            view->store_data(std::make_unique<window_animation_t>(view,
+            view->store_data(std::make_unique<window_animation_t>(view, beats,
                 [this] (wayfire_view v) { finished(v); }), DATA_NAME);
             anim = animation_of(view);
         }
