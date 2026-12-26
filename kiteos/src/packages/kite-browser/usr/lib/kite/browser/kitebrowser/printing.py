@@ -58,12 +58,8 @@ def order(printer, path, title, copies=1, paper="A4", grey=False, both=False, ac
 
 def file_printer():
     """GTK's "printer" that writes files. Its name is in the person's language."""
-    settings = Gtk.Settings.get_default()
-    if settings.get_property("gtk-print-backends") != "file":
-        settings.set_property("gtk-print-backends", "file")         # (else GTK stands still until CUPS has answered)
-    found = []
-    Gtk.enumerate_printers(lambda printer, *_: found.append(printer.get_name()) or True, None, True)
-    return found[0] if found else None
+    Gtk.Settings.get_default().set_property("gtk-print-backends", "file")       # (else GTK stands still until CUPS has answered)
+    return GLib.dgettext("gtk30", "Print to File")
 
 
 def make(view, paper, across, done):
@@ -73,7 +69,7 @@ def make(view, paper, across, done):
     fd, path = tempfile.mkstemp(prefix="print-", suffix=".pdf", dir=folder)
     os.close(fd)
     settings, setup, wrong = Gtk.PrintSettings(), Gtk.PageSetup(), []
-    settings.set_printer(file_printer() or "")
+    settings.set_printer(file_printer())
     settings.set(Gtk.PRINT_SETTINGS_OUTPUT_FILE_FORMAT, "pdf")
     settings.set(Gtk.PRINT_SETTINGS_OUTPUT_URI, GLib.filename_to_uri(path, None))
     setup.set_paper_size(Gtk.PaperSize.new(dict(PAPERS)[paper]))
