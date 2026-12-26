@@ -1,7 +1,9 @@
 """Emergency calls: a pad that calls nothing but emergency numbers, for the
 power menu and the lock screen. The numbers are the SIM's and the network's
 own (ModemManager) and the ones every phone knows; the call goes to the modem
-directly, so it works with the phone locked and Phone not running."""
+directly, so it works with the phone locked and Phone not running. Without a SIM
+card that is open ModemManager has no calls: then the modem's daemon is asked
+itself (kitecalls.direct), as Phone does in a session."""
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -29,8 +31,21 @@ def in_country(operator):
     return [number for number, _what in emergency.known(numbers.region_of(operator))]
 
 
+NO_RADIO = "There may be no way to call: no mobile radio answers. Use another phone if one is near."
+
+
+def past_mm(told):
+    """The modem's daemon, or None where there is none."""
+    try:
+        from kitecalls import direct
+    except ImportError:
+        return None
+    return direct.Direct(told) if direct.Direct.there() else None
+
+
 class Caller:
     """The modem's half: which numbers count, and the call itself."""
+    past = None                                     # the modem's daemon, while a call goes that way
 
     def __init__(self, looked=lambda: None):
         self.numbers, self.path, self.bus, self.looked = [], None, None, looked
@@ -38,6 +53,9 @@ class Caller:
             self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
         except GLib.Error:
             return
+        self.look()
+
+    def look(self):
         self.bus.call(MM, "/org/freedesktop/ModemManager1", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects",
                       None, None, Gio.DBusCallFlags.NO_AUTO_START, 3000, None, self._read)
 
@@ -46,6 +64,7 @@ class Caller:
             objects = bus.call_finish(result).unpack()[0]
         except GLib.Error:
             objects = {}
+        self.path = None
         for path, interfaces in objects.items():
             if MM + ".Modem.Voice" in interfaces:
                 self.path = path
@@ -62,11 +81,49 @@ class Caller:
         except GLib.Error:                              # an older ModemManager
             pass
 
+    def note(self):
+        """What to say before anybody relies on it, "" when a call should go."""
+        if self.path is not None:
+            return ""
+        if past_mm(None) is None:
+            return NO_RADIO
+        from kitecalls.emergency import NO_SIM_HELP
+        return NO_SIM_HELP
+
+    def call_past_mm(self, number, said, over):
+        """No SIM card, a locked one, or the radio is off. The daemon switches the radio on for it."""
+        def told(words):
+            if self.past is not mine:
+                return
+            if words[:2] == ["call", "start"]:
+                began.append(True)
+            elif words[:2] == ["call", "active"]:
+                self.taken = True
+                said("Connected to %s" % number)
+            elif words[:2] == ["call", "end"] and began:        # not of the one before
+                end("Call ended" if self.taken else "No network took the call. Use another phone.")
+            elif words[:1] in (["emergency"], ["gone"]) or words == ["modem", "offline"]:
+                end("No network took the call. Use another phone.")
+
+        def end(words):
+            self.past = None
+            mine.close()
+            said(words)
+            over()
+        self.taken = False
+        began = []
+        mine = self.past = past_mm(told)
+        if self.past is None or not self.past.say("emergency " + number):
+            self.past = None
+            said("No mobile radio answers. Move to where another phone works.")
+            over()
+            return
+        said("Calling %s…" % number)
+
     def call(self, number, said, over):
         """said(text) tells how it goes; over() when there is no call any more, whoever ended it."""
         if self.path is None:
-            said("No mobile radio answers. Move to where another phone works.")
-            over()
+            self.call_past_mm(number, said, over)
             return
         said("Calling %s…" % number)
         heard = []
@@ -89,7 +146,7 @@ class Caller:
                 path = bus.call_finish(result).unpack()[0]
             except GLib.Error as e:
                 log("emergency call: %s" % e.message)
-                ended("The call did not start. Try again.")
+                self.call_past_mm(number, said, over)
                 return
             heard.append(bus.signal_subscribe(MM, MM + ".Call", "StateChanged", path, None, Gio.DBusSignalFlags.NONE, changed))
             bus.call(MM, path, MM + ".Call", "Start", None, None, Gio.DBusCallFlags.NONE, 30000, None, started)
@@ -97,15 +154,21 @@ class Caller:
         def started(bus, result):
             try:
                 bus.call_finish(result)             # it is dialled: changed() says when somebody answers
-            except GLib.Error as e:
+            except GLib.Error as e:                 # aeroplane mode, or a network that is not ours
                 log("emergency call: %s" % e.message)
-                ended("The call did not start. Try again.")
+                while heard:
+                    self.bus.signal_unsubscribe(heard.pop())
+                self.call_past_mm(number, said, over)
         self.bus.call(MM, self.path, MM + ".Modem.Voice", "CreateCall",
                       GLib.Variant("(a{sv})", ({"number": GLib.Variant("s", number)},)), None, Gio.DBusCallFlags.NONE, 30000,
                       None, made)
 
     def hang_up(self):
-        if self.path is not None:
+        if self.past is not None:
+            self.past.say("hangup")
+            past, self.past = self.past, None
+            past.close()
+        elif self.path is not None:
             self.bus.call(MM, self.path, MM + ".Modem.Voice", "HangupAll", None, None, Gio.DBusCallFlags.NONE, 10000, None, None)
 
 
@@ -122,7 +185,7 @@ class Pad(Gtk.Box):
         self.pack_start(head, False, False, 0)
         self.shown = km.Label("", "ms-number", xalign=0.5)
         self.pack_start(self.shown, True, False, 0)
-        self.said = km.Label("Only emergency numbers can be called.", "ms-quiet", xalign=0.5, lines=3)
+        self.said = km.Label("Only emergency numbers can be called.", "ms-quiet", xalign=0.5, lines=5)
         self.said.set_justify(Gtk.Justification.CENTER)
         self.pack_start(self.said, False, False, 0)
         digits = Digits(self.press, self.delete, 72)
@@ -139,8 +202,9 @@ class Pad(Gtk.Box):
 
     def _looked(self):
         """Said before anybody relies on it (in a session Phone's page does, with Line.emergency_note)."""
-        if self.caller.path is None and not self.number and self.get_parent() is not None:
-            self.said.set_text("There may be no way to call: no mobile radio answers. Use another phone if one is near.")
+        words = self.caller.note()
+        if words and not self.number and self.get_parent() is not None:
+            self.said.set_text(words)
 
     def press(self, digit):
         if len(self.number) < 8:

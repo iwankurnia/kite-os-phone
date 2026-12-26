@@ -212,7 +212,7 @@ class CallView(Gtk.Box):
         self.gap = gap
         up, low = (Gtk.Box(orientation=Gtk.Orientation.VERTICAL) for _ in range(2))
         ringing, over = call["ringing"], call["state"] == "ended"
-        name = call["name"] or call["shown"] or "Hidden number"
+        name = call["name"] or ui.numbers.apart(call["shown"]) or "Hidden number"
         up.pack_start(Gtk.Box(), False, False, SMALL)
         if other is not None:
             up.pack_start(self.other(other), False, False, 0)
@@ -221,7 +221,7 @@ class CallView(Gtk.Box):
                 "Emergency call" if call["emergency"] else "Call"
             under = call["label"] if call["name"] else ui.abroad(call["number"])
             if not ringing and call["name"]:
-                top = " · ".join(w for w in (call["label"], ui.numbers.hidden(call["number"], self.phone.region)) if w)
+                top = " · ".join(w for w in (call["label"], ui.numbers.apart(ui.numbers.hidden(call["number"], self.phone.region))) if w)
                 under = ""
             up.pack_start(words(" · ".join(w for w in (top, under) if w)), False, False, 0)
         up.pack_start(Gtk.Box(), True, True, 0)
@@ -260,7 +260,7 @@ class CallView(Gtk.Box):
     def other(self, call):
         """A second call, in one line at the top."""
         box = Gtk.Box(spacing=MARGIN)
-        name = call["name"] or call["shown"] or "Hidden number"
+        name = call["name"] or ui.numbers.apart(call["shown"]) or "Hidden number"
         box.pack_start(ui.Face(name, PICTURE, call["uid"], call["photo"], known=bool(call["name"])), False, False, 0)
         column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         column.set_valign(Gtk.Align.CENTER)

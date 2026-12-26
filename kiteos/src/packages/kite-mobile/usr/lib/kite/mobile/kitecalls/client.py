@@ -153,7 +153,9 @@ class Client:
         self.do("Changed", "(sx)", "log", 0)
 
     def pretty(self, number):
-        return numbers.pretty(number, self.region)
+        """For the screen, beside whatever name."""
+        words = numbers.pretty(number, self.region)
+        return numbers.apart(words) if numbers.is_number(number) else words
 
     def who(self, number):
         """(name or the number for reading, the person's row or None)"""

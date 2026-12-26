@@ -608,6 +608,47 @@ def test_the_emergency_pad_follows_the_call():
     assert "No mobile radio" in said[-1] and len(over) == 2
 
 
+def test_the_emergency_pad_calls_past_modem_manager(monkeypatch, tmp_path):
+    """No SIM card, or one that is locked after a restart: the modem's daemon is asked itself."""
+    import socket
+    from gi.repository import GLib
+    from kitecalls import direct
+    from phoneshell import emergency
+    monkeypatch.setattr(direct, "EVENTS", str(tmp_path / "events"))
+    caller = emergency.Caller.__new__(emergency.Caller)
+    caller.numbers, caller.path, caller.bus = [], None, None
+    assert "no mobile radio" in caller.note()
+    daemon = socket.socket(socket.AF_UNIX)
+    daemon.bind(str(tmp_path / "events"))
+    daemon.listen()
+    assert "any network" in caller.note()
+    said, over = [], []
+
+    def call():
+        caller.call("112", said.append, lambda: over.append(True))
+        peer = daemon.accept()[0]
+        assert peer.recv(99) == b"emergency 112\n" and said[-1].startswith("Calling 112")
+        return peer
+
+    def tell(peer, words):
+        peer.sendall(words)
+        for _ in range(20):
+            GLib.MainContext.default().iteration(False)
+    peer = call()
+    tell(peer, b"modem online\ncall end 4\n")                   # the end of another one
+    assert not over
+    tell(peer, b"call start 5 out\ncall active 5\n")
+    assert said[-1] == "Connected to 112" and not over
+    tell(peer, b"call end 5\n")
+    assert said[-1] == "Call ended" and over == [True] and caller.past is None
+    peer = call()
+    tell(peer, b"emergency no\n")
+    assert "No network took" in said[-1] and len(over) == 2
+    peer = call()
+    caller.hang_up()
+    assert peer.recv(99) == b"hangup\n" and peer.recv(99) == b"" and caller.past is None
+
+
 def test_quick_settings_tell_what_failed_and_leave_the_modem_alone(monkeypatch):
     from phoneshell import device
     asked = []

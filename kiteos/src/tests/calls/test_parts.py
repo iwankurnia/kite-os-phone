@@ -41,6 +41,26 @@ def test_shown():
     assert all(numbers.pretty("+62812000044171"[:n], "ID") for n in range(2, 16))
 
 
+@pytest.mark.parametrize("line", ["محمد, %s", "%s · محمد", "רינה (%s)", "Text to محمد, %s", "%s"])
+@pytest.mark.parametrize("rtl", [False, True])
+def test_a_number_beside_an_arabic_name(line, rtl):
+    """The digits as they are laid out, from left to right on the screen."""
+    from gi.repository import Pango, PangoCairo
+    number = "+62 812 0000 4417"
+    context = PangoCairo.FontMap.get_default().create_context()
+    context.set_base_dir(Pango.Direction.RTL if rtl else Pango.Direction.LTR)
+    layout = Pango.Layout(context)
+
+    def seen(words):
+        layout.set_text(words, -1)
+        places = [(layout.index_to_pos(len(words[:i].encode())).x, c) for i, c in enumerate(words) if c.isdigit() or c == "+"]
+        return "".join(c for _x, c in sorted(places))
+    assert seen(line % numbers.apart(number)) == number.replace(" ", "")
+    if line == "محمد, %s":
+        assert seen(line % number) != number.replace(" ", "")           # what it is good for
+    assert numbers.plain(numbers.apart(number)) == number and numbers.apart("") == ""
+
+
 def test_dialable():
     for text in ("021 555 0100 ext 12", "0215550100,12", "021 555 0100 x12", "0215550100;12", "(021) 555 0100 Ext. 12"):
         assert numbers.dialable(text) == "0215550100", text         # not the number with 12 behind it

@@ -174,6 +174,21 @@ def pretty(number, region=DEFAULT):
     return full if full.startswith("+") else _groups(full, 4, 4)
 
 
+# Beside an Arabic or a Hebrew name, in whatever language the phone speaks, the groups of a number would be laid from
+# right to left: "4417 0000 0812". Between these two marks (Unicode's left-to-right isolate and its end) it stays.
+_APART = "\u2066%s\u2069"
+_MARKS = dict.fromkeys(range(0x2066, 0x206a))
+
+
+def apart(words):
+    """A number for the screen, whatever stands beside it. Not for copying, dialling or comparing: plain()."""
+    return _APART % words if words else ""
+
+
+def plain(words):
+    return words.translate(_MARKS)
+
+
 def hidden(number, region=DEFAULT):
     """For a screen others can see: the ends only, "0812 ···· 4417"."""
     words = pretty(number, region)

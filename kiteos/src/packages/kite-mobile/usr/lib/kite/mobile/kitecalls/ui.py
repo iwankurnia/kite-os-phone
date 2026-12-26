@@ -489,7 +489,7 @@ def open_person(window, uid=None, number=None):
 def copy(window, text, words="Copied"):
     """To the clipboard, kept by the clipboard's own service when we go."""
     board = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
-    board.set_text(text, -1)
+    board.set_text(numbers.plain(text), -1)
     board.store()
     window.snack(words)
 
