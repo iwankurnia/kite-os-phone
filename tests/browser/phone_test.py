@@ -253,6 +253,10 @@ def inside():
                 spend(6)                        # (CUPS hands it on)
             else:
                 sheet.sheet.close()
+        check("and the page is still there", not browse.tab.trouble, browse.tab.trouble)
+        if browse.printing is not None:
+            browse.printing.sheet.close()
+            spend(0.5)
         left = [n for n in os.listdir(GLib.get_user_runtime_dir() + "/kite-browser") if n.startswith("print-")]
         check("nothing of it is left behind", not left, left)
         for n in os.listdir(folder):

@@ -535,10 +535,11 @@ class Browse(Gtk.Overlay):
         return True
 
     def _on_print(self, tab, front):
-        """A page's own Print button."""
+        """A page's own Print button. Its process waits until it has been told that it was heard, and one that is asked for its
+        pages meanwhile falls over: so in the next moment."""
         tab.dialogs += 1
         if front and (tab.dialogs <= 3 or not self._on_enough_dialogs(tab, front)):
-            self.print()
+            GLib.timeout_add(100, lambda: self.tab is tab and self.print() and False)
 
     def print(self):
         from . import printing
