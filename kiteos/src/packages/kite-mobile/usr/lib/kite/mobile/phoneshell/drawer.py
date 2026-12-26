@@ -478,6 +478,8 @@ class Found(Gtk.Box):
                     if widget.get_parent() is not None:
                         self.holder.remove(widget)
                     self.holder.insert(widget, place)
+                    if what not in kept:
+                        self.holder._came(self.holder, widget)      # (GTK says "add" only of what is put last): its words on the others' line
             elif widget.get_parent() is None:
                 self.holder.pack_start(widget, True, True, 0)
             if what not in kept:

@@ -100,8 +100,9 @@ def main():
             seen = [v for v in seen if v is not None]
             steps = [turned_by(a[0], b[0]) for a, b in zip(seen, seen[1:])]
             whole_way = sum(steps)
+            # (the app lays itself out for the other way up, and its bands change places a little as the one picture fades: 5 back)
             check("%s: a quarter, evenly and by the short way" % name, 85 <= abs(whole_way) <= 95 and
-                  all(v * math.copysign(1, whole_way) > -3 for v in steps) and max(map(abs, steps)) < 30,
+                  all(v * math.copysign(1, whole_way) > -8 for v in steps) and max(map(abs, steps)) < 30,
                   "%.0f degrees: %s" % (whole_way, " ".join("%.0f" % v for v in steps)))
             check("%s: the old picture and the new one lie on each other" % name, min(v[1] for v in seen) > .5 * min(seen[0][1], seen[-1][1]),
                   "bands %.0f apart at least, %.0f and %.0f at rest" % (min(v[1] for v in seen), seen[0][1], seen[-1][1]))

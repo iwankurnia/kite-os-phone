@@ -81,6 +81,7 @@ FIRST_WAIT = 30.0                       # seconds a lock screen may take to lock
 REFUSED_MAX = 30.0                      # the wait while the compositor refuses a new lock screen
 PING_KEY = "<ctrl> <alt> KEY_DELETE"    # the hang check, on demand
 PONG_WAIT = 3.0                         # seconds a lock screen has to answer it
+LOG_MOST = 1 << 16                      # bytes of lock.log, then it begins again
 IDLE_BACK = 60                          # seconds without a key before the card gives way to the clock
 FADE_IN = 200                           # ms, the desktop into the lock screen
 FADE_OUT = 220                          # ms, the lock screen into the desktop ...
@@ -122,7 +123,10 @@ def log_file():
     folder = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "kite")
     try:
         os.makedirs(folder, exist_ok=True)
-        return open(os.path.join(folder, "lock.log"), "w")
+        path = os.path.join(folder, "lock.log")
+        # Added to: a second one that finds the screen being locked must not take away what the first has to say
+        small = not os.path.exists(path) or os.path.getsize(path) < LOG_MOST
+        return open(path, "a" if small else "w")
     except OSError:
         return subprocess.DEVNULL
 

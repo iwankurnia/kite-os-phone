@@ -66,6 +66,8 @@ class Busy:
     def once(self, what, work):
         """WORK() asks for the lock and troubles the compositor -> the kite-locks it started, when it goes on again."""
         self.number += 1
+        log = self.s.env["XDG_STATE_HOME"] + "/kite/lock.log"
+        before = os.path.getsize(log) if os.path.exists(log) else 0
         began = time.monotonic()
         asked = work()
         since = time.monotonic()
@@ -81,7 +83,8 @@ class Busy:
                 codes.append(child.wait(4))
             except subprocess.TimeoutExpired:
                 codes.append(None)
-        with open(self.s.env["XDG_STATE_HOME"] + "/kite/lock.log", encoding="utf-8", errors="replace") as f:
+        with open(log, encoding="utf-8", errors="replace") as f:
+            f.seek(before if os.path.getsize(log) >= before else 0)
             said = f.read()
         self.check("... and it said so when it was drawn, not before", "covered, drawn" in said, said.strip()[-200:])
         if not there:
