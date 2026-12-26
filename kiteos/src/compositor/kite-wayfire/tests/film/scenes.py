@@ -2007,7 +2007,7 @@ def x_menu(s):
         p.stdout.readline()
         wait(lambda: False, 20)
         seen = share(s.picture(), BLUE, 6)
-        s.ok("its menu is seen", seen > 0.02, str(seen))
+        s.ok("its menu is seen", seen > 0.004, str(seen))          # (120 x 100 of the screen's own pixels on KiteOS's Wayfire)
         s.film("-").drag(line((180, 736), (180, 300), 8), keep=False)
         wait(lambda: False, 30)
         s.ok("Home", s.ipc.ask("kite-mobile/state")["base"] == "home" and share(s.picture(), BLUE, 6) == 0)
@@ -2015,7 +2015,7 @@ def x_menu(s):
         s.ipc.ask("kite-mobile/open", task=s.ipc.ask("kite-mobile/state")["tasks"][0]["task"])
         wait(lambda: False, 30)
         seen = share(s.picture(), BLUE, 6)
-        s.ok("and has its menu as before", seen > 0.02, str(seen))
+        s.ok("and has its menu as before", seen > 0.004, str(seen))
     finally:
         p.kill()
         p.wait()
@@ -2047,7 +2047,8 @@ def x_sharp(s):
     the one and the other are shown of the compositor goes through the same place (22)."""
     if not OWN:
         return
-    s.ok("Xwayland's own list of screens is shown to nobody else", len(s.c.names["zxdg_output_manager_v1"]) == 1)
+    s.ok("Xwayland's own list of screens is shown to nobody else", s.c.shown.count("zxdg_output_manager_v1") == 1,
+         str(s.c.shown.count("zxdg_output_manager_v1")))
     o = Stranger(s, sandbox=True)
     names = sorted(os.listdir("/tmp/.X11-unix"), key=lambda n: os.stat("/tmp/.X11-unix/" + n).st_mtime)
     p = None
