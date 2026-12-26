@@ -44,7 +44,7 @@ Where each side thought the other did it. Each is mended; the lists have the det
 ## Whole days
 | Day | How | Result |
 |---|---|---|
-| A first start with everything chosen otherwise: German, a name that is not "sam", back from the PIN, the battery out in the middle | Image, `otherwise_done` | see the record below |
+| A first start with everything chosen otherwise: German, a name that is not "sam", back from the PIN, the battery out in the middle | Image, `otherwise_done` | ok: goes on where it was cut, everything chosen is found again; also a printer, a card, a backup onto it, an app from the network, aeroplane mode |
 | A call, an alarm, a timer, and meanwhile: both shades, "Clear all", another app's message, the power menu, Home, Task view, another app | `rings.py` | mended, see above |
 | A call during another call, during music, with the screen dark, on the lock and at the sign-in | calls' `test_service.py`, `lock/try.py`, `power.py` | ok; music pauses and goes on |
 | An alarm at night with Do not disturb and in aeroplane mode, with a restart in between | `test_clock.py`, `lock/try.py`, the image | mended: Do not disturb stayed on for ever after a restart |

@@ -30,3 +30,16 @@ usage limit; their lists and commits were complete but for a second look at the 
 - `kite-lock` has no check for a lock that hangs when the compositor is busy just as it locks (that lock only).
 - Not there, and said so where one would look: night light (the display driver has no gamma table), printing from the browser, reading aloud what a finger touches, other alphabets on the keyboard, KiteOS in other languages.
 - `tests/vm/otherwise.py` cannot show the udev rule that hides the phone's own partitions: QEMU's disk is no MMC. FIRST-DAY.md, step 30.
+
+## Runs
+| Run | Commit | Shows |
+|---|---|---|
+| **Image 51885109482** | 34d13930 | green, **161 of 161**: with the second first start, every app, printer, card, backup, installation, aeroplane mode. Its shell found the compositor too busy for the power key at first, and took it a little later |
+| Phone screens 51890556264 | the last change of the tests | green: pictures, touch, typing, 190 cases of `does.py` |
+| Shell and motion 51885118175, KiteOS tests 51885112427, Calls and texts 51885115226 | 34d13930 | green |
+| Shell screens 51886053810, Phone apps 51886056782, Mobile data by app 51886059603 | 34d13930 | green |
+| Background apps 51886957379 | a752c5bc | green |
+| Browser 51882977378, Motion 51882970318 | cb000057 | green; neither the browser nor the compositor has changed since |
+| Laptop, `tools/local round` and `--rings` | the state before the last tests | all green |
+
+Red on the way: Image 51875037920 (three checks of the forgotten PIN, the test's own), Motion 51877714138 (one X11 check, green at the second try), Background apps 51878457025 (580 ms where 250 are asked, as on main at 8d48f486).
