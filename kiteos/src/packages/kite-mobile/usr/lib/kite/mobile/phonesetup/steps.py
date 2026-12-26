@@ -563,7 +563,7 @@ class Name(Step):
         self.field = km.Field("Name", self.setup.state.get("full_name") or "", purpose="name", on_change=self.typed_name,
                               on_done=lambda _t: self.ready() and self.on_primary())
         self.field.entry.connect("focus-in-event", lambda *_a: self.setup.type_into(self.field.entry) and False)
-        note = label("This name shows on the lock screen and in Settings.", "ms-small")
+        note = label("This name shows in Start and in Settings.", "ms-small")
         self.buttons = {}
         scroller = Gtk.ScrolledWindow(
             vscrollbar_policy=Gtk.PolicyType.NEVER, hscrollbar_policy=Gtk.PolicyType.EXTERNAL)

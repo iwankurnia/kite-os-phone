@@ -74,6 +74,33 @@ CASES = (                       # (name, screen whose data and program it has, s
      [r"kite-firewall-helper allow udp 8080 private Garden camera", r'firewall.json .*"8080"']),
     ("ping is answered no more", "fw-settings", ["tap Answer ping"], [r"kite-firewall-helper option ping off"]),
     ("a task is ended", "tasks-processes", ["wait 3500", "tap nightjob", "wait 500", "tap End task"], [r"nightjob was asked to end"]),
+    ("high contrast", "set-page-accessibility", ["tap High contrast"], [r"gtk-theme='HighContrast'"]),
+    ("the text size", "set-text-size", ["drag 91 321 320 321"], [r"text-scaling-factor=1\.[4-6]"]),
+    ("the look goes back", "set-page-appearance", ["wait 1500", "tap Dunes", "wait 500", "tap Reset the look", "wait 500", "tap Reset"],
+     [r'"wallpaper": "[^"]*bloom.jpg"']),
+    ("a printer that is only on the Wi-Fi is printed to first", "set-page-printers", ["wait 500", "tap Study LaserJet"],
+     [r"lpoptions -d Study_LaserJet"]),
+    ("a VPN is switched on with its row's switch", "set-page-vpn", ["tap Office"], [r"ActivateConnection \("]),
+    ("the time zone", "set-page-datetime", ["tap Time zone", "wait 600", "tap Search for a city or country", "type Tokyo", "wait 400", "tap Tokyo (Asia)  ·  Asia/Tokyo"], [r"SetTimezone \('Asia/Tokyo'"]),
+    ("the clock's twelve hours", "set-page-region", ["tap Time format", "wait 500", "tap 12-hour (1:00 pm)"], [r"clock-format='12h'"]),
+    ("the screen goes off sooner", "set-page-display", ["tap Screen off after", "wait 500", "tap 30 seconds"],
+     [r"SCREEN_OFF_ON_BATTERY=30"]),
+    ("the power button does nothing", "set-page-battery", ["tap When I press the power button", "wait 500", "tap Do nothing"],
+     [r"POWER_BUTTON=nothing"]),
+    ("what the lock screen says", "set-page-notifications", ["tap On the lock screen", "wait 500", "tap Not at all"],
+     [r"lock_notifications *= *none"]),
+    ("an app's notifications", "set-page-notifications", ["tap Mail"], [r"off\tMail"]),
+    ("dark mode", "set-page-appearance", ["tap Dark"], [r"theme_mode *= *dark"]),
+    ("a wallpaper", "set-page-appearance", ["wait 1500", "tap Dunes"], [r'"wallpaper": "[^"]*dunes']),
+    ("an accent of one's own", "set-page-appearance", ["tap Red"], [r'"accent": "#']),
+    ("less movement", "set-page-gestures", ["tap Reduce motion"], [r"reduce_motion *= *true.*enable-animations=false"]),
+    ("the screen turns with the phone", "set-page-sensors", ["tap Turn the screen with the phone"], [r"rotation_unlocked *= *true"]),
+    ("the keyboard does not open by itself", "set-page-keyboard", ["tap Open it by itself"], [r"osk_auto *= *false"]),
+    ("a network that costs money", "set-network-one", ["tap Save data here"], [r"Update2? .*'metered': 1"]),
+    ("the network is forgotten, once it was asked", "set-network-one", ["tap Forget this network", "wait 500", "tap Forget"], [r"Delete"]),
+    ("Wi-Fi goes off", "set-page-network", ["tap Wi-Fi"], [r"set WirelessEnabled False"]),
+    ("a proxy", "set-page-network", ["tap Proxy", "wait 600", "tap Use a proxy", "wait 500", "tap Manual", "wait 500",
+                                     "tap Proxy server", "type proxy.example", "tap Save"], [r"host='proxy.example'"]),
     ("the mobile network page lives through a restart of its service", "set-page-mobile",
      ["services stop", "wait 900", "services start", "wait 2500", "tap Network type", "wait 500", "tap 2G only"],
      [r"SetCurrentModes \(\(2, 0\),\)"]),
@@ -115,6 +142,8 @@ CASES += (
     ("Save to Files keeps what was only made to be shared", "shell-share-live", ["tap Save to Files"],
      [r"ran kite-files \S*Documents/Kite festival.jpg"]),
 )
+KEPT = ("kite/shell.ini", "kite/desktop.json", "kite/idle.conf", "kite/buttons.conf", "kite/notifications.conf",
+        "glib-2.0/settings/keyfile")
 RUNS = {"a task is ended": ["fake/bin/nightjob"]}            # what runs beside the app
 
 
@@ -158,11 +187,12 @@ def case(what):
             with open(log, encoding="utf-8") as f:
                 f.seek(begun)
                 asked = f.read()
-            try:                                # what is kept in a file of the shell's
-                with open(os.path.join(session.home, ".config/kite/shell.ini"), encoding="utf-8") as f:
-                    asked += f.read()
-            except OSError:
-                pass
+            for name_ in KEPT:                  # what is kept in a file of the shell's, the desktop's or an app's
+                try:
+                    with open(os.path.join(session.home, ".config", name_), encoding="utf-8") as f:
+                        asked += "%s\n%s\n" % (os.path.basename(name_), f.read())
+                except OSError:
+                    pass
             asked += kept(session.home)
             if never and re.search(never, asked):
                 return name, "somebody asked for %s" % never, "\n".join(asked.splitlines()[-12:])

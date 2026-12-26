@@ -67,7 +67,8 @@ PLUMBING = {"polkit-mate-authentication-agent-1.desktop", "polkit-gnome-authenti
             "gnome-keyring-pkcs11.desktop", "gnome-keyring-secrets.desktop", "gnome-keyring-ssh.desktop",
             "at-spi-dbus-bus.desktop", "pulseaudio.desktop", "print-applet.desktop",
             "geoclue-demo-agent.desktop", "user-dirs-update-gtk.desktop", "spice-vdagent.desktop",
-            "kite-nightlight.desktop"}            # Settings > Display > Night light
+            "kite-nightlight.desktop",            # Settings > Display > Night light
+            "kite-device-problem.desktop"}        # a phone's: says which part of it did not start
 
 
 def is_plumbing(file, entry):

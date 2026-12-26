@@ -4,7 +4,7 @@ import kitemobile as km
 import kiteui
 from gi.repository import GLib
 
-from .. import desktop, host
+from .. import desktop, gamma, host
 
 util = desktop.module("util")
 looks = desktop.module("looks")
@@ -24,7 +24,7 @@ class Page(host.PhonePage):
     rows = (("brightness", "Brightness", "dark bright screen"),
             ("auto", "Adjust brightness by itself", "auto automatic light sensor"),
             ("text", "Text size", "font bigger larger smaller"),
-            ("off", "Screen off after", "timeout sleep idle")) + nightpanel.ROWS
+            ("off", "Screen off after", "timeout sleep idle")) + (nightpanel.ROWS if gamma.there() else ())
 
     def build(self):
         self.level, self.handler = None, 0
@@ -35,11 +35,11 @@ class Page(host.PhonePage):
         self.bright = km.Card(self.slider, self.auto)
         self.text = self.keep("text", km.Row("Text size", value="", on_activate=self.on_text,
                                              icon="kite-text-size-symbolic"))
-        self.night = nightpanel.NightPanel(self)
+        self.night = nightpanel.NightPanel(self) if gamma.there() else None     # else a switch that changes nothing
         self.off = self.keep("off", km.Row("Screen off after", value="", on_activate=self.on_off,
                                            icon="kite-clock-timer-symbolic"))
         self.quiet = False
-        return host.body(self.bright, km.Card(self.text, self.off), self.night.widget,
+        return host.body(self.bright, km.Card(self.text, self.off), *([self.night.widget] if self.night else []),
                          host.note("Dark mode is in Appearance, turning the screen in Rotation and sensors."))
 
     def shown(self):
@@ -48,7 +48,8 @@ class Page(host.PhonePage):
         self.handler = self.level.connect("changed", lambda *_: self.show_level())
         self.show_level()
         self.later(self.read, self.fill)
-        self.night.refresh()
+        if self.night is not None:
+            self.night.refresh()
 
     def hidden(self):
         if self.level is not None and self.handler:

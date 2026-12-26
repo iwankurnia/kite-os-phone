@@ -104,6 +104,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             pass
 
 
+    def do_CONNECT(self):  # noqa: N802
+        """Asked as a proxy: written down, and that is all."""
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"tls": False, "host": self.path.split(":")[0], "path": "by proxy", "cookie": None, "gpc": None, "agent": None,
+                                "language": None}) + "\n")
+        self.send_error(502)
+
+
 class Server(http.server.ThreadingHTTPServer):
     request_queue_size = 256
 
@@ -893,6 +901,20 @@ def inside():
     check("and what a page has stored in that time", js(first, "String(localStorage.getItem('seen'))") == "null", js(first, "String(localStorage.getItem('seen'))"))
     check("the last hour's cookies go, older sites' stay", bool(done) and not requests("other.test", "/hour")[-1]["cookie"]
           and requests("shop.test", "/hour")[-1]["cookie"] == "first=1", requests("other.test", "/hour"), requests("shop.test", "/hour"))
+
+    # --- Settings > Network > Proxy, changed while pages are open: the process that fetches them has to hear of it
+    from gi.repository import Gio
+    proxy = Gio.Settings.new("org.gnome.system.proxy")
+    for kind in ("http", "https"):
+        proxy.get_child(kind).set_string("host", "127.0.0.1")
+        proxy.get_child(kind).set_int("port", 80)
+    proxy.set_string("mode", "manual")
+    Gio.Settings.sync()
+    spend(1)
+    first.go("https://behind.test/")
+    until(lambda: requests("behind.test"))
+    check("a page comes by the proxy of Settings", [r["path"] for r in requests("behind.test")][:1] == ["by proxy"], os.environ.get("XDG_CURRENT_DESKTOP"),
+          Gio.ProxyResolver.get_default().lookup("https://behind.test/"), first.trouble)
     e.close()
     print("\n%s" % ("all good" if not bad else "FAILED: " + "; ".join(bad)), flush=True)
     os._exit(1 if bad else 0)

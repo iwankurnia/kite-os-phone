@@ -35,7 +35,7 @@ def ago(seconds):
         return "when the phone had another date"
     days = int((time.time() - seconds) // 86400)
     if days < 1:
-        return time.strftime("today at %H:%M", time.localtime(seconds)) \
+        return "today at " + host.clock(seconds) \
             if time.localtime(seconds).tm_yday == time.localtime().tm_yday else "yesterday"
     return "yesterday" if days == 1 else "%d days ago" % days
 

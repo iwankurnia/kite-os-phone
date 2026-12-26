@@ -67,7 +67,7 @@ class Shell(Gtk.Application):
         self.follow_clock()
         log("Home after %d ms" % ((time.monotonic() - self.began) * 1000))
         self.steps = [self.start_notes, self.start_shades, self.start_cards, self.start_keys, self.start_life, self.start_lock_watch,
-                      self.phone_times] + \
+                      self.phone_times, self.start_looks, self.start_cardslot] + \
                      [lambda n=name: self.start_service(n) for name in self.services]
         GLib.idle_add(self.lift_cover)
 
@@ -194,6 +194,19 @@ class Shell(Gtk.Application):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "x", encoding="ascii") as f:
             f.write("DIM_ON_BATTERY=45\nSCREEN_OFF_ON_BATTERY=60\nSCREEN_OFF_PLUGGED_IN=60\nLOCK_AFTER=65\n")
+
+    def start_looks(self):
+        from . import cells, looks
+        from .device import run
+
+        def colour():
+            c = cells.accent(self.home)
+            return "#%02x%02x%02x" % tuple(int(round(v * 255)) for v in (c.red, c.green, c.blue))
+        self.looks = looks.Looks(colour, run)
+
+    def start_cardslot(self):
+        from . import cardslot
+        self.cardslot = cardslot.start(self)
 
     def start_service(self, name):
         if name == "power":
@@ -875,6 +888,8 @@ class Shell(Gtk.Application):
             self.minutes.start()
             self.minute()
             self.ring_card()
+            if hasattr(self, "cardslot"):
+                self.cardslot.unlocked()
             waiting, self.to_ask = self.to_ask, []
             for app_id, policy in waiting[:3]:
                 self.ask_background(app_id, policy)

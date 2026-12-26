@@ -46,10 +46,22 @@ def _keep_the_cache_to_ourselves():
     return cache
 
 
+def _keep_to_the_proxy():
+    """Settings > Network > Proxy is kept where every desktop keeps it, but the parts of GLib and libproxy that read it look
+    at the desktop's name first and do so only for "GNOME" (glib-networking, gproxyresolvergnome.c; libproxy, config-gnome.c):
+    under KiteOS every page went past the proxy, or, where a network lets out nothing else, nowhere. So this program and
+    the processes WebKit starts have both names; other programs that are opened from here do not. Returns the one before."""
+    before = os.environ.get("XDG_CURRENT_DESKTOP", "")
+    if "GNOME" not in before.split(":"):
+        os.environ["XDG_CURRENT_DESKTOP"] = ":".join(n for n in (before, "GNOME") if n)
+    return before
+
+
 FOR_PAGES = ("GST_REGISTRY", "GST_REGISTRY_1_0", "GST_REGISTRY_UPDATE")        # nothing for other programs
 
 
 NOWHERE = "/run/kite-browser-has-none"
 CACHE = _keep_the_cache_to_ourselves()
+DESKTOP = _keep_to_the_proxy()
 SHARE = os.environ.get("KITE_BROWSER_SHARE", "/usr/share/kite/browser")
 LIB = os.environ.get("KITE_BROWSER_LIB", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

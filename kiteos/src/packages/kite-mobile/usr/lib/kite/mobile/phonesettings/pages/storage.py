@@ -6,6 +6,8 @@ import kitemobile as km
 import kiteui
 from gi.repository import Gio, GLib, Gtk
 
+from ownstorage import built_in
+
 from .. import desktop, host, parts
 
 desk = desktop.module("pages.storage")
@@ -78,7 +80,7 @@ class Page(desk.Page):
         self.anchor("card", self.card_box)
         return self.stack
 
-    rows = desk.Page.rows + (("card", "Memory card", "sd card usb eject format"),)
+    rows = desk.Page.rows + (("card", "Memory card", "sd card usb eject"),)
 
     def shown(self):
         for signal in ("mount-added", "mount-removed", "volume-added", "volume-removed"):
@@ -110,7 +112,7 @@ class Page(desk.Page):
         found = False
         for volume in self.volumes.get_volumes():
             drive = volume.get_drive()
-            if drive is not None and not (drive.is_media_removable() or drive.is_removable()):
+            if drive is not None and not (drive.is_media_removable() or drive.is_removable()) or built_in(volume):
                 continue
             found = True
             mount = volume.get_mount()
@@ -119,6 +121,11 @@ class Page(desk.Page):
                                             on_activate=lambda v=volume: self.card_menu(v), chevron=False))
             if mount is not None:
                 mount.get_root().query_filesystem_info_async("filesystem::*", GLib.PRIORITY_DEFAULT, None, self.sized, row)
+        for drive in self.volumes.get_connected_drives():
+            if drive.is_media_removable() and drive.has_media() and not drive.get_volumes() and not built_in(drive):
+                found = True
+                self.cards.add_row(km.Row(drive.get_name(), "The phone cannot read what is on it. App Centre can erase it and set it up",
+                                          icon="media-flash-symbolic", lines=4, on_activate=self.open_app_centre))
         if not found:
             self.cards.add_row(km.Row("No memory card", parts.about("card", "One that you put in shows here"),
                                       icon="media-flash-symbolic"))
@@ -140,12 +147,17 @@ class Page(desk.Page):
         actions = []
         if mount is not None:
             actions = [("folder-open-symbolic", "Open in Files", lambda: storage.open_with_files(mount.get_root().get_path())),
-                       ("view-app-grid-symbolic", "Keep apps on it", lambda: GLib.spawn_command_line_async(
-                           "kite-app-centre --page storage")),
+                       ("view-app-grid-symbolic", "Keep apps on it", self.open_app_centre),
                        ("media-eject-symbolic", "Eject", lambda: self.eject(mount))]
         elif volume.can_mount():
             actions = [("media-playback-start-symbolic", "Use it", lambda: self.mount(volume))]
         km.ActionSheet(self.window, volume.get_name(), actions).open()
+
+    def open_app_centre(self):
+        try:
+            GLib.spawn_async(["kite-app-centre", "--page", "storage"], flags=GLib.SpawnFlags.SEARCH_PATH)
+        except GLib.Error as e:
+            self.window.snack("App Centre did not start: %s" % e.message)
 
     def mount(self, volume):
         def done(which, result):
