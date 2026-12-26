@@ -10,10 +10,12 @@ item straight in the folder and wraps several in a folder named after the
 archive, as people expect.
 """
 import os
+import select
 import shutil
 import subprocess
+import time
 
-from . import engine, names
+from . import engine, names, places
 
 BSDTAR = "bsdtar"
 SPARE = 200 * 1024 * 1024       # bytes that unpacking leaves free at most, and a twentieth of what is free: _spare()
@@ -186,6 +188,63 @@ def extract_command(path, into):
     return [BSDTAR, "-xf", path, "-C", into, "--no-same-owner"]
 
 
+class Locked(OSError):
+    """The archive wants a password. WRONG: the one given was not it."""
+    quiet = True                    # the jobs' own message is not wanted: the person is asked
+
+    def __init__(self, wrong=False):
+        super().__init__("That password is not right." if wrong else "This archive is locked with a password.")
+        self.wrong = wrong
+
+
+ASKS = b"Enter passphrase:"
+
+
+def unlock(cmd, password=None, cancel=None, room=None):
+    """Run bsdtar's CMD, which asks for a PASSWORD where it needs one: on its standard input, never in its arguments, where every
+    program could read it. It asks again after a wrong one, ten thousand times with a processor to itself: a second question
+    ends it (Locked). Returns (code, stderr)."""
+    spare = _spare(_free(room)) if room is not None else 0
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True)
+    said, answered, looked = b"", False, 0.0
+
+    def end():
+        proc.kill()
+        proc.wait()
+    try:
+        out = proc.stderr.fileno()
+        while True:
+            if time.monotonic() - looked >= 0.2:            # (also while it complains without a pause)
+                looked = time.monotonic()
+                if cancel is not None and cancel.is_set():
+                    end()
+                    raise engine.Cancelled()
+                if spare and _free(room) < spare:
+                    end()
+                    raise OSError("What is in it does not fit on this drive. Nothing was unpacked.")
+            if select.select([out], [], [], 0.2)[0]:
+                part = os.read(out, 1 << 16)
+                if not part:
+                    return proc.wait(), said.replace(ASKS, b"").decode("utf-8", "replace").strip()
+                said = (said + part)[-(1 << 20):]
+                asked = said.count(ASKS)
+                if asked > (1 if answered else 0):
+                    if password is None or answered:
+                        end()
+                        raise Locked(wrong=answered)
+                    try:
+                        proc.stdin.write(os.fsencode(password) + b"\n")
+                        proc.stdin.flush()
+                    except BrokenPipeError:
+                        pass
+                    answered = True
+    finally:
+        if proc.poll() is None:
+            end()
+        proc.stdin.close()
+        proc.stderr.close()
+
+
 def run_cancellable(cmd, cancel=None, poll=0.2, words=None, room=None):
     """Run CMD (WORDS: bytes for its standard input); kill it if CANCEL is
     set, or when it leaves the drive of the folder ROOM next to nothing: an
@@ -208,6 +267,12 @@ def run_cancellable(cmd, cancel=None, poll=0.2, words=None, room=None):
                 raise OSError("What is in it does not fit on this drive. Nothing was unpacked.")
 
 
+def _hand_over(folder):
+    """A stick or card gets all of it before the job is said to be done."""
+    if places.can_be_pulled_out(folder):
+        engine.write_out(folder)
+
+
 def _free(folder):
     """The bytes free on FOLDER's drive, or 0 when it does not say (a network folder)."""
     try:
@@ -222,17 +287,25 @@ def _spare(free):
     return min(SPARE, free // 20)
 
 
-def extract(path, folder, wrap=None, cancel=None):
+def plain(words):
+    """bsdtar's words where somebody can do something about them."""
+    if "ncrypt" in words:           # "Encrypted file is unsupported", "The archive header is encrypted, but currently not supported"
+        return "This kind of archive is locked with a password in a way that KiteOS cannot open. Zip archives with a password can be."
+    return words
+
+
+def extract(path, folder, wrap=None, cancel=None, password=None):
     """Extract PATH into FOLDER; returns the new top-level path.
     WRAP True: always into a new folder named after the archive; False: the
     contents straight in FOLDER (clashes get free names); None: wrap only
-    when there is more than one top-level item."""
+    when there is more than one top-level item. Locked when it needs a
+    PASSWORD, or another one."""
     stage = engine.temp_name(folder, archive_stem(os.path.basename(path)))
     os.mkdir(stage, 0o700)
     try:
-        code, err = run_cancellable(extract_command(path, stage), cancel, room=folder)
+        code, err = unlock(extract_command(path, stage), password, cancel, room=folder)
         if code != 0:
-            raise OSError(err or "This archive could not be extracted.")
+            raise OSError(plain(err) or "This archive could not be extracted.")
         inside = sorted(os.listdir(stage))
         if wrap is None:
             wrap = len(inside) != 1
@@ -243,6 +316,7 @@ def extract(path, folder, wrap=None, cancel=None):
             os.chmod(stage, 0o755)
             engine.rename_noreplace(stage, target)
             stage = None
+            _hand_over(folder)
             return target
         first = None
         for item in inside:
@@ -251,6 +325,7 @@ def extract(path, folder, wrap=None, cancel=None):
             target = os.path.join(folder, name)
             engine.rename_noreplace(os.path.join(stage, item), target)
             first = first or target
+        _hand_over(folder)
         return first
     finally:
         if stage is not None and os.path.lexists(stage):
@@ -286,12 +361,14 @@ def compress(paths, out_path, fmt="zip", cancel=None):
             raise OSError(err or "The archive could not be made.")
         try:
             engine.place_noreplace(tmp, out_path)
+            _hand_over(out_dir)
             return out_path
         except FileExistsError:
             name = names.free_name(os.path.basename(out_path),
                                    lambda n: os.path.lexists(os.path.join(out_dir, n)))
             target = os.path.join(out_dir, name)
             engine.place_noreplace(tmp, target)
+            _hand_over(out_dir)
             return target
     finally:
         if os.path.lexists(tmp):

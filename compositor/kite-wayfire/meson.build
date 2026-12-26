@@ -1,5 +1,5 @@
 project('kite-wayfire', 'c', 'cpp',
-    version: '0.5.42',
+    version: '0.5.43',
     license: 'MIT',
     meson_version: '>=0.60.0',
     default_options: ['c_std=gnu11', 'cpp_std=c++17', 'warning_level=2', 'buildtype=release'])
@@ -13,11 +13,6 @@ add_project_arguments(['-DWLR_USE_UNSTABLE', '-DWAYFIRE_PLUGIN'], language: 'cpp
 
 plugin_dir = wayfire.get_variable(pkgconfig: 'plugindir')
 metadata_dir = wayfire.get_variable(pkgconfig: 'metadatadir')
-
-shared_module('kite-animate', 'src/kite-animate.cpp',
-    dependencies: [wayfire, wlroots, wfconfig],
-    install: true,
-    install_dir: plugin_dir)
 
 cairo = dependency('cairo')
 pango = dependency('pangocairo')
@@ -39,7 +34,8 @@ shared_module('kite-decor', 'src/kite-decor.cpp', xdg_shell_header,
     install_dir: plugin_dir)
 
 # kite-place tells a watcher over IPC where a dragged window is drawn (KiteOS
-# Phone's frosted wallpaper) when nlohmann-json3-dev is there.
+# Phone's frosted wallpaper), and kite-animate how even its movements were, when
+# nlohmann-json3-dev is there.
 json = dependency('nlohmann_json', required: false)
 place_deps = [wayfire, wlroots, wfconfig]
 place_args = []
@@ -48,6 +44,12 @@ if json.found()
     place_args += ['-DKITE_HAVE_IPC']
 endif
 shared_module('kite-place', 'src/kite-place.cpp', xdg_shell_header,
+    dependencies: place_deps,
+    cpp_args: place_args,
+    install: true,
+    install_dir: plugin_dir)
+
+shared_module('kite-animate', 'src/kite-animate.cpp',
     dependencies: place_deps,
     cpp_args: place_args,
     install: true,
@@ -148,6 +150,11 @@ web_icon = executable('web-icon', 'tests/web-icon.cpp',
     include_directories: include_directories('src'))
 test('web-icon', web_icon)
 
+# A title without its app's own name, an app id that is no file (kite-window-title.hpp, meson test).
+window_title = executable('window-title', 'tests/window-title.cpp',
+    include_directories: include_directories('src'))
+test('window-title', window_title)
+
 # kite-power-key's held time and screen-off rules (meson test).
 power_key_state = executable('power-key-state', 'tests/power-key-state.cpp',
     include_directories: include_directories('src'))
@@ -187,6 +194,19 @@ if json.found()
 else
     warning('nlohmann_json not found: kite-switcher, kite-peek and kite-overview are not built')
 endif
+
+# The clock and the camera of tests/film: built on request, never installed.
+if get_option('film') and json.found()
+    shared_module('kite-film', 'tests/film/kite-film.cpp',
+        dependencies: preview_deps,
+        include_directories: include_directories('src'))
+endif
+
+# How even a movement's moments are, and how late frames are counted
+# (kite-frame-clock.hpp, meson test).
+frame_clock = executable('frame-clock', 'tests/frame-clock.cpp',
+    include_directories: include_directories('src'))
+test('frame-clock', frame_clock)
 
 # kite-hang: windows whose program stops responding (dimmed, "Not responding",
 # the shell's dialog over IPC).

@@ -1,0 +1,106 @@
+Description: Only what can be seen keeps the screen on
+ A program may keep the screen on for one of its windows, and by the protocol
+ that counts while the window can be seen. Wayfire counted every such wish: a
+ video that was minimised, on another desktop or in a window that was closed to
+ the tray kept the screen on for as long as its program ran. Now those rest
+ until the window is seen again. A wish for a surface that is no window's counts
+ as before (kite-powerd's, for the programs that ask over D-Bus).
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-26
+
+--- a/src/core/core.cpp
++++ b/src/core/core.cpp
+@@ -12,6 +12,7 @@
+ #include "wayfire/bindings-repository.hpp"
+ #include "wayfire/util.hpp"
+ #include <memory>
++#include <optional>
+ 
+ #include "client-filter.hpp"
+ #include "plugin-loader.hpp"
+@@ -27,6 +28,8 @@
+ #include <wayfire/output.hpp>
+ #include <wayfire/util/log.hpp>
+ #include <wayfire/output-layout.hpp>
++#include <wayfire/toplevel-view.hpp>
++#include <wayfire/idle.hpp>
+ #include <wayfire/workspace-set.hpp>
+ #include <wayfire/signal-definitions.hpp>
+ #include <wayfire/nonstd/wlroots-full.hpp>
+@@ -62,10 +65,24 @@ struct wf_pointer_constraint
+     }
+ };
+ 
+-struct wlr_idle_inhibitor_t : public wf::idle_inhibitor_t
++// A program that keeps the screen on for one of its surfaces. As the protocol has it, that counts while the surface can
++// be seen: not for a window that is minimised, closed, or on another workspace. A surface of no window counts always.
++struct wlr_idle_inhibitor_t
+ {
++    wlr_idle_inhibitor_v1 *inhibitor;
++    std::optional<wf::idle_inhibitor_t> counts;
++    std::weak_ptr<wf::view_interface_t> watched;
+     wf::wl_listener_wrapper on_destroy;
+-    wlr_idle_inhibitor_t(wlr_idle_inhibitor_v1 *wlri)
++
++    wf::signal::connection_t<wf::view_minimized_signal> on_minimized = [=] (auto) { update(); };
++    wf::signal::connection_t<wf::view_set_sticky_signal> on_sticky   = [=] (auto) { update(); };
++    wf::signal::connection_t<wf::view_unmapped_signal> on_unmapped   = [=] (auto) { update(); };
++    wf::signal::connection_t<wf::view_mapped_signal> on_mapped = [=] (auto) { update(); };
++    // Another workspace is shown, or the window went to one: its place on the output is another one.
++    wf::signal::connection_t<wf::view_geometry_changed_signal> on_geometry = [=] (auto) { update(); };
++    wf::signal::connection_t<wf::view_moved_to_wset_signal> on_wset = [=] (auto) { update(); };
++
++    wlr_idle_inhibitor_t(wlr_idle_inhibitor_v1 *wlri) : inhibitor(wlri)
+     {
+         on_destroy.set_callback([&] (void*)
+         {
+@@ -73,6 +90,48 @@ struct wlr_idle_inhibitor_t : public wf::idle_inhibitor_t
+         });
+ 
+         on_destroy.connect(&wlri->events.destroy);
++        wf::get_core().connect(&on_mapped); // a window may ask before it is there
++        wf::get_core().connect(&on_wset);
++        update();
++    }
++
++    wayfire_toplevel_view window() const
++    {
++        auto root = wlr_surface_get_root_surface(inhibitor->surface);
++        return wf::toplevel_cast(wf::wl_surface_to_wayfire_view(root->resource));
++    }
++
++    static bool can_be_seen(wayfire_toplevel_view view)
++    {
++        auto wset = view->get_wset();
++        return view->is_mapped() && !view->minimized &&
++               (!wset || !wset->get_attached_output() || wset->view_visible_on(view, wset->get_current_workspace()));
++    }
++
++    void update()
++    {
++        auto view = window();
++        if (view && (watched.lock().get() != view.get()))
++        {
++            on_minimized.disconnect();
++            on_sticky.disconnect();
++            on_unmapped.disconnect();
++            on_geometry.disconnect();
++            view->connect(&on_minimized);
++            view->connect(&on_sticky);
++            view->connect(&on_unmapped);
++            view->connect(&on_geometry);
++            watched = view->weak_from_this();
++        }
++
++        const bool wanted = !view || can_be_seen(view);
++        if (wanted && !counts)
++        {
++            counts.emplace();
++        } else if (!wanted)
++        {
++            counts.reset();
++        }
+     }
+ };
+ 

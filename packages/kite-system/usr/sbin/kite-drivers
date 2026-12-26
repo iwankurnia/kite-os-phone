@@ -27,10 +27,13 @@ installer and kite-update where they belong) are named at the end:
 import fnmatch
 import glob
 import gzip
+import json
 import os
 import re
+import select
 import subprocess
 import sys
+import time
 
 SYS = os.environ.get("KITE_SYS", "/sys")
 PROC = os.environ.get("KITE_PROC", "/proc")
@@ -68,6 +71,17 @@ NAMES = {
     "iucode-tool": "Intel processor updates (the tool that applies them)",
     "amd64-microcode": "AMD processor updates",
 }
+# Amplifiers of laptop speakers that protect them with firmware made for the very
+# model (Cirrus, Texas Instruments). What each driver says when it plays without
+# is exact (sound/pci/hda in Linux 6.12): a file tried under one name and found under
+# another is no fault, so "failed to load" alone counts for nothing.
+AMPLIFIERS = ("cs35l41-hda", "cs35l56-hda", "tas2781-hda")
+AMPLIFIER_LINE = re.compile(r"\b(cs35l41-hda|cs35l56-hda|tas2781-hda) (\S+): (.*)")
+AMPLIFIER_BARE = re.compile(r"Unable to find firmware and tuning|Cannot Run Firmware|Cannot Initialize Firmware|"
+                            r"\.bin file required but not found|dspfw load \S+ error")
+AMPLIFIER_FINE = re.compile(r"Firmware Loaded - Type")
+AMPLIFIER_STATE = os.environ.get("KITE_AMPLIFIERS", "/run/kite/amplifiers")       # kite-speaker reads it
+AMPLIFIER_WAIT = 30                         # seconds: the drivers load it a moment after they start
 QUIRKS = os.environ.get("KITE_QUIRKS_BIN", "/usr/bin/kite-quirks")
 LOG_LINE = re.compile(r"firmware: (direct-loading firmware|failed to load) (\S+)")
 
@@ -114,6 +128,68 @@ def fixes_notes(rows=None):
     if away:
         notes.append("Fixes for another computer, switched off here: %s." % "; ".join(away))
     return notes
+
+
+def amplifiers():
+    """The speaker amplifiers here that have firmware of their own."""
+    return sorted({os.path.basename(p) for bus in ("i2c", "spi") for name in AMPLIFIERS
+                   for p in glob.glob(os.path.join(SYS, "bus", bus, "drivers", name, "*")) if os.path.islink(p)
+                   and os.path.basename(p) not in ("module", "subsystem")})
+
+
+def kernel_lines(until):
+    """The kernel's log, and what comes to it before UNTIL (time.monotonic()); no polling: it is waited for."""
+    fd = os.open(os.environ.get("KITE_KMSG", "/dev/kmsg"), os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        while True:
+            try:
+                data = os.read(fd, 8192)            # one record at a time
+            except BlockingIOError:
+                left = until - time.monotonic()
+                if left <= 0 or not select.select([fd], [], [], left)[0]:
+                    return
+                continue
+            except BrokenPipeError:                 # older lines went out of the buffer meanwhile
+                continue
+            if not data:
+                return
+            yield from data.decode("utf-8", "replace").splitlines()
+    finally:
+        os.close(fd)
+
+
+def look_at_amplifiers():
+    """kite-amplifiers.service (90-kite-amplifiers.rules starts it when such a driver takes a device, so
+    nowhere else): did each find its firmware? The note is there for Settings > Drivers and for kite-speaker."""
+    here = amplifiers()
+    if not here:
+        return 0
+    said = {}
+    for line in kernel_lines(time.monotonic() + AMPLIFIER_WAIT):
+        m = AMPLIFIER_LINE.search(line)
+        if m and AMPLIFIER_BARE.search(m.group(3)):
+            said[m.group(2)] = "%s: %s" % (m.group(1), m.group(3).strip())
+        elif m and AMPLIFIER_FINE.search(m.group(3)):
+            said[m.group(2)] = ""
+        if len(said) >= len(here):
+            break
+    bare = sorted({v for v in said.values() if v})
+    os.makedirs(os.path.dirname(AMPLIFIER_STATE), exist_ok=True)
+    with open(AMPLIFIER_STATE + ".new", "w") as f:
+        json.dump({"amplifiers": here, "bare": bare}, f)
+    os.chmod(AMPLIFIER_STATE + ".new", 0o644)
+    os.replace(AMPLIFIER_STATE + ".new", AMPLIFIER_STATE)
+    print("kite-drivers: %d speaker amplifiers, %s" % (len(here), "; ".join(bare) or "nothing amiss"))
+    return 0
+
+
+def amplifier_notes():
+    try:
+        bare = json.loads(read(AMPLIFIER_STATE)).get("bare")
+    except (ValueError, AttributeError):
+        return []
+    return ["The amplifier of the built-in speakers has not found its firmware (%s). Without it nothing protects the "
+            "speakers, so KiteOS plays them without its extra loudness." % "; ".join(map(str, bare))] if bare else []
 
 
 def load_index(path):
@@ -271,7 +347,7 @@ def status():
         print("Missing: %s. Run: sudo kite-drivers install" % ", ".join(s.missing))
     else:
         print("Nothing is missing.")
-    for note in fixes_notes():
+    for note in fixes_notes() + amplifier_notes():
         print(note)
     if os.geteuid() != 0:
         print("(Run with sudo to also read the kernel's log of firmware it could not find.)")
@@ -370,7 +446,7 @@ def window_data():
     notes = ["The kernel looked for %s: no package on the list has it." % n for n in s.unknown]
     if s.pool:
         notes.append("The list comes from the KiteOS USB stick.")
-    notes += fixes_notes()
+    notes += fixes_notes() + amplifier_notes()
     return {"rows": survey_rows(s), "missing": bool(s.missing), "notes": notes, "no_list": False}
 
 
@@ -638,6 +714,8 @@ def main(args):
         return install(everything=bool(args[1:]))
     if args[0] == "trim" and args[1:] in ([], ["--dry-run"]):
         return trim(dry_run=bool(args[1:]))
+    if args == ["amplifiers"]:
+        return look_at_amplifiers()             # the service's own
     print(__doc__.split("\n\n")[2], file=sys.stderr)
     return 2
 

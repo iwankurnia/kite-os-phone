@@ -155,6 +155,42 @@ class WaylandInhibitor:
 POWERD = ("org.kiteos.Power1", "/org/kiteos/Power1", "org.kiteos.Power1")
 
 
+class Work:
+    """Work that must not stop because nobody touches the computer (a long
+    copy): kite-powerd's StayAwake until done(). The screen may go dark and
+    lock. Waits for nothing, and does nothing without kite-powerd."""
+
+    def __init__(self, who, why):
+        from gi.repository import Gio, GLib
+        self.cookie, self.over, self.bus = 0, False, None
+
+        def held(bus, result):
+            try:
+                self.cookie = bus.call_finish(result).unpack()[0]
+            except GLib.Error:
+                return
+            if self.over:
+                self.done()
+
+        def connected(_source, result):
+            try:
+                self.bus = Gio.bus_get_finish(result)
+            except GLib.Error:
+                return
+            if not self.over:
+                self.bus.call(*POWERD, "StayAwake", GLib.Variant("(ss)", (who, why)), GLib.VariantType.new("(u)"),
+                              Gio.DBusCallFlags.NO_AUTO_START, 5000, None, held)
+        Gio.bus_get(Gio.BusType.SESSION, None, connected)
+
+    def done(self):
+        self.over = True
+        if self.cookie:
+            from gi.repository import Gio, GLib
+            cookie, self.cookie = self.cookie, 0
+            self.bus.call(*POWERD, "Release", GLib.Variant("(u)", (cookie,)), None, Gio.DBusCallFlags.NO_AUTO_START,
+                          5000, None, None)
+
+
 class Awake:
     """hold(window) on play, release() on pause: kite-powerd's KeepScreenOn,
     or both locks of before without it."""

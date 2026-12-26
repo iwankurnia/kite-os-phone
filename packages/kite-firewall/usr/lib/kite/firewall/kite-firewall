@@ -27,9 +27,10 @@ sys.path.insert(0, "/usr/lib/kite/apps")
 
 APP_ID = "org.kiteos.Firewall"
 HELPER = os.path.join(HERE, "kite-firewall-helper")
+METERED = os.path.join(HERE, "kite-firewall-metered")
 NOTIFIER = os.path.join(HERE, "kite-firewall-notify")
 CSS = os.environ.get("KITE_FIREWALL_CSS", "/usr/share/kite/firewall/firewall.css")
-PAGES = ("overview", "networks", "allowed", "blocked", "settings")
+PAGES = ("overview", "networks", "allowed", "metered", "blocked", "settings")
 USAGE = """kite-firewall [PAGE]
 
 Open the KiteOS Firewall, on PAGE when one is named (%s).""" % ", ".join(PAGES)
@@ -99,7 +100,7 @@ def make_app():
     from kiteapps import common
     common.use_toolkit()
     import kiteui
-    from kitefirewall import blocked, config, network
+    from kitefirewall import blocked, config, metered, network
 
     def notifier_running():
         try:
@@ -152,15 +153,14 @@ def make_app():
             self.current = None
             self.refresh_source = 0
             self.monitors = []
-            self.saved_networks = None          # from NetworkManager, read in the background
+            self.saved_networks = None          # from NetworkManager, read in the background; False: no answer
+            self.shown = None                   # what the page was made from (looks)
 
             side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
             kiteui.add_class(side, "kite-firewall-side")
             kiteui.mica_side(side)              # the frosted wallpaper under it while focused
             side.set_size_request(232, -1)
-            self.sidebar = Gtk.ListBox()
-            kiteui.add_class(self.sidebar, "kite-sidebar")
-            self.sidebar.set_selection_mode(Gtk.SelectionMode.SINGLE)
+            self.sidebar = kiteui.SideList()
             self.sidebar.set_margin_top(12)
             self.sidebar.connect("row-selected", self.on_row_selected)
             self.badge = kiteui.label("", "kite-badge", xalign=0.5)
@@ -168,6 +168,7 @@ def make_app():
             for page_id, title, icon in (("overview", "Overview", "security-high-symbolic"),
                                          ("networks", "Networks", "network-wireless-symbolic"),
                                          ("allowed", "Allowed apps", "view-app-grid-symbolic"),
+                                         ("metered", "Metered networks", "network-cellular-symbolic"),
                                          ("blocked", "Blocked", "action-unavailable-symbolic"),
                                          ("settings", "Settings", "preferences-system-symbolic")):
                 row = Gtk.ListBoxRow()
@@ -189,10 +190,12 @@ def make_app():
             self.layout = kiteui.SideLayout(self, side, self.stack, tooltip="Pages")
             self.add(self.layout)
 
-            for path in (config.CONFIG, config.STATE, config.BLOCKED):
+            for path, changed in ((config.CONFIG, self.queue_refresh), (config.BLOCKED, self.queue_refresh),
+                                  (config.STATE, self.networks_changed)):
                 monitor = Gio.File.new_for_path(path).monitor_file(Gio.FileMonitorFlags.NONE, None)
-                monitor.connect("changed", lambda *_a: self.queue_refresh())
+                monitor.connect("changed", lambda *_a, changed=changed: changed())
                 self.monitors.append(monitor)
+            self.connect("destroy", self.closed)
             self.load_networks()
             self.layout.show_all()
             self.header.show_all()
@@ -223,20 +226,41 @@ def make_app():
 
         def load_networks(self):
             def got(saved):
-                self.saved_networks = saved
-                if self.current == "networks":
-                    self.show_page("networks", keep_scroll=True)
-            kiteui.run_async(network.saved, got)
+                self.saved_networks = False if saved is None else saved
+                self.queue_refresh()
+            kiteui.run_async(network.saved, got, lambda _e: got(None))
 
-        def queue_refresh(self):
-            if not self.refresh_source:
+        def networks_changed(self):
+            """The rules were loaded again: a network came or went, perhaps a new one."""
+            self.queue_refresh()
+            self.load_networks()
+
+        def queue_refresh(self, again=False):
+            """AGAIN: make the page again although nothing changed (a switch goes back)."""
+            if again:
+                self.shown = None
+            if self.monitors and not self.refresh_source:
                 self.refresh_source = GLib.timeout_add(250, self.refresh)
 
         def refresh(self):
             self.refresh_source = 0
             if self.current:
-                self.show_page(self.current, keep_scroll=True)
+                self.read()
+                if self.looks() != self.shown:          # else a click or the keyboard's place would be lost
+                    self.show_page(self.current, keep=True)
             return False
+
+        def closed(self, *_args):
+            for monitor in self.monitors:
+                monitor.cancel()
+            self.monitors = []
+            if self.refresh_source:
+                GLib.source_remove(self.refresh_source)
+
+        def looks(self):
+            """What the pages show, to know whether one has to be made again."""
+            state = dict(self.state, applied=None)
+            return repr((self.conf, state, self.prefs, self.blocked_apps, self.blocked_other, self.saved_networks))
 
         # ------------------------------------------------------ the pages --
         def on_row_selected(self, _box, row):
@@ -245,23 +269,30 @@ def make_app():
                 if self.layout.is_open():
                     self.layout.close()
 
-        def show_page(self, page_id, keep_scroll=False):
+        def show_page(self, page_id, keep=False):
+            """KEEP: the same page, made again: at the same height, the keyboard where it was."""
             self.read()
+            self.shown = self.looks()
             old = self.stack.get_child_by_name(page_id)
-            scroll = None
-            if old is not None and keep_scroll:
-                scroll = old.get_vadjustment().get_value()
+            scroll, place = None, []
+            if old is not None and keep:
+                scroll, place = old.get_vadjustment().get_value(), kiteui.focus_place(old)
             body = getattr(self, "page_" + page_id)()
             scroller = kiteui.page(*body, width=720)
             name = page_id if old is None else page_id + "-new"
             self.stack.add_named(scroller, name)
             scroller.show_all()
-            self.stack.set_visible_child(scroller)
+            self.stack.set_visible_child_full(name, Gtk.StackTransitionType.NONE if keep
+                                              else Gtk.StackTransitionType.CROSSFADE)
             if old is not None:
                 self.stack.remove(old)
                 self.stack.child_set_property(scroller, "name", page_id)
-            if scroll is not None:
-                GLib.idle_add(lambda: (scroller.get_vadjustment().set_value(scroll), False)[1])
+            if scroll:
+                def laid_out(adjustment):       # before it is drawn: never a picture of the top
+                    adjustment.disconnect(waiting)
+                    adjustment.set_value(scroll)
+                waiting = scroller.get_vadjustment().connect("changed", laid_out)
+            kiteui.focus_at(scroller, place)
             self.current = page_id
             for row in self.sidebar.get_children():
                 if row.page_id == page_id and self.sidebar.get_selected_row() is not row:
@@ -286,13 +317,15 @@ def make_app():
             if on:
                 allowed = len(self.conf["allowed"])
                 tried = len(self.blocked_apps) + len(self.blocked_other)
+                since = "since you cleared the list" if self.prefs["cleared"] else "since start-up"
                 summary = "Connections coming in are blocked unless you allow them. %s · %s." % (
                     "%d app%s allowed" % (allowed, "" if allowed == 1 else "s") if allowed else "No apps allowed",
-                    "%d blocked since start-up" % tried if tried else "nothing blocked since start-up")
+                    "%d blocked %s" % (tried, since) if tried else "nothing blocked " + since)
             else:
                 summary = "Anything on the networks you join can connect to the apps on this computer."
             words.pack_start(kiteui.label(summary, "kite-muted", wrap=True), False, False, 0)
             control = self.switch(on, self.set_enabled)
+            control.get_accessible().set_name("Firewall")
             hero.pack_start(kiteui.Reflow(words, control), True, True, 0)
             body = [kiteui.page_title("Firewall"), kiteui.card_box(hero, padding=18)]
             if self.state.get("error"):
@@ -328,8 +361,7 @@ def make_app():
             else:
                 empty = Gtk.Box(spacing=12)
                 empty.pack_start(kiteui.icon_image("emblem-ok-symbolic", 20), False, False, 0)
-                empty.pack_start(kiteui.label("Nothing has tried to connect to this computer since it started.",
-                                              "kite-muted", wrap=True), True, True, 0)
+                empty.pack_start(kiteui.label(self.quiet_words(), "kite-muted", wrap=True), True, True, 0)
                 body.append(kiteui.card_box(empty))
             return body
 
@@ -350,7 +382,7 @@ def make_app():
                 "kite-muted", wrap=True), False, False, 0)
             top.pack_start(words, True, True, 0)
             box.pack_start(top, False, False, 0)
-            buttons = Gtk.Box(spacing=8)
+            buttons = kiteui.Wrap(spacing=8)
             buttons.set_halign(Gtk.Align.END)
             keep = kiteui.pill_button("Keep it public")
             keep.connect("clicked", lambda *_: self.set_network(conn["uuid"], "public"))
@@ -375,6 +407,11 @@ def make_app():
                 card = kiteui.Card()
                 card.add_row(kiteui.Row("Looking for your networks…", icon="content-loading-symbolic"))
                 return body + [card]
+            if saved is False:
+                again = kiteui.pill_button("Try again")
+                again.connect("clicked", lambda *_: self.load_networks())
+                return body + [kiteui.empty_state("network-error-symbolic", "Your networks could not be read",
+                                                  "NetworkManager does not answer.", again)]
             connected = [n for n in saved if n["uuid"] in active]
             others = [n for n in saved if n["uuid"] not in active]
             for title, nets in (("Connected", connected), ("Other saved networks", others)):
@@ -430,7 +467,7 @@ def make_app():
                 return body
             card = kiteui.Card()
             for item in sorted(self.conf["allowed"], key=lambda i: i["name"].lower()):
-                controls = Gtk.Box(spacing=8)
+                controls = kiteui.Wrap(spacing=8)
                 controls.pack_start(kiteui.pill_group(
                     [("private", "Private"), ("all", "All networks")],
                     on_change=lambda where, i=item: self.helper(
@@ -445,13 +482,50 @@ def make_app():
             return body
 
         # Blocked: everything stopped since start-up.
+        def page_metered(self):
+            """Which apps wait for a network that costs nothing."""
+            now = self.state.get("metered") or []
+            body = [kiteui.page_title("Metered networks",
+                                      "On a phone's hotspot, mobile data or another connection that costs money, "
+                                      "the apps you switch off here wait for the next network that does not.")]
+            waiting = self.conf["wifi_only"]
+            if waiting and now:
+                body.append(kiteui.banner("This computer is on a metered network: %d app%s wait%s." % (
+                    len(waiting), "" if len(waiting) == 1 else "s", "s" if len(waiting) == 1 else "")))
+            card = kiteui.Card()
+            apps = {}
+            for info in Gio.AppInfo.get_all():
+                app = (info.get_id() or "").removesuffix(".desktop")
+                if info.should_show() and app not in apps and metered.offered(app, info.get_commandline() or ""):
+                    apps[app] = info
+            for app in waiting:
+                apps.setdefault(app, None)              # removed, or not shown: still on the list
+            for app, info in sorted(apps.items(), key=lambda i: (i[1].get_name() if i[1] else i[0]).lower()):
+                name = info.get_name() if info else app
+                control = self.switch(app not in waiting, lambda on, a=app: self.set_metered(a, on))
+                icon = info.get_icon() if info else None
+                image = Gtk.Image.new_from_gicon(icon, Gtk.IconSize.LARGE_TOOLBAR) if icon else \
+                    kiteui.icon_image(FALLBACK_ICON, 24)
+                image.set_pixel_size(24)
+                card.add_row(kiteui.Row(name, "Waits for another network" if app in waiting else None,
+                                        icon=image, control=control))
+            if apps:
+                body.append(card)
+            else:
+                body.append(kiteui.empty_state("network-cellular-symbolic", "No apps to choose from",
+                                               "Apps you install appear here."))
+            body.append(kiteui.label("Settings > Network says whether a connection is metered. Web apps go with "
+                                     "their browser. An app is known by its icon in Start: one that was started "
+                                     "in a terminal is not kept back.", "kite-muted", "kite-small", wrap=True))
+            return body
+
         def page_blocked(self):
             body = [kiteui.page_title("Blocked",
                                       "Connections the firewall stopped since this computer started. "
-                                      "Nothing going out is ever blocked.")]
+                                      "What goes out is not listed here.")]
             if not self.blocked_apps and not self.blocked_other:
                 body.append(kiteui.empty_state("emblem-ok-symbolic", "Nothing blocked",
-                                               "Nothing has tried to connect to this computer since it started."))
+                                               self.quiet_words()))
                 return body
             clear = kiteui.pill_button("Clear the list", icon="edit-clear-all-symbolic")
             clear.set_halign(Gtk.Align.START)
@@ -474,6 +548,10 @@ def make_app():
                                          "looking around the network.", "kite-muted", "kite-small",
                                          wrap=True))
             return body
+
+        def quiet_words(self):
+            return "Nothing has tried to connect to this computer since %s." % (
+                "you cleared the list" if self.prefs["cleared"] else "it started")
 
         def blocked_row(self, entry, full=False):
             iface = self.interfaces.get(entry.get("device"), {})
@@ -502,8 +580,6 @@ def make_app():
         def page_settings(self):
             body = [kiteui.page_title("Settings")]
             card = kiteui.Card()
-            card.add_row(kiteui.Row("Firewall", "Block connections coming in that you have not allowed",
-                                    control=self.switch(self.conf["enabled"], self.set_enabled)))
             card.add_row(kiteui.Row("Tell me when an app is blocked",
                                     "A notification with a button to allow it",
                                     control=self.switch(self.conf["notify"],
@@ -548,27 +624,33 @@ def make_app():
             control.connect("state-set", state_set)
             return control
 
-        def helper(self, args, done=None):
-            """Run kite-firewall-helper ARGS through pkexec; the window
-            follows the change through its file monitors."""
-            proc = Gio.Subprocess.new(["pkexec", HELPER, *args],
-                                      Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE)
+        def helper(self, args, program=HELPER):
+            """Run kite-firewall-helper (or PROGRAM) with ARGS through pkexec;
+            the window follows the change through its file monitors."""
+            def failed(words):
+                kiteui.message(self, "The firewall could not be changed", words, error=True)
+                self.queue_refresh(again=True)
+
+            try:
+                proc = Gio.Subprocess.new(["pkexec", program, *args],
+                                          Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE)
+            except GLib.Error as e:
+                failed(e.message)
+                return
 
             def finished(p, res):
+                err = None
                 try:
                     _ok, _out, err = p.communicate_utf8_finish(res)
                 except GLib.Error as e:
                     err = e.message
                 status = p.get_exit_status() if p.get_if_exited() else 1
-                if status in (126, 127):        # the password was not given: nothing changed
-                    self.queue_refresh()
-                elif status != 0:
-                    kiteui.message(self, "The firewall could not be changed",
-                                   (err or "").strip() or "kite-firewall-helper failed.", error=True)
-                    self.queue_refresh()
-                elif done is not None:
-                    done()
-                self.queue_refresh()
+                if not self.monitors:           # the window was closed meanwhile
+                    return
+                if status not in (0, 126, 127):
+                    failed((err or "").strip().replace("kite-firewall-helper: ", "") or "kite-firewall-helper failed.")
+                    return
+                self.queue_refresh(again=True)  # 126, 127: the password was not given, so the control goes back
             proc.communicate_utf8_async(None, None, finished)
 
         def set_enabled(self, on):
@@ -576,9 +658,12 @@ def make_app():
                     self, "Turn the firewall off?",
                     "Anything on the networks you join will be able to connect to the apps on this computer.",
                     ok="Turn off", destructive=True):
-                self.queue_refresh()
+                self.queue_refresh(again=True)
                 return
             self.helper(["enable" if on else "disable"])
+
+        def set_metered(self, app, on):
+            self.helper([app, "on" if on else "off"], METERED)
 
         def set_option(self, key, on):
             self.helper(["option", key, "on" if on else "off"])
@@ -644,6 +729,8 @@ def make_app():
                 fields["proto"].set_halign(Gtk.Align.START)
                 field("Protocol", fields["proto"])
                 fields["ports"] = Gtk.Entry(placeholder_text="8080 or 6000-6010")
+                for key in ("name", "ports"):
+                    fields[key].set_activates_default(True)
                 kiteui.add_class(fields["ports"], "kite-field")
                 field("Port", fields["ports"])
 
@@ -679,6 +766,7 @@ def make_app():
                 if config.parse_ports(ports) is None:
                     error.set_text("Enter a port from 1 to 65535, or a range such as 6000-6010.")
                     error.show()
+                    fields["ports"].grab_focus()
                     continue
                 args = ["allow", fields["proto"].get_active_id(), ports, where.get_active_id(),
                         name_text or "Port %s" % ports]

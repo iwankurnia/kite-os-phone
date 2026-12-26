@@ -79,7 +79,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell, Pango, PangoCairo 
 
 from . import appicon  # noqa: E402
 from . import desktopdata as data  # noqa: E402  (also puts KiteOS Files' modules on the path)
-from kitefiles import engine, names, selectmode, thumbs, trash  # noqa: E402
+from kitefiles import engine, journal, names, selectmode, thumbs, trash  # noqa: E402
 
 # The shared KiteOS UI helpers (kitetouch: the touch rule, the tick box):
 # /usr/lib/kite/ui, or the tree's own ui beside shell/ when run from it.
@@ -89,6 +89,7 @@ for _ui in (os.environ.get("KITE_UI_LIB"),
         if _ui not in sys.path:
             sys.path.append(_ui)
         break
+import kitespoken  # noqa: E402,F401  (icon buttons have names for a screen reader)
 import kitetouch  # noqa: E402
 
 SHARE = os.environ.get("KITE_SHELL_SHARE", "/usr/share/kite/shell")
@@ -229,7 +230,9 @@ class Desktop:
         self.host = None               # the monitor the icons are on
         self.host_window = None
         self.other_areas = {}          # monitor -> picture area (right-click there)
-        self.cell = data.cell_size(self.settings["size"])
+        self.text_scale = 1.0
+        self.watch_text_size()
+        self.cell = data.cell_size(self.settings["size"], self.text_scale)
         self.px = data.icon_px(self.settings["size"])
 
         self.build()
@@ -651,9 +654,31 @@ class Desktop:
         self.area.queue_draw()
 
     def apply_size(self):
-        self.cell = data.cell_size(self.settings["size"])
+        self.cell = data.cell_size(self.settings["size"], self.text_scale)
         self.px = data.icon_px(self.settings["size"])
         self.forget_icons()
+
+    def watch_text_size(self):
+        """The names follow Settings' text size, as every window's words do."""
+        settings = Gtk.Settings.get_default()
+
+        def read(*_a):
+            dpi = settings.get_property("gtk-xft-dpi")
+            scale = dpi / 1024.0 / 96 if dpi > 0 else 1.0
+            if scale == self.text_scale:
+                return
+            self.text_scale = scale
+            if _a:
+                self.apply_size()
+                self.relayout()
+        settings.connect("notify::gtk-xft-dpi", read)
+        read()
+
+    def font(self, name=FONT):
+        """The names' font in pixels: the same drawn and measured."""
+        font = Pango.FontDescription.from_string(name)
+        font.set_absolute_size(font.get_size() * 96 / 72.0 * self.text_scale)
+        return font
 
     # -------------------------------------------------------------- icons --
     def forget_icons(self):
@@ -738,7 +763,7 @@ class Desktop:
 
     def text_layout(self, cr, text, width, lines):
         layout = PangoCairo.create_layout(cr)
-        layout.set_font_description(Pango.FontDescription.from_string(FONT))
+        layout.set_font_description(self.font())
         layout.set_alignment(Pango.Alignment.CENTER)
         layout.set_width(width * Pango.SCALE)
         layout.set_wrap(Pango.WrapMode.WORD_CHAR)
@@ -884,14 +909,18 @@ class Desktop:
             # White text with one crisp shadow, as Windows draws it (the old
             # ring of five shadows smeared the letters). On a light part of
             # the wallpaper a soft dark plate goes behind the name, as dark
-            # as it takes to read it (A2-10); a selected or hovered icon has its own fill.
-            if not fill and not grab and bottom <= y + h - 1:
-                pw = logical.width + 8
+            # as it takes to read it (A2-10); on a selected icon it is the
+            # accent's, as a long name's: the pale fill alone hid the name.
+            if bottom <= y + h - 1:
+                pw = min(logical.width + 8, bw) if selected else logical.width + 8
                 px_ = x + (w - pw) / 2.0
                 plate = self.light_under(int(px_), int(text_y - 1), int(pw), int(logical.height + 2))
                 if plate:
                     rounded(cr, px_, text_y - 1, pw, logical.height + 2, 4)
-                    cr.set_source_rgba(0, 0, 0, plate * alpha)
+                    if selected:
+                        cr.set_source_rgba(*[c * 0.82 for c in accent], 0.96)
+                    else:
+                        cr.set_source_rgba(0, 0, 0, plate * alpha)
                     cr.fill()
             cr.move_to(tx, text_y + 1)
             cr.set_source_rgba(0, 0, 0, 0.62 * alpha)
@@ -919,7 +948,7 @@ class Desktop:
         if len(self.selected) == 1 and ident in self.selected:
             return False                   # its whole name is on screen already
         layout = self.area.create_pango_layout(item.label)
-        layout.set_font_description(Pango.FontDescription.from_string(FONT))
+        layout.set_font_description(self.font())
         layout.set_width((rect[2] - 6) * Pango.SCALE)
         layout.set_wrap(Pango.WrapMode.WORD_CHAR)
         layout.set_ellipsize(Pango.EllipsizeMode.END)
@@ -1059,6 +1088,22 @@ class Desktop:
     def take_keyboard(self):
         if not self.area.has_focus():
             self.area.grab_focus()
+
+    def ask_keyboard(self):
+        """The compositor gives the desktop the keys at a click, but not when a
+        menu that the first click opened closes: a new folder's name could not
+        be typed. The surface asks for them, and lets go once it has them."""
+        window = self.host_window
+        if window is None or window.is_active() or not GtkLayerShell.is_layer_window(window):
+            return
+        GtkLayerShell.set_keyboard_mode(window, GtkLayerShell.KeyboardMode.EXCLUSIVE)
+
+        def over(*_a):
+            window.disconnect(got)
+            GLib.source_remove(late)
+            GtkLayerShell.set_keyboard_mode(window, GtkLayerShell.KeyboardMode.ON_DEMAND)
+        got = window.connect("notify::is-active", over)
+        late = GLib.timeout_add(1000, over)
 
     def on_press(self, _area, event):
         from .wallpaper import close_popups
@@ -1208,6 +1253,8 @@ class Desktop:
                 return True
         if ident is not None and (self.press_touch or
                                   kitetouch.beyond_drag(self.area, x0, y0, event.x, event.y, False)):
+            if kitetouch.pointer_nowhere(event):        # Start or a card opens just now: at the next movement
+                return True
             self.drag_ids = self.selection()
             self.press = (x0, y0, ident, False, start)
             self.area.drag_begin_with_coordinates(self.targets,
@@ -1479,7 +1526,7 @@ class Desktop:
         def work():
             job = engine.Job(op, paths, dest, ask_conflict=lambda c: (engine.KEEP, True),
                              ask_error=lambda p, m: engine.SKIP)
-            result = job.run()
+            result = journal.written(op, paths, dest, job.run)     # cut short, it is offered again in Files
             GLib.idle_add(done, result)
 
         def done(result):
@@ -1489,6 +1536,8 @@ class Desktop:
                 src, message = result.failed[0]
                 self.tell("Could not %s “%s”" % ("move" if op == "move" else "copy", os.path.basename(src)),
                           message)
+            elif result.trouble:            # no room, a drive that went: the whole of it, not one file
+                self.tell("Could not %s" % ("move" if op == "move" else "copy"), result.trouble)
             self.schedule_rescan()
             return False
         threading.Thread(target=work, name="desktop-copy", daemon=True).start()
@@ -1522,8 +1571,8 @@ class Desktop:
                 try:
                     trash.trash(path)
                 except OSError as e:
-                    if e.errno == 30:
-                        no_trash.append(path)
+                    if trash.why_not(e):
+                        no_trash.append((path, trash.why_not(e)))
                     else:
                         failed.append((path, engine._message(e)))
             GLib.idle_add(done, failed, no_trash)
@@ -1532,7 +1581,7 @@ class Desktop:
             if failed:
                 self.tell("Could not move “%s” to the Trash" % os.path.basename(failed[0][0]), failed[0][1])
             if no_trash:
-                self.delete_for_good(no_trash, reason="This drive has no Trash. ")
+                self.delete_for_good([p for p, _why in no_trash], reason=no_trash[0][1] + " ")
             self.schedule_rescan()
             return False
         threading.Thread(target=work, name="desktop-trash", daemon=True).start()
@@ -1550,12 +1599,21 @@ class Desktop:
         threading.Thread(target=work, name="desktop-delete", daemon=True).start()
 
     # ----------------------------------------------------------- dialogs --
+    @staticmethod
+    def wrap_dialog(dialog):
+        """A long file name without a space made the dialog wider than the screen."""
+        from . import tips
+        for label in dialog.get_message_area().get_children():
+            if isinstance(label, Gtk.Label):
+                tips.long_words(label)
+
     def tell(self, title, text):
         dialog = Gtk.MessageDialog(message_type=Gtk.MessageType.ERROR, buttons=Gtk.ButtonsType.CLOSE,
                                    text=names.shown(title), secondary_text=text)
         dialog.set_title("Desktop")
         dialog.set_position(Gtk.WindowPosition.CENTER)
         dialog.connect("response", lambda d, _r: d.destroy())
+        self.wrap_dialog(dialog)
         dialog.show_all()
 
     def ask(self, title, text, yes, destructive=False):
@@ -1563,7 +1621,11 @@ class Desktop:
         dialog.set_title("Desktop")
         dialog.set_position(Gtk.WindowPosition.CENTER)
         dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        self.wrap_dialog(dialog)
         button = dialog.add_button(yes, Gtk.ResponseType.OK)
+        if destructive:                         # (not for the second press of a double click: kiteui.confirm)
+            button.set_sensitive(False)
+            GLib.timeout_add(700, lambda: (button.set_sensitive(True), False)[1])
         button.get_style_context().add_class("destructive-action" if destructive else "suggested-action")
         dialog.set_default_response(Gtk.ResponseType.CANCEL if destructive else Gtk.ResponseType.OK)
         answer = dialog.run()
@@ -1691,6 +1753,7 @@ class Desktop:
         self.entry.set_text(names.shown(item.entry.name))
         self.place_entry()
         self.entry.show()
+        self.ask_keyboard()
         self.entry.grab_focus()
         self.entry.select_region(0, data.stem_length(item.entry.name, item.is_dir))
         self.queue_item(ident)
@@ -1968,6 +2031,7 @@ class Desktop:
         if menu.get_attach_widget() is None:
             menu.attach_to_widget(self.area, None)
         menu.connect("hide", lambda m: GLib.idle_add(self.drop_menu, m))
+        menu.connect("cancel", lambda _m: self.ask_keyboard())      # closed without a choice: the arrow keys move on
         # Where it opens. The compositor keeps pop-ups inside the screen but
         # not out of the taskbar's zone, so the menu is turned upwards (or to
         # the left) here when it would run under the bar or off the edge.

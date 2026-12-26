@@ -101,21 +101,22 @@ class Page(BasePage):
 
     def fill(self):
         apps = sorted(notifyprefs.read(), key=lambda a: a["name"].lower())
-        self.list.clear()
-        for app in apps:
-            switch = widgets.switch(app["on"], lambda on, name=app["name"]: self.set_app(name, on))
-            row = kiteui.Row(app["name"], None if app["on"] else "Off: nothing is shown",
-                             icon=icon_for(app), control=switch)
-            self.list.add_row(row)
-        self.list.set_visible(bool(apps))
+        widgets.sync_rows(self.list, [(app["name"], icon_for(app), lambda a=app: self.app_row(a)) for app in apps])
+        for row, app in zip(self.list.get_children(), apps):
+            row.control.set_quietly(app["on"])
+            row.set_subtitle(None if app["on"] else "Off: nothing is shown")
+        widgets.show(self.list, bool(apps))         # no empty frame
         self.empty.set_visible(not apps)
-        self.list.show_all()
+
+    def app_row(self, app):
+        switch = widgets.switch(app["on"], lambda on: self.set_app(app["name"], on))
+        return kiteui.Row(app["name"], None, icon=icon_for(app), control=switch)
 
     def set_app(self, name, on):
         try:
             notifyprefs.write(notifyprefs.set_on(notifyprefs.read(), name, on))
         except OSError as e:
-            print("kite-settings: notifications: %s" % e)
+            kiteui.message(self.window, "The setting could not be saved", str(e), error=True)
         self.fill()
 
     # ---- Do not disturb, the shell's action ----

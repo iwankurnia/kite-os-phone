@@ -135,6 +135,7 @@ def make_app():
         def build_text(self):
             view = Gtk.TextView(accepts_tab=False, monospace=True)
             kiteui.add_class(view, "kite-mono")
+            view.get_accessible().set_name("Launcher as text")
             for side in ("left", "right", "top", "bottom"):
                 getattr(view, "set_%s_margin" % side)(10)
             self.buffer = view.get_buffer()

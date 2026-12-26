@@ -1,0 +1,25 @@
+Description: The input method hears at once what a text field is for
+ A program that enters a text field says in the same breath that it is for
+ numbers, a password or an address. wlroots 0.18 announces such a commit as
+ "enabled" only, and Wayfire passed the rest on with "commit": the on-screen
+ keyboard heard of it with the field's next change, after the first key had been
+ pressed, and showed letters for a PIN until then. Now it is told with the
+ field, as is one that starts while a field has the focus already.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-26
+
+--- a/plugins/protocols/input-method-v1.cpp
++++ b/plugins/protocols/input-method-v1.cpp
+@@ -855,6 +855,11 @@ class wayfire_input_method_v1 : public wf::plugin_interface_t, public wf::text_i
+         LOGC(IM, "Enabling IM context for ", text_input->dbg_handle);
+         current_im_context = std::make_unique<wayfire_input_method_v1_context>(
+             text_input, current_im, &context_implementation);
++        if (auto v3 = dynamic_cast<wayfire_im_v1_text_input_v3*>(text_input))
++        {
++            // wlroots says "enabled" for the commit that enables a field, and no "commit" beside it.
++            handle_text_input_v3_commit(v3->text_input_v3);
++        }
+     }
+ 
+     void im_handle_text_input_disable(wayfire_im_text_input_base_t *input)

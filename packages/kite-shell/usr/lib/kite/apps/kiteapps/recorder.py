@@ -93,7 +93,10 @@ class Engine:
         return max(0, clock.get_time() - self.pipeline.get_base_time())
 
     def start(self):
-        rd.note_recording(self.path, self.fmt)
+        try:
+            rd.note_recording(self.path, self.fmt)
+        except OSError as e:            # a full disk: the recording itself says so
+            print("kite-recorder: %s" % e, file=sys.stderr)
         if self.pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
             self._fail("The microphone could not be opened.")
             return False

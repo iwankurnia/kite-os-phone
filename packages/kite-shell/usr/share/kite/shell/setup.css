@@ -5,15 +5,16 @@
            box-shadow: 0 16px 48px alpha(black, 0.28); border: 1px solid alpha(@theme_fg_color, 0.08); }
 .kx-side { background-color: alpha(@kite_accent, 0.07); border-radius: 12px 0 0 12px; }
 .kx-big-icon { color: @kite_accent; }
-.kx-title { font-size: 26px; font-weight: 600; }
-.kx-text { font-size: 14px; color: @kite_muted; }
-.kx-error { font-size: 14px; color: @kite_danger_text; }
-.kx-step { font-size: 12px; color: @kite_muted; font-weight: 600; letter-spacing: 0.04em; }
+.kx-title { font-size: 19.5pt; font-weight: 600; }
+.kx-text { font-size: 10.5pt; color: @kite_muted; }
+.kx-error { font-size: 10.5pt; color: @kite_danger_text; }
+.kx-step { font-size: 9pt; color: @kite_muted; font-weight: 600; letter-spacing: 0.04em; }
 .kx-dot { min-width: 8px; min-height: 8px; border-radius: 4px; background-color: alpha(@theme_fg_color, 0.18); }
 .kx-dot.on { background-color: @kite_accent; min-width: 22px; }
 .kx-bar { border-top: 1px solid @kite_line; }
 .kx-big-btn { min-width: 120px; min-height: 36px; }
-.kx-corner { color: white; font-size: 13px; }
+.kx-narrow .kx-big-btn { min-width: 76px; }
+.kx-corner { color: white; font-size: 9.75pt; }
 .kx-corner-btn { color: white; background: alpha(black, 0.52); border-radius: 6px; padding: 6px 10px;
                  border: none; box-shadow: none; text-shadow: none; -gtk-icon-shadow: none; }
 .kx-corner-btn:hover { background: alpha(black, 0.60); }

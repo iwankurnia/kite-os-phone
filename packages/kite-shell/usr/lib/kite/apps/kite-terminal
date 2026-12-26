@@ -43,6 +43,7 @@ def main(argv):
     from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Vte
 
     common.use_toolkit()
+    import kiteproxy
     import kiteui
     import kitetabs
 
@@ -50,7 +51,7 @@ def main(argv):
     GLib.set_application_name("Terminal")
     Gtk.Window.set_default_icon_name("kite-terminal")
 
-    URL_RE = r"(https?|ftp)://[^\s<>\"'`]+[^\s<>\"'`.,;:!?)\]]"
+    URL_RE = r"(https?|ftp)://[^\s<>\"'`]+[^\s<>\"'`.,;:!?)\]]|" + termargs.MAIL_RE
     PCRE2_MULTILINE = 0x00000400
     PCRE2_CASELESS = 0x00000008
 
@@ -124,7 +125,7 @@ def main(argv):
             self.pack_start(scroller, True, True, 0)
             self._build_find()
             self.show_all()
-            env = ["%s=%s" % kv for kv in os.environ.items() if kv[0] not in ("TERM", "COLORTERM")]
+            env = ["%s=%s" % kv for kv in {**kiteproxy.env(), **os.environ}.items() if kv[0] not in ("TERM", "COLORTERM")]
             env.append("COLORTERM=truecolor")
             argv = command or [termargs.user_shell()]
             term.spawn_async(Vte.PtyFlags.DEFAULT, cwd or os.path.expanduser("~"), argv, env,
@@ -170,7 +171,8 @@ def main(argv):
 
         def cwd(self):
             try:
-                return os.readlink("/proc/%d/cwd" % self.pid)
+                folder = os.readlink("/proc/%d/cwd" % self.pid)
+                return folder if os.path.isdir(folder) else None        # deleted meanwhile: no shell starts there
             except (OSError, TypeError):
                 return None
 
@@ -179,11 +181,13 @@ def main(argv):
                 return False
             if event.button == 1 and event.state & Gdk.ModifierType.CONTROL_MASK:
                 url, tag = term.match_check_event(event)
-                if url and tag == self.url_tag:
+                url = term.hyperlink_check_event(event) or (termargs.address(url) if url and tag == self.url_tag else None)
+                if url:                                 # an address in the text, or a link a program made (OSC 8)
                     try:
-                        Gio.AppInfo.launch_default_for_uri(url, None)
+                        Gio.AppInfo.launch_default_for_uri(url, common.launch_context(self))
                     except GLib.Error as e:
-                        print("kite-terminal: %s" % e.message)
+                        title, text = termargs.no_app_words(url, e.message)
+                        GLib.idle_add(lambda: (kiteui.message(self.win, title, text), False)[-1])      # the click first
                     return True
             if event.button == 3:
                 self.win.context_menu(self, event)
@@ -208,6 +212,8 @@ def main(argv):
             bar.pack_start(self.find_entry, False, False, 0)
             bar.pack_start(prev, False, False, 0)
             bar.pack_start(nxt, False, False, 0)
+            self.find_note = kiteui.label("", "kite-muted", "kite-small")
+            bar.pack_start(self.find_note, False, False, 0)
             bar.pack_end(close, False, False, 0)
             bar.show_all()
             bar.set_no_show_all(True)
@@ -224,11 +230,13 @@ def main(argv):
             self.find_entry.select_region(0, -1)
 
         def hide_find(self):
+            self.find_bar.hide()
             self.term.search_set_regex(None, 0)
             self.term.grab_focus()
 
         def find(self, forward):
             text = self.find_entry.get_text()
+            self.find_note.set_text("")
             if not text:
                 self.term.search_set_regex(None, 0)
                 return
@@ -236,10 +244,8 @@ def main(argv):
                                              PCRE2_MULTILINE | PCRE2_CASELESS)
             self.term.search_set_regex(regex, 0)
             self.term.search_set_wrap_around(True)
-            if forward:
-                self.term.search_find_next()
-            else:
-                self.term.search_find_previous()
+            if not (self.term.search_find_next() if forward else self.term.search_find_previous()):
+                self.find_note.set_text("No matches")
 
     class TermWindow(kiteui.Window):
         def __init__(self, app, opts):
@@ -267,7 +273,7 @@ def main(argv):
             kiteui.add_class(self.menu_button, "kite-round", "flat")
             self.menu_button.set_tooltip_text("Preferences")
             self.menu_button.set_margin_start(6)
-            self.menu_button.set_popover(self._build_prefs())
+            kiteui.menu_of(self.menu_button, self._build_prefs())
             self.menu_button.get_popover().connect("closed", self._prefs_closed)
             # The button follows the tabs in the title bar. In a narrow window
             # (kiteui.SMALLEST) the tabs and the caption buttons fill the bar:
@@ -494,6 +500,8 @@ def main(argv):
                 if not kiteui.confirm(self, "Close this tab?",
                                       "A program is still running in it. Closing the tab will stop it.",
                                       ok="Close tab", destructive=True):
+                    return
+                if tab not in self.model.tabs:      # it ended by itself while the question was there
                     return
             self.model.close(self.model.index(tab))
             self.pages.remove(tab)

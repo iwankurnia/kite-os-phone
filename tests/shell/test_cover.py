@@ -13,6 +13,7 @@ import sys
 import time
 
 import pytest
+import wf_fake
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -213,7 +214,9 @@ def theme(tmp_path):
         cr.fill()
         ring.write_to_png(str(source / ("throbber-%04d.png" % n)))
     mark = cairo.ImageSurface(cairo.FORMAT_ARGB32, 60, 50)
-    cairo.Context(mark).paint_with_alpha(1)
+    cr = cairo.Context(mark)
+    cr.set_source_rgb(1, 1, 1)
+    cr.paint()
     mark.write_to_png(str(tmp_path / "mark.png"))
     out = str(tmp_path / "theme")
     subprocess.run(["sh", os.path.join(REPO, "packages", "kite-system", "usr", "lib", "kite", "kite-plymouth-theme"),
@@ -224,18 +227,29 @@ def theme(tmp_path):
 def test_the_boot_splash_s_picture_is_where_plymouth_draws_it(theme):
     still, spin, frames, step = pictures.boot_picture(1000, 800, theme, scale=1)
     assert (still.get_width(), still.get_height(), len(frames)) == (1000, 800, 3)
-    assert spin == (484, 560, 32, 32)               # .5 * 1000 - 16, .72 * 800 - 16
+    assert spin == (484, 464, 32, 32)               # .5 * 1000 - 16, .6 * 800 - 16
     assert step == 667                              # plymouth's ring takes two seconds
     data = bytes_of(still)
 
     def pixel(x, y):
         at = 4 * (1000 * y + x)
         return data[at + 2], data[at + 1], data[at]
-    assert all(abs(a - b) <= 1 for a, b in zip(pixel(0, 0), (0x07, 0x0b, 0x1f)))
-    assert all(abs(a - b) <= 1 for a, b in zip(pixel(0, 799), (0x1e, 0x1b, 0x4b)))
-    assert pixel(470, 315) == pixel(529, 364) == (0, 0, 0) != pixel(469, 315)       # the mark: .5 * 940, .42 * 750
+    assert pixel(0, 0) == pixel(0, 799) == pixel(469, 450) == (0, 0, 0)
+    assert pixel(470, 450) == pixel(529, 499) == (255, 255, 255) != pixel(530, 499)     # the mark: .5 * 940, .6 * 750
     _still, spin, frames, _step = pictures.boot_picture(2000, 1600, theme, scale=2)
-    assert spin == (968, 1120, 64, 64) and frames[0].get_width() == 64
+    assert spin == (968, 928, 64, 64) and frames[0].get_width() == 64
+
+
+def test_the_ring_turns_under_the_name_on_every_screen(tmp_path):
+    """The real picture: what is in it ends above the ring, wherever Plymouth puts both."""
+    mark = cairo.ImageSurface.create_from_png(os.path.join(REPO, "packages/kite-system/usr/share/kite/plymouth/watermark.png"))
+    data, stride = bytes(mark.get_data()), mark.get_stride()
+    end = max(y for y in range(mark.get_height()) if any(data[y * stride:(y + 1) * stride]))
+    gaps = set()
+    for high in (600, 768, 900, 1080, 1200, 1440, 2160):
+        ring = int(high * .6 - 16)
+        gaps.add(ring - (int(high * .6 - mark.get_height() * .6) + end))
+    assert min(gaps) > 30 and max(gaps) - min(gaps) <= 1
 
 
 def test_it_is_twice_as_large_where_plymouth_does_it():
@@ -556,7 +570,7 @@ class Plugin:
 
     def __init__(self, monkeypatch, *states):
         self.asked, self.states = [], list(states)
-        monkeypatch.setattr(cover.wf, "call", self.call)
+        wf_fake.answer_with(monkeypatch, cover.wf, self.call)
         monkeypatch.setattr(cover.time, "sleep", lambda s: None)
 
     def call(self, method, data=None, timeout=None):

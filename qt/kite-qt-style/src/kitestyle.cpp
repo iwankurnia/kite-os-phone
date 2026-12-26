@@ -106,10 +106,10 @@ void drawButton(QPainter *p, const QRectF &r, const Look &s, bool isDefault, boo
         if (f.alpha())
             fillRound(p, r, radius, f);
     } else if (isDefault && s.enabled) {
-        const qreal k = s.down ? 0.92 : (s.hover ? 0.97 : 1.0);
+        const qreal k = s.down ? 0.90 : (s.hover ? 0.95 : 1.0);        // never lighter than the accent: white words need 4.5:1
         QLinearGradient g(r.topLeft(), r.bottomLeft());
-        g.setColorAt(0, shade(s.accent, 1.06 * k));
-        g.setColorAt(1, shade(s.accent, k));
+        g.setColorAt(0, shade(s.accent, k));
+        g.setColorAt(1, shade(s.accent, 0.95 * k));
         fillRound(p, r, radius, g);
     } else {
         fillRound(p, r, radius, s.fill());

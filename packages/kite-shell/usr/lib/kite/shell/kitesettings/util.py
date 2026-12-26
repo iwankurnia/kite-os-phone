@@ -5,9 +5,17 @@ loaded, so tests can point them elsewhere through the environment.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
+import sys
 import tempfile
+
+_UI = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "ui")
+if _UI not in sys.path:
+    sys.path.append(_UI)
+
+import kitetime  # noqa: E402, F401  (util.kitetime: the clock of 12 or 24 hours for the pages)
 
 
 def config_dir():
@@ -19,12 +27,12 @@ def which(name):
     return shutil.which(name)
 
 
-def run(argv, timeout=15, env=None):
+def run(argv, timeout=15, env=None, errors=False):
     """(exit status, output) of a command; (127, "") when it cannot be run.
-    The output is decoded as UTF-8, a broken byte replaced, never raised."""
+    ERRORS: with what it says on its error output. The output is decoded as UTF-8, a broken byte replaced, never raised."""
     try:
         r = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.DEVNULL, timeout=timeout, env=env)
+                           stderr=subprocess.STDOUT if errors else subprocess.DEVNULL, timeout=timeout, env=env)
         return r.returncode, r.stdout.decode("utf-8", "replace")
     except (OSError, subprocess.SubprocessError):
         return 127, ""
@@ -144,6 +152,35 @@ def wf_get(section, key, default=None):
     return out.strip() if rc == 0 else default
 
 
+def wf_read(*pairs):
+    """{(section, key): value in force, or None} for several settings at once:
+    each question to kite-shell-config starts a program (a page of fourteen
+    settings took over a second to fill in)."""
+    if len(pairs) == 1:
+        return {pairs[0]: wf_get(*pairs[0])}
+    rc, out = run([shell_config(), "get"] + [word for pair in pairs for word in pair])
+    try:
+        values = json.loads(out) if rc == 0 else []
+    except ValueError:
+        values = []
+    if not isinstance(values, list) or len(values) != len(pairs):
+        values = [None] * len(pairs)
+    return dict(zip(pairs, values))
+
+
+def truthy(value, default=False):
+    """A setting's words as on or off; DEFAULT when it is not set."""
+    if value is None:
+        return default
+    return value.strip().lower() in ("true", "1", "yes", "on")
+
+
+def bus_error(error):
+    """What a service answered, without D-Bus's own prefix."""
+    text = getattr(error, "message", None) or str(error)
+    return re.sub(r"^GDBus\.Error:[^\s:]+:\s*", "", text).strip().rstrip(".")
+
+
 def wf_set(section, key, value):
     """Choose a compositor setting; Wayfire applies it at once."""
     return run([shell_config(), "set", section, key, str(value)])[0] == 0
@@ -154,10 +191,7 @@ def wf_unset(section, key):
 
 
 def wf_bool(section, key, default=False):
-    value = wf_get(section, key)
-    if value is None:
-        return default
-    return value.strip().lower() in ("true", "1", "yes", "on")
+    return truthy(wf_get(section, key), default)
 
 
 def wf_keys(style=None):

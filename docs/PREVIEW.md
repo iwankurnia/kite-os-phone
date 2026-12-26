@@ -21,8 +21,9 @@ worked on*, without opening a heavy editor:
   add notes, and turn, delete, reorder or insert pages, including pages from another PDF.
 - **An Inspector.** The file's size, dimensions, dates, page size and camera details.
 - **Export to another format.** Save a copy as PNG, JPEG, WebP, TIFF, BMP or PDF.
+- **Print.** Pictures and PDFs, as they are shown.
 - **Slideshow and full screen.**
-- **Share, print, sign and fill in forms.** These are on the Mac too; see "Later" below.
+- **Share, sign and fill in forms.** These are on the Mac too; see "Later" below.
 
 Preview is a KiteOS app. It uses the KiteOS toolkit (`kiteui`), its colours, icons and
 words. No other company's names, artwork or wording are copied.
@@ -41,6 +42,7 @@ words. No other company's names, artwork or wording are copied.
 | Search (Ctrl+F) | Every match on every page, "n of N", next and previous, all matches tinted and the current one stronger. |
 | Inspector (Ctrl+I) | Size, dimensions, dates, PDF title, author, page count and page size, and camera details read from the picture's EXIF. |
 | Export (Ctrl+E) | PNG, JPEG (quality), WebP, TIFF, BMP and PDF (one page per picture). |
+| Print (Ctrl+P) | PDFs: all pages, the current one or a range, as vectors, with turned and moved pages and new markup, saved or not, each page turned to suit the paper. A page that is no larger than the paper keeps its real size; a larger one is made to fit ("As large as the paper" and "Real size" are in the dialog). A PDF that asked for a password prints once it is open. Pictures: fitted to the page and turned to suit, with the edits that are shown. The dialog's Preview button opens the printed pages in another Preview window. |
 | Slideshow (F5) | The folder's pictures or the PDF's pages on black, with a set time per slide. |
 | Full screen (F11) | GTK 3 does not lay out a full-screen window's title bar, so a slim bar stands in for it: it slides in when the pointer reaches the top (over the markup bar too) with the name, the page and **Leave full screen**, and goes once the pointer moves down. |
 | An empty window | Shows only "Nothing open": no sidebar and no Inspector. Opening a file while it is up uses that window. |
@@ -164,7 +166,6 @@ already on the ISO for cups-filters).
 
 ## Later (not in v1)
 
-- Print from Preview. For now, print a PDF from the Files app.
 - A share menu: send to a phone over Bluetooth, attach to an email.
 - Signatures, filling in PDF forms and form-field editing.
 - Merging PDFs by dropping one sidebar onto another window (inserting pages from a file
@@ -209,6 +210,7 @@ already on the ISO for cups-filters).
 | Ctrl+O | Open |
 | Ctrl+S | Save |
 | Ctrl+Shift+S, Ctrl+E | Export |
+| Ctrl+P | Print |
 | Ctrl+Z / Ctrl+Shift+Z, Ctrl+Y | Undo / redo |
 | Ctrl+C | Copy the selection (picture part or PDF text) |
 | Ctrl+L / Ctrl+R | Turn left / right |

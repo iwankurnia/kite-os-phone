@@ -147,8 +147,11 @@ def make_app():
             self.known = []
             self.file_fonts = {}            # file -> fontmap.FileFonts
             self.busy = False
+            self.gone = False               # uninstalled from here: nothing left to install or remove
 
             self.choice = Gtk.ComboBoxText()
+            for cell in self.choice.get_cells():       # a font's long name does not hold the window wide
+                cell.set_property("ellipsize", Pango.EllipsizeMode.END)
             self.choice.connect("changed", lambda *_: self.show_face())
 
             self.install = kiteui.pill_button("Install", suggested=True)
@@ -268,6 +271,12 @@ def make_app():
             self.sample.show_face(face, fonts_of_file if fonts_of_file.map else None)
 
         def show_state(self):
+            if self.gone:
+                for w in (self.install, self.install_all, self.uninstall, self.state_icon):
+                    w.hide()
+                self.state.set_text("Uninstalled")
+                self.state_box.show()
+                return
             state, files = fonts.state_of(self.faces, self.known)
             if self.files and all(fonts.where(f) != "os" for f in self.files) and \
                     any(f in files for f in self.files):
@@ -341,16 +350,11 @@ def make_app():
             self.known = known
             self.set_busy(False)
             if self.family and not any(i.family.lower() == self.family.lower() for i in known):
-                self.faces_gone()
+                # its files are gone: what is on the screen stays
+                self.files, self.gone = [], True
             self.show_state()
             if problems:
                 kiteui.message(self, "That did not work", "\n".join(problems[:8]), error=True)
-
-        def faces_gone(self):
-            """An installed family was uninstalled: its files are gone, so
-            what is on screen is kept, with Install no longer possible."""
-            self.files = []
-            self.state.set_text("Uninstalled")
 
         def failed(self, error):
             self.set_busy(False)
@@ -406,6 +410,8 @@ def make_app():
                          and w.family == family), None)
             win = same or FontWindow(self, files, family)
             win.show_all()
+            if same is None:
+                win.set_focus(None)         # else a caret blinks in the font's name, which can be selected
             win.present()
             return 0
 

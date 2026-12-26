@@ -115,6 +115,28 @@ def test_replace_unknown_id_keeps_it():
     assert n.id == 42 and s.new_id() == 43
 
 
+def test_cards_too_tall_for_the_screen_leave_oldest_first():
+    s = Store()
+    s.add(note("battery", urgency=CRITICAL))
+    for n in ("2", "3", "waits"):
+        s.add(note(n))
+    gone = s.first_to_go()
+    assert gone.summary == "2"
+    s.full = True
+    assert s.close(gone.id) == (gone, [])                      # none comes up from the queue into the room just made
+    s.full = False
+    assert s.first_to_go().summary == "battery" and [n.summary for n in s.waiting] == ["waits"]
+
+
+def test_few_lines():
+    assert notify.few_lines("a word") == ("a word", 4)
+    assert notify.few_lines("x" * 90) == ("x" * 90, 4)
+    assert notify.few_lines("Iwan\n" + "x" * 90) == ("Iwan\n" + "x" * 90, 3)
+    assert notify.few_lines("a\n\nb\nc\nd\ne\nf") == ("a\nb\nc\nd e f", 1)
+    text, lines = notify.few_lines("\n".join(["y" * 90] * 4))
+    assert lines == 1
+
+
 def test_replace_queued_stays_queued():
     s = Store(show_max=1)
     s.add(note("a"))
@@ -151,6 +173,7 @@ def test_do_not_disturb_goes_to_history_only():
     assert s.add(note("loud", urgency=CRITICAL)) == "shown"
     assert [r["summary"] for r in s.history()] == ["loud", "quiet"]
     assert [n.summary for n in s.shown] == ["loud"]
+    assert s.add(note("The computer did not restart", category="x-kite.answer")) == "shown"      # it answers a button
 
 
 def test_quiet_goes_to_history_only():
@@ -409,3 +432,14 @@ def test_kept_pictures_tidied(tmp_path):
     old.write_bytes(b"x")
     notify.tidy_pictures([{"id": 1, "picture": str(keep)}], str(folder))
     assert keep.exists() and not old.exists()
+
+
+def test_numbers_are_not_given_again_after_a_sign_in():
+    first, second = Store(), Store()
+    first.begin_ids(now=1735689600 + 1000)
+    given = [first.new_id() for _ in range(3)]
+    second.begin_ids(now=1735689600 + 1060)         # signed in again a minute later, the list had been cleared
+    second.restore([])
+    assert second.new_id() > max(given) and given[0] == 1001
+    second.restore([{"id": 5000}])                  # the clock was wrong meanwhile: the list's are higher
+    assert second.new_id() == 5001

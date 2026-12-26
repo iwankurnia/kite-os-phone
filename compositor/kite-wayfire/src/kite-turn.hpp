@@ -60,7 +60,7 @@ struct frame_t
 // The frame at T (0 to 1) of a turn of DEG degrees on a screen whose
 // quarter-turned picture fits at K: the old picture turns from 0 to DEG,
 // shrinking to fit and fading out; the new one turns from -DEG to 0,
-// growing from the fitted size and fading in.
+// growing from the fitted size, under it.
 inline frame_t at(double t, double deg, double k)
 {
     const double e = ease(t);
@@ -72,7 +72,7 @@ inline frame_t at(double t, double deg, double k)
     f.old_scale = 1 + (small - 1) * e;
     f.new_scale = small + (1 - small) * e;
     f.old_alpha = 1 - e;
-    f.new_alpha = e;
+    f.new_alpha = 1; // under the old one, which hides it at first: with both half there the turn went through the dark
     return f;
 }
 }

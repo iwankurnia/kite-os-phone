@@ -116,6 +116,15 @@ int main()
         expect(!screens_dark({}), "no screen: not dark");
     }
 
+    // The key that lights the screen does nothing else, but for those used without looking.
+    {
+        using kite::works_in_the_dark;
+        expect(works_in_the_dark(KEY_VOLUMEUP) && works_in_the_dark(KEY_PLAYPAUSE) && works_in_the_dark(KEY_BRIGHTNESSUP),
+            "volume, play and brightness work in the dark");
+        expect(!works_in_the_dark(KEY_A) && !works_in_the_dark(KEY_SPACE) && !works_in_the_dark(KEY_ENTER) &&
+            !works_in_the_dark(KEY_LEFTMETA) && !works_in_the_dark(KEY_ESC), "a letter, Space, Enter, Super only light it");
+    }
+
     if (failures)
     {
         std::fprintf(stderr, "%d failure(s)\n", failures);

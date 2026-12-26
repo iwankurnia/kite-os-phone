@@ -90,6 +90,7 @@ def make_app():
             self.history = []
             self.busy = False
             self.last_value = None
+            self.answered = False         # "=" has just been pressed: a number begins a new sum
 
             outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
             outer.set_border_width(14)
@@ -156,7 +157,16 @@ def make_app():
             if event.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
                 self.equals()
                 return True
+            if not event.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK):
+                self.begin(chr(Gdk.keyval_to_unicode(event.keyval)))
             return False
+
+        def begin(self, text):
+            """After an answer a number, a bracket or a root starts a new sum;
+            + − × ÷ ^ % go on with the answer, as every calculator does."""
+            if self.answered and self.entry.get_position() == self.entry.get_text_length() and (
+                    text[:1].isalnum() or text[:1] in ("(", ".", "√", "π")):
+                self.entry.set_text("")
 
         def on_key_click(self, _b, kind, value):
             if kind == "equals":
@@ -175,6 +185,7 @@ def make_app():
             self.entry.grab_focus_without_selecting()
 
         def type_text(self, text):
+            self.begin(text)
             if self.entry.get_selection_bounds():
                 a, b = self.entry.get_selection_bounds()
                 self.entry.delete_text(a, b)
@@ -185,6 +196,7 @@ def make_app():
         def on_changed(self, _entry):
             if self.busy:
                 return
+            self.answered = False
             text = self.entry.get_text()
             pretty = text.replace("*", "×").replace("/", "÷")
             if pretty != text:
@@ -275,6 +287,7 @@ def make_app():
             self.preview.set_text(text.strip() + " =" if text.strip() != result else "")
             self.last_value = result
             self.copy_button.set_sensitive(True)
+            self.answered = True
             self.fit_text()
 
         def clear(self):
@@ -300,8 +313,9 @@ def make_app():
                 # up to 340 px of answers, less in a small window (a popover
                 # stays inside its window): the rest scrolls
                 room = self.get_child().get_allocated_height() - 110
-                scroll.set_min_content_height(max(120, min(340, room, 60 * len(self.history) + 2)))
-                scroll.set_min_content_width(300)
+                scroll.set_propagate_natural_height(True)
+                scroll.set_max_content_height(max(120, min(340, room)))
+                scroll.set_size_request(min(300, self.get_child().get_allocated_width() - 60), -1)
                 card = kiteui.Card()
                 for expr, result in self.history:
                     row = kiteui.Row("= " + result, expr, on_activate=lambda r=result: self.use_history(r))
@@ -312,6 +326,8 @@ def make_app():
                 clear.connect("clicked", self.clear_history)
                 self.hist_box.pack_start(clear, False, False, 0)
             self.hist_box.show_all()
+            if self.history:
+                GLib.idle_add(lambda: (card.get_row_at_index(0).grab_focus(), False)[1])
 
         def use_history(self, result):
             self.hist_pop.popdown()

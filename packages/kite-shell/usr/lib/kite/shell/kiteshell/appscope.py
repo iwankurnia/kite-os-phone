@@ -124,6 +124,9 @@ def move(pid, app, bus=None, done=None):
         props = [("PIDs", GLib.Variant("au", [pid])),
                  ("Slice", GLib.Variant("s", SLICE)),
                  ("CollectMode", GLib.Variant("s", "inactive-or-failed")),
+                 # systemd would end the whole app when the kernel ends one of
+                 # its processes for want of memory: one tab, not all of Brave
+                 ("OOMPolicy", GLib.Variant("s", "continue")),
                  ("Description", GLib.Variant("s", app_id(app)))]
         params = GLib.Variant("(ssa(sv)a(sa(sv)))", (unit, "fail", props, []))
     except Exception as e:                      # noqa: BLE001 - no bus: the app stays where it is

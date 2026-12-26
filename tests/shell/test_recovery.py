@@ -652,8 +652,9 @@ def test_safety_choices(safety):
     assert safety.command_for("tasks") == ["kite-tasks"]
     assert safety.command_for("desktop") == safety.command_for("retry") == ["kite-desktop-restart"]
     assert safety.command_for("lock") == ["kite-lock"]                      # as Super+L
-    assert safety.command_for("reboot") == ["systemctl", "reboot"]          # as the power menu
-    assert safety.command_for("poweroff") == ["systemctl", "poweroff"]
+    for choice in ("reboot", "poweroff"):       # as the power menu: kiteshell/sessionend.py asks systemctl, and says why not
+        program, script, action = safety.command_for(choice)
+        assert (program, action) == ("python3", choice) and os.path.isfile(script)
     assert safety.command_for("signout") is None and safety.command_for("cancel") is None
     assert "20 seconds" in safety.heading(True, 20)[1]
 

@@ -6,9 +6,10 @@ mutagen when it is installed.
 read(path, content_type) returns [(section, [(label, text)])]. Nothing here
 touches GTK, so it runs in a worker thread."""
 import os
-import time
 
 import gi
+
+from kiteapps.common import kitetime
 
 TAG_FIELDS = (("title", "Title"), ("artist", "Contributing artists"), ("albumartist", "Album artist"),
               ("album", "Album"), ("date", "Year"), ("tracknumber", "#"), ("genre", "Genre"))
@@ -170,7 +171,7 @@ def _pdf(path):
     rows.append(("Pages", "%d" % doc.get_n_pages()))
     made = doc.get_creation_date()
     if made and made > 0:
-        rows.append(("Content created", time.strftime("%-d %b %Y, %H:%M", time.localtime(made))))
+        rows.append(("Content created", kitetime.at("%-d %b %Y, ", made)))
     for words, value in (("Program name", doc.get_creator()), ("PDF producer", doc.get_producer()),
                          ("PDF version", doc.get_pdf_version_string())):
         if value:

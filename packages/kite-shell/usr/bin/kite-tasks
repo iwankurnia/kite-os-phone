@@ -19,6 +19,11 @@ while it is open come and go within 2 seconds. Memory is each
 process's private memory (RssAnon, like Windows' "private working set": a
 shared library is not counted again for every process), readable for every
 process without root. CPU is the share of the whole machine, as on Windows.
+Containers and virtual machines are one row, Machines (the KiteOS app for
+them): the engines and their helpers, whoever started them, and under it a
+row for each container and each virtual machine, by its name, with its
+processes. What runs in a container is found by its cgroup, whatever account
+it runs as, and is never taken for an app or a part of this desktop.
 GPU is, as on Windows, the busiest graphics engine (3D, Video ...) an app
 used, from the kernel's DRM fdinfo; the Performance tab has a page for each
 graphics chip. Linux shows that for your own processes only, all of them to
@@ -36,10 +41,12 @@ KITE_PROC and KITE_SYS); the window is built only when it runs.
 import configparser
 import fnmatch
 import glob
+import json
 import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -106,11 +113,20 @@ ESSENTIAL_STARTUP = ("polkit-*-authentication-agent*.desktop", "gnome-keyring-*.
 
 
 def read(path, default=""):
+    """PATH's words. Without Python's file objects: a refresh reads some
+    thousand small files of /proc, and this takes half the time."""
+    fd = None
     try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            return f.read()
+        fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
+        parts = []
+        while part := os.read(fd, 65536):
+            parts.append(part)
+        return b"".join(parts).decode("utf-8", "replace")
     except OSError:
         return default
+    finally:
+        if fd is not None:
+            os.close(fd)
 
 
 # ------------------------------------------------------------- the machine --
@@ -742,10 +758,11 @@ class GpuSampler:
 
 # --------------------------------------------------------------- processes --
 class Proc:
-    __slots__ = ("pid", "ppid", "uid", "comm", "exe", "argv", "ticks", "start", "mem", "threads", "state")
+    __slots__ = ("pid", "ppid", "uid", "comm", "exe", "argv", "ticks", "start", "mem", "threads", "state", "cgroup")
 
 
 def read_proc(pid):
+    """A process, or None when it is gone or a kernel thread."""
     base = os.path.join(PROC, str(pid))
     stat = read(os.path.join(base, "stat"))
     if not stat:
@@ -757,6 +774,8 @@ def read_proc(pid):
     f = stat[rp + 2:].split()
     p.state = f[0] if f else "?"
     p.ppid = int(f[1])
+    if pid == 2 or p.ppid == 2:
+        return None
     p.ticks = int(f[11]) + int(f[12])          # utime + stime
     p.threads = int(f[17])
     p.start = int(f[19])
@@ -767,6 +786,7 @@ def read_proc(pid):
             p.uid = int(line.split()[1])
         elif line.startswith("RssAnon:"):
             p.mem = int(line.split()[1]) * 1024
+    p.cgroup = read(os.path.join(base, "cgroup"))
     p.argv = [a for a in read(os.path.join(base, "cmdline")).split("\0") if a]
     try:
         p.exe = os.readlink(os.path.join(base, "exe"))
@@ -784,8 +804,8 @@ def list_procs():
     for d in names:
         if d.isdigit():
             p = read_proc(int(d))
-            # no kernel threads; no zombies (ended, waiting for their parent: they use nothing)
-            if p and p.ppid != 2 and p.pid != 2 and p.state != "Z":
+            # no zombies (ended, waiting for their parent: they use nothing)
+            if p and p.state != "Z":
                 out[p.pid] = p
     return out
 
@@ -804,7 +824,7 @@ def display_name(p):
     """A name for a process row: panel plugins by their own name."""
     if p.comm == "wrapper-2.0" and len(p.argv) > 5:
         return "Panel: " + p.argv[5]
-    return program_name(p)
+    return tool_name(p)
 
 
 def bare(name):
@@ -912,6 +932,218 @@ class AppIndex:
         return None
 
 
+# ------------------------------------------ containers and virtual machines --
+MACHINES_APP = "org.kiteos.Machines"
+MACHINES_KEY = "machines"
+MACHINES_PLAIN = {"name": "Containers and virtual machines", "icon": "kite-virtual-machines"}   # without the app
+MACHINES_WORDS = "docker podman containers virtual machines vm qemu"      # what else finds the row in the search
+CONTAINER_ICON, VM_ICON = "package-x-generic", "computer"
+# The engines, their commands and the app itself (KiteOS's docker command talks to Podman).
+MACHINE_PROGRAMS = {"kite-machines", "kite-machines-power", "kite-machines-save", "podman", "docker",
+                    "docker-compose", "docker-buildx", "buildah", "dockerd", "containerd", "libvirtd", "virtqemud",
+                    "virtlogd", "virtlockd", "virsh"}
+# What the engines run for a machine: its watcher, its network, its file system. Ending one alone
+# breaks the machine and leaves it running, so only the machine itself can be ended.
+MACHINE_HELPERS = {"conmon", "crun", "runc", "containerd-shim", "containerd-shim-runc-v2", "docker-proxy", "pasta",
+                   "passt", "slirp4netns", "rootlessport", "catatonit", "fuse-overlayfs", "netavark", "aardvark-dns",
+                   "swtpm", "virtiofsd"}
+# libpod-ID.scope, libpod-conmon-ID.scope, docker-ID.scope, /docker/ID ...; a container in a container
+# belongs to the outer one, which stands first in the path
+_CONTAINER_CGROUP = re.compile(r"(?:libpod|libpod-conmon|docker|nerdctl|crio|cri-containerd)[-/]([0-9a-f]{64})")
+_CONTAINER_ID = re.compile(r"[0-9a-f]{64}")
+_images = {}                        # container id -> its image
+
+
+def argument(argv, *names):
+    """The word after the first of the options NAMES in ARGV, or ""."""
+    for i, a in enumerate(argv[:-1]):
+        if a in names:
+            return argv[i + 1]
+    return ""
+
+
+def tool_name(p):
+    """The engine's program a process runs: pasta for pasta.avx2."""
+    return program_name(p).split(".avx", 1)[0]
+
+
+def read_file(path, most=8 << 20):
+    """The words of the ordinary file PATH, at most MOST bytes, else "": the
+    path comes from a process's own command line, and a pipe there would
+    hold the window for ever."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK)
+    except OSError:
+        return ""
+    with os.fdopen(fd, "rb") as f:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > most:
+            return ""
+        try:
+            return f.read(most).decode("utf-8", "replace")
+        except OSError:
+            return ""
+
+
+def container_image(cid, bundle):
+    """The image of a Podman container, short ("nginx:latest"), from the list
+    Podman keeps beside its BUNDLE folder; "" when that cannot be read."""
+    if cid not in _images:
+        name = ""
+        base = bundle.split("/" + cid, 1)[0]
+        for file in ("containers.json", "volatile-containers.json"):
+            try:
+                for c in json.loads(read_file(os.path.join(base, file)) or "[]"):
+                    if c.get("id") == cid:
+                        name = json.loads(c.get("metadata") or "{}").get("image-name") or ""
+            except (ValueError, AttributeError, TypeError):
+                continue
+        _images[cid] = re.sub(r"^(docker\.io/library/|docker\.io/|localhost/)", "", name)
+    return _images[cid]
+
+
+def vm_name(p):
+    """A QEMU machine's name (-name guest=NAME,debug-threads=on; "," is doubled in a name)."""
+    for i, part in enumerate(argument(p.argv, "-name").replace(",,", "\0").split(",")):
+        key, eq, value = part.partition("=")
+        if key == "guest" and eq or i == 0 and part and not eq:
+            return (value if eq else part).replace("\0", ",")
+    return "Virtual machine"
+
+
+def is_vm(p):
+    """QEMU running a machine. The Android emulator brings a QEMU of its own and is an app."""
+    return tool_name(p).startswith("qemu-system-") and (p.exe.startswith("/usr/") or "guest=" in argument(p.argv, "-name"))
+
+
+def find_machines(procs):
+    """What belongs to containers and virtual machines: ({pid: key of its
+    container or machine, or None for the engines and helpers}, {key: pid of
+    the process that tells about it, or None}). A child belongs where its
+    parent does."""
+    of, about = {}, {}
+    for pid, p in procs.items():
+        tool = tool_name(p)
+        m = _CONTAINER_CGROUP.search(p.cgroup)
+        cid = m.group(1) if m else ""
+        if not cid and tool == "conmon":
+            cid = argument(p.argv, "-c", "--cid")
+        elif not cid and tool.startswith("containerd-shim"):
+            cid = argument(p.argv, "-id")
+        if not _CONTAINER_ID.fullmatch(cid):        # any program can call itself conmon, with "--all" as its container
+            cid = ""
+        if cid:
+            of[pid] = key = "container:" + cid
+            if tool == "conmon" or tool.startswith("containerd-shim"):
+                about[key] = pid
+            about.setdefault(key, None)
+        elif is_vm(p):
+            of[pid] = key = "vm:%d:%d" % (pid, p.start)
+            about[key] = pid
+        elif tool in MACHINE_PROGRAMS or tool in MACHINE_HELPERS:
+            of[pid] = None
+    for pid in procs:
+        chain, at = [], pid
+        while at in procs and at not in of and at > 1 and at not in chain:
+            chain.append(at)
+            at = procs[at].ppid
+        if at in of:
+            of.update((c, of[at]) for c in chain)
+    return of, about
+
+
+def account(uid):
+    """The name of account UID, "" when there is none (any more)."""
+    import pwd
+    try:
+        return pwd.getpwuid(uid).pw_name
+    except KeyError:
+        return ""
+
+
+def container_stop(cid, watcher):
+    """The command that ends container CID as its engine does (so that a
+    container that restarts by itself stays ended): the main process is asked,
+    and killed after 3 s. As its owner when Task Manager is the administrator's."""
+    stop = ["stop", "-t", "3", cid]
+    if tool_name(watcher) != "conmon":
+        sock = "/run/docker.sock" if watcher.uid == 0 else "/run/user/%d/docker.sock" % watcher.uid
+        return ["docker", "-H", "unix://" + sock] + stop
+    if os.geteuid() != 0 or watcher.uid == 0:
+        return ["podman"] + stop
+    run = "/run/user/%d" % watcher.uid
+    return ["runuser", "-u", account(watcher.uid), "--", "env", "XDG_RUNTIME_DIR=" + run,
+            "DBUS_SESSION_BUS_ADDRESS=unix:path=%s/bus" % run, "podman"] + stop
+
+
+def may_stop(watcher, uid, admin):
+    """Whether container_stop() can work: one's own container, or an engine
+    that lets this account in."""
+    if watcher is None:
+        return False
+    if os.geteuid() == 0 and watcher.uid != 0 and tool_name(watcher) != "conmon":
+        return False            # somebody else's word for which socket the administrator should ask
+    if os.geteuid() == 0 and watcher.uid != 0 and not account(watcher.uid):
+        return False            # nobody to ask its engine as
+    return admin or watcher.uid == uid or (tool_name(watcher) != "conmon" and os.access("/run/docker.sock", os.W_OK))
+
+
+def machines_group(procs, uid, index, of, about, window_pids=None, admin=False):
+    """The Machines row: a group as group_processes() makes them, whose
+    "machines" are such groups too, one per container and virtual machine."""
+    pids = {}
+    for pid in sorted(of):
+        pids.setdefault(of[pid], []).append(pid)
+    machines = []
+    for key, at in about.items():
+        p = procs.get(at)
+        if key.startswith("vm:"):
+            m = {"name": vm_name(p), "about": "", "icon": VM_ICON, "endable": p.uid == uid or admin, "stop": None}
+        else:
+            cid = key.split(":")[1]
+            conmon = p is not None and tool_name(p) == "conmon"
+            m = {"name": conmon and argument(p.argv, "-n", "--name") or cid[:12],
+                 "about": container_image(cid, argument(p.argv, "-b", "--bundle")) if conmon else "",
+                 "icon": CONTAINER_ICON, "endable": may_stop(p, uid, admin), "stop": None}
+            if not m["about"]:              # no image known: the command it runs
+                first = next((procs[c] for c in pids[key] if tool_name(procs[c]) not in MACHINE_HELPERS), None)
+                m["about"] = display_name(first) if first else ""
+            if m["endable"]:
+                m["stop"] = container_stop(cid, p)
+        machines.append(dict(m, key=key, kind=key.split(":")[0], pids=pids[key], restart=None))
+    app = index.by_id.get(MACHINES_APP.lower()) or MACHINES_PLAIN
+    return {"key": MACHINES_KEY, "kind": "app" if window_pids and window_pids.intersection(of) else "background",
+            "name": app["name"], "icon": app["icon"], "pids": sorted(of), "loose": pids.get(None, []),
+            "machines": sorted(machines, key=lambda m: m["name"].lower()), "restart": None,
+            "endable": any(m["endable"] for m in machines) or any(
+                admin or procs[c].uid == uid for c in pids.get(None, []))}
+
+
+def endable_pids(group):
+    """The processes "End task" on GROUP may signal: of the Machines row the
+    engines' own and those of the machines that can be ended here. A process
+    in root's container may run under this account's number and is not ours."""
+    if "machines" not in group:
+        return group["pids"]
+    return sorted(group["loose"] + [pid for m in group["machines"] if m["endable"] for pid in m["pids"]])
+
+
+def machines_question(group):
+    """(title, text) that asks before the whole Machines row is ended; None
+    when no container or virtual machine runs that can be ended here."""
+    machines = [m for m in group["machines"] if m["endable"]]
+    counts = [sum(1 for m in machines if m["kind"] == kind) for kind in ("container", "vm")]
+    words = ["%d %s%s" % (n, word, "" if n == 1 else "s") for n, word in zip(counts, ("container", "virtual machine"))
+             if n]
+    if not words:
+        return None
+    names = [m["name"] for m in machines]
+    return ("End %s?" % " and ".join(words),
+            "This stops everything in %s: %s. What they have not saved is lost.\n\n"
+            "To end only one, open the row and choose it there." % (
+                group["name"], ", ".join(names[:6]) + (" and %d more" % (len(names) - 6) if len(names) > 6 else "")))
+
+
 def group_processes(procs, uid, index, window_pids=None, admin=False, window_apps=None):
     """Group processes into apps. Returns a list of dicts:
     key, kind ('app', 'background' or 'system'), name, icon, pids, endable,
@@ -919,8 +1151,10 @@ def group_processes(procs, uid, index, window_pids=None, admin=False, window_app
     WINDOW_PIDS: processes that have a window (None: not known, then a
     matching .desktop file makes an app). ADMIN: any process but the desktop's
     own and init can be ended. WINDOW_APPS: {pid: app id} of the windows; a
-    window's app id names its group before the program name does."""
+    window's app id names its group before the program name does. Containers
+    and virtual machines are one group with "machines" in it (machines_group)."""
     root_of = {}
+    of, about = find_machines(procs)
 
     def root(pid):
         chain = []
@@ -940,9 +1174,11 @@ def group_processes(procs, uid, index, window_pids=None, admin=False, window_app
 
     groups = {}
     for pid in procs:
+        if pid in of:
+            continue
         r = root(pid)
         groups.setdefault(r, []).append(pid)
-    out = []
+    out = [machines_group(procs, uid, index, of, about, window_pids, admin)] if of else []
     for r, pids in groups.items():
         p = procs[r]
         prog = program_name(p)
@@ -1184,6 +1420,9 @@ def dump():
     for g in sorted(groups, key=lambda g: ("app", "background", "system").index(g["kind"])):
         mem = sum(procs[p].mem for p in g["pids"])
         print("%-10s %-32s %3d proc %9s" % (g["kind"], g["name"][:32], len(g["pids"]), fmt_bytes(mem)))
+        for m in g.get("machines", ()):
+            print("%-10s   %-30s %3d proc %9s  %s" % (
+                "", m["name"][:30], len(m["pids"]), fmt_bytes(sum(procs[p].mem for p in m["pids"])), m["about"]))
 
 
 def gpu_report(seconds=1.0):
@@ -1539,6 +1778,12 @@ def main_ui(gtk_settings=None):
             self.groups = {}
             self.procs = {}
             self.filter_text = ""
+            self.looking = False
+            # A window that is minimised or covered is not drawn (the compositor asks for no frame), and
+            # then the process list rests: UNSEEN from a refresh until its picture, MISSED: one was skipped.
+            self.unseen = self.missed = False
+            self.connect("draw", self.on_drawn)
+            self.opened = None              # the rows that were open before a search
             self.base_rgb = (1.0, 1.0, 1.0)
             self.connect("style-updated", lambda *_: self.on_style())
             self.on_style()
@@ -1621,15 +1866,15 @@ def main_ui(gtk_settings=None):
                     ("performance", "Performance", self.page("Performance", self.build_performance())),
                     ("startup", "Start-up apps", self.page("Start-up apps", self.build_startup()))):
                 self.stack.add_titled(widget, name, label)
-            self.stack.connect("notify::visible-child-name", lambda *_: self.on_page())
+            self.stack.connect("notify::visible-child-name", lambda *_: (self.on_page(), self.look()))
             self.stack.set_visible_child_name("processes")
             self.connect("key-press-event", self.on_key)
 
             self.tick()
-            self.refresh_processes()
+            self.connect("map", lambda *_: self.look())     # the list at once, not after the timer's 2 s
             # While the window is open only: it reads /proc once a second
             # (graphs) and the process list every 2 s (Processes shown).
-            self.timers = [GLib.timeout_add(1000, self.tick), GLib.timeout_add(2000, self.refresh_processes)]
+            self.timers = [GLib.timeout_add(1000, self.tick), GLib.timeout_add(2000, self.look)]
             self.connect("destroy", lambda *_: [GLib.source_remove(t) for t in self.timers])
 
         def build_rail(self):
@@ -1740,6 +1985,9 @@ def main_ui(gtk_settings=None):
                 self.on_end_task()
                 return True
             if self.search.has_focus():
+                if ev.keyval == Gdk.KEY_Down and on_proc:       # from the search to what it found
+                    self.tree.grab_focus()
+                    return True
                 return False
             if self.search.handle_event(ev):              # typing starts a search
                 self.search.grab_focus_without_selecting()
@@ -1862,6 +2110,8 @@ def main_ui(gtk_settings=None):
                 self.engine_col = c
             tv.get_selection().connect("changed", self.on_select)
             tv.connect("button-press-event", self.on_tree_click)
+            tv.set_has_tooltip(True)
+            tv.connect("query-tooltip", self.on_name_tooltip, name_col, txt)
             # The list's width does not hold the window wide: the columns
             # that do not fit go (on_list_width), the names are cut with "…"
             sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.AUTOMATIC)
@@ -1874,15 +2124,40 @@ def main_ui(gtk_settings=None):
             card.set_margin_top(10)
             return card
 
+        def on_name_tooltip(self, tv, x, y, keyboard, tip, col, cell):
+            """The whole name of a row that is too narrow for it."""
+            ok, _x, _y, model, path, it = tv.get_tooltip_context(x, y, keyboard)
+            if not ok:
+                return False
+            if not keyboard:
+                hit = tv.get_path_at_pos(*tv.convert_widget_to_bin_window_coords(x, y))
+                if hit is None or hit[1] is not col:
+                    return False
+            text = model[it][C_NAME] or ""
+            col.cell_set_cell_data(model, it, model.iter_has_child(it), False)
+            room = tv.get_cell_area(path, col).width - (col.cell_get_position(cell) or (0, 0))[0]
+            layout = tv.create_pango_layout(text)
+            if layout.get_pixel_size()[0] + 2 * cell.get_padding()[0] <= room:
+                return False
+            tip.set_text(text)
+            tv.set_tooltip_cell(tip, path, col, None)
+            return True
+
         def on_list_width(self, _sw, alloc):
             """Show the figure columns that fit beside NAME_ROOM px of names,
             CPU and Memory always, then Disk, Network and GPU; the GPU engine
             only from GPU_ENGINE_MIN_WIDTH. The list's width does not depend
             on which are shown."""
-            want = visible_columns(alloc.width, len(self.figure_cols), self.engine_col is not None)
+            want = visible_columns(alloc.width / kiteui.text_scale(), len(self.figure_cols), self.engine_col is not None)
             cols = self.figure_cols + ([self.engine_col] if self.engine_col is not None else [])
             if [c.get_visible() for c in cols] != want:
-                GLib.idle_add(lambda: ([c.set_visible(v) for c, v in zip(cols, want)], False)[1])
+                def change():
+                    for c, v in zip(cols, want):
+                        c.set_visible(v)
+                    # or the last figure takes the room of those that went, not the names
+                    self.tree.columns_autosize()
+                    return False
+                GLib.idle_add(change)
 
         def sort_func(self, model, a, b, col):
             # One list, no Apps / Background / System sections (owner's
@@ -1893,26 +2168,53 @@ def main_ui(gtk_settings=None):
                 va, vb = (va or "").lower(), (vb or "").lower()
             return (va > vb) - (va < vb)
 
-        def visible(self, model, it, _data):
-            if not self.filter_text:
-                return True
-            if self.filter_text in (model[it][C_NAME] or "").lower():
-                return True
-            parent = model.iter_parent(it)
-            if parent is not None and self.filter_text in (model[parent][C_NAME] or "").lower():
-                return True
+        def matches(self, model, it):
+            return self.filter_text in (model[it][C_NAME] or "").lower() or (
+                model[it][C_KEY] == MACHINES_KEY and self.filter_text in MACHINES_WORDS)
+
+        def holds_match(self, model, it):
+            """Whether a row under this one matches the search."""
             child = model.iter_children(it)
             while child is not None:
-                if self.filter_text in (model[child][C_NAME] or "").lower():
+                if self.matches(model, child) or self.holds_match(model, child):
                     return True
                 child = model.iter_next(child)
             return False
 
+        def visible(self, model, it, _data):
+            if not self.filter_text or self.matches(model, it) or self.holds_match(model, it):
+                return True
+            parent = model.iter_parent(it)
+            while parent is not None:
+                if self.matches(model, parent):
+                    return True
+                parent = model.iter_parent(parent)
+            return False
+
         def on_search(self, entry):
-            self.filter_text = entry.get_text().strip().lower()
+            """Show what matches, opening the rows it is in; the rows are open
+            and closed as before once the search is over."""
+            before, self.filter_text = self.filter_text, entry.get_text().strip().lower()
+            if self.filter_text:
+                self.stack.set_visible_child_name("processes")
+            if self.filter_text and not before:
+                self.opened = set()
+                self.tree.map_expanded_rows(lambda _t, path: self.opened.add(self.sorted[path][C_KEY]))
             self.filter.refilter()
             if self.filter_text:
-                self.tree.expand_all()
+                self.open_rows(lambda it: self.holds_match(self.sorted, it) or self.sorted[it][C_KEY] == MACHINES_KEY)
+            elif self.opened is not None:
+                opened, self.opened = self.opened, None
+                self.tree.collapse_all()
+                self.open_rows(lambda it: self.sorted[it][C_KEY] in opened)
+
+        def open_rows(self, wanted, it=None):
+            it = self.sorted.iter_children(it)
+            while it is not None:
+                if self.sorted.iter_has_child(it) and wanted(it):
+                    self.tree.expand_row(self.sorted.get_path(it), False)
+                    self.open_rows(wanted, it)
+                it = self.sorted.iter_next(it)
 
         def selected_key(self):
             model, it = self.tree.get_selection().get_selected()
@@ -1934,9 +2236,12 @@ def main_ui(gtk_settings=None):
                 pid = int(key.split(":")[1])
                 p = self.procs.get(pid)
                 if p:
+                    # in a container a program of the desktop's is just a program
+                    inside = pid in self.groups.get(MACHINES_KEY, {"pids": ()})["pids"]
+                    kept = tool_name(p) in MACHINE_HELPERS if inside else is_desktop(p)
                     return {"pids": [pid], "name": program_name(p),
-                            "endable": not is_desktop(p) and pid > 1 and (p.uid == self.uid or self.admin),
-                            "restart": restart_command(p, self.uid, self.admin)}
+                            "endable": not kept and pid > 1 and (p.uid == self.uid or self.admin),
+                            "restart": None if inside else restart_command(p, self.uid, self.admin)}
             return None
 
         def on_tree_click(self, tv, ev):
@@ -1972,14 +2277,63 @@ def main_ui(gtk_settings=None):
                                  stderr=subprocess.DEVNULL, start_new_session=True)
             except OSError as e:
                 print("kite-tasks: %s: %s" % (cmd[0], e), file=sys.stderr)
-            GLib.timeout_add(1500, lambda: (self.refresh_processes(), False)[1])
+            GLib.timeout_add(1500, lambda: (self.look(), False)[1])
 
         def on_end_task(self, *_):
-            g = self.target(self.selected_key())
+            key = self.selected_key()
+            g = self.target(key)
             if not g or not g["endable"]:
                 return
+            asked = None
+            if key == MACHINES_KEY:
+                asked = machines_question(g)
+            elif g.get("kind") == "vm":
+                asked = ("End the virtual machine %s?" % g["name"],
+                         "It is switched off at once, as by pulling the plug. What it has not saved is lost.")
+            if asked:
+                if not kiteui.confirm(self, *asked, ok="End task", destructive=True):
+                    return
+                g = self.groups.get(key)            # as it is now
+                if g is None:
+                    return
+            stops = [m for m in g.get("machines", (g,)) if m.get("stop")]
+            if stops:
+                self.stop_containers(stops, then=key == MACHINES_KEY)
+            else:
+                self.end_processes(endable_pids(g))
+
+        def stop_containers(self, containers, then=False):
+            """End CONTAINERS through their engine; THEN also the rest of the
+            Machines row."""
+            def work():
+                running = [(c, subprocess.Popen(c["stop"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                                stderr=subprocess.PIPE, text=True)) for c in containers]
+                failed = []
+                for c, pr in running:
+                    try:
+                        err = pr.communicate(timeout=30)[1]
+                    except subprocess.TimeoutExpired:
+                        pr.kill()
+                        err = pr.communicate()[1] or "no answer after 30 seconds"
+                    if pr.returncode:
+                        failed.append((c, (err.strip().splitlines() or ["it gave no reason"])[-1]))
+                return failed
+
+            def done(failed):
+                if failed:
+                    self.say("%s could not be ended: %s" % (", ".join(c["name"] for c, _e in failed), failed[0][1]))
+                self.refresh_processes()
+                g = self.groups.get(MACHINES_KEY)
+                if then and g and not failed:
+                    self.end_processes(endable_pids(g))
+
+            def not_started(e):
+                self.say("%s could not be ended: %s" % (containers[0]["name"], e))
+            kiteui.run_async(work, done, not_started)
+
+        def end_processes(self, pids):
             starts = {}
-            for pid in g["pids"]:
+            for pid in pids:
                 p = self.procs.get(pid)
                 if p:
                     starts[pid] = p.start
@@ -1999,13 +2353,54 @@ def main_ui(gtk_settings=None):
                             pass
                 return False
             GLib.timeout_add(3000, force)
-            GLib.timeout_add(400, lambda: (self.refresh_processes(), False)[1])
+            GLib.timeout_add(400, lambda: (self.look(), False)[1])
 
-        def refresh_processes(self):
+        def look_at_processes(self, page):
+            """What a refresh shows, read from /proc and the compositor
+            (nothing here touches the window)."""
+            seen = {"procs": list_procs(), "ticks": cpu_ticks()}
+            if page == "processes":
+                seen["time"] = time.monotonic()
+                seen["io"] = {pid: io_bytes(pid) for pid in seen["procs"]}
+                seen["windows"] = window_list()
+                seen["hung"] = hung_pids() if seen["windows"] else set()
+            return seen
+
+        def on_drawn(self, _w, _cr):
+            self.unseen = False
+            if self.missed:
+                self.missed = False
+                GLib.idle_add(lambda: (self.look(), False)[1])
+            return False
+
+        def look(self):
+            """Refresh off the main loop: some hundred processes take 0.1 s to
+            read, on a slow computer more, and scrolling would wait for it."""
+            if self.unseen:
+                self.missed = True
+            elif self.get_visible() and not self.looking:
+                self.looking = True
+                page = self.stack.get_visible_child_name()
+
+                def done(seen):
+                    self.looking = False
+                    if self.get_visible():
+                        self.refresh_processes(seen)
+                        self.unseen = True
+                        self.queue_draw_area(0, 0, 1, 1)
+
+                def failed(e):
+                    self.looking = False
+                    print("kite-tasks: %s" % e, file=sys.stderr)
+                kiteui.run_async(lambda: self.look_at_processes(page), done, failed)
+            return True
+
+        def refresh_processes(self, seen=None):
             if not self.get_visible():
                 return True
-            procs = list_procs()
-            busy, total = cpu_ticks()
+            seen = seen or self.look_at_processes(self.stack.get_visible_child_name())
+            procs = seen["procs"]
+            busy, total = seen["ticks"]
             dt = max(total - self.prev_proc_cpu[1], 1)
             self.prev_proc_cpu = (busy, total)
             cpu = {}
@@ -2016,15 +2411,15 @@ def main_ui(gtk_settings=None):
                 cpu[pid] = 100.0 * (p.ticks - prev[0]) / dt if prev and prev[1] == p.start else 0.0
             self.prev_ticks = ticks
             self.procs = procs
-            if self.stack.get_visible_child_name() != "processes":
+            if "io" not in seen or self.stack.get_visible_child_name() != "processes":
                 return True
             # Disk and network: per second since the last look at this page
-            now = time.monotonic()
+            now = seen["time"]
             el = max(now - getattr(self, "prev_io_t", now - 2), 0.5)
             self.prev_io_t = now
             disk, io_now = {}, {}
             for pid, p in procs.items():
-                b = io_bytes(pid)
+                b = seen["io"][pid]
                 if b is None:
                     continue
                 io_now[pid] = (b, p.start)
@@ -2033,43 +2428,49 @@ def main_ui(gtk_settings=None):
             self.prev_io = io_now
             net = getattr(self, "net_rate", {})
             self.sample_network()
-            windows = window_list()
+            windows, hung = seen["windows"], seen["hung"]
             groups = group_processes(procs, self.uid, self.index, None if windows is None else set(windows),
                                      self.admin, windows)
             self.groups = {g["key"]: g for g in groups}
-            hung = hung_pids() if windows else set()
+            for g in groups:
+                self.groups.update((m["key"], m) for m in g.get("machines", ()))
             total_mem = meminfo().get("MemTotal", 1)
             gpu = self.gpu_since_refresh()
-            seen = set()
-            for g in groups:
-                gcpu = sum(cpu.get(p, 0.0) for p in g["pids"])
-                gmem = sum(procs[p].mem for p in g["pids"])
-                known = [disk[p] for p in g["pids"] if p in disk]
-                gdisk = sum(known) if known else None
-                gnet = sum(net.get(p, 0.0) for p in g["pids"])
-                name = group_label(g["name"], g["pids"], hung)
+            shown = set()
+
+            def show(g, parent=None):
+                """G's row, and under it its containers and virtual machines
+                and its processes."""
+                pids = g["pids"]
+                known = [disk[p] for p in pids if p in disk]
+                name = group_label(g["name"], pids, hung)
+                if g.get("about"):
+                    name += "  ·  " + g["about"]
                 icon = g["icon"] or ("application-x-executable" if g["kind"] != "system" else "system-run")
-                ggpu = self.gpu_use(gpu, g["pids"])
                 # apps (a window open) a little bolder, so they stand out in the one list
-                git = self.upsert(g["key"], None, icon, name, gcpu, gmem, total_mem, gdisk, gnet, g["kind"] == "app",
-                                  ggpu)
-                seen.add(g["key"])
-                if len(g["pids"]) > 1:
-                    for pid in g["pids"]:
-                        p = procs[pid]
-                        k = "pid:%d" % pid
-                        self.upsert(k, git, None, display_name(p) + "  ·  %d" % pid, cpu.get(pid, 0.0), p.mem,
-                                    total_mem, disk.get(pid), net.get(pid, 0.0), gpu=self.gpu_use(gpu, [pid]))
-                        seen.add(k)
+                it = self.upsert(g["key"], parent, icon, name, sum(cpu.get(p, 0.0) for p in pids),
+                                 sum(procs[p].mem for p in pids), total_mem, sum(known) if known else None,
+                                 sum(net.get(p, 0.0) for p in pids), g["kind"] == "app", self.gpu_use(gpu, pids))
+                shown.add(g["key"])
+                for m in g.get("machines", ()):
+                    show(m, it)
+                for pid in g.get("loose", pids if len(pids) > 1 else ()):
+                    p = procs[pid]
+                    k = "pid:%d" % pid
+                    self.upsert(k, it, None, display_name(p) + "  ·  %d" % pid, cpu.get(pid, 0.0), p.mem,
+                                total_mem, disk.get(pid), net.get(pid, 0.0), gpu=self.gpu_use(gpu, [pid]))
+                    shown.add(k)
+            for g in groups:
+                show(g)
             # Traffic Linux cannot credit to an app (QUIC/UDP, e.g. Brave on
             # YouTube or Google): its own row, so the column adds up.
             it = self.upsert("net:other", None, "network-transmit-receive-symbolic", "Not per app (QUIC/UDP)",
                              0.0, 0, total_mem, None, getattr(self, "net_other", 0.0))
             for col in (C_CPU_T, C_MEM_T, C_DISK_T, C_GPU_T):
                 self.store.set_value(it, col, "")
-            seen.add("net:other")
+            shown.add("net:other")
             for k in list(self.rows):
-                if k not in seen:
+                if k not in shown:
                     ref = self.rows.pop(k)
                     if ref.valid():
                         self.store.remove(self.store.get_iter(ref.get_path()))
@@ -2178,6 +2579,7 @@ def main_ui(gtk_settings=None):
             # resources above the card (perf_width)
             self.picker = Gtk.ComboBoxText(halign=Gtk.Align.START, no_show_all=True, visible=True)
             kiteui.add_class(self.picker, "kite-drop")
+            self.picker.get_accessible().set_name("Resource")
             self.picker.connect("changed", self.on_picker)
             right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
             right.pack_start(self.picker, False, False, 0)
@@ -2292,6 +2694,7 @@ def main_ui(gtk_settings=None):
             head.pack_start(kiteui.label(label, "kite-tasks-res-title"), False, False, 0)
             st = kiteui.label(subtitle, "kite-muted", xalign=1.0, ellipsize=True)
             st.set_valign(Gtk.Align.BASELINE)
+            kiteui.tooltip_when_cut(st)
             head.pack_end(st, True, True, 0)
             page.pack_start(head, False, False, 0)
             cap = Gtk.Box(spacing=8)
@@ -2573,6 +2976,18 @@ def main_ui(gtk_settings=None):
             sw.add(column)
             return sw
 
+        def on_startup(self, switch, _prop, entry):
+            wanted = switch.get_active()
+            if wanted == entry["enabled"]:
+                return
+            try:
+                set_startup(entry["file"], wanted)
+            except OSError as e:
+                self.say("%s could not be changed: %s" % (entry["name"], e.strerror or e))
+                switch.set_active(not wanted)
+            else:
+                entry["enabled"] = wanted
+
         def load_startup(self):
             self.startup.clear()
             entries = startup_entries()
@@ -2587,7 +3002,8 @@ def main_ui(gtk_settings=None):
                                 sensitive=not self.admin and not e["essential"])
                 if e["essential"]:
                     sw.set_tooltip_text("KiteOS needs this (password prompts or the keyring)")
-                sw.connect("notify::active", lambda s, _p, f=e["file"]: set_startup(f, s.get_active()))
+                sw.get_accessible().set_name(e["name"])
+                sw.connect("notify::active", self.on_startup, e)
                 control.pack_start(sw, False, False, 0)
                 row = kiteui.Row(e["name"], e["comment"] or None, icon=e["icon"], control=control, icon_size=24)
                 row.subtitle.set_line_wrap(False)

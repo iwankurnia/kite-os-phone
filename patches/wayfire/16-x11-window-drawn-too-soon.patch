@@ -1,0 +1,29 @@
+Description: An X11 window that drew before it was announced is shown
+ Xwayland says which window a picture belongs to on its X11 connection, and
+ sends the picture on its Wayland connection. When the picture came first,
+ wlroots 0.18 put the two together and then waited for the next picture
+ before it showed the window; a program that draws once (a message, a splash
+ screen, a page at rest) stayed invisible until something in it changed.
+ Seen with the first program after Xwayland had started. wlroots does the
+ same as here at the end of its own function since October 2026 (08a9f9f1).
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-25
+
+--- a/src/view/xwayland.cpp
++++ b/src/view/xwayland.cpp
+@@ -90,6 +90,14 @@
+         {
+             on_map.connect(&xw->surface->events.map);
+             on_unmap.connect(&xw->surface->events.unmap);
++
++            /* Its picture was here first: wlroots would wait for the next one. Last, as the window may be given to
++             * somebody else when it is mapped, and this object is gone then. */
++            auto surface = xw->surface;
++            if (wlr_surface_has_buffer(surface))
++            {
++                wlr_surface_map(surface);
++            }
+         });
+         on_dissociate.set_callback([&] (void*)
+         {

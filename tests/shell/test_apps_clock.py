@@ -620,3 +620,97 @@ def test_the_clock_uses_the_shells_feedback_client(monkeypatch):
     assert fb is not None and fb.app_id == "org.kiteos.Clock"
     ring = open(os.path.join(APPS, "kiteapps", "clockring.py"), encoding="utf-8").read()
     assert 'fb.end(state["buzz"])' in ring and "buzz(fb, kind, seconds, state)" in ring
+
+
+# ---- a ring when the computer is not well ----
+def test_the_day_summer_time_begins_has_a_line_of_its_own(monkeypatch):
+    eve = at(LONDON, 2026, 3, 27, 12, 0)
+    assert cd.skipped(cd.new_alarm(1, 30), eve, LONDON, 30) == ["2026-03-29 02:30:00"]
+    assert cd.skipped(cd.new_alarm(1, 30, days=[0]), eve, LONDON, 30) == []          # the 29th is a Sunday
+    assert cd.skipped(cd.new_alarm(2, 30), eve, LONDON, 30) == []
+    assert cd.skipped(cd.new_alarm(1, 30), eve, JAKARTA) == []
+    monkeypatch.setenv("TZ", "Europe/London")
+    text = cd.timer_text(cd.new_alarm(1, 30))
+    assert text.count("OnCalendar=") >= 2 and "OnCalendar=*-*-* 01:30:00\n" in text
+
+
+def full_disk(monkeypatch, folder):
+    real = cd.common.save_json
+
+    def save_json(path, data):
+        if path.startswith(str(folder)):
+            raise OSError(28, "No space left on device")
+        real(path, data)
+    monkeypatch.setattr(cd.common, "save_json", save_json)
+    return lambda: monkeypatch.setattr(cd.common, "save_json", real)
+
+
+def test_without_room_the_settings_are_kept_in_memory(sandbox, monkeypatch):
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(sandbox / "run"))
+    data = cd.load()
+    cd.save(data)
+    room_again = full_disk(monkeypatch, sandbox / "config")
+    data["alarms"] = [cd.new_alarm(6, 45, "Flight")]
+    with pytest.raises(OSError):
+        cd.save(data)
+    assert [a["name"] for a in cd.load()["alarms"]] == ["Flight"]
+    room_again()
+    cd.save(data)
+    assert not os.path.exists(cd.spare_path())
+    assert [a["name"] for a in cd.load()["alarms"]] == ["Flight"]
+
+
+def test_an_alarm_rings_with_a_full_disk(sandbox, monkeypatch):
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(sandbox / "run"))
+    now = datetime.datetime.now(cd.local_zone())
+    alarm = cd.new_alarm(now.hour, now.minute, "Flight")
+    cd.save(dict(cd.load(), alarms=[alarm]))
+    full_disk(monkeypatch, sandbox / "config")
+    rung = []
+    monkeypatch.setattr(clockring, "ring", lambda kind, item_id, plan, answered: rung.append(plan["verdict"]) or 0)
+    monkeypatch.setattr(cd, "sync_units", lambda *a, **k: pytest.fail("no room for units either"))
+    assert clockring.main(["alarm", alarm["id"]]) == 0 and rung == ["ring"]
+
+
+RING = """
+import sys, time
+sys.path[:0] = [%(apps)r, %(shell)r]
+from gi.repository import Gio, GLib
+from kiteapps import clockring
+said = []
+
+class Slow:                             # GStreamer's first start: it holds everything up
+    def __init__(self, _path):
+        said.append("sound")
+        time.sleep(.5)
+    def stop(self):
+        pass
+clockring.Sound = Slow
+if %(server)r:
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    node = Gio.DBusNodeInfo.new_for_xml("<node><interface name='org.freedesktop.Notifications'><method name='Notify'>"
+        "<arg type='s' direction='in'/><arg type='u' direction='in'/><arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='s' direction='in'/>"
+        "<arg type='as' direction='in'/><arg type='a{sv}' direction='in'/><arg type='i' direction='in'/><arg type='u' direction='out'/></method></interface></node>")
+    def called(_c, _s, _p, _i, _m, _args, call):
+        said.append("card")
+        call.return_value(GLib.Variant("(u)", (7,)))
+    bus.register_object(clockring.NOTIFY_PATH, node.interfaces[0], called, None, None)
+    Gio.bus_own_name_on_connection(bus, clockring.NOTIFY, Gio.BusNameOwnerFlags.NONE, None, None)
+clockring.ring("alarm", "a1", {"summary": "s", "body": "b", "actions": [], "sound": "x"}, said.append, seconds=1)
+print(" ".join(said))
+"""
+
+
+@pytest.mark.skipif(not shutil.which("dbus-run-session"), reason="no private bus")
+@pytest.mark.parametrize("server,want", [(True, ["card", "sound", "missed"]), (False, ["sound", "missed"])])
+def test_the_card_comes_before_the_sound_and_the_sound_without_a_shell(server, want):
+    code = RING % {"apps": APPS, "shell": os.path.join(APPS, "..", "shell"), "server": server}
+    out = subprocess.run(["dbus-run-session", "--", sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
+    assert out.stdout.split()[:len(want)] == want, out.stdout + out.stderr
+
+
+def test_an_alarm_may_wake_the_computer():
+    a = cd.new_alarm(7, 0, "Early")
+    assert a["wake"] is False and "WakeSystem" not in cd.timer_text(a)
+    text = cd.timer_text(dict(a, wake=True))
+    assert "\nWakeSystem=true\nUnit=" in text and text.count("[Timer]") == 1

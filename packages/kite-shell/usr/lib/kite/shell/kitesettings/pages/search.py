@@ -116,16 +116,14 @@ class Page(BasePage):
         self.show_status()
 
     def fill_excluded(self):
-        self.excluded.clear()
-        for folder in si.read_excluded():
+        def row(folder, gone):
             remove = kiteui.pill_button("Remove", flat=True)
-            remove.connect("clicked", lambda _b, f=folder: self.on_remove(f))
-            gone = not os.path.isdir(folder)
-            self.excluded.add_row(kiteui.Row(si.label_for(folder), "Not there any more" if gone else None,
-                                             icon="folder-symbolic", control=remove))
-        if not self.excluded.get_children():
-            self.excluded.add_row(kiteui.Row("No folders are left out", icon="folder-symbolic"))
-        self.excluded.show_all()
+            remove.connect("clicked", lambda _b: self.on_remove(folder))
+            return kiteui.Row(si.label_for(folder), "Not there any more" if gone else None,
+                              icon="folder-symbolic", control=remove)
+        rows = [(folder, not os.path.isdir(folder)) for folder in si.read_excluded()]
+        widgets.sync_rows(self.excluded, [(folder, gone, lambda f=folder, g=gone: row(f, g)) for folder, gone in rows]
+                          or [("", None, lambda: kiteui.Row("No folders are left out", icon="folder-symbolic"))])
 
     def show_status(self):
         title, detail = si.status_text(bool(self.settings), self.index_switch.get_active(), self.running,
@@ -133,6 +131,9 @@ class Page(BasePage):
                                        self.count)
         self.status_value.set_text(title)
         self.status_row.set_subtitle(detail)
+
+    def reread(self):
+        self.fill()
 
     # ---- on screen: the indexer's signals ----
     def shown(self):
@@ -230,7 +231,7 @@ class Page(BasePage):
         for widget in (self.mode_row, self.content_row):
             widget.set_sensitive(on)
         self.show_status()
-        kiteui.run_async(lambda: util.wf_set("kite-shell", si.ENABLED_KEY, "true" if on else "false"))
+        self.save(lambda: util.wf_set("kite-shell", si.ENABLED_KEY, "true" if on else "false"))
 
     def on_mode(self, mode):
         miner = self.settings.get("miner")

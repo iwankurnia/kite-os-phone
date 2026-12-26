@@ -25,11 +25,11 @@ is not; a drag copies only what it carries.
 """
 import os
 import time
-from datetime import datetime
 
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk
 
 import kitepic
+import kitetime
 import kiteui
 import kitetouch  # noqa: E402  (beside kiteui)
 
@@ -279,6 +279,12 @@ class Page(Gtk.Box):
         if self.shown:
             self.load()
 
+    def reset(self):
+        pass
+
+    def load(self):
+        pass
+
     def rescan(self):
         """Read the phone again and change only what changed."""
         self.load()
@@ -331,12 +337,42 @@ def each_with(step, jobs):
         GLib.idle_add(lambda: (step(), False)[1])
     return n
 
-    def reset(self):
-        pass
 
-    def load(self):
-        pass
+def fill_list(owner, card, make, things, scroller):
+    """MAKE(thing) adds a row, for each of THINGS, without holding the window
+    up: 40 at a time while the main loop has nothing else to do, 200 at once
+    at most, the next ones when SCROLLER is scrolled to its end (a camera's
+    folder has thousands, and GTK measures every row again for each new one).
+    A newer list of OWNER's ends the one before. CARD is emptied first; as many
+    rows as were scrolled past come at once, so that the scroll stays."""
+    bottom = scroller.get_vadjustment().get_value() + scroller.get_vadjustment().get_page_size()
+    passed = sum(1 for row in card.get_children() if row.get_allocation().y < bottom)
+    card.clear()
 
+    def rows():
+        for i, thing in enumerate(things, 1):
+            make(thing)
+            if i % 40 == 0 and i >= passed:
+                yield i % 200 == 0              # True: wait for the scroll
+    steps = owner.steps = rows()
+
+    def step():
+        return owner.steps is steps and next(steps, True) is False
+
+    def go_on(*_a):
+        if step():
+            GLib.idle_add(step)
+    if getattr(owner, "edge", 0):
+        scroller.disconnect(owner.edge)
+    owner.edge = scroller.connect("edge-reached",
+                                  lambda _s, side: side == Gtk.PositionType.BOTTOM and go_on())
+    go_on()
+
+
+def under_more(button, menu):
+    """BUTTON ("More") opens MENU(widget, event) on a press, and from the keyboard."""
+    button.connect("button-press-event", lambda w, ev: menu(w, ev) or True)
+    button.connect("clicked", lambda w: menu(w, None))
 
 # ---------------------------------------------------------------- Photos
 def no_touch_hover(widget):
@@ -382,10 +418,10 @@ class PhotosPage(Page):
         head, self.count = head_row("Photos", self.rescan)
         self.again = head.again
         self.save_button = kiteui.pill_button("Save to Pictures", icon="document-save-symbolic", compact=True)
-        send = kiteui.pill_button("Send to phone...", icon="document-send-symbolic", compact=True, flat=True)
+        send = kiteui.pill_button("Send to phone…", icon="document-send-symbolic", compact=True, flat=True)
         # narrow: the same two as icons
         save_icon = kiteui.round_button("document-save-symbolic", "Save to Pictures", compact=True)
-        send_icon = kiteui.round_button("document-send-symbolic", "Send to phone...", compact=True)
+        send_icon = kiteui.round_button("document-send-symbolic", "Send to phone…", compact=True)
         self.save_buttons = (self.save_button, save_icon)
         for b in self.save_buttons:
             b.set_sensitive(False)
@@ -421,6 +457,7 @@ class PhotosPage(Page):
                             activate=lambda child: self.open_item(child.item))
         # a right-click: Open, Save to Pictures, Delete (owner, 2026-12-08)
         self.flow.connect("button-press-event", self.on_press)
+        self.flow.connect("popup-menu", self.on_menu_key)
         self.empty = kiteui.label("", "kite-muted", wrap=True, xalign=0.5)
         self.empty.set_no_show_all(True)
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=24)
@@ -430,11 +467,12 @@ class PhotosPage(Page):
         self.more = kiteui.label("", "kite-muted", xalign=0.5)
         body.pack_start(self.more, False, False, 0)
         scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
-        scroller.add(body)
+        kiteui.let_go(scroller).add(body)
         scroller.connect("edge-reached", lambda _s, pos: pos == Gtk.PositionType.BOTTOM and self.load())
         self.pack_start(scroller, True, True, 0)
 
         # into Files: the selection; from Files: to the phone
+        kitetouch.safe_drag(self.flow)
         self.flow.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, URI_TARGETS, Gdk.DragAction.COPY)
         self.flow.connect("drag-begin", self.on_drag_begin)
         self.flow.connect("drag-data-get", self.on_drag_get)
@@ -498,7 +536,7 @@ class PhotosPage(Page):
         self.count.set_text("%d" % self.total)
         self.show_empty("" if self.items else "No photos or videos on the phone.")
         if new:
-            kiteui.run_async(lambda: lib.thumbs(new), done=lambda paths: self.got_thumbs(lib, paths))
+            self.read_thumbs(lib, new)
         return False
 
     def load(self):
@@ -508,7 +546,7 @@ class PhotosPage(Page):
             return
         self.busy(True)
         if not self.items:
-            self.show_empty("Reading the phone's photos...")
+            self.show_empty("Reading the phone's photos…")
         offset = len(self.items)
         kiteui.run_async(lambda: lib.media(offset, self.PAGE), done=lambda res: self.got_media(lib, res),
                          failed=lambda e: self.got_media(lib, None))
@@ -534,7 +572,7 @@ class PhotosPage(Page):
         self.flow.show_all()
         left = self.total - len(self.items)
         self.more.set_text("Scroll for more" if left > 0 else "")
-        kiteui.run_async(lambda: lib.thumbs(new), done=lambda paths: self.got_thumbs(lib, paths))
+        self.read_thumbs(lib, new)
         return False
 
     def tile(self, it):
@@ -553,25 +591,34 @@ class PhotosPage(Page):
         child = Gtk.FlowBoxChild()
         child.add(over)
         child.item = it
-        when = datetime.fromtimestamp(it["taken"] / 1000).strftime("%-d %B %Y, %H:%M") if it["taken"] else ""
+        when = kitetime.at("%-d %B %Y, ", it["taken"] / 1000) if it["taken"] else ""
         child.set_tooltip_text("\n".join(x for x in (it["name"], when, kiteui.format_size(it["size"])) if x))
         self.tiles[companion.thumb_name(it)] = image
         return child
 
-    def got_thumbs(self, lib, paths):
-        if lib is not self.lib:
-            return
-        for name, path in paths.items():
-            image = self.tiles.get(name)
-            if image is None:
-                continue
-            try:
-                pb = GdkPixbuf.Pixbuf.new_from_file(path)
-                side = min(pb.get_width(), pb.get_height(), self.TILE * kitepic.scale_of(image))
-                image.kite_pixbuf = kiteui.square_pixbuf(pb, max(side, self.TILE))
-                image.set_from_surface(kitepic.surface(image.kite_pixbuf, self.TILE))
-            except GLib.Error:
-                pass
+    def read_thumbs(self, lib, items):
+        """The pictures of ITEMS: copied here, decoded and cut square off the
+        main loop (a page of 120 held the window up for a third of a second)."""
+        scale = kitepic.scale_of(self.flow)
+
+        def work():
+            out = {}
+            for name, path in lib.thumbs(items).items():
+                try:
+                    pb = GdkPixbuf.Pixbuf.new_from_file(path)
+                except GLib.Error:
+                    continue
+                side = min(pb.get_width(), pb.get_height(), self.TILE * scale)
+                out[name] = kiteui.square_pixbuf(pb, max(side, self.TILE))
+            return out
+
+        def done(pictures):
+            for name, pixbuf in pictures.items() if lib is self.lib else ():
+                image = self.tiles.get(name)
+                if image is not None:
+                    image.kite_pixbuf = pixbuf
+                    image.set_from_surface(kitepic.surface(pixbuf, self.TILE))
+        kiteui.run_async(work, done=done)
 
     def on_hold(self, child):
         self.flash.start(child)
@@ -595,19 +642,31 @@ class PhotosPage(Page):
         child = flow.get_child_at_pos(int(event.x), int(event.y))
         if child is None:
             return False
+        self.menu(child, event)
+        return True
+
+    def on_menu_key(self, flow):
+        """The menu key or Shift+F10 on a photo."""
+        child = flow.get_focus_child()
+        if child is None:
+            return False
+        self.menu(child, None)
+        return True
+
+    def menu(self, child, event):
+        flow = self.flow
         if not child.is_selected():
             flow.unselect_all()
             flow.select_child(child)
         items = self.selected_items()
         one = len(items) == 1
-        kiteui.popup_menu(flow, event, [
+        kiteui.popup_menu(child, event, [
             ("Open", lambda: self.open_item(items[0]), one, "document-open-symbolic"),
             ("Save to Pictures", self.save_selected, True, "document-save-symbolic"),
             None,
-            ("Delete..." if one else "Delete %d..." % len(items), lambda: self.delete_items(items), True,
+            ("Delete…" if one else "Delete %d…" % len(items), lambda: self.delete_items(items), True,
              "user-trash-symbolic"),
         ])
-        return True
 
     def delete_items(self, items):
         lib = self.lib
@@ -633,7 +692,7 @@ class PhotosPage(Page):
                 self.note("%s could not be copied from the phone." % item["name"], "error")
                 return
             try:
-                Gio.AppInfo.launch_default_for_uri(GLib.filename_to_uri(path), None)
+                Gio.AppInfo.launch_default_for_uri(GLib.filename_to_uri(path), kiteui.launch_context())
             except GLib.Error as e:
                 self.note("%s could not be opened: %s" % (item["name"], e.message), "error")
         kiteui.run_async(lambda: lib.cached(item), done=opened)
@@ -705,8 +764,8 @@ class PhotosPage(Page):
         if lib is None:
             self.note("The phone is not connected.", "error")
             return
-        self.note("Sending %d to the phone..." % len(files) if len(files) > 1 else
-                  "Sending %s to the phone..." % os.path.basename(files[0]))
+        self.note("Sending %d to the phone…" % len(files) if len(files) > 1 else
+                  "Sending %s to the phone…" % os.path.basename(files[0]))
 
         def done(n):
             if n == len(files):
@@ -736,6 +795,7 @@ class FilesPage(Page):
         self.up.connect("clicked", lambda *_: self.go(os.path.dirname(self.folder)))
         self.where = kiteui.label("", "kite-muted")
         self.where.set_ellipsize(1)                 # the start of a long path goes first
+        kiteui.tooltip_when_cut(self.where)
         self.where.set_xalign(0)
         # hidden files: a switch with its name (owner, 2026-12-08)
         self.hidden = Gtk.Switch(valign=Gtk.Align.CENTER)
@@ -746,16 +806,16 @@ class FilesPage(Page):
         hidden_row.set_margin_end(8)
         new = kiteui.pill_button("New folder", icon="folder-new-symbolic", compact=True, flat=True)
         new.connect("clicked", lambda *_: self.new_folder())
-        send = kiteui.pill_button("Send here...", icon="document-send-symbolic", compact=True)
+        send = kiteui.pill_button("Send here…", icon="document-send-symbolic", compact=True)
         send.connect("clicked", lambda *_: self.choose_and_send())
         # narrow: Send as an icon, the hidden files and New folder in a menu
-        send_icon = kiteui.round_button("document-send-symbolic", "Send here...", compact=True)
+        send_icon = kiteui.round_button("document-send-symbolic", "Send here…", compact=True)
         send_icon.connect("clicked", lambda *_: self.choose_and_send())
         more = menu_button("view-more-symbolic", "More", lambda: [
             ("Hidden files", lambda: self.hidden.set_active(not self.hidden.get_active()),
              self.hidden.get_active()),
             None,
-            ("New folder...", self.new_folder)])
+            ("New folder…", self.new_folder)])
         head.lead.remove(self.count)
         head.lead.pack_start(self.up, False, False, 0)
         head.lead.reorder_child(self.up, 0)         # before the title
@@ -797,6 +857,8 @@ class FilesPage(Page):
         # one pressed on
         self.pressed = None
         self.card.connect("button-press-event", self.on_card_press)
+        self.card.connect("popup-menu", self.on_menu_key)
+        kitetouch.safe_drag(self.card)
         self.card.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, URI_TARGETS, Gdk.DragAction.COPY)
         self.card.connect("drag-begin", lambda _w, ctx: self.on_drag_begin(self.pressed, ctx))
         self.card.connect("drag-data-get", self.on_drag_get)
@@ -810,7 +872,7 @@ class FilesPage(Page):
         body.pack_start(self.empty, False, False, 0)
         body.pack_start(self.card, False, False, 0)
         self.scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
-        self.scroller.add(body)
+        kiteui.let_go(self.scroller).add(body)
         self.pack_start(self.scroller, True, True, 0)
         self.drag_dest_set(Gtk.DestDefaults.ALL, URI_TARGETS, Gdk.DragAction.COPY)
         self.connect("drag-data-received", self.on_drop)
@@ -897,7 +959,6 @@ class FilesPage(Page):
         kiteui.run_async(lambda: lib.listing(folder), done=done, failed=lambda e: done(None))
 
     def fill(self):
-        self.card.clear()
         shown = [e for e in self.entries if self.hidden.get_active() or not e["name"].startswith(".")]
         root, name = self.place_of(self.folder)
         norm = os.path.normpath(self.folder)
@@ -909,10 +970,8 @@ class FilesPage(Page):
         # Up stops at the top of the phone's storage or of a card
         self.up.set_sensitive(root is not None and norm != root)
         self.show_empty("" if shown else "This folder is empty.")
-        for e in shown:
-            self.card.add_row(self.row(e))
         self.card.set_visible(bool(shown))
-        self.card.show_all()
+        fill_list(self, self.card, lambda e: self.card.add_row(self.row(e)).show_all(), shown, self.scroller)
 
     def row(self, e):
         if e["dir"]:
@@ -923,9 +982,9 @@ class FilesPage(Page):
             icon = next((n for n in gicon.get_names() if Gtk.IconTheme.get_default().has_icon(n)),
                         "text-x-generic") if hasattr(gicon, "get_names") else "text-x-generic"
             words = library.human_size(e["size"])
-        when = datetime.fromtimestamp(e["mtime"]).strftime("%-d %b %Y, %H:%M") if e["mtime"] else ""
+        when = kitetime.at("%-d %b %Y, ", e["mtime"]) if e["mtime"] else ""
         more = kiteui.round_button("view-more-symbolic", "More", compact=True)
-        more.connect("button-press-event", lambda w, ev: self.menu(w, ev, e) or True)
+        under_more(more, lambda w, ev: self.menu(w, ev, e))
         row = kiteui.Row(e["name"], " · ".join(x for x in (words, when) if x),
                          icon=kiteui.icon_image(icon, self.ICON), control=more)
         row.entry = e
@@ -952,9 +1011,9 @@ class FilesPage(Page):
         kiteui.popup_menu(widget, event, [
             ("Open", lambda: self.go(e["path"]) if e["dir"] else self.open(e), True, "document-open-symbolic"),
             ("Save to Downloads", lambda: self.save(e), True, "document-save-symbolic"),
-            ("Rename...", lambda: self.rename(e), True, "document-edit-symbolic"),
+            ("Rename…", lambda: self.rename(e), True, "document-edit-symbolic"),
             None,
-            ("Delete...", lambda: self.delete(e), True, "user-trash-symbolic"),
+            ("Delete…", lambda: self.delete(e), True, "user-trash-symbolic"),
         ])
         return True
 
@@ -977,7 +1036,7 @@ class FilesPage(Page):
                 self.note("%s could not be copied from the phone." % e["name"], "error")
                 return
             try:
-                Gio.AppInfo.launch_default_for_uri(GLib.filename_to_uri(path), None)
+                Gio.AppInfo.launch_default_for_uri(GLib.filename_to_uri(path), kiteui.launch_context())
             except GLib.Error as err:
                 self.note("%s could not be opened: %s" % (e["name"], err.message), "error")
         kiteui.run_async(lambda: self.local_copy(e), done=opened)
@@ -987,7 +1046,7 @@ class FilesPage(Page):
         if lib is None:
             return
         folder = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD) or os.path.expanduser("~")
-        self.note("Copying %s from the phone..." % e["name"])
+        self.note("Copying %s from the phone…" % e["name"])
         kiteui.run_async(lambda: lib.pull_any(e["path"], folder, e["name"]), done=lambda path: self.note(
             "Saved %s in Downloads." % os.path.basename(path) if path else
             "%s could not be copied from the phone." % e["name"], None if path else "error"))
@@ -1029,6 +1088,14 @@ class FilesPage(Page):
             return True
         return False
 
+    def on_menu_key(self, card):
+        """The menu key or Shift+F10 on a row."""
+        row = card.get_focus_child()
+        if row is None:
+            return False
+        self.menu(row, None, row.entry)
+        return True
+
     def on_drag_begin(self, row, ctx):
         entries = self.chosen(row)
         if not entries:
@@ -1068,8 +1135,8 @@ class FilesPage(Page):
         lib, folder = self.lib, self.folder
         if lib is None or not paths:
             return
-        self.note("Sending %d to the phone..." % len(paths) if len(paths) > 1 else
-                  "Sending %s to the phone..." % os.path.basename(paths[0].rstrip("/")))
+        self.note("Sending %d to the phone…" % len(paths) if len(paths) > 1 else
+                  "Sending %s to the phone…" % os.path.basename(paths[0].rstrip("/")))
 
         def done(n):
             if n == len(paths):
@@ -1097,15 +1164,16 @@ class ManagePage(Page):
         self.again = head.again
         self.search = small_search("Search apps")
         self.search.connect("search-changed", lambda *_: self.fill())
+        self.search.connect("stop-search", lambda entry: entry.set_text(""))        # Escape
         self.sort = kiteui.pill_group([("name", "Name"), ("size", "Size")], on_change=lambda _i: self.fill())
         # which apps (owner, 2026-12-08): all of them, the phone's own
         # (system) or those a person installed (user, the first shown)
         self.kind = kiteui.pill_group([("all", "All"), ("system", "System"), ("user", "User")],
                                       on_change=lambda _i: self.fill(), active="user")
-        install = kiteui.pill_button("Install...", icon="list-add-symbolic", compact=True)
+        install = kiteui.pill_button("Install…", icon="list-add-symbolic", compact=True)
         install.connect("clicked", lambda *_: self.choose_and_install())
         # narrow: the two choices in a menu, Install as an icon
-        install_icon = kiteui.round_button("list-add-symbolic", "Install...", compact=True)
+        install_icon = kiteui.round_button("list-add-symbolic", "Install…", compact=True)
         install_icon.connect("clicked", lambda *_: self.choose_and_install())
         view = menu_button("view-sort-descending-symbolic", "Sort and show", lambda: [
             ("Sort by name", lambda: self.choose(self.sort, "name"), self.sort.get_active_id() == "name", True),
@@ -1133,6 +1201,8 @@ class ManagePage(Page):
         # right-click gives the app's menu, a drag into Files its APK
         self.pressed = None
         self.card.connect("button-press-event", self.on_card_press)
+        self.card.connect("popup-menu", self.on_menu_key)
+        kitetouch.safe_drag(self.card)
         self.card.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, URI_TARGETS, Gdk.DragAction.COPY)
         self.card.connect("drag-begin", lambda _w, ctx: self.on_drag_begin(
             self.pressed, ctx, self.pressed.app if self.pressed is not None else None))
@@ -1144,8 +1214,8 @@ class ManagePage(Page):
         body.set_margin_top(0)
         body.pack_start(self.empty, False, False, 0)
         body.pack_start(self.card, False, False, 0)
-        scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
-        scroller.add(body)
+        self.scroller = scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        kiteui.let_go(scroller).add(body)
         self.pack_start(scroller, True, True, 0)
         self.drag_dest_set(Gtk.DestDefaults.ALL, URI_TARGETS, Gdk.DragAction.COPY)
         self.connect("drag-data-received", self.on_drop)
@@ -1162,6 +1232,14 @@ class ManagePage(Page):
             self.menu(self.pressed, event, self.pressed.app)
             return True
         return False
+
+    def on_menu_key(self, card):
+        """The menu key or Shift+F10 on an app."""
+        row = card.get_focus_child()
+        if row is None:
+            return False
+        self.menu(row, None, row.app)
+        return True
 
     def reset(self):
         self.apps, self.icons = [], {}
@@ -1184,7 +1262,7 @@ class ManagePage(Page):
             return
         self.busy(True)
         if not self.apps:
-            self.show_empty("Reading the phone's apps...")
+            self.show_empty("Reading the phone's apps…")
 
         def work():
             apps = lib.packages()
@@ -1209,7 +1287,6 @@ class ManagePage(Page):
     def fill(self):
         if not self.apps:
             return
-        self.card.clear()
         term = self.search.get_text().strip().lower()
         kind = self.kind.get_active_id()
         shown = [a for a in self.apps if (kind == "all" or (kind == "system") == bool(a["system"]))
@@ -1220,10 +1297,8 @@ class ManagePage(Page):
             shown.sort(key=lambda a: a["label"].lower())
         self.count.set_text("%d" % len(shown))
         self.show_empty("" if shown else "No app is called that.")
-        for a in shown:
-            self.card.add_row(self.row(a))
         self.card.set_visible(bool(shown))
-        self.card.show_all()
+        fill_list(self, self.card, lambda a: self.card.add_row(self.row(a)).show_all(), shown, self.scroller)
 
     def row(self, a):
         image = None
@@ -1242,7 +1317,7 @@ class ManagePage(Page):
             open_.connect("clicked", lambda *_: self.win.launch(a["package"]))
             controls.pack_start(open_, False, False, 0)
         more = kiteui.round_button("view-more-symbolic", "More", compact=True)
-        more.connect("button-press-event", lambda w, e: self.menu(w, e, a) or True)
+        under_more(more, lambda w, ev: self.menu(w, ev, a))
         controls.pack_start(more, False, False, 0)
         row = kiteui.Row(a["label"], " · ".join(words), icon=image, control=controls)
         row.set_tooltip_text(a["package"])
@@ -1253,9 +1328,9 @@ class ManagePage(Page):
         kiteui.popup_menu(widget, event, [
             ("Open", lambda: self.win.launch(a["package"]), a["launchable"], "window-new-symbolic"),
             ("Stop", lambda: self.stop(a), True, "process-stop-symbolic"),
-            ("Save APK...", lambda: self.save_apk(a), True, "document-save-symbolic"),
+            ("Save APK…", lambda: self.save_apk(a), True, "document-save-symbolic"),
             None,
-            ("Uninstall...", lambda: self.uninstall(a), library.removable(a), "user-trash-symbolic"),
+            ("Uninstall…", lambda: self.uninstall(a), library.removable(a), "user-trash-symbolic"),
         ])
         return True
 
@@ -1276,7 +1351,7 @@ class ManagePage(Page):
         dialog.destroy()
         if not folder:
             return
-        self.note("Copying %s from the phone..." % a["label"])
+        self.note("Copying %s from the phone…" % a["label"])
 
         def done(path):
             if path:
@@ -1361,7 +1436,7 @@ class ManagePage(Page):
         if not (os.path.isdir(path) or name.lower().endswith(".apk")):
             self.note("%s is not an Android app (APK)." % name, "error")
             return
-        self.note("Installing %s on the phone... The phone may ask you to allow it." % name)
+        self.note("Installing %s on the phone… The phone may ask you to allow it." % name)
 
         def done(res):
             ok, words = res

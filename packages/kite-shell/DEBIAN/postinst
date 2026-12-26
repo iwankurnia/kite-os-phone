@@ -84,6 +84,15 @@ if [ "$1" = configure ]; then
     if getent passwd _greetd >/dev/null; then       # tmpfiles.d makes it again at every start
         install -d -m 0755 -o _greetd -g "$(id -gn _greetd)" /var/cache/kite-cover || true
     fi
+    # kite-password-guard: begin
+    # Wrong passwords in a row make the next try wait, in the login stack itself
+    # (three profiles for pam-auth-update; whatever fails in them lets PAM go on).
+    if command -v pam-auth-update >/dev/null; then
+        DEBIAN_FRONTEND=noninteractive pam-auth-update --package || \
+            echo "kite-shell: PAM's files were changed by hand; wrong passwords are not slowed down (see pam-auth-update)" >&2
+    fi
+    /usr/lib/kite/kite-password-guard prepare || true
+    # kite-password-guard: end
     systemctl set-default graphical.target >/dev/null 2>&1 || true
     # kite-gestures.service read the touchpad for three-finger swipes; the
     # compositor's plug-ins do that now, and the unit is no longer shipped.

@@ -1,0 +1,28 @@
+Description: A setting that is written lights no dark screen
+ Each time its settings file changed, Wayfire put every screen into the state
+ the file asks for, and a screen that was dark because nobody was there was lit
+ again: plugging in the charger, a time at which the colours turn dark, a backup
+ that ends. Now a dark screen stays dark; what else changed for it (its mode, its
+ place, switched off for good) is done all the same.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-26
+
+--- a/src/core/output-layout.cpp
++++ b/src/core/output-layout.cpp
+@@ -1314,7 +1314,14 @@ class output_layout_t::impl
+         output_configuration_t configuration;
+         for (auto& [output, layout_output] : this->outputs)
+         {
+-            configuration[output] = layout_output->load_configured_state();
++            auto& state = configuration[output];
++            state = layout_output->load_configured_state();
++            if ((layout_output->current_state.source == OUTPUT_IMAGE_SOURCE_DPMS) &&
++                (state.source == OUTPUT_IMAGE_SOURCE_SELF))
++            {
++                // Dark because nobody is there: a setting that was written meanwhile lights nothing.
++                state.source = OUTPUT_IMAGE_SOURCE_DPMS;
++            }
+         }
+ 
+         if (configuration != get_current_configuration())

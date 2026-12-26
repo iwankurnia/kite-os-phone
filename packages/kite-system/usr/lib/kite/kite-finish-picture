@@ -1,0 +1,40 @@
+#!/bin/sh
+# kite-update-finish.service, round "kite-update --finish":
+#   begin   the words over the start-up picture; and what the service needs copied to /run
+#           (going back to packages from before 2026.12.20 takes it away meanwhile)
+#   end     the end of that picture, as plymouth-quit.service does it at every other start: the
+#           login page waits until plymouthd has gone. Counts what failed ($SERVICE_RESULT):
+#           after two the service does not start any more (pending/gave-up).
+unit=${KITE_UNITS:-/usr/lib/systemd/system}
+run=${KITE_RUN:-/run}
+pending=${KITE_PENDING:-/var/cache/kite-update/pending}
+words="KiteOS is finishing an update. Please leave the computer on."
+ours="kite-update-finish.service plymouth-quit.service.d/60-kite-update.conf plymouth-quit-wait.service.d/60-kite-update.conf"
+
+if [ "$1" = begin ]; then
+    mkdir -p "$run/kite"
+    cp "$0" "$run/kite/finish-picture"
+    : > "$run/kite/finishing-update"
+    for f in $ours; do
+        mkdir -p "$run/systemd/system/$(dirname "$f")"
+        cp "$unit/$f" "$run/systemd/system/$f"
+    done
+    plymouth display-message --text="$words" 2>/dev/null
+    exit 0
+fi
+
+# (a power cut is no failure, nor is the computer switched off meanwhile: "signal")
+case ${SERVICE_RESULT:-success} in
+    timeout|exit-code)
+        mkdir -p "$pending"
+        echo "$SERVICE_RESULT" >> "$pending/failed"
+        [ "$(wc -l < "$pending/failed")" -lt 2 ] || : > "$pending/gave-up"
+        sync ;;
+esac
+[ -e "$run/kite/finishing-update" ] || exit 0
+rm -f "$run/kite/finishing-update"
+for f in $ours; do rm -f "$run/systemd/system/$f"; done
+plymouth --ping 2>/dev/null || exit 0
+plymouth hide-message --text="$words" 2>/dev/null
+sh /usr/lib/kite/shell/kite-boot-handover 2>/dev/null || plymouth quit
+exit 0

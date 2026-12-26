@@ -97,7 +97,7 @@ class Clipboard:
             clip.request_text(got_text)
 
         def got_text(_c, text):
-            op, paths = names.parse_clipboard(text or "")
+            op, paths = names.parse_clipboard(text or "", plain=True)
             callback(op, paths)
 
         clip.request_contents(Gdk.Atom.intern(names.GNOME_TARGET, False), got_gnome)

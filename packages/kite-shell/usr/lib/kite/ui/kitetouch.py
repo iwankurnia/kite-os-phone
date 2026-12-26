@@ -99,6 +99,7 @@ watch is two GObject emission hooks (touch-event, button-press-event and
 button-release-event): a type check per emission, only while something is
 touched or clicked; nothing at rest.
 """
+import collections
 import math
 import os
 import weakref
@@ -108,6 +109,8 @@ import gi
 gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+
+import kiteglide  # noqa: E402,F401  (in this folder: a finger's flick glides on as on a phone)
 
 FINGER_MM = 6.0           # half of this round an icon still means it (Files' _near)
 DRAG_MM = 4.0             # a finger moves this far before a drag starts
@@ -265,6 +268,34 @@ def beyond_drag(widget, x0, y0, x, y, touch):
     return max(abs(x - x0), abs(y - y0)) > drag_px(widget)
 
 
+def still_down(there, then, late=lambda: None):
+    """THEN() if THERE() still says that the finger is down after everything the compositor knows was heard, else LATE().
+
+    A long press is a timer in the program: the finger came, and for so long nothing was heard. The lift may be
+    known already and only not here yet, when the compositor or the program was busy for half a second: a short
+    tap opened a menu, and Backspace took more than was asked. So the compositor is asked for all it has when the
+    timer is over: two round trips for each long press, nothing else."""
+    display = Gdk.Display.get_default()
+    if display is None:                         # (tests without a screen)
+        return then() if there() else late()
+    for _twice in range(2):                     # a lift the compositor reads in the round of the first answer
+        display.sync()
+
+    def sure():
+        then() if there() else late()
+        return False
+    # after the events that are waiting (GDK's have the default priority), before anything is drawn
+    GLib.idle_add(sure, priority=GLib.PRIORITY_DEFAULT + 1)
+
+
+def long_press(gesture, then):
+    """THEN(x, y) for a Gtk.GestureLongPress that is one."""
+    def pressed(g, x, y):
+        finger = g.get_last_updated_sequence()
+        still_down(lambda: g.is_active() and g.handles_sequence(finger), lambda: then(x, y))
+    gesture.connect("pressed", pressed)
+
+
 class TapToOpen:
     """The touch rule (see the top) for one view, as a state machine with no
     GTK in it (the GTK-facing helpers below and the views feed it).
@@ -379,11 +410,18 @@ class TapToOpen:
 
     def _timer_fired(self, *_):
         self._timer = 0
+        if self._timeout_add is None:       # (a test's own clock is never late)
+            t0 = self.t0
+            still_down(lambda: self.t0 == t0 and self.state in (self.PENDING, self.SELECTING), self._held)
+        else:
+            self._held()
+        return False
+
+    def _held(self):
         if self.state == self.PENDING:
             self._grab()
         elif self.state == self.SELECTING:
             self._choose()
-        return False
 
     def _grab(self):
         """A finger has been held still on a selected item for HOLD_MS: it
@@ -555,9 +593,11 @@ def _heal(target):
 
 
 def _unpress(widget, limit=400):
-    todo, seen = [widget], 0
+    """Row after row before what is in them: in a list of 200 the pressed one
+    was past the limit and stayed grey while the list scrolled."""
+    todo, seen = collections.deque([widget]), 0
     while todo and seen < limit:
-        w = todo.pop()
+        w = todo.popleft()
         seen += 1
         try:
             if w.get_state_flags() & Gtk.StateFlags.ACTIVE:
@@ -625,6 +665,33 @@ def watch_cancels():
             GObject.add_emission_hook(Gtk.Widget, name, _watch_hook)
     except (AttributeError, TypeError, ValueError, ImportError):
         pass
+
+
+def pointer_nowhere(event):
+    """The pointer of EVENT is over no window of this program just now, though
+    a button is down: a pop-up came or went under it. GTK 3 takes the window
+    a drag starts from out of that and hands the compositor nothing, which
+    ends the whole program ("Error 22 dispatching to Wayland display"): the
+    shell went that way when an icon was dragged as Start opened. A drag has
+    to wait for the next movement."""
+    try:
+        device = event.get_device()
+        return device is not None and device.get_window_at_position()[0] is None
+    except (AttributeError, TypeError):
+        return False
+
+
+def _hold_back(_widget, event):
+    return event.type == Gdk.EventType.MOTION_NOTIFY and bool(event.motion.state & Gdk.ModifierType.BUTTON1_MASK) \
+        and pointer_nowhere(event)
+
+
+def safe_drag(widget):
+    """Call before WIDGET.drag_source_set(): GTK's own start of a drag then
+    does not see a movement over no window ("event" comes before the signals
+    it listens to)."""
+    widget.connect("event", _hold_back)
+    return widget
 
 
 def current_event():

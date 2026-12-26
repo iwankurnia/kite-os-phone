@@ -1,0 +1,181 @@
+Description: A lock screen that dies leaves a plain colour, not an explosion
+ When the lock screen's program ended without unlocking, Wayfire covered the
+ screen with a picture of an explosion, bright yellow,
+ for the half second (ten seconds after several crashes) until the next lock
+ screen was there. Now it is the compositor's background colour, which is the
+ plain colour of the lock screen as well, and the curtain under the lock screen
+ has it too. The cover does as before in every other way: it lies in front of
+ all, has the keyboard and takes the pointer and the fingers, on every screen,
+ until a new lock screen has locked and is unlocked. It goes with its screen
+ when that is unplugged.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-26
+
+--- a/plugins/protocols/session-lock.cpp
++++ b/plugins/protocols/session-lock.cpp
+@@ -10,10 +10,10 @@
+ #include "wayfire/render-manager.hpp"
+ #include "wayfire/signal-definitions.hpp"
+ 
++#include <wayfire/option-wrapper.hpp>
+ #include <wayfire/plugin.hpp>
+ #include <wayfire/util.hpp>
+ #include <wayfire/nonstd/wlroots-full.hpp>
+-#include <wayfire/plugins/common/simple-text-node.hpp>
+ #include <wayfire/util/log.hpp>
+ 
+ class lock_surface_keyboard_interaction : public wf::keyboard_interaction_t
+@@ -131,54 +131,9 @@ class lock_surface_node : public lock_base_node<wf::scene::wlr_surface_node_t>
+     wf::dimensions_t shown_size{0, 0};
+ };
+ 
+-// Scenegraph node used to keep the screen locked if the session lock client crashes.
+-class lock_crashed_node : public lock_base_node<simple_text_node_t>
+-{
+-  public:
+-    lock_crashed_node(wf::output_t *output) : lock_base_node(output)
+-    {
+-        set_position({0, 0});
+-        // TODO: it seems better to create the node and add it to the back of the scenegraph so
+-        // it will be displayed if the client crashes and its surface is destroyed.
+-        // Unfortunately this causes the surface to briefly appear before the lock screen.
+-        // So make the background completely transparent instead, and then add the text
+-        // when the client suraface is destroyed.
+-        wf::cairo_text_t::params params(
+-            1280 /* font_size */,
+-            wf::color_t{0.1, 0.1, 0.1, 0} /* bg_color */,
+-            wf::color_t{0.9, 0.9, 0.9, 1} /* fg_color */);
+-        params.rounded_rect = true;
+-        set_text_params(params);
+-        set_size(output->get_screen_size());
+-    }
+-
+-    void display()
+-    {
+-        wf::cairo_text_t::params params(
+-            1280 /* font_size */,
+-            wf::color_t{0, 0, 0, 1} /* bg_color */,
+-            wf::color_t{0.9, 0.9, 0.9, 1} /* fg_color */);
+-        set_text_params(params);
+-        // TODO: make the text smaller and display a useful message instead of a big explosion.
+-        set_text("💥");
+-        auto layer_node = output->node_for_layer(wf::scene::layer::LOCK);
+-        wf::scene::add_front(layer_node, shared_from_this());
+-        wf::get_core().seat->set_active_node(shared_from_this());
+-    }
+-
+-    // Ensure pointer interaction is not passed to views behind this node.
+-    std::optional<wf::scene::input_node_t> find_node_at(const wf::pointf_t& at) override
+-    {
+-        wf::scene::input_node_t result;
+-        result.node = this;
+-        result.local_coords = at;
+-        return result;
+-    }
+-};
+-
+-// Plain black over a whole output, at the back of its LOCK layer for as long as the session is locked. Whatever the
+-// lock client does (its surface has not been drawn yet, it has crashed, a new one has just started), what is seen and
+-// clicked is never the desktop.
++// The plain background colour over a whole output, at the back of its LOCK layer for as long as the session is locked.
++// Whatever the lock client does (its surface has not been drawn yet, it has crashed, a new one has just started), what
++// is seen and clicked is never the desktop.
+ class lock_curtain_node : public lock_base_node<wf::scene::node_t>
+ {
+     class render_instance_t : public wf::scene::simple_render_instance_t<lock_curtain_node>
+@@ -199,11 +154,12 @@ class lock_curtain_node : public lock_base_node<wf::scene::node_t>
+ 
+         void render(const wf::render_target_t& target, const wf::region_t& region) override
+         {
++            const wf::color_t colour = self->background_color;
+             OpenGL::render_begin(target);
+             for (const auto& box : region)
+             {
+                 target.logic_scissor(wlr_box_from_pixman_box(box));
+-                OpenGL::clear({0, 0, 0, 1});
++                OpenGL::clear({colour.r, colour.g, colour.b, 1});
+             }
+ 
+             OpenGL::render_end();
+@@ -244,6 +200,37 @@ class lock_curtain_node : public lock_base_node<wf::scene::node_t>
+         result.local_coords = at;
+         return result;
+     }
++
++  private:
++    wf::option_wrapper_t<wf::color_t> background_color{"core/background_color"};
++};
++
++// The same in front of everything once the lock client has gone, until the next one has locked: it keeps the
++// keyboard from whatever is left below.
++class lock_crashed_node : public lock_curtain_node
++{
++  public:
++    using lock_curtain_node::lock_curtain_node;
++
++    void display()
++    {
++        if (!parent())
++        {
++            wf::scene::add_front(output->node_for_layer(wf::scene::layer::LOCK), shared_from_this());
++            wf::scene::damage_node(shared_from_this(), get_bounding_box());
++        }
++
++        wf::get_core().seat->set_active_node(shared_from_this());
++    }
++
++    void remove()
++    {
++        if (parent())
++        {
++            wf::scene::damage_node(shared_from_this(), get_bounding_box());
++            wf::scene::remove_child(shared_from_this());
++        }
++    }
+ };
+ 
+ class wf_session_lock_plugin : public wf::plugin_interface_t
+@@ -266,7 +253,6 @@ class wf_session_lock_plugin : public wf::plugin_interface_t
+         output_state(wf::output_t *output)
+         {
+             crashed_node = std::make_shared<lock_crashed_node>(output);
+-            crashed_node->set_text("");
+         }
+ 
+         ~output_state()
+@@ -304,11 +290,6 @@ class wf_session_lock_plugin : public wf::plugin_interface_t
+                 {
+                     output_state->surface_node->configure(size);
+                 }
+-
+-                if (output_state->crashed_node)
+-                {
+-                    output_state->crashed_node->set_size(size);
+-                }
+             });
+ 
+             for (auto output : ol->get_outputs())
+@@ -428,6 +409,11 @@ class wf_session_lock_plugin : public wf::plugin_interface_t
+                 it->second->surface_node->destroy();
+             }
+ 
++            if ((it != output_states.end()) && it->second->crashed_node)
++            {
++                it->second->crashed_node->remove(); // it asks the output for its size
++            }
++
+             output_states.erase(output);
+             plugin->open_curtain(output);
+         }
+@@ -475,9 +461,7 @@ class wf_session_lock_plugin : public wf::plugin_interface_t
+             {
+                 if (output_state->crashed_node)
+                 {
+-                    wf::scene::damage_node(output_state->crashed_node,
+-                        output_state->crashed_node->get_bounding_box());
+-                    wf::scene::remove_child(output_state->crashed_node);
++                    output_state->crashed_node->remove();
+                     output_state->crashed_node.reset();
+                 }
+             }

@@ -58,7 +58,13 @@ if [ -z "$pictures" ] && command -v xdg-user-dir >/dev/null 2>&1; then
     [ "$pictures" = "$HOME" ] && pictures=
 fi
 dir=${pictures:-$HOME/Pictures}/Screenshots
-mkdir -p "$dir" || exit 1
+not_saved() {                       # a full disk, or a folder that may not be written: no half a picture stays
+    rm -f "$file"
+    say "Screenshot failed" "The picture could not be saved in ${dir#"$HOME"/}. Is the disk full?"
+    exit 1
+}
+file=
+mkdir -p "$dir" || not_saved
 file="$dir/Screenshot $(date '+%Y-%m-%d %H-%M-%S').png"
 n=2
 while [ -e "$file" ]; do            # two in the same second
@@ -70,9 +76,9 @@ if [ "$area" = 1 ]; then
     command -v slurp >/dev/null 2>&1 || { echo "kite-screenshot: slurp is not installed" >&2; exit 1; }
     geometry=$(slurp 2>/dev/null) || exit 1     # Escape: no picture, no notice
     [ -n "$geometry" ] || exit 1
-    grim -g "$geometry" "$file" || { say "Screenshot failed" "The picture could not be taken."; exit 1; }
+    grim -g "$geometry" "$file" || not_saved
 else
-    grim "$file" || { say "Screenshot failed" "The picture could not be taken."; exit 1; }
+    grim "$file" || not_saved
 fi
 
 # Where a computer has feedbackd (phones; not installed by KiteOS): its

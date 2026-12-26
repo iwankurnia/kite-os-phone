@@ -87,6 +87,24 @@ def test_trash_link_moves_the_link_only(home):
     assert os.path.exists(str(home / "files" / "Docs" / "notes.txt"))
 
 
+def test_what_cannot_be_deleted_does_not_hold_up_the_rest(home, monkeypatch):
+    data = str(home / "data")
+    for name in ("Docs/notes.txt", "Docs/report.pdf", "other/report.pdf"):
+        trash.trash(str(home / "files" / name), data_home=data)
+    dirs = [trash.home_trash(data)]
+    stuck = next(i for i in trash.list_all(dirs) if i.name == "notes.txt")
+    real = trash.engine.remove_tree
+
+    def remove(path, *a, **k):
+        if path == stuck.path:
+            raise PermissionError(13, "no")
+        return real(path, *a, **k)
+    monkeypatch.setattr(trash.engine, "remove_tree", remove)
+    with pytest.raises(OSError, match="could not be deleted. You do not have permission"):
+        trash.empty(dirs)
+    assert [i.original for i in trash.list_all(dirs)] == [stuck.original]
+
+
 def test_empty_and_delete(home):
     data = str(home / "data")
     trash.trash(str(home / "files" / "Docs"), data_home=data)

@@ -50,7 +50,7 @@ int main()
     const double k = fit(1920, 1080);
     auto s = at(0, 90, k);
     expect(near(s.old_angle, 0) && near(s.old_scale, 1) && near(s.old_alpha, 1), "start: the old picture as it was");
-    expect(near(s.new_angle, -90) && near(s.new_scale, k) && near(s.new_alpha, 0), "start: the new picture turned back, hidden");
+    expect(near(s.new_angle, -90) && near(s.new_scale, k) && near(s.new_alpha, 1), "start: the new picture turned back, under the old one");
     auto e = at(1, 90, k);
     expect(near(e.old_angle, 90) && near(e.old_scale, k) && near(e.old_alpha, 0), "end: the old picture turned, gone");
     expect(near(e.new_angle, 0) && near(e.new_scale, 1) && near(e.new_alpha, 1), "end: the new picture in place");

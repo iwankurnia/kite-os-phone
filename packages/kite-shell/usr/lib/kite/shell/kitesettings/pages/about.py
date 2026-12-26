@@ -71,21 +71,20 @@ class Page(BasePage):
 
     def build(self):
         self.values = {}
-        head = Gtk.Box(spacing=16)
+        head = Gtk.Box(spacing=16)          # the button goes under the words in a narrow window
         logo = kiteui.icon_image("distributor-logo-kite", 56)
         if not Gtk.IconTheme.get_default().has_icon("distributor-logo-kite"):
             logo = kiteui.icon_image("computer-symbolic", 40)
         head.pack_start(logo, False, False, 0)
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         text.set_valign(Gtk.Align.CENTER)
-        self.name = kiteui.label("KiteOS", "kite-big-value")
+        self.name = kiteui.label("KiteOS", "kite-big-value", wrap=True)
         self.model_line = kiteui.label("", "kite-muted", wrap=True)
         text.pack_start(self.name, False, False, 0)
         text.pack_start(self.model_line, False, False, 0)
-        head.pack_start(text, True, True, 0)
         self.update_button = kiteui.pill_button("Check for updates", suggested=True)
         self.update_button.connect("clicked", self.on_update)
-        head.pack_end(self.update_button, False, False, 0)
+        head.pack_start(kiteui.Reflow(text, self.update_button), True, True, 0)
         top = self.anchor("updates", kiteui.card_box(head, padding=16))
 
         system = kiteui.Card()

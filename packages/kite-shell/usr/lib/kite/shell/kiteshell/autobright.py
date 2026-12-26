@@ -843,7 +843,7 @@ class Part:
             self.unit = unit
             text = ""
             try:
-                with open(state_path(), encoding="utf-8") as f:
+                with open(state_path(), encoding="utf-8", errors="replace") as f:
                     text = f.read()
             except OSError:
                 pass
@@ -957,7 +957,7 @@ class Part:
         text = ""
         if not only:
             try:
-                with open(path, encoding="utf-8") as f:
+                with open(path, encoding="utf-8", errors="replace") as f:
                     text = f.read()
             except OSError:
                 pass

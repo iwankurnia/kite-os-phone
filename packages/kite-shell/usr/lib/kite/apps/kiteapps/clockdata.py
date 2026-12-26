@@ -18,8 +18,9 @@ No time zone is written: systemd keeps a calendar timer in local time and
 works it out again when the time zone changes, as Windows' alarms follow
 the clock. AccuracySec=1s (systemd's own default would let an alarm come up
 to a minute late). Persistent=true: an alarm that passed while the computer
-was off comes up once at the next sign-in. Like Windows, an alarm does not
-wake a sleeping laptop (no WakeSystem=). What comes late (after sleep, or
+was off comes up once at the next sign-in. An alarm wakes a sleeping computer
+only when it was told to (its switch: WakeSystem=, the computer's own clock;
+the account's systemd has the right to since version 254). What comes late (after sleep, or
 at that sign-in) never rings: ring_or_missed() rings only up to LATE_S
 after the time, and later turns it into a quiet "Missed alarm"
 notification. Before a timer is (re)started its persistent stamp is
@@ -115,9 +116,9 @@ def new_id():
     return uuid.uuid4().hex[:10]
 
 
-def new_alarm(hour=7, minute=0, name="Alarm", days=(), sound=DEFAULT_SOUND, snooze=DEFAULT_SNOOZE, on=True):
+def new_alarm(hour=7, minute=0, name="Alarm", days=(), sound=DEFAULT_SOUND, snooze=DEFAULT_SNOOZE, on=True, wake=False):
     return {"id": new_id(), "hour": int(hour), "minute": int(minute), "name": name, "days": sorted(set(days)),
-            "sound": sound, "snooze": int(snooze), "on": bool(on)}
+            "sound": sound, "snooze": int(snooze), "on": bool(on), "wake": bool(wake)}
 
 
 def new_timer(seconds, name=""):
@@ -126,8 +127,18 @@ def new_timer(seconds, name=""):
             "deadline": None, "unit": ""}
 
 
+def spare_path():
+    """Where the settings are kept while the disk is full: in memory, until
+    signing out. Alarms and timers go on without room."""
+    folder = os.environ.get("XDG_RUNTIME_DIR")
+    return os.path.join(folder, "kite", "clock.json") if folder else None
+
+
 def load(path=None):
     """The settings, with every part there and well formed."""
+    spare = spare_path() if path is None or path == settings_path() else None
+    if spare is not None and os.path.exists(spare):
+        path = spare
     data = common.load_json(path or settings_path(), {})
     if not isinstance(data, dict):
         data = {}
@@ -152,7 +163,17 @@ def load(path=None):
 
 
 def save(data, path=None):
-    common.save_json(path or settings_path(), data)
+    """Write the settings. Without room (OSError, raised after it) they are
+    kept in memory: what is read next is still what was said last."""
+    spare = spare_path() if path is None or path == settings_path() else None
+    try:
+        common.save_json(path or settings_path(), data)
+    except OSError:
+        if spare is not None:
+            common.save_json(spare, data)
+        raise
+    if spare is not None:
+        _remove(spare)
 
 
 def _list(value):
@@ -184,7 +205,8 @@ def clean_alarm(a):
         ident = new_id()
     return {"id": ident, "hour": min(23, max(0, int(a.get("hour") or 0))),            # ValueError: left out
             "minute": min(59, max(0, int(a.get("minute") or 0))), "name": str(a.get("name") or "Alarm"),
-            "days": days, "sound": sound, "snooze": snooze, "on": bool(a.get("on"))}
+            "days": days, "sound": sound, "snooze": snooze, "on": bool(a.get("on")),
+            "wake": a.get("wake") is True}
 
 
 def clean_timer(t):
@@ -237,6 +259,23 @@ def on_calendar(alarm):
     if not days or len(days) == 7:
         return "*-*-* " + clock
     return "%s *-*-* %s" % (",".join(DAY_NAMES[d] for d in days), clock)
+
+
+def skipped(alarm, now, tz, days=400):
+    """The dates on which ALARM's time does not exist, because summer time
+    begins, as OnCalendar= values an hour later: systemd leaves such a day out
+    altogether, and Clock promises the hour after."""
+    out, wanted, before = [], set(alarm.get("days") or []), None
+    today = now.astimezone(tz).date()
+    for ahead in range(-1, days):
+        day = today + datetime.timedelta(days=ahead)
+        offset = datetime.datetime(day.year, day.month, day.day, 23, 59, tzinfo=tz).utcoffset()
+        if before is not None and offset > before and (not wanted or day.weekday() in wanted):
+            when = local_instant(day, alarm["hour"], alarm["minute"], tz)
+            if (when.hour, when.minute) != (alarm["hour"], alarm["minute"]):
+                out.append(when.strftime("%Y-%m-%d %H:%M:00"))
+        before = offset
+    return out
 
 
 def next_ring(alarm, now, tz):
@@ -340,10 +379,12 @@ def _quote(text):
 def timer_text(alarm):
     return ("# Written by KiteOS Clock: change it in Clock, not here.\n"
             "[Unit]\nDescription=KiteOS Clock: alarm %s at %s\n\n"
-            "[Timer]\nOnCalendar=%s\nAccuracySec=1s\nPersistent=true\nUnit=%s.service\n\n"
+            "[Timer]\nOnCalendar=%s\n%sAccuracySec=1s\nPersistent=true\n%sUnit=%s.service\n\n"
             "[Install]\nWantedBy=timers.target\n"
             % (_quote(alarm["name"]), clock_text(alarm["hour"], alarm["minute"]), on_calendar(alarm),
-               unit_base(alarm["id"])))
+               "".join("OnCalendar=%s\n" % day for day in
+                       skipped(alarm, datetime.datetime.now(datetime.timezone.utc), local_zone())),
+               "WakeSystem=true\n" if alarm.get("wake") else "", unit_base(alarm["id"])))
 
 
 def unit_word(text):

@@ -32,7 +32,8 @@ camera" beside the box. If this program dies, the compositor keeps the screen
 covered; a small watcher then starts the lock screen again so that the
 password can still be typed, as often as it takes (a short wait between
 tries that grows to 10 seconds, back to the shortest after a minute of
-steady running); it never unlocks. A lock screen that hangs instead of
+steady running); it never unlocks. If the watcher is gone, too, kite-powerd
+starts kite-lock again (kitelock/covered.py: left_locked). A lock screen that hangs instead of
 dying is caught when someone presses Ctrl+Alt+Delete: the watcher holds
 that key through the compositor (it works while locked), asks the lock
 screen to answer on its pipe, and ends and restarts one that does not
@@ -390,7 +391,7 @@ def screen(notify_fd, ping_fd=None):
     except (ValueError, ImportError) as e:
         print("kite-lock: gtk-session-lock is missing: %s" % e, file=sys.stderr)
         return CANNOT
-    from kitelock import auth, clock, covered, keyboard, pamconv, people, signin, system, ui, wallpaper
+    from kitelock import auth, clock, covered, keyboard, pamconv, people, signin, system, tries, ui, wallpaper
     from kiteshell import cover
     from kiteshell import mpris
 
@@ -486,6 +487,8 @@ def screen(notify_fd, ping_fd=None):
             self.trying = False         # a finger-or-face attempt is under way
             self.kind = None            # what it is about, once PAM has said
             self.unlocked = False
+            # after wrong passwords in a row the next one has to wait (kite-password-guard, in PAM)
+            self.wait = tries.Wait(lambda: tries.left(self.me.name), self.say_wait, lambda: self.say_wait(""))
             self.held = False           # the compositor keeps the desktop's picture over the lock screen
             # what is playing: followed only while the screen is locked
             self.players = mpris.Players(self.on_media)
@@ -531,6 +534,7 @@ def screen(notify_fd, ping_fd=None):
             if ping_fd is not None:
                 GLib.io_add_watch(ping_fd, GLib.PRIORITY_HIGH, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR,
                                   self.on_ping)
+            self.wait.start()       # locked again while somebody has to wait
 
         def on_ping(self, _fd, condition):
             """The watcher's hang check (Ctrl+Alt+Delete was pressed): answer,
@@ -556,6 +560,7 @@ def screen(notify_fd, ping_fd=None):
         def on_locked(self, _lock):
             self.locked = True
             self.locked_at = time.monotonic()
+            covered.note_locked(True)
             GLib.timeout_add(int(covered.LIMIT * 1000), self.on_limit)
             self.covered.locked()
 
@@ -635,12 +640,14 @@ def screen(notify_fd, ping_fd=None):
             if self.unlocked:           # the password and a finger can both say yes
                 return
             self.unlocked = True
+            self.wait.stop()
             held = cover.hold(limit=1500)       # the lock screen's picture, while the desktop draws again
             self.lock.unlock_and_destroy()
             for window, _view in list(self.views.values()):
                 window.destroy()
             self.views.clear()
             self.display.sync()         # the unlock must reach the compositor before we go
+            covered.note_locked(False)
             if held:
                 cover.release(DRAW_AGAIN, FADE_OUT)
             self.leave(UNLOCKED)
@@ -819,10 +826,17 @@ def screen(notify_fd, ping_fd=None):
             self.try_signin()
 
         # -- the password --
+        def say_wait(self, words):
+            for view in self.each():
+                view.card.say(words, error=True)
+
         def submit(self, monitor, password):
             if self.checking or password is None or monitor not in self.views:
                 return
             view = self.views[monitor][1]
+            if self.wait.start():       # too many wrong ones: what is typed stays for when the wait is over
+                self.last_input = time.monotonic()
+                return
             self.checking = True
             self.last_input = time.monotonic()
             view.card.clear()           # the box is emptied after every try
@@ -840,8 +854,9 @@ def screen(notify_fd, ping_fd=None):
             if ok:
                 self.unlock()
                 return GLib.SOURCE_REMOVE
-            view.card.say(why, error=True)
             view.card.set_busy(False)
+            if not self.wait.start():
+                view.card.say(why, error=True)
             self.last_input = time.monotonic()
             return GLib.SOURCE_REMOVE
 
@@ -949,9 +964,20 @@ def main(args):
     except Exception:                           # noqa: BLE001 - called python3 then
         pass
     if args and args[0] in ("--watch", "--screen"):
+        try:
+            from kiteshell import quietlog
+            quietlog.install()                  # a full disk under lock.log must not get in the way of the lock
+        except Exception:                       # noqa: BLE001
+            pass
+    if args and args[0] in ("--watch", "--screen"):
         fd = int(args[1]) if len(args) > 1 and args[1].isdigit() else None
         if args[0] == "--watch":
             hold_watch_lock()           # kept open until this process ends
+            try:
+                from kiteshell import logsize
+                threading.Thread(target=logsize.tidy, daemon=True).start()      # (nobody works now)
+            except Exception:           # noqa: BLE001 - the lock comes first
+                pass
             return watch(fd)
         ping_fd = int(args[2]) if len(args) > 2 and args[2].isdigit() else None
         return screen(fd, ping_fd)

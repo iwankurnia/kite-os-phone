@@ -131,7 +131,7 @@ def make_app():
         """GStreamer's playbin for one recording, at a speed that keeps the
         pitch (scaletempo)."""
 
-        def __init__(self, on_state, on_end):
+        def __init__(self, on_state, on_end, on_error):
             from kiteapps import recorder
             recorder.init()
             from gi.repository import Gst
@@ -146,7 +146,7 @@ def make_app():
             bus.connect("message::eos", lambda *_: on_end())
             bus.connect("message::error", self._error)
             bus.connect("message::async-done", lambda *_: self._apply_rate())
-            self.on_state = on_state
+            self.on_state, self.on_error = on_state, on_error
             self.path = None
             self.rate = 1.0
             self.playing = False
@@ -204,6 +204,7 @@ def make_app():
             err, _debug = message.parse_error()
             print("kite-recorder: play: %s" % err.message, file=sys.stderr)
             self.pause()
+            self.on_error()
 
         def close(self):
             self.bin.set_state(self.Gst.State.NULL)
@@ -256,10 +257,12 @@ def make_app():
             # ---- the play page ----
             self.play_title = kiteui.label("", "kite-recorder-title", xalign=0.5, ellipsize=True)
             self.play_title.set_halign(Gtk.Align.FILL)
-            self.play_date = kiteui.label("", "kite-muted", "kite-small", xalign=0.5)
+            self.play_date = kiteui.label("", "kite-muted", "kite-small", xalign=0.5, wrap=True)
+            self.play_date.set_justify(Gtk.Justification.CENTER)
             self.play_date.set_halign(Gtk.Align.CENTER)
             self.seek = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 1, 0.1)
             self.seek.set_draw_value(False)
+            self.seek.get_accessible().set_name("Position in the recording")
             self.seek.set_hexpand(True)
             self.seek.connect("change-value", self._seek_changed)
             self.seek.connect("button-press-event", lambda *_: setattr(self, "dragging", True))
@@ -357,6 +360,8 @@ def make_app():
             self.play_tick = ticker.Ticker(self, self._play_tick, period=0.25, align=False)
             self.seen = ticker.Seen(self.wave, self._seen_changed)
             self.connect("delete-event", self._delete)
+            self.gone = False
+            self.connect("destroy", lambda *_: setattr(self, "gone", True))
             self.connect("destroy", self._destroyed)
             self.connect("key-press-event", self._key)
             # a microphone plugged in while the window was in the background shows up when it comes back
@@ -381,9 +386,17 @@ def make_app():
 
         # ---- the list ----
         def watch_folder(self):
-            os.makedirs(self.folder, exist_ok=True)
+            try:
+                os.makedirs(self.folder, exist_ok=True)
+            except OSError as e:                # Record says so when it is asked for
+                print("kite-recorder: %s" % e, file=sys.stderr)
             self.monitor = Gio.File.new_for_path(self.folder).monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
-            self.monitor.connect("changed", lambda *_: self._refresh_soon())
+            self.monitor.connect("changed", self._folder_changed)
+
+        def _folder_changed(self, _monitor, _file, _other, event):
+            # not while a file is being written: a recording would have the list made anew each second
+            if event not in (Gio.FileMonitorEvent.CHANGED, Gio.FileMonitorEvent.ATTRIBUTE_CHANGED):
+                self._refresh_soon()
 
         def _refresh_soon(self):
             if not self.refresh_id:
@@ -476,7 +489,7 @@ def make_app():
         # ---- playing ----
         def ensure_player(self):
             if self.player is None:
-                self.player = Player(self._play_state, self._play_end)
+                self.player = Player(self._play_state, self._play_end, self._play_error)
             return self.player
 
         def select_recording(self, rec):
@@ -524,6 +537,9 @@ def make_app():
                 self.player.seek(0)
             self.seek.set_value(0)
             self.pos_label.set_text("0:00")
+
+        def _play_error(self):
+            self.play_date.set_text("This recording cannot be played: the file is damaged or gone.")
 
         def _play_tick(self):
             if not self.player or self.dragging:
@@ -574,6 +590,8 @@ def make_app():
         # ---- recording ----
         def load_mics(self):
             def done(found):
+                if self.gone:                           # closed while they were looked for
+                    return
                 mics, default = found
                 current = self.settings.get("device", "")
                 self.mic.handler_block_by_func(self._mic_changed)
@@ -669,9 +687,9 @@ def make_app():
             from kiteapps import recorder
             if self.player:
                 self.player.stop()
-            os.makedirs(self.folder, exist_ok=True)
-            path = os.path.join(self.folder, rd.next_name(self.folder, self.settings["format"]))
             try:
+                os.makedirs(self.folder, exist_ok=True)
+                path = os.path.join(self.folder, rd.next_name(self.folder, self.settings["format"]))
                 self.engine = recorder.Engine(path, self.settings["format"], self.settings["quality"],
                                               rd.sanitise_device(self.settings.get("device", "")),
                                               on_level=self._level, on_done=self._saved, on_error=self._failed)
@@ -820,10 +838,7 @@ def make_app():
                 return
             if self.player:
                 self.player.stop()
-            try:
-                Gio.File.new_for_path(rec["path"]).trash(None)
-            except GLib.Error as e:
-                kiteui.message(self, "The recording could not be moved to the Trash", e.message, error=True)
+            if not common.to_trash(self, rec["path"], names.base(rec["path"]), "The recording could not be moved to the Trash"):
                 return
             self.selected = None
             self.show_record_page()
@@ -840,6 +855,8 @@ def make_app():
             if event.keyval == Gdk.KEY_space and not ctrl:
                 if self.state() in (rd.RECORDING, rd.PAUSED):
                     self.toggle_pause()
+                elif not self.selected:
+                    return False                # nothing to play: the button that has the focus (Record, at first)
                 else:
                     self.toggle_play()
                 return True

@@ -14,4 +14,15 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/sbin/kite-storage</annotate>
   </action>
+  <action id="org.kiteos.storage.refresh">
+    <description>Fetch the lists of apps and updates</description>
+    <message>Authentication is required to look for new apps and updates</message>
+    <icon_name>system-software-update</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/kite/storage/refresh</annotate>
+  </action>
 </policyconfig>

@@ -194,3 +194,22 @@ def test_an_unplugged_screens_window_draws_no_more():
         scope["remove_monitor"](lock, monitor)
     assert done == ["frozen shown", "forgot DP-1", "forgot DP-2", "forgot DP-3"]
     assert lock.unplugged == [shown, never] and not lock.views
+
+
+def test_a_lock_screen_that_is_gone_for_good_is_noticed(tmp_path, monkeypatch):
+    """Killed with its watcher: the compositor stays locked, and kite-powerd starts kite-lock again."""
+    import fcntl
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_SESSION_ID", "3")
+    assert not covered.left_locked()
+    covered.note_locked(True)
+    assert covered.left_locked()
+    with open(tmp_path / "kite" / "lock-watch.lock", "w") as watcher:
+        fcntl.flock(watcher, fcntl.LOCK_EX)
+        assert not covered.left_locked()                    # its watcher brings it back
+    assert covered.left_locked()
+    monkeypatch.setenv("XDG_SESSION_ID", "4")
+    assert not covered.left_locked()                        # a note of another session
+    monkeypatch.setenv("XDG_SESSION_ID", "3")
+    covered.note_locked(False)
+    assert not covered.left_locked()

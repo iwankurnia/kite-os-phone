@@ -46,9 +46,12 @@ Wi-Fi and audio power saving. kite-power does what TLP does not:
     TLP does PCI and USB) may sleep in Battery saver and Balanced
     (/etc/kite/power.conf).
   * Sleep: a systemd-sleep hook runs "kite-power sleep pre|post", which
-    notes how long each sleep was and how much battery it used.
+    notes how long each sleep was, how much battery it used and what ended it.
   * Keyboard backlight: switched off when Battery saver or Balanced comes on
     and put back afterwards (once per change of mode: the key still works).
+  * The kernel's lockup detector (kernel.soft_watchdog) wakes every processor
+    every four seconds to see that none hangs: off in Battery saver and
+    Balanced. What is lost there is a line in the log when one hangs for 20 s.
   * Fast screens (above 65 Hz): 60 Hz in Battery saver, through a small helper
     run as the person at the screen (/usr/lib/kite/desktop/kite-refresh); no
     process stays running for it.
@@ -78,6 +81,7 @@ SYS = os.environ.get("KITE_SYS", "/sys")
 RUN = os.environ.get("KITE_RUN", "/run/kite")
 ETC = os.environ.get("KITE_ETC", "/etc/kite")
 VAR = os.environ.get("KITE_VAR", "/var/lib/kite")
+PROC = os.environ.get("KITE_PROC", "/proc")
 DEBUG = os.path.join(SYS, "kernel/debug")
 STATE = os.path.join(RUN, "power")
 FULL = os.path.join(RUN, "power-full")
@@ -125,6 +129,8 @@ CHARGE_PERCENT = 80
 # The keyboard backlight KiteOS switched off: "led file<TAB>level before".
 KBD_MARK = os.path.join(RUN, "kbd-backlight")
 # The refresh rate was last set for this ("saver" or "normal").
+WATCHDOG = os.path.join(PROC, "sys/kernel/soft_watchdog")
+WATCHDOG_MARK = os.path.join(RUN, "soft-watchdog")      # there while KiteOS has switched it off
 REFRESH_MARK = os.path.join(RUN, "refresh")
 REFRESH = os.environ.get("KITE_REFRESH", "/usr/lib/kite/desktop/kite-refresh")
 # Hibernation and Secure Boot: Debian's kernel refuses to hibernate while
@@ -610,10 +616,93 @@ def deep_idle_us():
     return None
 
 
+# --- what woke the computer
+
+# Names of the ACPI devices and drivers that can, in the order in which they are
+# believed: a lid that is opened also makes the charger, the battery and
+# half of USB report, a moment later.
+WAKERS = (
+    (r"PNP0C0D|LNXLID", "the lid"),
+    (r"PNP0C0C|LNXPWRBN", "the power button"),
+    (r"PNP0C0E|LNXSLPBN", "the sleep button"),
+    (r"serio", "the keyboard or touchpad"),
+    (r"gpio-keys|INT33D5|INTC10[5-7][0-9A-F]", "a button"),
+    (r"GOOG0004|cros[-_]ec", "the Chromebook's own controller (lid, keys or charger)"),
+    (r"i2c-|[0-9]+-[0-9a-f]{4}$", "the touchpad or touch screen"),
+    (r"rtc|alarmtimer", "a timer"),
+)
+WAKERS_LAST = ((r"ACPI0003|AC\d*$|ADP\d*$|ucsi|USBC000", "the charger"), (r"PNP0C0A|BAT", "the battery"))
+PCI_WAKERS = (("0x02", "the network"), ("0x0c03", "something on USB"), ("0x0604", "a PCI Express device"))
+
+
+def wakeup_counts():
+    """{source: events so far}, by the kernel's name for it and its device."""
+    out = {}
+    for d in glob.glob(os.path.join(SYS, "class/wakeup/*")):
+        count = read(os.path.join(d, "event_count"))
+        if count.isdigit():
+            key = "%s %s" % (read(os.path.join(d, "name")), os.path.basename(os.path.realpath(os.path.join(d, "device"))))
+            out[key] = out.get(key, 0) + int(count)
+    return out
+
+
+def usb_name(source):
+    """"3-7.1" -> the words the device has for itself, else None."""
+    if not re.fullmatch(r"\d+-[\d.]+", source):
+        return None
+    product = read(os.path.join(SYS, "bus/usb/devices", source, "product"))
+    return "%s (USB)" % re.sub(r"\s+", " ", product)[:60] if product.strip() else "a USB device"
+
+
+def waker_name(source):
+    """(how much it is believed, words) for a wake-up source's name."""
+    name = source.split(" ")[0]
+    for i, (pattern, words) in enumerate(WAKERS):
+        if re.match(pattern, name):
+            return i, words
+    usb = usb_name(name)
+    if usb:
+        return 20, usb
+    if re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9a-f]", name):
+        kind = read(os.path.join(SYS, "bus/pci/devices", name, "class"))
+        for i, (start, words) in enumerate(PCI_WAKERS):
+            if kind.startswith(start):
+                return 30 + i, words
+        return 40, "the device %s" % name
+    for i, (pattern, words) in enumerate(WAKERS_LAST):
+        if re.match(pattern, name):
+            return 50 + i, words
+    return 60, name
+
+
+def wakeup_irq():
+    """The name of the interrupt that ended the last sleep ("i8042"), "" when the kernel does not say."""
+    number = read(os.path.join(SYS, "power/pm_wakeup_irq"))
+    for line in read(os.path.join(PROC, "interrupts")).splitlines() if number.isdigit() else ():
+        head, _, rest = line.partition(":")
+        if head.strip() == number:
+            return rest.split()[-1] if rest.split() else ""
+    return ""
+
+
+def woken_by(before):
+    """What ended the sleep that began with the counts BEFORE: words, or None."""
+    new = [waker_name(k) for k, n in wakeup_counts().items() if n > before.get(k, 0)]
+    best = min(new) if new else None
+    irq = wakeup_irq()
+    if best is None or best[0] >= 50:        # only what reports after every sleep: the interrupt knows better
+        for pattern, words in ((r"i8042", "the keyboard or touchpad"), (r"rtc", "a timer"),
+                               (r"(iwlwifi|e1000|igc|r8169|ath|rtw|mt7)", "the network"), (r"xhci", "something on USB")):
+            if re.match(pattern, irq):
+                return words
+    return best[1] if best else None
+
+
 def sleep_pre(verb):
     wh = battery_wh()
     note = {"t": time.time(), "verb": verb, "charger": charger(), "type": mem_sleep()[0],
-            "wh": wh[0] if wh else None, "full": wh[1] if wh else None, "deep": deep_idle_us()}
+            "wh": wh[0] if wh else None, "full": wh[1] if wh else None, "deep": deep_idle_us(),
+            "wakeups": wakeup_counts()}
     os.makedirs(VAR, exist_ok=True)
     write(SLEEP_PRE, json.dumps(note) + "\n")
     return 0
@@ -638,6 +727,10 @@ def sleep_post(verb):
     deep = deep_idle_us()
     if kind == "suspend" and deep is not None and pre.get("deep") is not None and secs > 0:
         entry["deep_pct"] = max(0, min(100, round(100 * (deep - pre["deep"]) / 1e6 / secs)))
+    before = pre.get("wakeups")
+    waker = woken_by(before) if kind == "suspend" and isinstance(before, dict) else None
+    if waker:
+        entry["woken_by"] = waker
     lines = read(SLEEP_LOG).splitlines()[-(SLEEP_KEEP - 1):] + [json.dumps(entry)]
     if write(SLEEP_LOG, "\n".join(lines) + "\n"):
         os.chmod(SLEEP_LOG, 0o644)
@@ -669,6 +762,8 @@ def sleep_words(entry):
         words += ", %.1f %% of the battery used" % entry["pct"]
     if "deep_pct" in entry:
         words += ", %d %% of the time in the deepest idle state" % entry["deep_pct"]
+    if entry.get("woken_by"):
+        words += ", woken by %s" % entry["woken_by"]
     return words
 
 
@@ -815,6 +910,20 @@ def tune_keyboard(m):
     return "keyboard backlight back" if back else None
 
 
+def tune_watchdog(m):
+    """The soft lockup detector off where the devices save power, and back to
+    what it was. One that somebody has switched off himself stays off."""
+    if saves_devices(m):
+        if read(WATCHDOG) == "1" and write(WATCHDOG, "0"):
+            write(WATCHDOG_MARK, "1\n")
+            return "lockup detector off"
+    elif os.path.exists(WATCHDOG_MARK):
+        remove(WATCHDOG_MARK)
+        if read(WATCHDOG) == "0" and write(WATCHDOG, "1"):
+            return "lockup detector on"
+    return None
+
+
 def desktops():
     """[(user, uid, gid, display)] of the people at this computer's own
     screen in an X11 session (logind says)."""
@@ -932,7 +1041,8 @@ def apply(rerun=False):
             if os.path.exists(f):
                 write(f, top)
         done.append("GPU %s up to %d MHz" % (name, top))
-    done += [x for x in (tune_panel(m), tune_devices(m), tune_lid(), tune_charge(), tune_keyboard(m), tune_refresh(m)) if x]
+    done += [x for x in (tune_panel(m), tune_devices(m), tune_lid(), tune_charge(), tune_keyboard(m), tune_watchdog(m),
+                         tune_refresh(m)) if x]
     print("kite-power: " + ", ".join(done))
     return 0
 

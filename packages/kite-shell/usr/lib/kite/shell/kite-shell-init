@@ -185,7 +185,7 @@ def settings_ini(values):
             "gtk-font-name": values["font-name"], "gtk-cursor-theme-name": values["cursor-theme"],
             "gtk-cursor-theme-size": values["cursor-size"]}
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8", errors="replace") as f:
             text = f.read()
     except OSError:
         text = ""
@@ -221,7 +221,7 @@ def window_buttons():
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
     path = os.path.join(CONFIG, "gtk-3.0/settings.ini")
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8", errors="replace") as f:
             text = f.read()
     except OSError:
         text = ""
@@ -265,7 +265,7 @@ def apps_css():
 
 def _read(path):
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8", errors="replace") as f:
             return f.read()
     except OSError:
         return ""

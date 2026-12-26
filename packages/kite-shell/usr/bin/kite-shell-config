@@ -3,6 +3,8 @@
 
   kite-shell-config build                  write ~/.config/kite/wayfire.ini
   kite-shell-config get SECTION KEY        the value in force
+  kite-shell-config get SECTION KEY SECTION KEY ...
+                                           several at once, as a JSON list (null: not set)
   kite-shell-config set SECTION KEY VALUE  choose a value (and build)
   kite-shell-config unset SECTION KEY      back to KiteOS's value (and build)
   kite-shell-config keys [chromebook|standard|auto]   window keys (and build)
@@ -151,7 +153,7 @@ def parse(text):
 
 def read(path):
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8", errors="replace") as f:       # a damaged file must not end the build
             return parse(f.read())
     except OSError:
         return {}
@@ -178,9 +180,13 @@ def write(path, text):
     """Whole file or nothing: the compositor must never read half a file."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".kite-")
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(tmp, path)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:                       # a full disk: nothing half made stays behind
+        os.unlink(tmp)
+        raise
 
 
 def is_chromebook():
@@ -198,7 +204,7 @@ def is_chromebook():
 
 def key_style():
     try:
-        with open(KEYS_STATE) as f:
+        with open(KEYS_STATE, errors="replace") as f:
             saved = f.read().strip()
         if saved in KEY_STYLES:
             return saved
@@ -211,7 +217,7 @@ def keyboard_layer():
     """The system keyboard layout (set by the installer) for the compositor."""
     values = {}
     try:
-        with open(KEYBOARD) as f:
+        with open(KEYBOARD, errors="replace") as f:
             for line in f:
                 line = line.strip()
                 if "=" in line and not line.startswith("#"):
@@ -670,7 +676,7 @@ def build_now():
               "# Your own choices go through `kite-shell-config set` (~/.config/kite/shell.ini).\n")
     text = render({k: v for k, v in config.items() if k not in SHELL_SECTIONS}, header)
     try:
-        with open(OUTPUT, encoding="utf-8") as f:
+        with open(OUTPUT, encoding="utf-8", errors="replace") as f:
             if f.read() == text:
                 return config
     except OSError:
@@ -809,6 +815,12 @@ def reset_desktop():
         build()
     for key, value in DEFAULT_THEME.items():
         gsettings_set(key, value)
+    # High contrast is a theme and a key that apps ask: without it Settings said "off" and apps stayed in contrast.
+    try:
+        subprocess.run(["gsettings", "reset", "org.gnome.desktop.a11y.interface", "high-contrast"], timeout=5,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        pass
     # The accent from KiteOS's wallpaper again (in the background: it waits
     # a few seconds before tidying the old theme copy away).
     try:
@@ -873,6 +885,14 @@ def mode(rest):
 
 
 def main(args):
+    try:
+        return change(args)
+    except OSError as e:                        # a full disk, a home that cannot be written to
+        print("kite-shell-config: the change was not saved: %s" % (e.strerror or e), file=sys.stderr)
+        return 1
+
+
+def change(args):
     if not args or args[0] in ("-h", "--help"):
         print(__doc__.strip())
         return 0
@@ -884,6 +904,9 @@ def main(args):
         if value is None:
             return 1
         print(value)
+    elif cmd == "get" and len(rest) > 2 and len(rest) % 2 == 0:
+        config = build()
+        print(json.dumps([config.get(s, {}).get(k) for s, k in zip(rest[::2], rest[1::2])]))
     elif cmd == "set" and len(rest) == 3 and rest[:2] == ["kite-shell", "theme_mode"]:
         return mode(rest[2:])
     elif cmd == "mode" and len(rest) <= 1:
@@ -930,7 +953,7 @@ def main(args):
         layer = dict({LOOK_RAW: raw}, **look_layer(rest[0], rest[1] if len(rest) > 1 else None))
         text = render(layer)
         try:
-            with open(LOOK, encoding="utf-8") as f:
+            with open(LOOK, encoding="utf-8", errors="replace") as f:
                 same = f.read() == text
         except OSError:
             same = False

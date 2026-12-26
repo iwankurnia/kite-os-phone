@@ -17,6 +17,8 @@
 // events and wf::get_current_time()).
 #pragma once
 
+#include <linux/input-event-codes.h>
+
 #include <cstdint>
 #include <vector>
 
@@ -130,4 +132,33 @@ class power_key_state_t
     uint32_t off_at = 0;
     bool skip_activity = false;
 };
+
+// Keys that do their work on a dark screen too.
+inline bool works_in_the_dark(uint32_t key)
+{
+    switch (key)
+    {
+      case KEY_MUTE:
+      case KEY_VOLUMEDOWN:
+      case KEY_VOLUMEUP:
+      case KEY_MICMUTE:
+      case KEY_PLAYPAUSE:
+      case KEY_PLAYCD:
+      case KEY_PAUSECD:
+      case KEY_STOPCD:
+      case KEY_NEXTSONG:
+      case KEY_PREVIOUSSONG:
+      case KEY_BRIGHTNESSDOWN:
+      case KEY_BRIGHTNESSUP:
+      case KEY_KBDILLUMTOGGLE:
+      case KEY_KBDILLUMDOWN:
+      case KEY_KBDILLUMUP:
+      case KEY_SLEEP:
+      case KEY_SUSPEND:
+        return true;
+
+      default:
+        return false;
+    }
+}
 }

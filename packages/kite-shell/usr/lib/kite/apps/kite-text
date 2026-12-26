@@ -11,11 +11,12 @@ warnings.filterwarnings("ignore", category=DeprecationWarning)
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 
-from kiteapps import common, textio  # noqa: E402
+from kiteapps import common, drafts, textio  # noqa: E402
 
 APP_ID = "org.kiteos.TextEditor"
 DROP_URIS = 0x4B17                  # target info: files dropped on the text
 BIG_FILE = 3 * 1000 * 1000          # above this, no syntax colours (keeps typing quick)
+SLICE = 200 * 1000                  # characters put into the page at a time
 
 
 def main(argv):
@@ -40,6 +41,7 @@ def make_app():
     from gi.repository import Gdk, Gio, GLib, GObject, Gtk, GtkSource
 
     common.use_toolkit()
+    import kiteprint
     import kiteui
     import kitetabs
 
@@ -50,7 +52,8 @@ def make_app():
 
     PREFS_PATH = os.path.join(common.config_dir(), "text.json")
     prefs = {"wrap": False, "numbers": True, "tab_width": 4, "spaces": True, "zoom": 100}
-    prefs.update({k: v for k, v in common.load_json(PREFS_PATH).items() if k in prefs})
+    kept = common.load_json(PREFS_PATH)
+    prefs.update({k: kept[k] for k in prefs if isinstance(kept, dict) and type(kept.get(k)) is type(prefs[k])})
     state = {"windows": []}
     css = Gtk.CssProvider()
     Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css,
@@ -67,6 +70,7 @@ def make_app():
                             "font-size: %.1fpt; }" % (10 * prefs["zoom"] / 100.0)).encode())
 
     apply_zoom()
+    TINTS = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache"), "kite", "text-styles")
     scheme_manager = GtkSource.StyleSchemeManager.get_default()
     scheme_manager.append_search_path(os.environ.get("KITE_TEXT_STYLES", "/usr/share/kite/apps/styles"))
     import weakref
@@ -78,19 +82,46 @@ def make_app():
         if kiteui.dark_content():
             dark = scheme_manager.get_scheme("kite-dark") or scheme_manager.get_scheme("oblivion")
             if dark is not None:
-                return dark
-        return scheme_manager.get_scheme("kate") or scheme_manager.get_scheme("classic")
+                return tinted(dark)
+        return tinted(scheme_manager.get_scheme("kate") or scheme_manager.get_scheme("classic"))
+
+    def tinted(base):
+        """BASE with Find's matches in a light tint of the accent, not the
+        scheme's pure yellow (A4-16): a quarter of the accent over the page. A
+        GtkSource.Style made here colours nothing (its "-set" properties do not
+        survive the constructor), so it is a scheme of its own, in a file."""
+        ctx = Gtk.TextView().get_style_context()
+        ok_a, accent = ctx.lookup_color("theme_selected_bg_color")
+        ok_b, page = ctx.lookup_color("theme_base_color")
+        if base is None or not (ok_a and ok_b):
+            return base
+        colour = "".join("%02x" % int(round((a * 0.25 + b * 0.75) * 255))
+                         for a, b in ((accent.red, page.red), (accent.green, page.green), (accent.blue, page.blue)))
+        name = "%s-find-%s" % (base.get_id(), colour)
+        have = scheme_manager.get_scheme(name)
+        if have is not None:
+            return have
+        try:
+            os.makedirs(TINTS, exist_ok=True)
+            with open(os.path.join(TINTS, base.get_id() + ".xml"), "w", encoding="utf-8") as f:
+                f.write('<?xml version="1.0" encoding="UTF-8"?>\n<style-scheme id="%s" name="%s" version="1.0" parent-scheme="%s">\n'
+                        '  <style name="search-match" background="#%s"/>\n</style-scheme>\n' % (name, name, base.get_id(), colour))
+        except OSError:
+            return base
+        if TINTS not in scheme_manager.get_search_path():
+            scheme_manager.append_search_path(TINTS)
+        scheme_manager.force_rescan()
+        return scheme_manager.get_scheme(name) or base
 
     scheme = current_scheme()
 
     def follow_mode(*_args):
         """The mode changed (kitetheme): every open document takes the new
-        colours, its search matches too (the theme's colours are new by now)."""
+        colours (the theme's own are new by now)."""
         new = current_scheme()
         for doc in list(open_docs):
             if new is not None:
                 doc.buffer.set_style_scheme(new)
-            doc.search.set_match_style(match_style(doc.view))
 
     try:
         import kitetheme
@@ -98,21 +129,6 @@ def make_app():
     except ImportError:
         pass
     lang_manager = GtkSource.LanguageManager.get_default()
-
-    def match_style(view):
-        """Search matches in a light tint of the accent, not the scheme's pure
-        yellow (A4-16): a quarter of the accent over the page."""
-        ctx = view.get_style_context()
-        ok_a, accent = ctx.lookup_color("theme_selected_bg_color")
-        ok_b, base = ctx.lookup_color("theme_base_color")
-        if not (ok_a and ok_b):
-            return None
-
-        def mix(x, y):
-            return int(round((x * 0.25 + y * 0.75) * 255))
-        colour = "#%02x%02x%02x" % (mix(accent.red, base.red), mix(accent.green, base.green),
-                                    mix(accent.blue, base.blue))
-        return GtkSource.Style(background=colour, background_set=True)
 
     class ShrinkEntry(Gtk.SearchEntry):
         """A search field NATURAL px wide where there is room that gives way
@@ -141,8 +157,13 @@ def make_app():
             self.encoding = "utf-8"
             self.newline = "\n"
             self.loading = False
-            self.saving = False
             self.monitor = None
+            self.disk = None            # the file as it was read or saved last (drafts.look)
+            self.mine = None            # the file as another program made it, when "Keep mine" was the answer to it
+            self.draft = drafts.Draft()
+            self.draft_timer = 0
+            self.draft_busy = False
+            self.pouring = None         # what puts a long text into the page, slice by slice
             self.buffer = GtkSource.Buffer()
             self.buffer.set_highlight_matching_brackets(True)
             scheme = current_scheme()
@@ -152,6 +173,7 @@ def make_app():
             self.view = view = GtkSource.View(buffer=self.buffer)
             kiteui.add_class(view, "kite-editor")
             view.set_monospace(True)
+            view.get_accessible().set_name("Text")
             view.set_auto_indent(True)
             view.set_indent_on_tab(True)
             view.set_smart_home_end(GtkSource.SmartHomeEndType.BEFORE)
@@ -170,10 +192,10 @@ def make_app():
             self.scroller.add(view)
             # changes-on-disk bar
             self.banner_text = kiteui.label("", wrap=True)
-            reload_btn = kiteui.pill_button("Reload", compact=True)
+            self.reload_button = reload_btn = kiteui.pill_button("Reload", compact=True)
             keep_btn = kiteui.pill_button("Keep mine", compact=True, flat=True)
             reload_btn.connect("clicked", lambda *_: self.reload())
-            keep_btn.connect("clicked", lambda *_: self.banner.hide())
+            keep_btn.connect("clicked", lambda *_: self.keep_mine())
             self.banner = Gtk.Box(spacing=8)
             kiteui.add_class(self.banner, "kite-banner", "warning", "kite-doc-banner")
             self.banner.pack_start(self.banner_text, True, True, 0)
@@ -187,9 +209,9 @@ def make_app():
             self.search_settings = GtkSource.SearchSettings(wrap_around=True)
             self.search = GtkSource.SearchContext.new(self.buffer, self.search_settings)
             self.search.set_highlight(True)
-            self.search.set_match_style(match_style(view))
             # self.win, not win: a tab can move to another window
-            self.buffer.connect("modified-changed", lambda *_: self.win.doc_state_changed(self))
+            self.buffer.connect("modified-changed", self._modified_changed)
+            self.buffer.connect("changed", lambda *_: self.keep_later())
             self.buffer.connect("notify::cursor-position", lambda *_: self.win.cursor_moved(self))
             self.search.connect("notify::occurrences-count", lambda *_: self.win.update_find_count(self))
             self.apply_prefs()
@@ -218,7 +240,7 @@ def make_app():
             return textio.display_name(self.path)
 
         def modified(self):
-            return self.buffer.get_modified()
+            return self.buffer.get_modified() and not self.loading
 
         def set_language(self):
             lang = None
@@ -227,25 +249,126 @@ def make_app():
             self.buffer.set_language(lang)
             return lang
 
+        # ---- what is not saved yet (kiteapps/drafts.py) ----
+        def _modified_changed(self, _buffer):
+            if not self.loading and not self.modified():        # undone back to what the file says
+                self.forget()
+            self.win.doc_state_changed(self)
+
+        def keep_later(self):
+            if not self.draft_timer and not self.loading:
+                self.draft_timer = GLib.timeout_add_seconds(drafts.delay(self.buffer.get_char_count()), self._keep)
+
+        def _keep(self):
+            if self.draft_busy:
+                return True                     # the last one is still being written
+            self.draft_timer = 0
+            if self.modified() and not self.loading:
+                self.draft_busy = True
+                turn, text = self.draft.turn, self.buffer.get_text(*self.buffer.get_bounds(), True)
+                kiteui.run_async(lambda: self.draft.keep(turn, self.path, text, self.encoding, self.newline, self.disk),
+                                 self._kept, self._kept)
+            return False
+
+        def _kept(self, _result):
+            self.draft_busy = False
+
+        def keep_now(self, place):
+            """Its window closes: kept at once, whatever is still being
+            written of it, with its PLACE (which tab, the one in front?).
+            False when it could not be."""
+            if self.loading:
+                return False
+            self.forget()
+            self.draft = drafts.Draft()
+            return self.draft.keep(self.draft.turn, self.path, self.buffer.get_text(*self.buffer.get_bounds(), True),
+                                   self.encoding, self.newline, self.disk, place)
+
+        def forget(self):
+            """Saved, thrown away or read again: no draft of it."""
+            if self.draft_timer:
+                GLib.source_remove(self.draft_timer)
+                self.draft_timer = 0
+            self.draft.drop()
+
+        def take_up(self, draft, kept):
+            """What Text Editor could not save when it ended last time."""
+            self.draft = draft
+            self.path, self.encoding, self.newline = kept["path"], kept["encoding"], kept["newline"]
+            self.buffer.begin_not_undoable_action()
+            self.buffer.set_text(kept["text"])
+            self.buffer.end_not_undoable_action()
+            self.buffer.place_cursor(self.buffer.get_start_iter())
+            self.buffer.set_modified(True)
+            self.set_language()
+            self.watch()
+            self.disk = kept["disk"]            # (as the draft knew it: the question stays until it is answered)
+            if kept["changed"]:
+                self.tell("This was not saved the last time, and another program has changed “%s” since. Reload shows what is in the file now." % self.name())
+            else:
+                self.tell("This was not saved the last time Text Editor was open. Here it is again.")
+
+        def keep_mine(self):
+            self.mine = drafts.look(self.path)  # said so: saving asks no more about this one
+            self.banner.hide()
+
+        def changed_outside(self):
+            """Has another program changed the file since it was read or saved
+            here? Looked at, not remembered: no notice comes from a network
+            drive, or for a file behind a link."""
+            now = drafts.look(self.path) if self.path else None
+            return now is not None and not drafts.same(self.disk, now) and not (self.mine and drafts.same(self.mine, now))
+
+        def tell(self, words):
+            self.banner_text.set_text(words)
+            self.reload_button.set_visible(bool(self.path) and os.path.exists(self.path))
+            self.banner.show()
+
         # ---- load and save ----
         def load(self, done=None):
+            if self.loading:
+                return
             self.loading = True
+            self.view.set_editable(False)       # until the text is here
             path = self.path
 
             def work():
-                return textio.read_text(path)
+                return drafts.look(path), textio.read_text(path)       # (first: what is written meanwhile counts as newer)
 
             def finished(result):
-                text, enc, nl = result
+                self.disk, (text, enc, nl) = result
                 self.encoding, self.newline = enc, nl
                 self.buffer.begin_not_undoable_action()
                 self.buffer.set_highlight_syntax(len(text) < BIG_FILE)
-                self.buffer.set_text(text)
+                self.buffer.set_text(text[:SLICE])
+                if len(text) <= SLICE:
+                    filled()
+                    return
+                self.win.doc_state_changed(self)
+                at = [SLICE]
+
+                def pour():
+                    """A long text comes in slices: the window goes on meanwhile."""
+                    if self.pouring is not pour:        # its tab was closed
+                        return False
+                    self.buffer.insert(self.buffer.get_end_iter(), text[at[0]:at[0] + SLICE])
+                    at[0] += SLICE
+                    if at[0] < len(text):
+                        return True
+                    self.pouring = None
+                    filled()
+                    return False
+                self.pouring = pour
+                GLib.idle_add(pour)
+
+            def filled():
                 self.buffer.end_not_undoable_action()
                 self.buffer.set_modified(False)
                 self.buffer.place_cursor(self.buffer.get_start_iter())
                 self.set_language()
                 self.loading = False
+                self.view.set_editable(True)
+                self.forget()
                 self.watch()
                 self.win.doc_state_changed(self)
                 self.win.cursor_moved(self)
@@ -254,6 +377,7 @@ def make_app():
 
             def failed(error):
                 self.loading = False
+                self.view.set_editable(True)
                 if isinstance(error, textio.NotText):
                     kiteui.message(self.win, "Cannot open “%s”" % self.name(), str(error), error=True)
                 else:
@@ -267,6 +391,10 @@ def make_app():
             kiteui.run_async(work, finished, failed)
 
         def reload(self):
+            if self.modified() and not kiteui.confirm(
+                    self.win, "Throw away what is not saved?", "What is in the file “%s” now takes the place of your text." % self.name(),
+                    ok="Throw it away", destructive=True):
+                return
             self.banner.hide()
             offset = self.buffer.get_property("cursor-position")
             self.buffer.set_modified(False)
@@ -277,35 +405,35 @@ def make_app():
                     self.buffer.place_cursor(it)
                 else:                           # it could not be read again: what is here is all there is
                     self.buffer.set_modified(True)
+                    self.keep_later()
             self.load(after)
 
         def save(self, path=None):
             """Save (to PATH if given). True when written."""
             target = path or self.path
-            if not target:
+            if not target or self.loading:      # half read: it would write the file empty
+                return False
+            if self.path and (not path or textio.same_file(path, self.path)) and self.changed_outside() and not kiteui.confirm(
+                    self.win, "Write over the newer “%s”?" % self.name(),
+                    "Another program changed the file after you began. Saving replaces what it wrote.", ok="Write over it", destructive=True):
                 return False
             start, end = self.buffer.get_bounds()
             text = self.buffer.get_text(start, end, True)
-            self.saving = True
             try:
-                textio.write_text(target, text, self.encoding, self.newline)
+                self.encoding = textio.write_text(target, text, self.encoding, self.newline)
             except OSError as e:
-                self.saving = False
                 kiteui.message(self.win, "Could not save “%s”" % textio.display_name(target),
                                getattr(e, "strerror", None) or str(e), error=True)
                 return False
             self.path = target
+            self.disk = drafts.look(target)
             self.buffer.set_modified(False)
+            self.forget()
             self.set_language()
             self.watch()
             self.banner.hide()
-            GLib.timeout_add(600, self._saved_done)      # let our own change event pass
             self.win.doc_state_changed(self)
             return True
-
-        def _saved_done(self):
-            self.saving = False
-            return False
 
         # ---- changes on disk (a monitor only for files that are open) ----
         def watch(self):
@@ -313,7 +441,7 @@ def make_app():
             if not self.path:
                 return
             try:
-                self.monitor = Gio.File.new_for_path(self.path).monitor_file(Gio.FileMonitorFlags.NONE, None)
+                self.monitor = Gio.File.new_for_path(os.path.realpath(self.path)).monitor_file(Gio.FileMonitorFlags.NONE, None)
                 self.monitor.connect("changed", self._disk_changed)
             except GLib.Error:
                 self.monitor = None
@@ -324,20 +452,22 @@ def make_app():
                 self.monitor = None
 
         def _disk_changed(self, _mon, _file, _other, event):
-            if self.saving or self.loading:
+            if self.loading:
                 return
             if event == Gio.FileMonitorEvent.CHANGES_DONE_HINT:
-                self.banner_text.set_text("“%s” was changed by another program." % self.name())
-                self.banner.show()
-            elif event == Gio.FileMonitorEvent.DELETED:
-                self.banner_text.set_text("“%s” was deleted from the disk. Saving will write it again." % self.name())
-                self.banner.show()
+                if not self.changed_outside():
+                    return                      # our own saving, or only touched
+                self.tell("“%s” was changed by another program." % self.name())
+            elif event == Gio.FileMonitorEvent.DELETED and not os.path.exists(self.path):
+                self.tell("“%s” was deleted from the disk. Saving will write it again." % self.name())
+                self.buffer.set_modified(True)  # what is here is all there is: Save works, closing asks
+                self.keep_later()
 
     class Editor(kiteui.Window):
         def __init__(self, app):
             super().__init__(application=app, title="Text Editor", default_size=(900, 620))
             self.set_icon_name("kite-text")
-            self.find_replace = False
+            self.finding = None                 # the search under way (Gio.Cancellable)
             # Tabs in the title bar, as Files and Terminal have them
             # (kiteui.TitleTabs): a dot on a tab with unsaved changes, as
             # Notepad. The chosen tab runs into the command row under it.
@@ -363,11 +493,11 @@ def make_app():
             self.add(body)
 
             actions = {"new": lambda: self.new_doc(), "open": self.open_dialog, "save": self.save,
-                       "save-as": self.save_as, "close-tab": lambda: self.close_doc(self.current()),
+                       "save-as": self.save_as, "print": self.print_text, "close-tab": lambda: self.close_doc(self.current()),
                        "find": lambda: self.show_find(False), "replace": lambda: self.show_find(True),
                        "find-next": lambda: self.find_step(True), "find-prev": lambda: self.find_step(False),
-                       "goto": self.show_goto, "undo": lambda: self.current().buffer.undo(),
-                       "redo": lambda: self.current().buffer.redo(),
+                       "goto": self.show_goto, "undo": lambda: self.current().buffer.can_undo() and self.current().buffer.undo(),
+                       "redo": lambda: self.current().buffer.can_redo() and self.current().buffer.redo(),
                        "zoom-in": lambda: self.zoom(10), "zoom-out": lambda: self.zoom(-10),
                        "zoom-reset": lambda: self.zoom(None),
                        "next-tab": lambda: self.step_tab(1), "prev-tab": lambda: self.step_tab(-1)}
@@ -375,7 +505,7 @@ def make_app():
                 a = Gio.SimpleAction.new(name, None)
                 a.connect("activate", lambda _a, _p, f=func: f())
                 self.add_action(a)
-            self.connect("delete-event", lambda *_: not self.close_all())
+            self.connect("delete-event", lambda *_: not self.close_window())
             self.connect("destroy", lambda *_: state["windows"].remove(self) if self in state["windows"] else None)
             state["windows"].append(self)
 
@@ -395,7 +525,7 @@ def make_app():
             menu.add(kiteui.icon_image("open-menu-symbolic"))
             kiteui.add_class(menu, "kite-round", "flat", "compact")
             menu.set_tooltip_text("Menu")
-            menu.set_popover(self._build_menu())
+            kiteui.menu_of(menu, self._build_menu())
             find = kiteui.round_button("edit-find-symbolic", "Find (Ctrl+F)", compact=True)
             find.set_action_name("win.find")
             row.pack_start(op, False, False, 0)
@@ -475,6 +605,8 @@ def make_app():
 
         def hide_find(self):
             self.find_bar.hide()
+            if self.finding is not None:
+                self.finding.cancel()
             for d in self.docs():
                 d.search_settings.set_search_text(None)
             self.current().view.grab_focus()
@@ -486,18 +618,26 @@ def make_app():
             doc = self.current()
             if self.find_entry.get_text():
                 mark = doc.buffer.get_insert()
-                self._select_match(doc, doc.buffer.get_iter_at_mark(mark), True, scroll_only=False)
+                self._select_match(doc, doc.buffer.get_iter_at_mark(mark), True)
             self.update_find_count(doc)
 
-        def _select_match(self, doc, start_iter, forward, scroll_only=False):
-            if forward:
-                found, a, b, _w = doc.search.forward(start_iter)
-            else:
-                found, a, b, _w = doc.search.backward(start_iter)
-            if found:
-                doc.buffer.select_range(a, b)
-                doc.view.scroll_to_iter(a, 0.15, False, 0, 0)
-            return found
+        def _select_match(self, doc, start_iter, forward):
+            """Go to the match after (or before) START_ITER. Not waited for: in a
+            long text without one, looking takes seconds."""
+            if self.finding is not None:
+                self.finding.cancel()
+            self.finding = asked = Gio.Cancellable()
+
+            def found(search, result):
+                try:
+                    ok, a, b, _wrapped = (search.forward_finish if forward else search.backward_finish)(result)
+                except GLib.Error:              # another letter was typed, or the text changed meanwhile
+                    return
+                if ok and not asked.is_cancelled():
+                    doc.buffer.select_range(a, b)
+                    doc.view.scroll_to_iter(a, 0.15, False, 0, 0)
+                    self.update_find_count(doc)
+            (doc.search.forward_async if forward else doc.search.backward_async)(start_iter, asked, found)
 
         def find_step(self, forward):
             doc = self.current()
@@ -515,21 +655,24 @@ def make_app():
         def update_find_count(self, doc):
             if doc is not self.current() or not self.find_bar.get_visible():
                 return
-            total = doc.search.get_occurrences_count()
+            total = doc.search.get_occurrences_count()      # -1: still looking
             text = self.find_entry.get_text()
             if not text:
                 self.find_count.set_text("")
-            elif total == 0:
-                self.find_count.set_text("No matches")
+            elif total <= 0:
+                self.find_count.set_text("No matches" if total == 0 else "")
             else:
                 pos = 0
                 if doc.buffer.get_has_selection():
                     a, b = doc.buffer.get_selection_bounds()
                     pos = doc.search.get_occurrence_position(a, b)
-                self.find_count.set_text("%d of %d" % (pos, total) if pos > 0 else "%d matches" % total)
+                self.find_count.set_text("%d of %d" % (pos, total) if pos > 0 else
+                                         "1 match" if total == 1 else "%d matches" % total)
 
         def replace_one(self):
             doc = self.current()
+            if doc.loading:                     # half of it is there
+                return
             buf = doc.buffer
             if buf.get_has_selection():
                 a, b = buf.get_selection_bounds()
@@ -541,6 +684,8 @@ def make_app():
 
         def replace_all(self):
             doc = self.current()
+            if doc.loading:
+                return
             try:
                 n = doc.search.replace_all(self.replace_entry.get_text(), -1)
             except GLib.Error:
@@ -622,6 +767,8 @@ def make_app():
                 row = Gtk.Box(spacing=8)
                 row.pack_start(kiteui.label(text), True, True, 0)
                 sw = Gtk.Switch(active=prefs[key])
+                sw.get_accessible().set_name(text)
+                pop.connect("show", lambda *_: sw.set_active(prefs[key]))        # changed in another window?
                 sw.connect("notify::active", lambda s, _p: self.set_pref(key, s.get_active()))
                 row.pack_end(sw, False, False, 0)
                 return row
@@ -629,11 +776,11 @@ def make_app():
             box.pack_start(switch_row("Word wrap", "wrap"), False, False, 0)
             box.pack_start(switch_row("Line numbers", "numbers"), False, False, 0)
             box.pack_start(switch_row("Tabs as spaces", "spaces"), False, False, 0)
-            box.pack_start(kiteui.section_label("TAB WIDTH"), False, False, 0)
+            box.pack_start(kiteui.section_label("Tab width"), False, False, 0)
             box.pack_start(kiteui.pill_group([("2", "2"), ("4", "4"), ("8", "8")],
                                              lambda i: self.set_pref("tab_width", int(i)),
                                              active=str(prefs["tab_width"])), False, False, 0)
-            box.pack_start(kiteui.section_label("TEXT SIZE"), False, False, 0)
+            box.pack_start(kiteui.section_label("Text size"), False, False, 0)
             zrow = Gtk.Box(spacing=8)
             out = kiteui.round_button("list-remove-symbolic", "Smaller (Ctrl+-)", flat=False)
             inn = kiteui.round_button("list-add-symbolic", "Larger (Ctrl++)", flat=False)
@@ -646,7 +793,7 @@ def make_app():
             box.pack_start(zrow, False, False, 0)
             box.pack_start(Gtk.Separator(), False, False, 2)
             for text, action in (("Replace…", "win.replace"), ("Go to line…", "win.goto"),
-                                 ("Save as…", "win.save-as"), ("Undo", "win.undo"), ("Redo", "win.redo")):
+                                 ("Save as…", "win.save-as"), ("Print…", "win.print"), ("Undo", "win.undo"), ("Redo", "win.redo")):
                 b = kiteui.pill_button(text, flat=True, compact=True)
                 b.get_child().set_halign(Gtk.Align.START)
                 b.set_action_name(action)
@@ -667,7 +814,8 @@ def make_app():
             prefs["zoom"] = 100 if delta is None else max(50, min(300, prefs["zoom"] + delta))
             apply_zoom()
             save_prefs()
-            self.zoom_label.set_text("%d %%" % prefs["zoom"])
+            for w in state["windows"]:
+                w.zoom_label.set_text("%d %%" % prefs["zoom"])
 
         # ---- documents ----
         def docs(self):
@@ -838,6 +986,59 @@ def make_app():
                 dialog.destroy()
             return ok
 
+        # ---- printing ----
+        PRINT_FONT = "JetBrains Mono, monospace 10"     # the editor's own at 100 %, whatever the zoom is
+
+        def print_text(self, export=None, ended=None):
+            """The text as it is now, saved or not, in light colours, wrapped, with its name and the page numbers in
+            small type over it. EXPORT, ENDED: a PDF without a dialog, for the tests."""
+            doc = self.current()
+            if doc.loading:
+                kiteui.message(self, "“%s” is still being opened" % doc.name(), "Print it when all of it is here.")
+                return
+            a, b = doc.buffer.get_bounds()
+            text = GtkSource.Buffer()                   # a copy: typing goes on, and the colours are for paper
+            words = doc.buffer.get_text(a, b, True)
+            paper = textio.for_paper(words)
+            text.set_text(paper)
+            whole = words.startswith(paper)             # no line was cut: the colours of packed code take a minute
+            text.set_language(doc.buffer.get_language() if whole and doc.buffer.get_highlight_syntax() else None)
+            light = scheme_manager.get_scheme("kate") or scheme_manager.get_scheme("classic")
+            if light:
+                text.set_style_scheme(light)
+            options = [("numbers", "Line numbers", False), ("colours", "Syntax colours", True)]
+            chosen = {key: on for key, _words, on in options}
+
+            def make():
+                op = Gtk.PrintOperation()
+                pages = GtkSource.PrintCompositor.new(text)
+                pages.set_body_font_name(self.PRINT_FONT)
+                pages.set_line_numbers_font_name("JetBrains Mono, monospace 8")
+                pages.set_header_font_name("sans-serif 8")
+                pages.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+                pages.set_tab_width(prefs["tab_width"])
+                pages.set_print_header(True)
+                pages.set_header_format(False, textio.paper_title(doc.name()), None, "%N / %Q")
+                for side in ("top", "bottom", "left", "right"):
+                    getattr(pages, "set_%s_margin" % side)(10, Gtk.Unit.MM)
+
+                def begin(_op, _context):
+                    pages.set_print_line_numbers(1 if chosen["numbers"] else 0)
+                    pages.set_highlight_syntax(chosen["colours"])
+
+                def paginate(_op, context):
+                    if not pages.paginate(context):
+                        return False
+                    op.set_n_pages(pages.get_n_pages())
+                    return True
+                op.connect("begin-print", begin)
+                op.connect("paginate", paginate)
+                op.connect("draw-page", lambda _op, context, n: pages.draw_page(context, n))
+                op.set_custom_tab_label("Text")
+                op.connect("create-custom-widget", lambda _op: kiteprint.choices(chosen, options))
+                return op
+            kiteprint.run(self, doc.name(), make, export=export, ended=ended)
+
         def ask_save(self, doc):
             """'save', 'discard' or 'cancel'."""
             dialog = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
@@ -873,6 +1074,8 @@ def make_app():
 
         def _remove(self, doc):
             doc.unwatch()
+            doc.forget()
+            doc.pouring = None
             self.model.close(self.model.index(doc))
             self.pages.remove(doc)
             doc.destroy()
@@ -886,6 +1089,18 @@ def make_app():
                 self.new_doc()
             else:
                 self.show_current()
+
+        def close_window(self):
+            """Closing the last window asks nothing: what is not saved is
+            there again the next time (as Windows' Notepad does it). Closing
+            one tab, or one window of several, asks as before."""
+            unsaved = [d for d in self.docs() if d.modified() and (d.path or d.buffer.get_char_count())]
+            if any(w is not self for w in state["windows"]) or not all(d.keep_now((n, d is self.current())) for n, d in enumerate(unsaved)):
+                return self.close_all()
+            for d in self.docs():
+                d.unwatch()
+                d.pouring = None
+            return True
 
         def close_all(self):
             for d in self.docs():
@@ -909,7 +1124,7 @@ def make_app():
             mark = "• " if doc.modified() else ""
             self.set_title("%s%s — Text Editor" % (mark, doc.name()))
             lang = doc.buffer.get_language()
-            self.status_lang.set_text(lang.get_name() if lang else "Plain text")
+            self.status_lang.set_text("Opening…" if doc.loading else lang.get_name() if lang else "Plain text")
             self.status_enc.set_text({"utf-8": "UTF-8", "utf-8-sig": "UTF-8 with BOM", "utf-16": "UTF-16",
                                       "iso-8859-1": "Latin-1"}.get(doc.encoding, doc.encoding))
             self.save_button.set_sensitive(doc.modified() or not doc.path)
@@ -935,6 +1150,7 @@ def make_app():
             Gtk.Application.do_startup(self)
             for action, keys in (("win.new", ["<Primary>n", "<Primary>t"]), ("win.open", ["<Primary>o"]),
                                  ("win.save", ["<Primary>s"]), ("win.save-as", ["<Primary><Shift>s"]),
+                                 ("win.print", ["<Primary>p"]),
                                  ("win.close-tab", ["<Primary>w"]), ("win.find", ["<Primary>f"]),
                                  ("win.replace", ["<Primary>h"]), ("win.find-next", ["F3", "<Primary>Return"]),
                                  ("win.find-prev", ["<Shift>F3"]),
@@ -951,12 +1167,20 @@ def make_app():
             fresh = win is None
             if fresh:
                 win = Editor(self)
+                if not any(w is not win for w in state["windows"]):
+                    front = None
+                    for draft, kept in drafts.left():
+                        doc = win.add_doc(Doc(win))
+                        doc.take_up(draft, kept)
+                        front = doc if kept["front"] else front
+                    if front is not None:
+                        win.select_doc(front)
             cwd = cl.get_cwd() or os.getcwd()
             paths = [os.path.join(cwd, a) for a in cl.get_arguments()[1:] if not a.startswith("-")]
             if paths:
                 for p in paths:
                     win.open_path(p)
-            elif fresh or not win.docs():
+            elif not win.docs():
                 win.new_doc()
             win.show_all()
             win.find_bar.hide()

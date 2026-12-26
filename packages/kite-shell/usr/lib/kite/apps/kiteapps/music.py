@@ -13,6 +13,8 @@ import random
 import re
 import urllib.parse
 
+from kitefiles import names
+
 from . import common
 
 AUDIO_EXTS = {".mp3", ".m4a", ".m4b", ".aac", ".mp4", ".flac", ".ogg", ".oga", ".opus", ".wav", ".wave",
@@ -146,7 +148,7 @@ def parse_year(value):
 def title_from_name(path):
     """The title a song without tags gets: its file name, a leading track
     number and separators taken off ("03 - Blue Song.mp3" -> "Blue Song")."""
-    stem = os.path.splitext(os.path.basename(path))[0]
+    stem = names.shown(os.path.splitext(os.path.basename(path))[0])
     cleaned = re.sub(r"^\s*\d{1,3}(?:\s*[-._)]\s*|\s+)(?=\S)", "", stem).replace("_", " ").strip()
     return cleaned or stem
 
@@ -154,13 +156,13 @@ def title_from_name(path):
 def make_track(path, tags, duration=0.0, art=None, stat=None):
     """A library entry from TAGS (GStreamer tag names -> values, as the
     discoverer gives them) and the file's size and time."""
-    def text(*names):
-        for n in names:
+    def text(*keys):
+        for n in keys:
             v = tags.get(n)
             if isinstance(v, (list, tuple)):
                 v = ", ".join(str(x) for x in v if str(x).strip())
             if v is not None and str(v).strip():
-                return str(v).strip()
+                return names.shown(str(v).strip())
         return ""
     artist = text("artist")
     album_artist = text("album-artist") or artist
@@ -504,12 +506,12 @@ REPEAT_OF_LOOP = {v: k for k, v in LOOP_OF_REPEAT.items()}
 
 
 def file_uri(path):
-    return "file://" + urllib.parse.quote(os.path.abspath(path), safe="/")
+    return "file://" + urllib.parse.quote(os.fsencode(os.path.abspath(path)), safe="/")     # bytes: a name may be no UTF-8
 
 
 def path_of_uri(uri):
     if uri.startswith("file://"):
-        return urllib.parse.unquote(urllib.parse.urlparse(uri).path)
+        return os.fsdecode(urllib.parse.unquote_to_bytes(urllib.parse.urlparse(uri).path))
     return uri
 
 

@@ -188,7 +188,11 @@ class Backup:
             where = "%s%s" % (self.label, " (%s)" % engine.format_size(size) if size else "")
             if state.get("problems"):
                 self.notify("Backup finished, but not of everything",
-                            "%s The rest is on %s." % (engine.problem_words(state), where), quiet=True)
+                            "%s The rest is on %s." % (" ".join(
+                                [engine.problem_words(state)] + engine.elsewhere_words(state)), where), quiet=True)
+            elif engine.elsewhere_words(state):
+                self.notify("Backup finished", "%s Everything else is on %s." % (
+                    " ".join(engine.elsewhere_words(state)), where), quiet=True)
             else:
                 self.notify("Backup finished", "Your files are on %s." % where, quiet=True)
         elif status in (engine.FAILED, engine.REMOVED) or (status == engine.NO_DESTINATION and not self.auto):

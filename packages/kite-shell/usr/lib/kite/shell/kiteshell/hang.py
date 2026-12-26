@@ -379,10 +379,16 @@ class Hang:
             parsed = parse_event({"event": EVENT, "state": "hung", "view": view})
             if parsed:
                 self.hung[parsed[1]["id"]] = parsed[1]
-        self.watch = wf.Watch(self.on_event, method=WATCH)
+        self.watch = wf.Watch(self.on_event, method=WATCH, again=self.look_again)
         if self.watch.sock is None:
             self.watch = None
         return self.watch is not None
+
+    def look_again(self):
+        """After a cut connection: the marks as they are now."""
+        self.connect()
+        if self.dialog_view is not None:
+            self.after_change(self.dialog_view)
 
     def disconnect(self):
         if self.watch is not None:

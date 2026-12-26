@@ -52,7 +52,7 @@ import os
 WORK_HEIGHT = 120           # rows the blur is worked out at
 SIGMA = 0.03                # the blur's sigma, of the screen height
 SATURATION = 1.2            # a touch more colour, as acrylic and the compositor's blur
-VERSION = 1                 # part of the cache key
+VERSION = 2                 # part of the cache key
 PREFIX = "mica-"
 BACKDROP = (0.11, 0.16, 0.23)   # round a picture that does not fill the screen
 DRAG_WATCH = "kite-place/drag-watch"     # where a dragged window is drawn (KiteOS plug-ins 0.5.25)
@@ -151,6 +151,10 @@ def make(path, mode, width, height):
     except Exception:            # GLib.Error, or a file that is no picture
         return None
     Gdk.cairo_set_source_pixbuf(cr, pixbuf, x * k, y * k)
+    if mode in ("fill", "tile", "stretch"):
+        # Rounding may leave a part of the last row or column free: a line of
+        # the backdrop, which the blur would spread over the screen's edge.
+        cr.get_source().set_extend(cairo.EXTEND_PAD)
     cr.paint()
     canvas.flush()
     stride = canvas.get_stride()
@@ -236,7 +240,9 @@ class Follow:
         self.drag_watch = None   # kite-place's drag reports
         self.dragged = None      # (x, y) while the window is dragged, output-local
         self.ids = [window.connect("map-event", lambda *_a: self.start()),
-                    window.connect("unmap-event", lambda *_a: self.stop())]
+                    window.connect("unmap-event", lambda *_a: self.stop()),
+                    # a window that is destroyed gets no unmap-event any more
+                    window.connect("destroy", lambda *_a: self.stop())]
         if window.get_mapped():
             self.start()
 
@@ -244,10 +250,15 @@ class Follow:
         from . import wf
         self.refresh()
         if self.watch is None:
-            self.watch = wf.Watch(self.on_event, EVENTS)
+            self.watch = wf.Watch(self.on_event, EVENTS, again=self.refresh)
         if self.drag_watch is None:
-            self.drag_watch = wf.Watch(self.on_drag, method=DRAG_WATCH)
+            self.drag_watch = wf.Watch(self.on_drag, method=DRAG_WATCH, again=self.drag_again)
         return False
+
+    def drag_again(self):
+        """The drag's end may have been lost with the old connection."""
+        self.dragged = None
+        self.refresh()
 
     def pause(self):
         """Stop following window events but keep the drag reports: a window

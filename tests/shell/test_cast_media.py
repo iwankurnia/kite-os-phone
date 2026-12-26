@@ -52,10 +52,10 @@ def test_vaapi_cqp_letterbox_and_audio():
 
 def test_x264_fallback_command():
     cmd = media.recorder_command("eDP-1", "x264", (2560, 1600), (1920, 1080), 30, "pipe:3")
-    assert cmd[cmd.index("-c") + 1] == "libx264" and cmd[cmd.index("-x") + 1] == "yuv420p"
+    assert cmd[cmd.index("-c") + 1] == "libx264" and "-x" not in cmd
     p = params(cmd)
     assert (p["preset"], p["tune"], p["profile"], p["g"]) == ("ultrafast", "zerolatency", "baseline", "30")
-    assert cmd[cmd.index("-F") + 1] == "scale=1728:1080:flags=fast_bilinear,pad=1920:1080:96:0,format=yuv420p"
+    assert cmd[cmd.index("-F") + 1] == "scale=1728:1080:flags=fast_bilinear:out_color_matrix=bt709:out_range=tv,pad=1920:1080:96:0,format=yuv420p"
     vga = media.recorder_command("eDP-1", "x264", (640, 480), (640, 480), 60, "pipe:3")
     assert vga[vga.index("-r") + 1] == "60" and params(vga)["g"] == "60" and params(vga)["level"] == "3.1"
 

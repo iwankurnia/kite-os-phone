@@ -296,8 +296,10 @@ def make_app():
             self.sound = screenrec.DEFAULT_SOUND
             self.delay = 0
             self.temp = None          # the picture just taken (not yet saved)
-            self.saved_path = None
-            self.windows = shots.list_windows()
+            self.saved_path, self.copied = None, False
+            self.windows = None       # which there are to pick (None: nobody can say)
+            self.looking = False      # ... or not yet
+            self.own_height = 0       # the height this window gave itself (fit_page)
             # the recording
             self.session = screenrec.Session(self._spawn)
             self.notice = RecordingNotice(self.stop_recording, self.present)
@@ -483,7 +485,17 @@ def make_app():
         def set_mode(self, mode):
             self.mode = mode
             if mode == "window":
-                self.windows = shots.list_windows()
+                self.looking = True
+                kiteui.run_async(shots.list_windows, self.windows_found)
+            self.show_mode()
+
+        def windows_found(self, windows):
+            self.windows, self.looking = windows, False
+            if self.mode == "window" and not self.closed:
+                self.show_mode()
+
+        def show_mode(self):
+            mode = self.mode
             video = self.kind == "video"
             title, _icon, hint = MODES[mode]
             self.title_label.set_text(title)
@@ -493,12 +505,33 @@ def make_app():
             missing = screenrec.tools_missing(mode) if video else shots.tools_missing()
             self.warning_label.set_text(screenrec.missing_text(missing, video))
             self.warning.set_visible(bool(missing))
-            no_windows = mode == "window" and not self.windows
-            self.window_note.set_visible(no_windows)
+            no_windows = mode == "window" and (self.looking or not self.windows)
+            self.window_note.get_children()[0].set_text(
+                "No other window is open on this desktop." if self.windows is not None else
+                "Window mode needs the KiteOS compositor; it cannot list windows here.")
+            self.window_note.set_visible(no_windows and not self.looking)
             self.take_button.set_visible(not video)
             self.record_button.set_visible(video)
             self.take_button.set_sensitive(not missing and not no_windows)
             self.record_button.set_sensitive(not missing and not no_windows and not self.session.active)
+            GLib.idle_add(self.fit_page)
+
+        def fit_page(self):
+            """A row or a note more (Video has Sound): the window grows with
+            the page, so that its button is not below the edge. Not once
+            somebody has given the window a height of their own."""
+            width, height = self.get_size()
+            if not self.get_mapped() or self.is_maximized() or self.stack.get_visible_child_name() != "capture" or \
+                    (self.own_height and height != self.own_height):
+                return False
+            need = self.stack.get_visible_child().get_child().get_child().get_preferred_height_for_width(
+                self.stack.get_allocated_width())[1]
+            more = need - self.stack.get_allocated_height()
+            if more > 0:
+                height = kiteui.fit_to_screen(width, height + more, self)[1]
+                self.resize(width, height)
+            self.own_height = height
+            return False
 
         def on_back_key(self, _w, event):
             alt = event.state & Gdk.ModifierType.MOD1_MASK
@@ -517,7 +550,6 @@ def make_app():
             if self.session.active:
                 self.show_recording()
                 return
-            self.windows = shots.list_windows()
             self.set_mode(self.mode)
             self.set_centre(self.mode_group)
             self.header.set_title("Screenshot")
@@ -539,7 +571,23 @@ def make_app():
                 if self.notice.consumed and self.session.state in (screenrec.RECORDING, screenrec.PAUSED):
                     self.notice.recording()       # its Stop back in the notification list
                 return True
-            return False
+            return not self.may_close()
+
+        def may_close(self):
+            """A picture that was neither saved nor copied: asked about once."""
+            if not self.temp or self.saved_path or self.copied:
+                return True
+            self.present()
+            dialog = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
+                                       text="Save the screenshot?", secondary_text="It has not been saved or copied yet.")
+            dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+            dialog.add_button("Don’t save", Gtk.ResponseType.REJECT)
+            kiteui.add_class(dialog.add_button("Save", Gtk.ResponseType.OK), "suggested-action")
+            dialog.set_default_response(Gtk.ResponseType.OK)
+            kiteui.dialog_look(dialog)
+            answer = dialog.run()
+            dialog.destroy()
+            return answer == Gtk.ResponseType.REJECT or (answer == Gtk.ResponseType.OK and self.save() is not None)
 
         def on_destroy(self, *_args):
             # The app or its host is ending: wf-recorder hears SIGINT and
@@ -570,12 +618,11 @@ def make_app():
 
         def _after_hide(self):
             mode, delay = self.mode, self.delay
-            windows = list(self.windows)
 
             def work():
                 geometry = None
                 if mode in ("area", "window"):
-                    stdin = shots.slurp_input(windows) if mode == "window" else None
+                    stdin = shots.slurp_input(shots.list_windows()) if mode == "window" else None    # as they lie now
                     p = subprocess.run(["slurp"], input=stdin, capture_output=True, text=True)
                     if p.returncode != 0:
                         return None                       # cancelled with Escape
@@ -603,7 +650,7 @@ def make_app():
                 return
             capture_feedback()
             self.drop_temp()
-            self.temp, self.saved_path = path, None
+            self.temp, self.saved_path, self.copied = path, None, False
             # sharp enough for a big window, small enough to keep in memory
             pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 1600, 1600, True)
             full = GdkPixbuf.Pixbuf.get_file_info(path)
@@ -629,8 +676,9 @@ def make_app():
                 if target is None:
                     folder = shots.pictures_dir()
                     os.makedirs(folder, exist_ok=True)
-                    target = shots.unique_name(folder)
-                shutil.copyfile(self.temp, target)
+                    target = common.write_new(lambda: shots.unique_name(folder), lambda tmp: shutil.copyfile(self.temp, tmp))
+                else:
+                    common.write_over(target, lambda tmp: shutil.copyfile(self.temp, tmp))
             except OSError as e:
                 kiteui.message(self, "Could not save the screenshot", e.strerror or str(e), error=True)
                 return None
@@ -661,20 +709,25 @@ def make_app():
         def copy(self):
             if not self.temp:
                 return
-            if shutil.which("wl-copy"):
+            path = self.temp
+
+            def work():
+                with open(path, "rb") as f:
+                    subprocess.run(["wl-copy", "--type", "image/png"], stdin=f, check=True, timeout=5)
+
+            def failed(_error):                           # no wl-copy: from here, as long as Screenshot is open
                 try:
-                    with open(self.temp, "rb") as f:
-                        subprocess.run(["wl-copy", "--type", "image/png"], stdin=f, check=True, timeout=5)
+                    pb = GdkPixbuf.Pixbuf.new_from_file(path)
+                    Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_image(pb)
+                    copied()
+                except GLib.Error as e:
+                    kiteui.message(self, "Could not copy the screenshot", e.message, error=True)
+
+            def copied(*_):
+                if self.temp == path:
+                    self.copied = True
                     self.caption.set_text("Copied to the clipboard")
-                    return
-                except (OSError, subprocess.SubprocessError):
-                    pass
-            try:
-                pb = GdkPixbuf.Pixbuf.new_from_file(self.temp)
-                Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_image(pb)
-                self.caption.set_text("Copied to the clipboard")
-            except GLib.Error as e:
-                kiteui.message(self, "Could not copy the screenshot", e.message, error=True)
+            kiteui.run_async(work, copied, failed)
 
         def open_in_images(self):
             path = self.save()                            # Preview needs a file that stays
@@ -682,7 +735,7 @@ def make_app():
                 return
             exe = shutil.which("kite-preview") or "kite-preview"
             try:
-                subprocess.Popen([exe, path], start_new_session=True)
+                common.own_scope(subprocess.Popen([exe, path], start_new_session=True).pid, "kite-preview")
             except OSError as e:
                 kiteui.message(self, "Could not open Preview", e.strerror or str(e), error=True)
 
@@ -711,7 +764,6 @@ def make_app():
 
         def _record_after_hide(self):
             mode, delay, sound = self.mode, self.delay, self.sound
-            windows = list(self.windows)
             # wf-recorder asks on its terminal which screen to record when
             # there are several and it has no region: the person clicks one
             # (slurp -o) instead.
@@ -722,7 +774,7 @@ def make_app():
                 audio = screenrec.sound_device(sound)
                 geometry = None
                 if mode in ("area", "window") or pick_screen:
-                    stdin = shots.slurp_input(windows) if mode == "window" else None
+                    stdin = shots.slurp_input(shots.list_windows()) if mode == "window" else None    # as they lie now
                     p = subprocess.run(["slurp", "-o"] if pick_screen else ["slurp"], input=stdin,
                                        capture_output=True, text=True)
                     if p.returncode != 0:
@@ -999,7 +1051,7 @@ def make_app():
             if not self.video_path:
                 return
             try:
-                Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(self.video_path).get_uri(), None)
+                Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(self.video_path).get_uri(), common.launch_context(self))
             except GLib.Error as e:
                 kiteui.message(self, "Could not open the video", e.message, error=True)
 
@@ -1017,10 +1069,7 @@ def make_app():
             """To the Trash (it can be brought back from there)."""
             if not self.video_path:
                 return
-            try:
-                Gio.File.new_for_path(self.video_path).trash(None)
-            except GLib.Error as e:
-                kiteui.message(self, "Could not delete the video", e.message, error=True)
+            if not common.to_trash(self, self.video_path, os.path.basename(self.video_path), "Could not delete the video"):
                 return
             self.video_path = None
             self.show_capture()

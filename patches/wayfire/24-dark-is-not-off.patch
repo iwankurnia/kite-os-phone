@@ -1,0 +1,25 @@
+Description: A dark screen is not switched off by a request about something else
+ A screen that is dark because nobody was there is told of to wlr-randr and its
+ like as "off". Whatever they ask for next (another screen's place, a turn)
+ says "off" of it too, and Wayfire then switched it off for good: no key and no
+ button lit it again. Such a screen stays dark, and the next key lights it.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-26
+
+--- a/src/core/output-layout.cpp
++++ b/src/core/output-layout.cpp
+@@ -1132,6 +1132,13 @@
+             if (!head->state.enabled)
+             {
+                 state.source = OUTPUT_IMAGE_SOURCE_NONE;
++                auto& now = this->outputs[handle]->current_state;
++                if (now.source == OUTPUT_IMAGE_SOURCE_DPMS)
++                {
++                    // It is told of as "off" because it is dark, and comes back so with any request.
++                    state = now;
++                }
++
+                 continue;
+             }
+ 

@@ -51,6 +51,7 @@ MIN_STEP_UNITS = 15                     # 0.15 mm between kept samples
 TAP_MS, TAP_SLOP = 300, 12
 UNDO_LIMIT = 200
 HANDLE = 14                             # px: the resize handle of a selection
+KEEP_MS = 1000                          # typed text goes on the page this long after the last letter
 SETTLE_MS = 200                         # after the last move or zoom step, the page is drawn sharp again
 
 
@@ -493,15 +494,21 @@ class Canvas(Gtk.Overlay):
         if not self.nb:
             return False
         clip = cr.clip_extents()
+        # On the screen's own pixels: the page's picture is then copied. Between two of them each pixel is mixed from
+        # four, in each frame of a scroll (measured for the phone, 2026-12-26: more than half of the work).
+        fine = area.get_scale_factor()
         for pid, y, w, h in self.layout:
-            x, top = self.page_x(w), y - self.sy
+            x, top = round(self.page_x(w) * fine) / fine, round((y - self.sy) * fine) / fine
             if top > clip[3] or top + h < clip[1]:
                 continue
             cr.save()
             # a soft edge round the paper
             cr.set_source_rgba(0, 0, 0, 0.08)
             cr.rectangle(x - 1, top - 1, w + 2, h + 3)
+            cr.rectangle(x, top, w, h)          # (not under the paper too)
+            cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
             cr.fill()
+            cr.set_fill_rule(cairo.FILL_RULE_WINDING)
             skip = self._skip_ids(pid)
             # with items lifted (moved, typed in), the page under them is kept as a
             # picture too: a PDF page is not drawn again for every move
@@ -510,6 +517,7 @@ class Canvas(Gtk.Overlay):
             cr.translate(x, top)
             if abs(pic_scale - self.scale) < 1e-6:
                 cr.set_source_surface(surface, 0, 0)
+                cr.get_source().set_filter(cairo.FILTER_NEAREST)
                 cr.paint()
             elif moving or sharp_coming:    # zooming, moving, or the sharp one still being drawn: stretched
                 cr.save()
@@ -1442,7 +1450,8 @@ class Canvas(Gtk.Overlay):
 
     def start_text(self, pid, item, new):
         self.finish_text()
-        self.editing = {"page": pid, "item": dict(item), "new": new}
+        self.editing = {"page": pid, "item": dict(item), "new": new, "keep": 0,
+                        "was": next((i for i in self.nb.page(pid)["items"] if i["id"] == item["id"]), None)}
         view = Gtk.TextView()
         view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
         view.get_style_context().add_class("kite-notes-editor")
@@ -1509,6 +1518,41 @@ class Canvas(Gtk.Overlay):
     def _editor_grew(self):
         if self.editor:
             self._place_editor()
+        if self.editing:
+            if self.editing["keep"]:
+                GLib.source_remove(self.editing["keep"])
+            self.editing["keep"] = GLib.timeout_add(KEEP_MS, self._keep_due)
+
+    def _keep_due(self):
+        self.editing["keep"] = 0
+        self.keep_text()
+        return False
+
+    def keep_text(self):
+        """What is typed so far goes on the page, and with it to the disk: a
+        power cut in the middle of a long text costs its last words, not all
+        of it. The box stays open, and undo knows one step (finish_text)."""
+        if not self.editing or self.editing["page"] not in self.nb.page_ids:
+            return
+        pid, words = self.editing["page"], self._typed()
+        items = self.nb.page(pid)["items"]
+        item = dict(self.editing["item"], text=words)
+        item.pop("h", None)
+        old = next((i for i in items if i["id"] == item["id"]), None)
+        if (old or {}).get("text", "") == words:
+            return
+        if not words:
+            after = [i for i in items if i["id"] != item["id"]]
+        elif old is None:
+            after = items + [item]
+        else:
+            after = [item if i["id"] == item["id"] else i for i in items]
+        self.nb.page(pid)["items"] = after
+        self.on_changed(pid)
+
+    def _typed(self):
+        buf = self.editor.get_buffer()
+        return buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False).rstrip()
 
     def _editor_key(self, _view, event):
         if event.keyval == Gdk.KEY_Escape:
@@ -1524,17 +1568,25 @@ class Canvas(Gtk.Overlay):
         """Put what was typed on the page (an emptied box goes away)."""
         if not self.editing:
             return
-        editing, view = self.editing, self.editor
+        editing, view, words = self.editing, self.editor, self._typed()
+        if editing["keep"]:
+            GLib.source_remove(editing["keep"])
         self.editing, self.editor = None, None
-        buf = view.get_buffer()
-        words = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False).rstrip()
         self.remove(view)
         view.destroy()
         pid = editing["page"]
         if pid not in self.nb.page_ids:
             return
-        page = self.nb.page(pid)
-        before = list(page["items"])
+        kept = list(self.nb.page(pid)["items"])
+        # undo goes back to before the first letter: only this box is put back, not
+        # what a merge brought onto the page meanwhile
+        was, name = editing["was"], editing["item"]["id"]
+        if was is None:
+            before = [i for i in kept if i["id"] != name]
+        elif any(i["id"] == name for i in kept):
+            before = [was if i["id"] == name else i for i in kept]
+        else:
+            before = kept + [was]
         item = dict(editing["item"], text=words, t=model.now_ms())
         item.pop("h", None)
         old = next((i for i in before if i["id"] == item["id"]), None)
@@ -1544,14 +1596,21 @@ class Canvas(Gtk.Overlay):
             after = before + [item]
         else:
             if old.get("text") == words and all(old.get(k) == item.get(k) for k in ("size", "bold", "colour")):
-                self.page_changed(pid)
+                self._as_before(pid, kept, before)
                 return
             after = [item if i["id"] == item["id"] else i for i in before]
         if after == before:
-            self.page_changed(pid)
+            self._as_before(pid, kept, before)
             return
         self._apply(pid, before, after)
         self.area.grab_focus()
+
+    def _as_before(self, pid, kept, before):
+        """Nothing came of the typing; what keep_text() put there meanwhile goes."""
+        if kept != before:
+            self.nb.page(pid)["items"] = before
+            self.on_changed(pid)
+        self.page_changed(pid)
 
     # ------------------------------------------------------------- keys and wheel --
     def _scroll(self, _area, event):

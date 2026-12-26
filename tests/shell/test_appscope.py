@@ -159,7 +159,7 @@ def test_move_asks_the_user_manager_once_for_a_scope_in_app_slice(scoped):
         "StartTransientUnit")
     unit, mode, props, aux = call["params"]
     assert unit == "app-kite-kite\\x2dfiles-4242.scope" and mode == "fail" and aux == []
-    assert dict(props) == {"PIDs": [4242], "Slice": "app.slice", "CollectMode": "inactive-or-failed",
+    assert dict(props) == {"PIDs": [4242], "Slice": "app.slice", "CollectMode": "inactive-or-failed", "OOMPolicy": "continue",
                            "Description": "kite-files"}
     assert outcome == [unit]
     assert (scoped / "proc" / "4242" / "oom_score_adj").read_text().strip() == "200"
@@ -472,7 +472,7 @@ def test_lock_screen_names_itself_before_any_mode_runs():
 
 def avoid_pattern():
     text = source(EARLYOOM)
-    m = re.search(r"--avoid (\^\S+)", text)
+    m = re.search(r"--avoid (\^[^\s\"]+)", text)
     return re.compile(m.group(1))
 
 

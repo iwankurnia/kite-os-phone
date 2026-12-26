@@ -72,3 +72,23 @@ def test_prefs_are_cleaned(tmp_path, monkeypatch):
 def test_palettes_complete():
     for p in termargs.PALETTES:
         assert len(termargs.PALETTE_COLOURS[p]["colours"]) == 16
+
+
+def test_an_address_nothing_opens_is_said():
+    title, text = termargs.no_app_words("mailto:me@example.org", "Operation not supported")
+    assert title == "No app for mail" and "“me@example.org”" in text and "App Centre" in text
+    title, text = termargs.no_app_words("https://example.org/" + "x" * 300, "No application is registered.")
+    assert text.endswith("No application is registered.") and len(text) < 200
+    assert "“sip:”" in termargs.no_app_words("sip:me@example.org", "x")[1]
+    source = open(os.path.join(os.path.dirname(__file__), "..", "..", "packages", "kite-shell", "usr", "lib", "kite", "apps", "kite-terminal")).read()
+    assert "no_app_words(url" in source
+
+
+def test_a_mail_address_can_be_clicked():
+    import re
+    found = [m.group(0) for m in re.finditer(termargs.MAIL_RE, "Write to me.too@mail.example.org, or mailto:a@b.co.")]
+    assert found == ["me.too@mail.example.org", "mailto:a@b.co"]
+    for prompt in ("eyvan@kite-os:~$ ls", "me@laptop.local:~$", "git@github.com:me/repo.git", "a@b", "root@10.0.0.1"):
+        assert re.search(termargs.MAIL_RE, prompt) is None, prompt
+    assert termargs.address("a@b.co") == "mailto:a@b.co" and termargs.address("https://b.co/a@b") == "https://b.co/a@b"
+    assert termargs.address("mailto:a@b.co") == "mailto:a@b.co"

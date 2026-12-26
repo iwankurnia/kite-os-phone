@@ -2,7 +2,8 @@
 """KiteOS Machines: containers and virtual machines.
 
     kite-machines [PAGE]          open the window (on PAGE: overview,
-                                  containers, images, volumes, vms, settings)
+                                  containers, images, volumes, networks,
+                                  builds, vms, settings)
     kite-machines --console NAME  open the screen of the virtual machine NAME
 
 One application (org.kiteos.Machines): a second start raises the window, on
@@ -12,6 +13,7 @@ engines only while it is open; nothing of the app runs when it is closed
 """
 import os
 import sys
+import time
 import warnings
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
@@ -30,9 +32,12 @@ PAGES = (
     ("containers", "Containers", "kite-machines-container-symbolic", "ui_containers", "ContainersPage"),
     ("images", "Images", "kite-machines-image-symbolic", "ui_images", "ImagesPage"),
     ("volumes", "Volumes", "kite-machines-volume-symbolic", "ui_volumes", "VolumesPage"),
+    ("networks", "Networks", "kite-machines-network-symbolic", "ui_networks", "NetworksPage"),
+    ("builds", "Builds", "kite-machines-build-symbolic", "ui_builds", "BuildsPage"),
     ("vms", "Virtual machines", "kite-machines-vm-symbolic", "ui_vms", "VmsPage"),
     ("settings", "Settings", "preferences-system-symbolic", "settings", "SettingsPage"),
 )
+UNSEEN = 10                     # s without a frame, and the page rests (MachinesWindow.sampled)
 PAGE_IDS = tuple(p[0] for p in PAGES)
 USAGE = """kite-machines [PAGE]
 kite-machines --console NAME
@@ -85,7 +90,7 @@ def make_app():
     class MachinesWindow(kiteui.Window):
         def __init__(self, app):
             super().__init__(application=app, title="Machines",
-                             default_size=kiteui.fit_to_screen(1100, 720))
+                             default_size=kiteui.fit_to_screen(1180, 760))
             self.set_icon_name("kite-machines")
             kiteui.add_class(self, "kite-machines")
             self.ctx = context_mod.Context(app, self)
@@ -97,10 +102,16 @@ def make_app():
             kiteui.add_class(side, "kite-machines-side")
             kiteui.mica_side(side)
             side.set_size_request(220, -1)
-            self.sidebar = Gtk.ListBox()
-            kiteui.add_class(self.sidebar, "kite-sidebar")
-            self.sidebar.set_selection_mode(Gtk.SelectionMode.SINGLE)
-            self.sidebar.set_margin_top(12)
+            find = kiteui.pill_button("Search", icon="system-search-symbolic")
+            find.set_tooltip_text("Find anything here (Ctrl+K)")
+            find.get_child().set_halign(Gtk.Align.START)
+            find.set_margin_top(12)
+            for margin in (find.set_margin_start, find.set_margin_end):
+                margin(8)
+            find.connect("clicked", lambda _b: self.find())
+            side.pack_start(find, False, False, 0)
+            self.connect("key-press-event", self.on_key)
+            self.sidebar = kiteui.SideList()
             self.rows = {}
             for page_id, title, icon, _module, _cls in PAGES:
                 row = Gtk.ListBoxRow()
@@ -120,6 +131,11 @@ def make_app():
             self.sidebar.connect("row-selected", self.on_row_selected)
             side.pack_start(self.sidebar, True, True, 0)
             self.settings_list.set_margin_bottom(12)
+            from kitemachines import ui_foot
+            foot = ui_foot.Foot(self.ctx)
+            foot.set_margin_bottom(8)
+            side.pack_end(foot, False, False, 0)
+            self.settings_list.set_margin_bottom(0)
             side.pack_end(self.settings_list, False, False, 0)
 
             self.stack = Gtk.Stack()
@@ -138,8 +154,32 @@ def make_app():
             self.layout.show_all()
             self.header.show_all()
             # Streams only while the window can be seen (battery first).
+            self.asleep, self.waiting = False, None
             self.connect("window-state-event", self.on_state)
+            self.connect("draw", self.on_drawn)
             self.connect("delete-event", self.on_delete)
+
+        def find(self):
+            from kitemachines import ui_find
+            ui_find.find_dialog(self.ctx, [(p[0], p[1], p[2]) for p in PAGES])
+
+        def on_key(self, _win, event):
+            """Ctrl+K finds anything; Ctrl+F goes to the page's own search field; F5 looks again."""
+            from gi.repository import Gdk
+            key = Gdk.keyval_to_lower(event.keyval)
+            if event.state & Gdk.ModifierType.CONTROL_MASK and key == Gdk.KEY_k:
+                self.find()
+                return True
+            page = self.pages.get(self.current)
+            if event.state & Gdk.ModifierType.CONTROL_MASK and key == Gdk.KEY_f:
+                field = getattr(page, "search", None)
+                if field is not None and field.get_mapped():
+                    field.grab_focus()
+                    return True
+            if event.keyval == Gdk.KEY_F5 and page is not None:
+                self._call(page, "shown")
+                return True
+            return False
 
         # ---- pages ----
         def page(self, page_id):
@@ -166,12 +206,14 @@ def make_app():
         def show_page(self, page_id, **kw):
             if page_id not in PAGE_IDS:
                 page_id = "overview"
+            self.asleep, self.waiting = False, None
             old = self.pages.get(self.current) if self.current else None
             widget = self.page(page_id)
             if old is not None and old is not widget:
                 self._call(old, "hidden")
             self.current = page_id
             self.stack.set_visible_child(widget)
+            self.settings_list.select_row(self.rows["settings"] if page_id == "settings" else None)
             if page_id == "settings":
                 self.sidebar.unselect_all()
             elif self.sidebar.get_selected_row() is not self.rows[page_id]:
@@ -200,17 +242,38 @@ def make_app():
 
         def on_state(self, _win, event):
             from gi.repository import Gdk
-            if event.changed_mask & Gdk.WindowState.ICONIFIED and self.current:
-                widget = self.pages.get(self.current)
-                if event.new_window_state & Gdk.WindowState.ICONIFIED:
-                    self._call(widget, "hidden")
-                else:
-                    self._call(widget, "shown")
+            if event.changed_mask & Gdk.WindowState.ICONIFIED:
+                self.sleep(bool(event.new_window_state & Gdk.WindowState.ICONIFIED))
             return False
+
+        # Nobody tells a Wayland window that it is minimised, on another desktop or covered: it is only
+        # asked for no more frames. So whoever shows moving numbers calls ctx.sampled() for each: when
+        # nothing has been drawn for ten seconds of them the page rests, and the first frame wakes it.
+        def sampled(self):
+            now = time.monotonic()
+            if self.waiting is None:
+                self.waiting = now
+                self.queue_draw_area(0, 0, 1, 1)
+            elif now - self.waiting > UNSEEN and not self.asleep:
+                self.sleep(True)
+
+        def on_drawn(self, *_args):
+            self.waiting = None
+            if self.asleep:
+                self.asleep = False                 # (at once: a second frame must not wake it again)
+                GLib.idle_add(lambda: (self._call(self.pages.get(self.current), "shown"), False)[1])
+            return False
+
+        def sleep(self, on):
+            if on != self.asleep:
+                self.asleep = on
+                self._call(self.pages.get(self.current), "hidden" if on else "shown")
 
         def on_delete(self, *_):
             if self.current:
                 self._call(self.pages.get(self.current), "hidden")
+            for page in self.pages.values():
+                self._call(page, "closing")
             return False
 
         # ---- toast ----
@@ -225,7 +288,9 @@ def make_app():
             self.toast_revealer.set_reveal_child(True)
             if self.toast_source:
                 GLib.source_remove(self.toast_source)
-            self.toast_source = GLib.timeout_add_seconds(6 if button else 4, self.hide_toast)
+            # long enough to read: an engine's refusal can be three lines
+            seconds = max(6 if button else 4, min(20, len(text) // 14))
+            self.toast_source = GLib.timeout_add_seconds(seconds, self.hide_toast)
 
         def hide_toast(self):
             self.toast_source = 0

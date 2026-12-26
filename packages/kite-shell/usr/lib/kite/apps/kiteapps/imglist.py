@@ -1,12 +1,11 @@
 """Image Viewer: folder listing, ordering, zoom maths and wallpaper (no GTK)."""
 import os
 import re
-import time
 
 from . import common
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".jpe", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".svg",
-              ".svgz", ".ico", ".avif", ".heic", ".jxl", ".pnm", ".ppm", ".pgm", ".pbm", ".xpm", ".tga"}
+              ".svgz", ".ico", ".avif", ".heic", ".heif", ".jxl", ".pnm", ".ppm", ".pgm", ".pbm", ".xpm", ".tga"}
 ZOOM_MIN, ZOOM_MAX = 0.02, 32.0
 
 
@@ -97,7 +96,7 @@ def describe_size(n):
 
 
 def describe_date(ts):
-    return time.strftime("%-d %B %Y, %H:%M", time.localtime(ts))
+    return common.kitetime.at("%-d %B %Y, ", ts)
 
 
 def wallpaper_config_path():

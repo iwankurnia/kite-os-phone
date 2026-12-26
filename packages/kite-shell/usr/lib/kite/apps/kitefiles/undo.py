@@ -1,5 +1,5 @@
-"""Undo for Files (A4-8): the last Move to the Trash, rename, move or copy,
-reversed with Ctrl+Z (or the Undo button on the notice), as Windows'
+"""Undo for Files (A4-8): each Move to the Trash, rename, move or copy, the last
+one first and up to STEPS of them, reversed with Ctrl+Z (or the Undo button on the notice), as Windows'
 File Explorer does. No GTK here, so it is tested without a screen.
 
     record = undo.Record("rename", [(old, new)])
@@ -11,6 +11,7 @@ Kinds and their pairs:
     rename  [(old, new)]           renamed back
     move    [(source, moved_to)]   moved back (rename on one drive, copy and remove across)
     copy    [(source, copy)]       the copies go to the Trash (nothing is deleted for good)
+    new     [(None, path)]         a new folder or file, what an archive held: gone while it is empty, else to the Trash
 
 The pairs of a move or a copy are engine.Result.pairs: only what the job made.
 A folder merged into one that was there is not among them, the things that
@@ -21,7 +22,8 @@ import os
 
 from . import engine, names, trash
 
-KINDS = ("trash", "rename", "move", "copy")
+STEPS = 30
+KINDS = ("trash", "rename", "move", "copy", "new")
 
 
 class Record:
@@ -32,32 +34,37 @@ class Record:
             raise ValueError("unknown kind %r" % kind)
         self.kind = kind
         self.pairs = list(pairs)
+        self.made = {path: _which(path) for _none, path in self.pairs} if kind == "new" else {}
         self.folders = dict(folders or {})
+        self.stopped = False            # reverse() was stopped before its end
+        self._cancel = None
 
     def __bool__(self):
         return bool(self.pairs or self.folders)
 
     def label(self):
         return {"trash": "Undo delete", "rename": "Undo rename", "move": "Undo move",
-                "copy": "Undo copy"}[self.kind]
+                "copy": "Undo copy", "new": "Undo new item"}[self.kind]
 
     def reverse(self, cancel=None):
         """Put things back. Returns (the paths things are at again, failures)."""
         back, failed = [], []
-        for pair in self.pairs:
-            if cancel is not None and cancel.is_set():
-                break
+        self.stopped, self._cancel = False, cancel
+        for n, pair in enumerate(self.pairs):
             try:
+                if cancel is not None and cancel.is_set():
+                    raise engine.Cancelled()
                 where = getattr(self, "_" + self.kind)(pair)
                 if where:
                     back.append(where)
+            except engine.Cancelled:
+                self.pairs, self.stopped = self.pairs[n:], True     # the rest can still be undone
+                return back, failed
             except OSError as e:
                 path = pair.original if self.kind == "trash" else pair[1]
                 failed.append((path, engine._message(e)))
         for folder in sorted(self.folders):     # those nothing went back into: they were empty, or held
-            if cancel is not None and cancel.is_set():      # only what replaced something
-                break
-            try:
+            try:                                # only what replaced something
                 self._folder_again(folder)
             except OSError as e:
                 failed.append((folder, engine._message(e)))
@@ -105,9 +112,11 @@ class Record:
             # it was: the rest joins it. Anything else is kept beside.
             inside = clash.dst == source or clash.dst.startswith(source + os.sep)
             return (engine.MERGE if inside and engine.MERGE in clash.choices else engine.KEEP), False
-        res = engine.Job("move", [moved], folder, ask_conflict=ask).run()
+        res = engine.Job("move", [moved], folder, ask_conflict=ask, cancel=self._cancel).run()
+        if res.cancelled:
+            raise engine.Cancelled()
         if not res.ok or not res.created:
-            raise OSError(5, "Could not move it back", moved)
+            raise OSError(res.trouble or (res.failed[0][1] if res.failed else "It could not be moved back."))
         made = res.created[0]
         if made not in (source, target) and not os.path.lexists(target):
             engine.rename_noreplace(made, target)
@@ -119,6 +128,29 @@ class Record:
         _source, copy = pair
         if os.path.lexists(copy):
             trash.trash(copy)
+        return None
+
+
+    def _new(self, pair):
+        path = pair[1]
+        if not os.path.lexists(path) or _which(path) != self.made.get(path):
+            return None                         # gone, or renamed and another one made with its name: not ours to take
+        if os.path.isdir(path) and not os.path.islink(path):
+            try:
+                os.rmdir(path)
+                return None
+            except OSError:                     # something is in it by now
+                pass
+        trash.trash(path)
+        return None
+
+
+def _which(path):
+    """The very thing at PATH, whatever its name (None: nothing there)."""
+    try:
+        st = os.lstat(path)
+        return st.st_dev, st.st_ino
+    except OSError:
         return None
 
 

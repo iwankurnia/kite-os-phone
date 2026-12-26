@@ -1,0 +1,1 @@
+option('film', type: 'boolean', value: false, description: 'the clock and the camera of tests/film (never installed)')

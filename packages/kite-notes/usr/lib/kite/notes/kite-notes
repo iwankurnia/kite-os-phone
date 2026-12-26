@@ -78,7 +78,8 @@ def main(argv):
             self.window.present()
 
     app = Notes()
-    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 15, lambda: (app.window and app.window.close(), app.quit(), False)[2])
+    # signing out: what was written last is saved at once (window.close() would ask from the main loop, which ends here)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 15, lambda: (app.window and app.window.save_for_good(), app.quit(), False)[2])
     return app.run(argv)
 
 

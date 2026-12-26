@@ -36,11 +36,11 @@ window.kite-taskview {
     font-size: 10pt;
 }
 .tv-search .query.placeholder {
-    color: alpha(@tv_pill_text, 0.55);
+    color: alpha(@tv_pill_text, 0.66);
 }
 .tv-search .note {
     font-size: 9pt;
-    color: alpha(@tv_pill_text, 0.55);
+    color: alpha(@tv_pill_text, 0.66);
 }
 
 /* ---- the desktops flyout (above the taskbar's Task view button) ---- */

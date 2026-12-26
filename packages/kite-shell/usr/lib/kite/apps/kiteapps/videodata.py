@@ -12,7 +12,9 @@ import os
 import time
 from urllib.parse import quote
 
-from kiteapps import common
+from kitefiles import names
+
+from kiteapps import common, imglist
 
 APP_ID = "org.kiteos.Video"
 DESKTOP_ID = "kite-video"                    # kite-video.desktop; also the Wayland app id
@@ -75,7 +77,7 @@ def find_subtitles(video, names=None):
         elif low.startswith(low_base + ".") and len(low) > len(low_base) + 1:
             tagged.append(name)
     order = sorted(exact, key=lambda n: SUBTITLE_EXTS.index(os.path.splitext(n)[1].lower())) + \
-        sorted(tagged, key=str.lower)
+        sorted(tagged, key=imglist.natural_key)
     return [os.path.join(folder, n) for n in order]
 
 
@@ -86,9 +88,8 @@ def subtitle_label(video, sub):
     tag = stem[len(base) + 1:] if stem.lower().startswith(base.lower() + ".") else ""
     if tag:
         parts = [p for p in tag.split(".") if p]
-        names = [language_name(p) or p for p in parts]
-        return "%s (file)" % " · ".join(names)
-    return os.path.basename(sub)
+        return "%s (file)" % " · ".join(language_name(p) or names.shown(p) for p in parts)
+    return names.base(sub)
 
 
 def track_label(kind, number, tags=None):
@@ -138,15 +139,33 @@ def controls_narrow(card_width):
 GPU_DRIVERS = ("i915", "xe", "amdgpu", "radeon", "nouveau", "nvidia")
 
 
+PICTURE = ("under", "gl", "cairo")          # how the picture gets on the screen, the cheapest first
+
+
+def picture_kind(store=None, drm="/sys/class/drm", environ=None):
+    """How the picture is drawn: "under" the window by the compositor
+    (kiteapps/under.py), by "gl" in the window, or by "cairo", the processor.
+    KITE_VIDEO_SINK says so for one start; "picture" in ~/.config/kite/video.json
+    for good ("gl": the way of 2026.12.19 and before)."""
+    environ = os.environ if environ is None else environ
+    for want in (environ.get("KITE_VIDEO_SINK", ""), (store or {}).get("picture")):
+        if want in PICTURE:
+            return want
+    return "under" if gpu_drawing(drm, environ) else "cairo"
+
+
+def next_kind(kind):
+    """The way to take when KIND did not work, or None."""
+    after = PICTURE[PICTURE.index(kind) + 1:]
+    return after[0] if after else None
+
+
 def gpu_drawing(drm="/sys/class/drm", environ=None):
     """True when the picture should be drawn with GL: a real GPU driver
     (Intel, AMD, NVIDIA) has a render node. With none (a virtual machine,
     simpledrm) or LIBGL_ALWAYS_SOFTWARE, GL would be Mesa's software
     renderer, several times dearer than drawing with cairo."""
     environ = os.environ if environ is None else environ
-    want = environ.get("KITE_VIDEO_SINK", "")
-    if want in ("gl", "cairo"):
-        return want == "gl"
     if environ.get("LIBGL_ALWAYS_SOFTWARE") not in (None, "", "0"):
         return False
     try:
@@ -237,8 +256,8 @@ def mpris_metadata(path, duration_s=None, title=None):
     """The Metadata the shell's now-playing card reads (kiteshell/mpris.py)."""
     meta = {"mpris:trackid": TRACK_ID}
     if path:
-        meta["xesam:title"] = title or os.path.splitext(os.path.basename(path))[0]
-        meta["xesam:url"] = "file://" + quote(os.path.abspath(path))
+        meta["xesam:title"] = title or names.shown(os.path.splitext(os.path.basename(path))[0])
+        meta["xesam:url"] = "file://" + quote(os.fsencode(os.path.abspath(path)))
     if duration_s:
         meta["mpris:length"] = int(duration_s * 1000000)
     return meta

@@ -3,4 +3,9 @@ set -e
 if [ "$1" = remove ]; then
     update-alternatives --remove x-terminal-emulator /usr/bin/kite-terminal >/dev/null 2>&1 || true
 fi
+# kite-password-guard: begin
+if [ "$1" = remove ] && command -v pam-auth-update >/dev/null; then
+    DEBIAN_FRONTEND=noninteractive pam-auth-update --package --remove kite-password-wait kite-password-count kite-password-right || true
+fi
+# kite-password-guard: end
 exit 0

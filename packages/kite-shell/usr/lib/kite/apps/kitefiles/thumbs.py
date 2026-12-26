@@ -10,7 +10,7 @@ from . import names
 
 SIZES = (("normal", 128), ("large", 256), ("x-large", 512))
 PICTURE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/tiff",
-                 "image/svg+xml", "image/x-icon", "image/vnd.microsoft.icon", "image/avif", "image/heif")
+                 "image/svg+xml", "image/x-icon", "image/vnd.microsoft.icon", "image/avif", "image/heif", "image/heic")
 MAX_SOURCE = 64 * 1024 * 1024     # bigger pictures are not decoded for a thumbnail
 
 

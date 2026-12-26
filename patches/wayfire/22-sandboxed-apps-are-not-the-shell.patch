@@ -1,0 +1,289 @@
+Description: A Flatpak is not shown the shell's own protocols
+ Every program could ask the compositor for everything: a Flatpak could copy the
+ screen, read the clipboard from behind, type into other windows, lie over all
+ of them or put up a lock screen of its own, all of which its sandbox promises
+ it cannot. Those protocols are now shown to no program in a sandbox; the portals
+ do what an app may do of this, and ask. Any other program is shown what it was
+ before. A display has one filter for its globals, and the one for X11 apps'
+ scaling had it: both now go through the same place.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-26
+
+--- /dev/null
++++ b/src/core/client-filter.cpp
+@@ -0,0 +1,168 @@
++#include "client-filter.hpp"
++
++#include <cerrno>
++#include <fstream>
++#include <map>
++#include <memory>
++#include <sstream>
++#include <string>
++#include <unistd.h>
++
++#include <wayfire/util/log.hpp>
++
++namespace
++{
++bool is_for_the_session(const std::string& interface)
++{
++    for (const char *start : {
++        "zwlr_",                    // layer shell, copies of the screen, the clipboard's back door, a mouse, outputs
++        "zwf_",                     // Wayfire's own shell protocol
++        "ext_session_lock_",
++        "ext_data_control_",
++        "ext_image_copy_",
++        "ext_image_capture_",
++        "ext_output_image_",
++        "ext_foreign_toplevel_",
++        "ext_transient_seat_",
++        "zwp_virtual_keyboard_",
++        "zwp_input_method_",
++        "zwp_input_panel_",
++    })
++    {
++        if (interface.rfind(start, 0) == 0)
++        {
++            return true;
++        }
++    }
++
++    return false;
++}
++
++bool is_sandboxed(pid_t pid)
++{
++    if (pid <= 0)
++    {
++        return false; // the kernel does not say (it does for every program of this session)
++    }
++
++    const std::string at = "/proc/" + std::to_string(pid);
++    std::ifstream file(at + "/cgroup");
++    if (!file)
++    {
++        return true; // gone already: it can only have handed its connection on
++    }
++
++    std::stringstream cgroup;
++    cgroup << file.rdbuf();
++    if (cgroup.str().find("/app-flatpak-") != std::string::npos)
++    {
++        return true;
++    }
++
++    // Flatpak puts this file into each sandbox, where nothing can take it away. The portals know an app by it too.
++    if (access((at + "/root/.flatpak-info").c_str(), F_OK) == 0)
++    {
++        return true;
++    }
++
++    // An app that does not let itself be looked at.
++    return ((errno == EACCES) || (errno == EPERM)) && (cgroup.str().find("/app.slice/app-") != std::string::npos);
++}
++
++struct client_filter_t
++{
++    struct known_t
++    {
++        bool sandboxed = false;
++        wl_client *client = nullptr;
++        wl_listener destroyed{};
++    };
++
++    std::map<const wl_client*, std::unique_ptr<known_t>> clients;
++    std::function<bool(const wl_client*, const wl_global*)> xwayland;
++    wl_listener created{};
++
++    // Decided once for each connection, as it is made.
++    known_t& look_at(wl_client *client)
++    {
++        auto& known = clients[client];
++        if (!known)
++        {
++            pid_t pid = 0;
++            wl_client_get_credentials(client, &pid, nullptr, nullptr);
++            known = std::make_unique<known_t>();
++            known->client    = client;
++            known->sandboxed = is_sandboxed(pid);
++            known->destroyed.notify = forget;
++            // (late: its own resources may still ask about globals as they go)
++            wl_client_add_destroy_late_listener(client, &known->destroyed);
++            if (known->sandboxed)
++            {
++                LOGD("client of pid ", pid, " is in a sandbox");
++            }
++        }
++
++        return *known;
++    }
++
++    static void forget(wl_listener *listener, void*);
++
++    bool shows(const wl_client *client, const wl_global *global)
++    {
++        if (xwayland && !xwayland(client, global))
++        {
++            return false;
++        }
++
++        auto interface = wl_global_get_interface(global);
++        return !interface || !is_for_the_session(interface->name) ||
++               !look_at(const_cast<wl_client*>(client)).sandboxed;
++    }
++};
++
++std::unique_ptr<client_filter_t> the_filter;
++
++void client_filter_t::forget(wl_listener *listener, void*)
++{
++    known_t *gone = wl_container_of(listener, gone, destroyed);
++    wl_list_remove(&gone->destroyed.link);
++    the_filter->clients.erase(gone->client); // the listener with it
++}
++}
++
++void wf::init_client_filter(wl_display *display)
++{
++    the_filter = std::make_unique<client_filter_t>();
++    the_filter->created.notify = [] (wl_listener*, void *client)
++    {
++        the_filter->look_at(static_cast<wl_client*>(client));
++    };
++    wl_display_add_client_created_listener(display, &the_filter->created);
++    wl_display_set_global_filter(display, [] (const wl_client *client, const wl_global *global, void*)
++    {
++        return the_filter->shows(client, global);
++    }, nullptr);
++}
++
++void wf::fini_client_filter(wl_display *display)
++{
++    if (the_filter)
++    {
++        wl_display_set_global_filter(display, nullptr, nullptr);
++        wl_list_remove(&the_filter->created.link);
++        for (auto& [_, known] : the_filter->clients)
++        {
++            wl_list_remove(&known->destroyed.link);
++        }
++
++        the_filter.reset();
++    }
++}
++
++void wf::set_xwayland_filter(std::function<bool(const wl_client*, const wl_global*)> filter)
++{
++    if (the_filter)
++    {
++        the_filter->xwayland = std::move(filter);
++    }
++}
+--- /dev/null
++++ b/src/core/client-filter.hpp
+@@ -0,0 +1,22 @@
++#pragma once
++
++#include <functional>
++#include <wayland-server-core.h>
++
++namespace wf
++{
++/**
++ * Which globals a client is shown. A wl_display has room for one filter only, so whoever wants to say something about
++ * it says it here.
++ *
++ * A program in a sandbox (a Flatpak) is not shown the protocols that are for the shell, the lock screen, the on-screen
++ * keyboard and the portals: with them it could lie over everything, copy the screen, read the clipboard while it is in
++ * the background, type into other programs, or put up a lock screen of its own and read the password. Any other program
++ * could change the shell's files just as well; a sandbox is a promise that it cannot.
++ */
++void init_client_filter(wl_display *display);
++void fini_client_filter(wl_display *display);
++
++/** What Xwayland's own protocols need (nullptr: nothing). Shown is what this and the rule above both allow. */
++void set_xwayland_filter(std::function<bool(const wl_client*, const wl_global*)> filter);
++}
+--- a/src/core/core.cpp
++++ b/src/core/core.cpp
+@@ -13,6 +13,7 @@
+ #include "wayfire/util.hpp"
+ #include <memory>
+ 
++#include "client-filter.hpp"
+ #include "plugin-loader.hpp"
+ #include "seat/tablet.hpp"
+ #include "wayfire/touch/touch.hpp"
+@@ -77,6 +78,7 @@ struct wlr_idle_inhibitor_t : public wf::idle_inhibitor_t
+ 
+ void wf::compositor_core_impl_t::init()
+ {
++    wf::init_client_filter(display);
+     this->scene_root = std::make_shared<scene::root_node_t>();
+     this->tx_manager = std::make_unique<txn::transaction_manager_t>();
+     this->default_wm = std::make_unique<wf::window_manager_t>();
+@@ -285,6 +287,7 @@ void wf::compositor_core_impl_t::fini()
+     tx_manager.reset();
+     OpenGL::fini();
+     disconnect_signals();
++    wf::fini_client_filter(static_core->display);
+     wl_display_destroy(static_core->display);
+ }
+ 
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -5,6 +5,7 @@ wayfire_sources = ['geometry.cpp',
+ 
+                    'core/window-manager.cpp',
+                    'core/first-frame.cpp',
++                   'core/client-filter.cpp',
+                    'core/output-layout.cpp',
+                    'core/plugin-loader.cpp',
+                    'core/matcher.cpp',
+--- a/src/view/xwayland/xwayland-scaling.cpp
++++ b/src/view/xwayland/xwayland-scaling.cpp
+@@ -1,4 +1,5 @@
+ #include "xwayland-scaling.hpp"
++#include "../../core/client-filter.hpp"
+ #include "../view-impl.hpp"
+ #include "xdg-output-unstable-v1-protocol.h"
+ 
+@@ -341,12 +342,11 @@ class x11_plane_t
+         wl_resource_set_implementation(resource, &manager_impl, data, nullptr);
+     }
+ 
+-    static bool filter(const wl_client *client, const wl_global *global, void *data)
++    bool shows(const wl_client *client, const wl_global *global)
+     {
+-        auto self = static_cast<x11_plane_t*>(data);
+-        auto server = self->xwayland->server;
++        auto server = xwayland->server;
+         const bool is_xwayland = server && server->client && (server->client == client);
+-        if (global == self->global)
++        if (global == this->global)
+         {
+             return is_xwayland;
+         }
+@@ -414,7 +414,10 @@ class x11_plane_t
+     {
+         auto display = wf::get_core().display;
+         global = wl_global_create(display, &zxdg_output_manager_v1_interface, 3, this, bind);
+-        wl_display_set_global_filter(display, filter, this);
++        wf::set_xwayland_filter([=] (const wl_client *client, const wl_global *global)
++        {
++            return shows(client, global);
++        });
+         wf::get_core().output_layout->connect(&on_layout_changed);
+         wf::get_core().output_layout->connect(&on_output_removed);
+         option.set_callback([=] () { update(); });
+@@ -422,7 +425,7 @@ class x11_plane_t
+ 
+     ~x11_plane_t()
+     {
+-        wl_display_set_global_filter(wf::get_core().display, nullptr, nullptr);
++        wf::set_xwayland_filter(nullptr);
+         for (auto& entry : entries)
+         {
+             wl_resource_set_user_data(entry.resource, nullptr);

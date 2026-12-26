@@ -18,7 +18,6 @@ while their window is shown. When the last window closes the program ends.
 See docs/PREVIEW.md.
 """
 import collections
-import errno
 import json
 import math
 import os
@@ -36,7 +35,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 
 from kiteapps import common, imglist, preview as pv  # noqa: E402
-from kitefiles import thumbs  # noqa: E402
+from kitefiles import names, thumbs  # noqa: E402
 
 APP_ID = "org.kiteos.Preview"
 PRGNAME = "kite-preview"
@@ -77,6 +76,7 @@ def make_app():
     import cairo
 
     common.use_toolkit()
+    import kiteprint
     import kitetouch
     import kiteui
 
@@ -366,28 +366,6 @@ def make_app():
             px = apply_geometry(bake(px, shapes), step)
         return px, tail
 
-    def write_atomic(path, write):
-        """WRITE(tmp) a file next to PATH, then rename it over PATH (keeping
-        PATH's permissions), so a failed write never leaves half a file. A file
-        marked read-only stays as it is: the rename would not have asked."""
-        if os.path.exists(path) and not os.access(path, os.W_OK):
-            raise PermissionError(errno.EACCES, "The file is read-only. Save it as a copy, or change that in its "
-                                  "Properties in Files.", path)
-        folder = os.path.dirname(os.path.abspath(path)) or "."
-        fd, tmp = tempfile.mkstemp(prefix=".kite-preview-", suffix=os.path.splitext(path)[1], dir=folder)
-        os.close(fd)
-        try:
-            write(tmp)
-            try:
-                os.chmod(tmp, os.stat(path).st_mode & 0o7777)
-            except OSError:
-                os.chmod(tmp, 0o644)
-            os.replace(tmp, path)
-        except BaseException:
-            if os.path.exists(tmp):
-                os.unlink(tmp)
-            raise
-
     def write_picture(px, path, fmt, quality):
         def write(tmp):
             if fmt == "pdf":
@@ -402,7 +380,7 @@ def make_app():
             out = flatten(px) if pv.needs_flatten(fmt, px.get_has_alpha()) else px
             keys, values = pv.saver_options(fmt, quality)
             out.savev(tmp, pv.format_info(fmt)[3], keys, values)
-        write_atomic(path, write)
+        common.write_over(path, write)
 
     # --------------------------------------------------- the worker thread --
     class Renderer:
@@ -1364,6 +1342,7 @@ def make_app():
         def set_reorderable(self, on):
             self.reorderable = bool(on)
             if on:
+                kitetouch.safe_drag(self.view)
                 self.view.enable_model_drag_source(Gdk.ModifierType.BUTTON1_MASK,
                                                    [Gtk.TargetEntry.new(PAGE_TARGET, Gtk.TargetFlags.SAME_WIDGET, 0)],
                                                    Gdk.DragAction.MOVE)
@@ -1970,7 +1949,7 @@ def make_app():
             self.stack.add_named(self.pdf_view, "pdf")
             self.overlay = Gtk.Overlay()
             self.overlay.add(self.stack)
-            self.toast = kiteui.label("", "kite-preview-toast")   # solid, so it reads over any page (audit 27)
+            self.toast = kiteui.label("", "kite-preview-toast", xalign=0.5, wrap=True)   # solid, so it reads over any page (audit 27)
             self.toast.set_halign(Gtk.Align.CENTER)
             self.toast.set_valign(Gtk.Align.START)
             self.toast.set_margin_top(12)
@@ -2314,6 +2293,7 @@ def make_app():
             can_copy = bool(self.text_selection) if self.kind == "pdf" else (usable and self.base is not None)
             items = [("Save", "document-save-symbolic", self.save, have and dirty, "Ctrl+S"),
                      ("Export…", "document-save-as-symbolic", self.export_dialog, usable, "Ctrl+Shift+S"),
+                     ("Print…", "document-print-symbolic", self.print_document, usable, "Ctrl+P"),
                      None,
                      ("Copy", "edit-copy-symbolic", self.copy, can_copy, "Ctrl+C"),
                      ("Slideshow", "kite-preview-slideshow-symbolic", self.start_slideshow, have, "F5"),
@@ -2451,14 +2431,14 @@ def make_app():
                     return self.guard(lambda: self.open_images(files, files[0]))
             missing = [p for p, _k in kinds if not os.path.exists(p)]
             if missing:
-                kiteui.message(self, "Cannot open “%s”" % os.path.basename(missing[0]),
+                kiteui.message(self, "Cannot open “%s”" % names.base(missing[0]),
                                "The file does not exist.", error=True)
                 return
             pdfs = [p for p, k in kinds if k == "pdf"]
             images = [p for p, k in kinds if k == "image"]
             other = [p for p, k in kinds if k is None]
             if other and not pdfs and not images:
-                kiteui.message(self, "Preview cannot show “%s”" % os.path.basename(other[0]),
+                kiteui.message(self, "Preview cannot show “%s”" % names.base(other[0]),
                                "It opens pictures and PDFs.", error=True)
                 return
             app = self.get_application()
@@ -2489,7 +2469,7 @@ def make_app():
             return False
 
         def ask_save(self):
-            name = os.path.basename(self.path or "")
+            name = names.base(self.path or "")
             dialog = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
                                        text="Save the changes to “%s”?" % name,
                                        secondary_text="If you don’t save them, they are lost.")
@@ -2529,7 +2509,7 @@ def make_app():
             self.files = list(files)
             self.sidebar.set_reorderable(False)
             if first_time:
-                self.sidebar.fill([(f, self._short(os.path.basename(f)), (THUMB_W, THUMB_W * 3 // 4))
+                self.sidebar.fill([(f, self._short(names.base(f)), (THUMB_W, THUMB_W * 3 // 4))
                                    for f in self.files])
             idx = imglist.index_of(self.files, current)
             self.show_image(max(0, idx))
@@ -2553,7 +2533,8 @@ def make_app():
             self.stack.set_visible_child_name("image")
             self.sidebar.select(idx)
             self.update_ui()
-            sw, sh = screen_size()
+            # its size in the screen's own points: GTK counts two for one at 200 %
+            sw, sh = (int(side * 1.2 * self.get_scale_factor()) for side in screen_size())
             path = self.path
 
             def done(result):
@@ -2581,13 +2562,13 @@ def make_app():
                 self.update_ui()
                 self.refresh_inspector()
 
-            kiteui.run_async(lambda: load_picture(path, int(sw * 1.2), int(sh * 1.2)), done, failed)
+            kiteui.run_async(lambda: load_picture(path, sw, sh), done, failed)
 
         def need_sharp(self, zoom):
             """Decode the whole picture when it is zoomed past the preview."""
             if self.kind != "image" or self.base_full or self.base is None or self.image_edited():
                 return
-            if zoom <= self.image_view.preview_scale or thumbs.too_large(self.path):
+            if zoom * self.get_scale_factor() <= self.image_view.preview_scale or thumbs.too_large(self.path):
                 return
             self.ensure_full(lambda: self.refresh_image(refit=False))
 
@@ -2730,7 +2711,7 @@ def make_app():
             height.set_value(h0)
             keep = Gtk.CheckButton(label="Keep the proportions")
             keep.set_active(True)
-            result = kiteui.label("", "kite-muted")
+            result = kiteui.label("", "kite-muted", wrap=True)
             state = {"busy": False, "w": w0, "h": h0}
 
             def show():
@@ -2741,7 +2722,10 @@ def make_app():
                 else:
                     width.set_value(state["w"])
                     height.set_value(state["h"])
-                result.set_text("The result: %d × %d pixels" % (state["w"], state["h"]))
+                fits = state["w"] * state["h"] <= thumbs.most_pixels()
+                result.set_text("The result: %d × %d pixels" % (state["w"], state["h"]) if fits else
+                                "%d × %d pixels are more than fits in the memory" % (state["w"], state["h"]))
+                dialog.set_response_sensitive(Gtk.ResponseType.OK, fits)
                 state["busy"] = False
 
             def changed(spin, side):
@@ -2961,13 +2945,10 @@ def make_app():
             if self.kind != "image" or not self.path:
                 return
             path = self.path
-            if not kiteui.confirm(self, "Move “%s” to the Trash?" % os.path.basename(path),
+            if not kiteui.confirm(self, "Move “%s” to the Trash?" % names.base(path),
                                   "You can get it back from the Trash.", ok="Move to Trash", destructive=True):
                 return
-            try:
-                Gio.File.new_for_path(path).trash(None)
-            except GLib.Error as e:
-                kiteui.message(self, "Could not move it to the Trash", e.message, error=True)
+            if not common.to_trash(self, path, names.base(path)):
                 return
             self.img_hist.reset(((), pv.ADJUST_NONE))
             files = [f for f in self.files if f != path]
@@ -2975,7 +2956,7 @@ def make_app():
                 self.close_document()
                 return
             self.files = files
-            self.sidebar.fill([(f, self._short(os.path.basename(f)), (THUMB_W, THUMB_W * 3 // 4)) for f in files])
+            self.sidebar.fill([(f, self._short(names.base(f)), (THUMB_W, THUMB_W * 3 // 4)) for f in files])
             self.show_image(min(self.index, len(files) - 1))
 
         def close_document(self):
@@ -3027,14 +3008,14 @@ def make_app():
                     return
                 if Poppler is not None and isinstance(e, GLib.Error) and e.matches(Poppler.Error.quark(),
                                                                                   Poppler.Error.ENCRYPTED):
-                    pw = kiteui.ask_text(self, "“%s” is locked" % os.path.basename(path),
+                    pw = kiteui.ask_text(self, "“%s” is locked" % names.base(path),
                                          "Type its password to open it." if password is None
                                          else "That password is not right. Try again.",
                                          ok="Open", password=True)
                     if pw is not None:
                         self.open_pdf(path, pw)
                     return
-                kiteui.message(self, "Cannot open “%s”" % os.path.basename(path), gerror(e), error=True)
+                kiteui.message(self, "Cannot open “%s”" % names.base(path), gerror(e), error=True)
 
             kiteui.run_async(work, done, failed)
 
@@ -3235,7 +3216,7 @@ def make_app():
                 try:
                     doc = Poppler.Document.new_from_file(file_uri(path), None)
                 except GLib.Error as e:
-                    kiteui.message(self, "Cannot add “%s”" % os.path.basename(path), e.message, error=True)
+                    kiteui.message(self, "Cannot add “%s”" % names.base(path), e.message, error=True)
                     continue
                 count = doc.get_n_pages()
                 self.sources.append({"path": os.path.abspath(path), "password": None, "doc": doc, "count": count,
@@ -3561,7 +3542,7 @@ def make_app():
             info = Gio.DesktopAppInfo.new("kite-paint.desktop")
             try:
                 if info is not None:
-                    info.launch([Gio.File.new_for_path(self.path)], None)
+                    info.launch([Gio.File.new_for_path(self.path)], common.launch_context(self))
                 else:
                     subprocess.Popen(["kite-paint", self.path], start_new_session=True)
             except (GLib.Error, OSError) as e:
@@ -3572,14 +3553,14 @@ def make_app():
                 return
             gfile = Gio.File.new_for_path(self.path)
             dialog = Gtk.AppChooserDialog(transient_for=self, modal=True, gfile=gfile)
-            dialog.set_heading("Open “%s” with" % os.path.basename(self.path))
+            dialog.set_heading("Open “%s” with" % names.base(self.path))
             kiteui.dialog_look(dialog)
             if dialog.run() == Gtk.ResponseType.OK:
                 info = dialog.get_app_info()
                 dialog.destroy()
                 if info:
                     try:
-                        info.launch([gfile], None)
+                        info.launch([gfile], common.launch_context(self))
                     except GLib.Error as e:
                         kiteui.message(self, "Could not open it", e.message, error=True)
             else:
@@ -3608,7 +3589,7 @@ def make_app():
                     self.write_pdf(self.path)
                     self.reload_pdf()
             except (GLib.Error, OSError, cairo.Error, RuntimeError) as e:
-                kiteui.message(self, "Could not save “%s”" % os.path.basename(self.path), gerror(e), error=True)
+                kiteui.message(self, "Could not save “%s”" % names.base(self.path), gerror(e), error=True)
                 return False
             self.update_ui()
             self.say("Saved")
@@ -3700,7 +3681,7 @@ def make_app():
             except (GLib.Error, OSError, cairo.Error, RuntimeError) as e:
                 kiteui.message(self, "Could not export", gerror(e), error=True)
                 return False
-            self.say("Exported “%s”" % os.path.basename(target))
+            self.say("Exported “%s”" % names.base(target))
             return True
 
         def page_picture(self, pos, dpi=150):
@@ -3796,7 +3777,7 @@ def make_app():
                         whole = unlocked
                 else:
                     self._write_qpdf(whole)
-                write_atomic(target, lambda tmp: pv.lock_pdf(whole, original, password, tmp))
+                common.write_over(target, lambda tmp: pv.lock_pdf(whole, original, password, tmp))
             finally:
                 self.unlocked = {}
                 shutil.rmtree(private, ignore_errors=True)
@@ -3819,9 +3800,9 @@ def make_app():
                 try:
                     if plain:
                         if marked:
-                            write_atomic(target, lambda tmp: self._annotate(0, tmp))
+                            common.write_over(target, lambda tmp: self._annotate(0, tmp))
                         else:
-                            write_atomic(target, lambda tmp: shutil.copyfile(self.sources[0]["path"], tmp))
+                            common.write_over(target, lambda tmp: shutil.copyfile(self.sources[0]["path"], tmp))
                     else:
                         self._write_qpdf(target)
                     return
@@ -3831,7 +3812,7 @@ def make_app():
                 try:
                     doc = self._fresh_docs()[0]
                     self._add_notes(doc, 0)
-                    write_atomic(target, lambda tmp: doc.save(file_uri(tmp)))
+                    common.write_over(target, lambda tmp: doc.save(file_uri(tmp)))
                     return
                 except (RuntimeError, TypeError, AttributeError, GLib.Error) as e:
                     print("kite-preview: notes through Poppler failed (%s); drawing the pages" % e,
@@ -3856,7 +3837,7 @@ def make_app():
                     run = subprocess.run(pv.qpdf_args(self.pdf_pages(), paths, tmp), capture_output=True, text=True)
                     if run.returncode not in (0, 3):          # 3: written, with warnings
                         raise RuntimeError(run.stderr.strip() or "qpdf failed")
-                write_atomic(target, write)
+                common.write_over(target, write)
             finally:
                 for tmp in temps:
                     try:
@@ -3890,7 +3871,58 @@ def make_app():
                     cr.restore()
                     cr.show_page()
                 surf.finish()
-            write_atomic(target, write)
+            common.write_over(target, write)
+
+        # -- printing (kiteprint.py has the dialog, the paper and the errors) --
+        def print_document(self, export=None, ended=None):
+            """EXPORT, ENDED: a PDF without a dialog, for the tests."""
+            if self.kind is None or self.failed_picture():
+                return
+            if self.kind == "pdf":
+                self._print_pdf(export, ended)
+            else:
+                self.ensure_full(lambda: self._print_picture(export, ended))
+
+        def _print_pdf(self, export, ended):
+            pages, annots = self.pdf_pages(), self.pdf_annots()
+            files = [(s["path"], s["password"]) for s in self.sources]
+            sizes = [pv.rotated_size(*self.pdf_size(src, idx), rot) for src, idx, rot in pages]
+            docs = {}                   # the drawing thread's own: Poppler is not to be used by two at a time
+
+            def draw(cr, n, _chosen):
+                src, idx, rot = pages[n]
+                if src not in docs:
+                    path, password = files[src]
+                    docs[src] = Poppler.Document.new_from_file(file_uri(path), password)
+                page = docs[src].get_page(idx)
+                rotate_ctx(cr, rot, *page.get_size())
+                page.render_for_printing(cr)
+                for s, i, a in annots:
+                    if (s, i) == (src, idx):
+                        self._draw_annot(cr, a)
+            kiteprint.pages(self, names.base(self.path), sizes, draw, current=self.pdf_view.current_page(),
+                            export=export, said=self.say, ended=ended)
+
+        def _print_picture(self, export, ended):
+            try:
+                px = self.final_picture()
+            except (GLib.Error, MemoryError) as e:
+                kiteui.message(self, "Could not print", gerror(e), error=True)
+                return
+            w, h = px.get_width(), px.get_height()
+
+            def draw(cr, _n, _chosen):
+                fine = pv.PRINT_DPI / 72.0 * abs(cr.user_to_device_distance(pv.PICTURE_POINT, 0)[0])
+                shown = px                      # no more pixels than the paper can show: a photo is 100 MB otherwise
+                if fine < 0.8:
+                    shown = px.scale_simple(max(1, round(w * fine)), max(1, round(h * fine)), GdkPixbuf.InterpType.HYPER)
+                    if shown is None:
+                        raise MemoryError
+                cr.scale(pv.PICTURE_POINT * w / shown.get_width(), pv.PICTURE_POINT * h / shown.get_height())
+                Gdk.cairo_set_source_pixbuf(cr, shown, 0, 0)
+                cr.paint()
+            kiteprint.pages(self, names.base(self.path), [(w * pv.PICTURE_POINT, h * pv.PICTURE_POINT)], draw, how="fit",
+                            export=export, said=self.say, ended=ended, tab="Picture")
 
         # -- the Inspector --
         def refresh_inspector(self):
@@ -3926,7 +3958,7 @@ def make_app():
                 size, mtime = kiteui.format_size(st.st_size), pv.describe_time(st.st_mtime)
             except OSError:
                 size = mtime = None
-            general = [("Name", os.path.basename(path)), ("Folder", os.path.dirname(path))]
+            general = [("Name", names.base(path)), ("Folder", names.shown(os.path.dirname(path)))]
             if self.kind == "image":
                 ctype = Gio.content_type_get_description(Gio.content_type_guess(path, None)[0])
                 w, h = self.orig_size
@@ -4092,7 +4124,7 @@ def make_app():
                 self.subtitle_bits = []
                 self.fit_subtitle()
                 return
-            name = os.path.basename(self.path)
+            name = names.base(self.path)
             bits = []                          # (text, how soon it goes when space is short)
             if pdf:
                 n = len(self.pdf_pages())
@@ -4380,7 +4412,7 @@ def make_app():
             if ctrl:
                 k = Gdk.keyval_to_lower(key)
                 actions = {Gdk.KEY_o: self.open_dialog, Gdk.KEY_s: (self.export_dialog if shift else self.save),
-                           Gdk.KEY_e: self.export_dialog, Gdk.KEY_z: (self.redo if shift else self.undo),
+                           Gdk.KEY_e: self.export_dialog, Gdk.KEY_p: self.print_document, Gdk.KEY_z: (self.redo if shift else self.undo),
                            Gdk.KEY_y: self.redo, Gdk.KEY_c: (None if typing else self.copy),
                            Gdk.KEY_l: lambda: self.rotate(-90), Gdk.KEY_r: lambda: self.rotate(90),
                            Gdk.KEY_k: self.crop, Gdk.KEY_i: lambda: self.show_inspector(not self.inspector_rev.get_reveal_child()),

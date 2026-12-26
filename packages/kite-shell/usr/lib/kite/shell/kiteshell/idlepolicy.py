@@ -60,7 +60,7 @@ def settings(path=None):
     out = dict(DEFAULTS)
     out.update(dict.fromkeys(SCREEN_KEYS))
     try:
-        with open(path or conf_path(), encoding="utf-8") as f:
+        with open(path or conf_path(), encoding="utf-8", errors="replace") as f:
             out.update(read_conf(f.read()))
     except OSError:
         pass

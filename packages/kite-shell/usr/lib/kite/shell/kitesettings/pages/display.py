@@ -43,6 +43,7 @@ MAIN_SETTING = ("kite-shell", "main_output")      # the shell's (kiteshell.scree
 LID_KEY = "the closed lid"         # in the settings read_state() returns: kiteshell/lid.py's note
 MAIN_KEY = "kite-shell:main_output"              # where read_state puts it in the settings
 ORDER_KEY = "compositor:order"                   # and the compositor's order of the screens
+LIGHT_KEY = "brightness by the room's light"     # and light_state()
 
 
 def offered_modes(out):
@@ -81,9 +82,19 @@ def read_state():
     settings = {out["name"]: util.wf_get("output:%s" % out["name"], "mode") for out in outputs}
     settings[MAIN_KEY] = util.wf_get(*MAIN_SETTING)
     settings[LID_KEY] = arrange.lid_note()
+    settings[LIGHT_KEY] = light_state()
     if len(outputs) > 1:
         settings[ORDER_KEY] = compositor_order()
     return outputs, settings, suggested_scales(), refreshrate.enabled()
+
+
+def light_state():
+    """(what this computer can measure light with, the source in use, whether
+    automatic brightness is on)."""
+    found = Page.light_sources()
+    if not found:
+        return found, None, False
+    return found, Page.light_source(found), util.wf_bool("kite-shell", "auto_brightness", "sensor" in dict(found))
 
 
 def cast_names():
@@ -190,6 +201,10 @@ class Page(BasePage):
         self.reload()
         self.night.refresh()
 
+    def reread(self):
+        self.reload()
+        self.night.refresh()
+
     def hidden(self):
         for display, handler in self.monitor_handlers:
             display.disconnect(handler)
@@ -215,6 +230,9 @@ class Page(BasePage):
 
     # ----------------------------------------------------------------- showing --
     def fill(self, state):
+        widgets.keep_focus(self.body, lambda: self.fill_body(state))
+
+    def fill_body(self, state):
         self.outputs, self.settings, self.suggested, saver_on = state
         for child in self.body.get_children():
             self.body.remove(child)
@@ -258,9 +276,8 @@ class Page(BasePage):
                                                 "and at its own rate again afterwards",
                                   widgets.switch(saver_on, self.on_saver_rate)))
             self.body.pack_start(widgets.section("Battery", card), False, False, 0)
-        found = self.light_sources()
+        found, source, light_on = self.settings.get(LIGHT_KEY) or ([], None, False)
         if found:
-            source = self.light_source(found)
             camera = source != "sensor"
             card = kiteui.Card()
             if camera and "sensor" not in dict(found):
@@ -273,9 +290,7 @@ class Page(BasePage):
                 text = ("Follows the room's light and learns from the brightness you choose; the sensor is "
                         "only read while the screen is in use")
             card.add_row(self.row("auto_brightness", text,
-                                  widgets.switch(util.wf_bool("kite-shell", "auto_brightness",
-                                                              "sensor" in dict(found)),
-                                                 self.on_auto_brightness)))
+                                  widgets.switch(light_on, self.on_auto_brightness)))
             if len(found) > 1:
                 drop = widgets.dropdown(found, source, self.on_light_source)
                 card.add_row(self.row("brightness_source",
@@ -283,12 +298,14 @@ class Page(BasePage):
                                       "at sign-in, unlock and wake" if "sensor" in dict(found) else
                                       "The camera looks at the room's light only at sign-in, unlock and wake",
                                       drop))
-            buttons = Gtk.Box(spacing=8)
+            buttons = kiteui.Wrap()
             for label, what in ((("Measure now", "measure"),) if camera else ()) + \
                     (("Calibrate", "calibrate"), ("Reset", "reset")):
                 button = kiteui.pill_button(label, compact=True)
                 button.connect("clicked", lambda _b, what=what: self.brightness_action(what))
-                buttons.pack_start(button, False, False, 0)
+                buttons.pack_start(button)
+            buttons.set_sensitive(light_on)         # the shell does nothing with them while it is off
+            self.light_buttons = buttons
             card.add_row(self.row("brightness_calibrate",
                                   ("Set the brightness you like with the slider, then Calibrate: the whole "
                                    "curve moves to match it%s. Reset forgets what was learnt"
@@ -423,8 +440,8 @@ class Page(BasePage):
     # ----------------------------------------------------------------- changes --
     def make_main(self, name):
         """Saved at once, no keep-or-go-back question: the shell simply moves."""
-        kiteui.run_async(lambda: util.wf_set(MAIN_SETTING[0], MAIN_SETTING[1], name),
-                         lambda _ok: self.on_screen and not self.applying and self.reload())
+        self.save(lambda: util.wf_set(MAIN_SETTING[0], MAIN_SETTING[1], name),
+                  then=lambda: self.applying or self.reload())
 
     @staticmethod
     def light_sources():
@@ -453,8 +470,8 @@ class Page(BasePage):
     def on_light_source(self, value):
         """Saved for this account; the shell switches at once, and the page
         is built again for the other source's words and buttons."""
-        kiteui.run_async(lambda: util.wf_set("kite-shell", "auto_brightness_source", value),
-                         lambda _ok: self.on_screen and not self.applying and self.reload())
+        self.save(lambda: util.wf_set("kite-shell", "auto_brightness_source", value),
+                  then=lambda: self.applying or self.reload())
 
     @staticmethod
     def brightness_action(what):
@@ -464,7 +481,8 @@ class Page(BasePage):
                                                 timeout=5, check=False))
 
     def on_auto_brightness(self, on):
-        kiteui.run_async(lambda: util.wf_set("kite-shell", "auto_brightness", "true" if on else "false"))
+        self.light_buttons.set_sensitive(on)
+        self.save(lambda: util.wf_set("kite-shell", "auto_brightness", "true" if on else "false"))
 
     def on_saver_rate(self, on):
         """Saved for this account; the screen follows at once if Battery
@@ -474,7 +492,7 @@ class Page(BasePage):
             helper = os.environ.get("KITE_REFRESH", "/usr/lib/kite/desktop/kite-refresh")
             if os.access(helper, os.X_OK):
                 subprocess.run([helper, "auto"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
-        kiteui.run_async(work, lambda _r: self.on_screen and not self.applying and self.reload())
+        self.save(work, then=lambda: self.applying or self.reload())
 
     def on_arrangement(self, where):
         """WHERE: a line of the list, or a place in the picture."""
@@ -483,7 +501,7 @@ class Page(BasePage):
             return
         kiteui.run_async(lambda: arrange.plan(first, second, arrange.side(second) if where == "extend" else where,
                                               self.settings),
-                         lambda found: self.apply(*found))
+                         lambda found: self.apply(*found), self.failed)
 
     def apply(self, changes, follow=None):
         if self.applying:
@@ -492,8 +510,14 @@ class Page(BasePage):
         found = arranged(self.outputs)[:2]
         if follow is None and arrange.CHOSEN not in changes and len(found) == 2:
             follow = arrange.together(found[0], found[1], self.settings)    # another size: they touch again
-        kiteui.run_async(lambda: arrange.apply(changes, follow), self.applied,
-                         lambda e: self.applied(None))
+        kiteui.run_async(lambda: arrange.apply(changes, follow), self.applied, self.failed)
+
+    def failed(self, error):
+        """The screens stay as they are: show that, and say why."""
+        self.applying = False
+        if self.on_screen:
+            self.reload()
+            kiteui.message(self.window, "The display settings could not be changed", str(error), error=True)
 
     def applied(self, before):
         """The change is on screen: ask whether it stays."""

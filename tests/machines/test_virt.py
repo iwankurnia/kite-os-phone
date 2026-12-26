@@ -121,3 +121,29 @@ def test_save_running_on_the_test_driver(tmp):
     saved = m.save_running()
     assert "kite-s1" in saved and m.state("kite-s1") == "suspended"
     m.delete("kite-s1")
+
+
+def test_delete_leaves_a_disk_another_machine_needs(tmp):
+    if not _libvirt():
+        return
+    def qcow2(name, backing=b""):
+        path = os.path.join(tmp, name)
+        with open(path, "wb") as f:
+            f.write(b"QFI\xfb" + (3).to_bytes(4, "big") + (32 if backing else 0).to_bytes(8, "big") + len(backing).to_bytes(4, "big") + b"\0" * 12 + backing)
+        return path
+    base, top, both, own = qcow2("base.qcow2"), qcow2("top.qcow2", b"base.qcow2"), qcow2("both.qcow2"), qcow2("own.qcow2")
+    assert virt.backing_file(top) == base and virt.backing_file(own) is None and virt.backing_file(os.path.join(tmp, "no")) is None
+    m = virt.Manager("test:///default", events=False, images_dir=tmp)
+
+    def make(name, *disks):
+        spec = dict(name=name, memory_mib=256, vcpus=1, firmware="bios", kvm=False, disks=[{"path": d} for d in disks], network="none")
+        return m.define_xml(vmxml.build(spec).replace('type="qemu"', 'type="test"', 1))
+    make("kite-d1", base, both, own)
+    make("kite-d2", top, both)
+    assert m.owned_files("kite-d1") == [own]
+    m.delete("kite-d1")
+    assert sorted(os.listdir(tmp)) == ["base.qcow2", "both.qcow2", "top.qcow2"]
+    assert m.owned_files("kite-d2") == [top, both]
+    m.delete("kite-d2")
+    assert os.listdir(tmp) == ["base.qcow2"]
+    m.close()

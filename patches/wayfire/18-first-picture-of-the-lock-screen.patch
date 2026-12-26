@@ -1,0 +1,62 @@
+Description: The lock screen's first picture is on the screen at once
+ The lock surface is put up while it is still empty. With
+ enable_opaque_region_damage_optimizations, which KiteOS has on, what a surface
+ draws is repainted only where it was seen before, so its first picture was not
+ repainted at all: the screen kept what it showed until something else moved. A
+ picture of a new size (the screen's mode changed) was repainted only as far as
+ the last one had been. Now the screen is repainted whole when the surface has
+ got a size.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-26
+
+--- a/plugins/protocols/session-lock.cpp
++++ b/plugins/protocols/session-lock.cpp
+@@ -7,6 +7,7 @@
+ #include "wayfire/unstable/wlr-surface-controller.hpp"
+ #include "wayfire/output.hpp"
+ #include "wayfire/output-layout.hpp"
++#include "wayfire/render-manager.hpp"
+ #include "wayfire/signal-definitions.hpp"
+ 
+ #include <wayfire/plugin.hpp>
+@@ -76,7 +77,21 @@ class lock_surface_node : public lock_base_node<wf::scene::wlr_surface_node_t>
+         lock_base_node(output, lock_surface->surface, true /* autocommit */),
+         lock_surface(lock_surface),
+         interaction(std::make_unique<lock_surface_keyboard_interaction>(lock_surface->surface))
+-    {}
++    {
++        // The node was put up empty, seen nowhere: with enable_opaque_region_damage_optimizations its first picture
++        // repaints nothing, and one of a new size only where the last one was.
++        on_commit.set_callback([this] (void*)
++        {
++            const auto& now = this->lock_surface->surface->current;
++            const wf::dimensions_t size{now.width, now.height};
++            if (shown_size != size)
++            {
++                shown_size = size;
++                this->output->render->damage_whole();
++            }
++        });
++        on_commit.connect(&lock_surface->surface->events.commit);
++    }
+ 
+     void configure(wf::dimensions_t size)
+     {
+@@ -95,6 +110,7 @@ class lock_surface_node : public lock_base_node<wf::scene::wlr_surface_node_t>
+ 
+     void destroy()
+     {
++        on_commit.disconnect();
+         wf::scene::damage_node(shared_from_this(), get_bounding_box());
+         wf::wlr_surface_controller_t::try_free_controller(this->lock_surface->surface);
+         wf::scene::remove_child(shared_from_this());
+@@ -111,6 +127,8 @@ class lock_surface_node : public lock_base_node<wf::scene::wlr_surface_node_t>
+   private:
+     wlr_session_lock_surface_v1 *lock_surface;
+     std::unique_ptr<wf::keyboard_interaction_t> interaction;
++    wf::wl_listener_wrapper on_commit;
++    wf::dimensions_t shown_size{0, 0};
+ };
+ 
+ // Scenegraph node used to keep the screen locked if the session lock client crashes.

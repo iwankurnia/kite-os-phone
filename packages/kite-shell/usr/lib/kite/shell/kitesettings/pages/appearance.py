@@ -35,7 +35,7 @@ import gi
 gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("PangoCairo", "1.0")
-from gi.repository import Gdk, Gio, GLib, Gtk, Pango, PangoCairo  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk, PangoCairo  # noqa: E402
 
 import kiteui  # noqa: E402
 from kiteshell import thememode  # noqa: E402  (no GTK at import: the modes' names and words)
@@ -150,7 +150,7 @@ class Page(BasePage):
         self.settings = interface_settings()
         self.children = {}              # wallpaper path -> its flow box child
         self.current = None
-        self.loaded = False
+        self.pictured = False           # KiteOS's own wallpapers are in the list
         self.outputs = []
         self.shell = {}
         self.target = EVERY_SCREEN
@@ -303,9 +303,7 @@ class Page(BasePage):
 
     def font_control(self, key, title):
         # a button that opens a searchable list, as Date and time's time zone
-        button = kiteui.pill_button("Inter")
-        if isinstance(button.get_child(), Gtk.Label):
-            button.get_child().set_ellipsize(Pango.EllipsizeMode.END)
+        button = widgets.shrinkable(kiteui.pill_button("Inter"))
         button.connect("clicked", lambda _b: self.on_font(key, title))
         return button
 
@@ -318,7 +316,7 @@ class Page(BasePage):
 
     def on_mode(self, mode):
         self.mode_row.set_subtitle(thememode.DESCRIBE[mode])
-        kiteui.run_async(lambda: util.run([util.shell_config(), "mode", mode], timeout=30))
+        self.save(lambda: util.run([util.shell_config(), "mode", mode], timeout=30)[0] == 0)
 
     def hidden(self):
         if getattr(self, "fonts", None) is not None:
@@ -326,6 +324,10 @@ class Page(BasePage):
         if self.mode_monitor is not None:
             self.mode_monitor.cancel()
             self.mode_monitor = None
+
+    def reread(self):
+        self.show_mode()
+        self.later(self.read_state, self.fill_state)
 
     def shown(self):
         # the mode can change from quick settings while this page is open:
@@ -342,12 +344,11 @@ class Page(BasePage):
         desktop = util.read_desktop()
         self.align.set_active_id(desktop.get("taskbar_align", "center"))
         self.later(self.read_state, self.fill_state)
-        self.later(looks.read_font_families, self.fonts.fill)
+        self.later(looks.read_font_families, self.fonts.fill, extra=True)
         self.show_accent(desktop, None)
-        if not self.loaded:
-            self.loaded = True
+        if not self.pictured:
             self.current = desktop.get("wallpaper")
-            self.later(self.load_thumbnails, self.fill_wallpapers)
+            self.later(self.load_thumbnails, self.fill_wallpapers, extra=True)
         if self.settings is not None:
             scale = self.settings.get_double("text-scaling-factor")
             self.text_size.set_quietly("%.2f" % looks.nearest(looks.TEXT_SIZES, scale))
@@ -355,8 +356,8 @@ class Page(BasePage):
             self.motion.set_quietly(not self.settings.get_boolean("enable-animations"))
             for key, button in (("font-name", self.font_button), ("document-font-name", self.document_button)):
                 family, size = looks.split_font(self.settings.get_string(key))
-                button.set_label(family)
-            self.later(lambda: (looks.icon_themes(), looks.cursor_themes()), self.fill_themes)
+                widgets.button_words(button, family)
+            self.later(lambda: (looks.icon_themes(), looks.cursor_themes()), self.fill_themes, extra=True)
 
     @staticmethod
     def read_state():
@@ -408,9 +409,9 @@ class Page(BasePage):
 
     def show_folder(self, folder):
         if folder:
-            self.folder_button.set_label(os.path.basename(folder.rstrip("/")) or folder)
+            widgets.button_words(self.folder_button, os.path.basename(folder.rstrip("/")) or folder)
         else:
-            self.folder_button.set_label("Choose a folder…")
+            widgets.button_words(self.folder_button, "Choose a folder…")
 
     def show_slideshow_rows(self, on):
         widgets.show(self.folder_row, on)
@@ -450,6 +451,7 @@ class Page(BasePage):
         return out
 
     def fill_wallpapers(self, items):
+        self.pictured = True
         for path, name, pixbuf in items:
             self.add_thumbnail(path, name, pixbuf)
         if not items:
@@ -459,15 +461,34 @@ class Page(BasePage):
         self.mark_current()
 
     def add_thumbnail(self, path, name, pixbuf):
+        """The one place for PATH's picture: a second answer replaces it."""
+        have = self.children.pop(path, None)
+        if have is not None:
+            self.flow.remove(have)
         picture = widgets.Picture(THUMB[0], THUMB[1], radius=6)
         picture.set_pixbuf(pixbuf)
         child = Gtk.FlowBoxChild()
         child.add(picture)
         child.path = path
         child.set_halign(Gtk.Align.CENTER)
+        widgets.speak(child, name)
         self.children[path] = child
         self.flow.add(child)
+        child.show_all()
         return child
+
+    def load_own(self, path, done=None):
+        """A picture of the person's own joins the list, read off the main
+        loop (a photograph takes a moment)."""
+        def fill(pixbuf):
+            self.add_thumbnail(path, "Your picture", pixbuf)
+            (done or self.mark_current)()
+
+        def failed(error):
+            if done is not None:
+                kiteui.message(self.window, "That picture could not be opened",
+                               getattr(error, "message", str(error)), error=True)
+        kiteui.run_async(lambda: widgets.load_cover(path, *THUMB), fill, failed)
 
     def target_picture(self):
         """The picture of the screen being chosen for (else the shared one)."""
@@ -479,11 +500,8 @@ class Page(BasePage):
 
     def mark_current(self):
         current = self.target_picture()
-        if current and current not in self.children and os.path.isfile(current) and self.loaded:
-            try:
-                self.add_thumbnail(current, "Your picture", widgets.load_cover(current, *THUMB)).show_all()
-            except GLib.Error:
-                pass
+        if current and current not in self.children and self.pictured and os.path.isfile(current):
+            self.load_own(current)
         for path, child in self.children.items():
             context = child.get_style_context()
             if path == current:
@@ -503,12 +521,12 @@ class Page(BasePage):
         self.cursor_theme.set_items(cursors, cursor)
 
     # ----------------------------------------------------------------- changes --
-    def set_shell(self, key, value, then=None):
+    def set_shell(self, key, value):
         """A choice of the shell's (kite-shell-config set kite-shell KEY VALUE)."""
         if isinstance(value, bool):
             value = "true" if value else "false"
         self.shell[key] = str(value)
-        kiteui.run_async(lambda: util.wf_set("kite-shell", key, value), then)
+        self.save(lambda: util.wf_set("kite-shell", key, value))
 
     def on_target(self, value):
         self.target = value
@@ -534,7 +552,8 @@ class Page(BasePage):
         self.mark_current()
         if looks.chosen_accent(util.read_desktop()) is None:
             # the swatch "From wallpaper" shows the new picture's colour
-            self.later(wallpaper_accent, lambda colour: colour and self.swatches.set_wallpaper_colour(colour))
+            self.later(wallpaper_accent, lambda colour: colour and self.swatches.set_wallpaper_colour(colour),
+                       extra=True)
 
     def on_wallpaper(self, _flow, child):
         if getattr(child, "path", None):
@@ -544,18 +563,15 @@ class Page(BasePage):
         path = widgets.choose_picture(self.window, "Choose a wallpaper")
         if not path:
             return
-        if path not in self.children:
-            try:
-                self.add_thumbnail(path, "Your picture", widgets.load_cover(path, *THUMB)).show_all()
-            except GLib.Error as e:
-                kiteui.message(self.window, "That picture could not be opened", e.message, error=True)
-                return
-        self.set_wallpaper(path)
+        if path in self.children:
+            self.set_wallpaper(path)
+        else:
+            self.load_own(path, lambda: self.set_wallpaper(path))
 
     def on_fit(self, value):
         if value == "fill":
             self.shell.pop("wallpaper_fit", None)
-            kiteui.run_async(lambda: util.wf_unset("kite-shell", "wallpaper_fit"))
+            self.save(lambda: util.wf_unset("kite-shell", "wallpaper_fit"))
         else:
             self.set_shell("wallpaper_fit", value)
 
@@ -637,15 +653,15 @@ class Page(BasePage):
         if chosen:
             self.settings.set_string(key, looks.join_font(chosen, size))
             button = self.font_button if key == "font-name" else self.document_button
-            button.set_label(chosen)
+            widgets.button_words(button, chosen)
 
     def on_cursor_theme(self, value):
         self.settings.set_string("cursor-theme", value)
-        kiteui.run_async(lambda: util.wf_set("input", "cursor_theme", value))
+        self.save(lambda: util.wf_set("input", "cursor_theme", value))
 
     def on_cursor_size(self, value):
         self.settings.set_int("cursor-size", int(value))
-        kiteui.run_async(lambda: util.wf_set("input", "cursor_size", int(value)))
+        self.save(lambda: util.wf_set("input", "cursor_size", int(value)))
 
     def on_icons(self, theme):
         self.settings.set_string("icon-theme", theme)

@@ -8,10 +8,10 @@ last save (kitenotes.sync); nothing else runs in the background.
 """
 import copy
 import os
-import time
 
 from gi.repository import Gdk, Gio, GLib, Gtk
 
+import kitetime
 import kiteui
 
 from . import canvas as canvas_mod
@@ -43,7 +43,7 @@ class NotesWindow(kiteui.Window):
         kiteui.add_class(self, "kite-notes")
         self.prefs = prefs_mod.load()
         self.folder = prefs_mod.folder(self.prefs)
-        os.makedirs(self.folder, exist_ok=True)
+        self.folder_gone = self._folder_ready()
         self.nb = None
         self.notebooks = []
         self.dirty = set()              # page ids waiting to be written
@@ -53,6 +53,8 @@ class NotesWindow(kiteui.Window):
         self.saved_items = {}           # page id -> items as last written (the base of an in-memory merge)
         self.saved_nb = None
         self.thumbs = {}                # page id -> (version, surface)
+        self.cover_pictures = {}        # notebook folder -> (stamp, picture of its first page): drawn once, not at each scroll
+        self.cover_queue = []           # the ones still to draw
         self.thumb_stale = set()        # pages whose side-column picture waits for the next save
         self.clip = []                  # copied page items
         self.keys = {}                  # notebook id -> key of an encrypted notebook opened this session (memory only)
@@ -105,6 +107,7 @@ class NotesWindow(kiteui.Window):
         self.rail.hide()
         self.canvas.add_overlay(self.rail)
         self.layout = kiteui.SideLayout(self, side, self.main_stack, tooltip="Notebooks and pages")
+        self.layout.connect_narrow(self._narrow)
         self.add(self.layout)
 
         # ---- title bar ----
@@ -124,9 +127,10 @@ class NotesWindow(kiteui.Window):
         tools_box = kiteui.Squeezer(self.tools, self.tools_icons, self.tools_none)
         self.tools_squeezer = tools_box
         self.search = kiteui.search_entry("Search notes")
-        self.search.set_size_request(160, -1)
-        self.search.set_width_chars(28)
+        self.search.set_width_chars(5)          # 28 where there is room
+        self.search.set_max_width_chars(28)
         self.search.connect("search-changed", lambda *_: self._search_changed())
+        self.search.connect("stop-search", lambda entry: entry.set_text(""))        # Escape
         self.centre = Gtk.Stack()
         self.centre.set_hhomogeneous(False)
         self.centre.add_named(self.search, "library")
@@ -177,12 +181,44 @@ class NotesWindow(kiteui.Window):
                     self.open_notebook(last_nb)
             except (OSError, ValueError):
                 pass
+        if self.folder_gone:
+            GLib.idle_add(self._tell_folder_gone)
+
+    def _folder_ready(self):
+        """Make the notes folder where there is none yet. When that cannot be (it
+        is on a disk that is not connected), Notes opens with the folder on this
+        computer, for this time; returns the folder that is gone then."""
+        try:
+            os.makedirs(self.folder, exist_ok=True)
+            return None
+        except OSError:
+            gone, self.folder = self.folder, prefs_mod.default_folder()
+            try:
+                os.makedirs(self.folder, exist_ok=True)
+            except OSError:
+                pass                    # (the library is empty then, and a new notebook says why)
+            return gone
+
+    def _tell_folder_gone(self):
+        kiteui.message(self, "Your notes folder can't be opened",
+                       "%s\n\nIf it is on another disk, connect it and open Notes again. Until then Notes shows the "
+                       "folder %s. Another folder can be chosen in More > Settings."
+                       % (self._short(self.folder_gone), self._short(self.folder)), error=True)
+        return False
+
+    def _try(self, words, work):
+        """WORK() writes to the notes folder: a full or missing disk is told, not
+        lost in the log. Returns (done, what WORK returned)."""
+        try:
+            return True, work()
+        except (OSError, ValueError) as e:
+            kiteui.message(self, words, getattr(e, "strerror", None) or str(e), error=True)
+            return False, None
 
     # ================================================================ library
     def _library_side(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.filters = Gtk.ListBox()
-        kiteui.add_class(self.filters, "kite-sidebar")
+        self.filters = kiteui.SideList()
         self.filters.set_margin_top(12)
         for key, title, icon in (("all", "All notebooks", "kite-notes-notebook-symbolic"),
                                  ("recent", "Recent", "document-open-recent-symbolic"),
@@ -225,6 +261,7 @@ class NotesWindow(kiteui.Window):
         self.covers.connect("child-activated", lambda _f, child: self.open_notebook(child.nb))
         # a right click (or a finger held still: the compositor makes it one) on a cover
         self.covers.connect("button-press-event", self._covers_press)
+        self.covers.connect("popup-menu", self._covers_menu_key)
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         scroll.add(self.covers)
         kiteui.add_class(scroll, "kite-notes-library")
@@ -331,20 +368,62 @@ class NotesWindow(kiteui.Window):
             cr.restore()
             return False
         if first:
-            w_mm, _h = nb.size_mm(first)
             cr.translate(x, top)
             cr.rectangle(0, 0, width, height)
             cr.clip()
-            try:
-                render.draw_page(cr, nb, first, width / w_mm)
-            except Exception:           # noqa: BLE001  (a damaged page never stops the library)
-                cr.set_source_rgb(1, 1, 1)
-                cr.paint()
+            picture = self._cover_picture(area, nb, first, width, height)
+            if picture is not None:
+                cr.set_source_surface(picture, 0, 0)
+            else:
+                cr.set_source_rgb(*render.hex_rgb((nb.data.get("paper") or {}).get("colour", "#ffffff"), (1, 1, 1)))
+            cr.paint()
             cr.set_source_rgb(*render.hex_rgb(nb.data.get("cover", model.COVERS[0])))
             cr.rectangle(0, 0, 6, height)
             cr.fill()
         cr.restore()
         return False
+
+    def _cover_picture(self, area, nb, first, width, height):
+        """The first page of NB, small, or None while it is being drawn: beside
+        the main loop, one after another (a page full of writing takes a tenth
+        of a second, and a library shows twenty at once)."""
+        factor = area.get_scale_factor()
+        stamp = [factor]
+        for path in (nb.page_path(first), os.path.join(nb.path, "notebook.json")):
+            try:
+                stamp.append(os.stat(path).st_mtime_ns)
+            except OSError:
+                stamp.append(0)
+        kept = self.cover_pictures.get(nb.path)
+        if kept is not None and kept[0] == stamp:
+            return kept[1]
+        self.cover_pictures[nb.path] = (stamp, None)
+        self.cover_queue.append((nb, first, width, height, stamp))
+        if len(self.cover_queue) == 1:
+            self._next_cover()
+        return None
+
+    def _next_cover(self):
+        import cairo
+        nb, first, width, height, stamp = self.cover_queue[0]
+        own = model.Notebook(nb.path, copy.deepcopy(nb.data))       # the thread's own: "Lock now" may come meanwhile
+        own.codec, own.moved, own.damaged = nb.codec, dict(nb.moved), dict(nb.damaged)
+        own.pages = {first: nb.page(first)}
+
+        def work():
+            surface = cairo.ImageSurface(cairo.FORMAT_RGB24, width * stamp[0], height * stamp[0])
+            surface.set_device_scale(stamp[0], stamp[0])
+            render.draw_page(cairo.Context(surface), own, first, width / own.size_mm(first)[0])
+            return surface
+
+        def done(surface):
+            self.cover_queue.pop(0)
+            if self.cover_pictures.get(nb.path, (None,))[0] == stamp:
+                self.cover_pictures[nb.path] = (stamp, surface)
+                self.covers.queue_draw()        # (the cover may have been made again meanwhile)
+            if self.cover_queue:
+                self._next_cover()
+        kiteui.run_async(work, done, lambda _e: done(None))         # (a damaged page: its paper only)
 
     def _covers_press(self, flow, event):
         child = flow.get_child_at_pos(int(event.x), int(event.y))
@@ -352,19 +431,31 @@ class NotesWindow(kiteui.Window):
             return False
         return self._cover_press(child, event, child.nb)
 
-    def _cover_press(self, _child, event, nb):
+    def _covers_menu_key(self, flow):
+        """The menu key or Shift+F10 on a cover."""
+        child = flow.get_focus_child()
+        if child is None or not hasattr(child, "nb"):
+            return False
+        self._cover_menu(child, None, child.nb)
+        return True
+
+    def _cover_press(self, child, event, nb):
         if event.type == Gdk.EventType.BUTTON_PRESS and event.button == 3:
-            kiteui.popup_menu(self, event, [
-                ("Open", lambda: self.open_notebook(nb), True, "document-open-symbolic"),
-                ("Rename…", lambda: self.rename_notebook(nb), True, "document-edit-symbolic"),
-                ("Paper and cover…", lambda: self.notebook_settings(nb), True, "kite-notes-paper-symbolic"),
-                ("Export…", lambda: self.export(nb), True, "document-export-symbolic"),
-                None] + self._encryption_items(nb) + [
-                None,
-                ("Delete…", lambda: self.delete_notebook(nb), True, "user-trash-symbolic"),
-            ])
+            self._cover_menu(child, event, nb)
             return True
         return False
+
+    def _cover_menu(self, widget, event, nb):
+        kiteui.popup_menu(widget, event, [
+            ("Open", lambda: self.open_notebook(nb), True, "document-open-symbolic"),
+            ("Rename…", lambda: self.rename_notebook(nb), True, "document-edit-symbolic"),
+            ("Paper and cover…", lambda: self.notebook_settings(nb), True, "kite-notes-paper-symbolic"),
+            ("Export…", lambda: self.export(nb), True, "document-export-symbolic"),
+            ("Print…", lambda: self.print_notebook(nb), True, "document-print-symbolic"),
+            None] + self._encryption_items(nb) + [
+            None,
+            ("Delete…", lambda: self.delete_notebook(nb), True, "user-trash-symbolic"),
+        ])
 
     def _encryption_items(self, nb):
         if not nb.encrypted:
@@ -440,11 +531,13 @@ class NotesWindow(kiteui.Window):
         words.pack_start(self.nb_info, False, False, 0)
         top.pack_start(words, True, True, 0)
         box.pack_start(top, False, False, 0)
-        self.thumb_list = Gtk.ListBox()
+        self.thumb_list = kiteui.SideList()     # one stop for Tab, however many pages
+        self.thumb_list.get_style_context().remove_class("kite-sidebar")
         kiteui.add_class(self.thumb_list, "kite-notes-thumbs")
         self.thumb_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
         self.thumb_list.connect("row-activated", lambda _l, row: self._thumb_activated(row))
         self.thumb_list.connect("button-press-event", self._thumbs_press)
+        self.thumb_list.connect("popup-menu", self._thumbs_menu_key)
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         scroll.add(self.thumb_list)
         self.thumb_scroll = scroll
@@ -504,6 +597,7 @@ class NotesWindow(kiteui.Window):
         nb.lock()
         render.forget_caches()          # no decoded picture or PDF of it stays in memory
         self.thumbs.clear()
+        self.cover_pictures.pop(nb.path, None)
         self.clip = []
         self.fill_library()
 
@@ -676,10 +770,18 @@ class NotesWindow(kiteui.Window):
         self._page_menu(event, row.page_id)
         return True
 
-    def _page_menu(self, event, pid):
+    def _thumbs_menu_key(self, listbox):
+        """The menu key or Shift+F10 on a page's picture."""
+        row = listbox.get_focus_child()
+        if row is None:
+            return False
+        self._page_menu(None, row.page_id, row)
+        return True
+
+    def _page_menu(self, event, pid, widget=None):
         items = self._page_items(pid)
         if items:
-            kiteui.popup_menu(self, event, items)
+            kiteui.popup_menu(widget or self, event, items)
 
     def _page_items(self, pid):
         nb = self.nb
@@ -703,6 +805,7 @@ class NotesWindow(kiteui.Window):
             ("Move down", lambda: self.move_page(pid, index + 1), index < last, "go-down-symbolic"),
             None] + patterns + [None,
             ("Export this page…", lambda: self.export(nb, [pid]), True, "document-export-symbolic"),
+            ("Print this page…", lambda: self.print_notebook(nb, [pid]), True, "document-print-symbolic"),
             ("Delete page…", lambda: self.delete_page(pid), last > 0, "user-trash-symbolic"),
         ]
 
@@ -769,18 +872,22 @@ class NotesWindow(kiteui.Window):
         self.save_now()
         after = after or self.canvas.current or (self.nb.page_ids[-1] if self.nb.page_ids else None)
         pattern = self.nb.page(after).get("pattern") if after else None
-        pid = self.nb.add_page(after=after, pattern=pattern)
+        done, pid = self._try("Couldn't add a page", lambda: self.nb.add_page(after=after, pattern=pattern))
+        if not done:
+            return
         self.saved_items[pid] = []
         self._pages_changed(pid)
 
     def duplicate_page(self, pid):
         self.save_now()
-        new = self.nb.duplicate_page(pid)
+        done, new = self._try("Couldn't duplicate the page", lambda: self.nb.duplicate_page(pid))
+        if not done:
+            return
         self.saved_items[new] = list(self.nb.page(new)["items"])
         self._pages_changed(new)
 
     def move_page(self, pid, index):
-        self.nb.move_page(pid, index)
+        self._try("Couldn't save the new order", lambda: self.nb.move_page(pid, index))
         self._pages_changed(pid)
 
     def delete_page(self, pid):
@@ -789,7 +896,7 @@ class NotesWindow(kiteui.Window):
                               "This can't be undone.", ok="Delete", destructive=True):
             return
         self.dirty.discard(pid)
-        self.nb.delete_page(pid)
+        self._try("Couldn't save the notebook without that page", lambda: self.nb.delete_page(pid))
         self.canvas.forget_history(pid)
         self.thumbs.pop(pid, None)
         self._pages_changed()
@@ -800,7 +907,7 @@ class NotesWindow(kiteui.Window):
             page["pattern"] = pattern
         else:
             page.pop("pattern", None)
-        self.nb.save_page(pid)
+        self._try("Couldn't save the page's paper", lambda: self.nb.save_page(pid))
         self.saved_items[pid] = list(page["items"])
         self.canvas.page_changed(pid)
         self.thumbs.pop(pid, None)
@@ -890,6 +997,7 @@ class NotesWindow(kiteui.Window):
             inner = button.get_child()
             if isinstance(inner, Gtk.Box):
                 inner.get_children()[1].destroy()          # the empty label
+                inner.set_halign(Gtk.Align.CENTER)         # also down the narrow window's strip
             button.set_tooltip_text(next(n for k, n, _i in items if k == button.kite_item))
         return group
 
@@ -905,6 +1013,14 @@ class NotesWindow(kiteui.Window):
         self._build_toolbar()
 
     def _build_toolbar(self):
+        focused = self.toolbar.get_focus_child()        # the keyboard stays where it was: Space on a colour
+        place = self.toolbar.get_children().index(focused) if focused is not None else None
+        self._fill_toolbar()
+        children = self.toolbar.get_children()
+        if place is not None and place < len(children):
+            children[place].child_focus(Gtk.DirectionType.TAB_FORWARD)
+
+    def _fill_toolbar(self):
         for child in self.toolbar.get_children():
             self.toolbar.remove(child)
         tool = self.prefs["tool"]
@@ -971,6 +1087,7 @@ class NotesWindow(kiteui.Window):
         import math as _math
         scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, _math.log(lo), _math.log(hi), 0.01)
         scale.set_draw_value(False)
+        scale.get_accessible().set_name("Size" if tool == "eraser" else "Width")
         scale.set_size_request(130, -1)
         scale.set_value(_math.log(max(lo, conf.get(key, lo))))
         kiteui.add_class(scale, "kite-notes-width")
@@ -1073,7 +1190,9 @@ class NotesWindow(kiteui.Window):
         box = Gtk.Box(spacing=12)
         kiteui.add_class(box, "kite-notes-toolbar", "kite-notes-pen-note")
         box.pack_start(kiteui.icon_image("kite-notes-pen-symbolic", 16), False, False, 0)
-        box.pack_start(kiteui.label("Pen found: a finger now moves the page"), False, False, 0)
+        words = kiteui.label("Pen found: a finger now moves the page", wrap=True)
+        words.set_max_width_chars(28)           # two lines on a narrow window
+        box.pack_start(words, False, False, 0)
         undo = kiteui.pill_button("Undo", flat=True, compact=True)
         undo.connect("clicked", lambda *_: self._toggle_mode())
         box.pack_start(undo, False, False, 0)
@@ -1184,6 +1303,11 @@ class NotesWindow(kiteui.Window):
         # greyed out it shows what is in force (a finger writes), not the saved choice
         self.mode_icons.set_active(both and self.prefs["mode"] == "pen")
         self._syncing_mode = False
+
+    def _narrow(self, narrow):
+        """On a narrow window "New notebook" is its "+" only."""
+        self.new_button.get_child().get_children()[-1].set_visible(not narrow)
+        self.new_button.set_tooltip_text("New notebook" if narrow else None)
 
     def _fit_header(self):
         """Insert picture (it stays in More) and Redo leave the title bar on a
@@ -1332,7 +1456,9 @@ class NotesWindow(kiteui.Window):
         pid = self.canvas.current
         if not pid or not width or not height:
             return
-        asset = self.nb.add_asset(data, ext)
+        done, asset = self._try("Couldn't save the picture", lambda: self.nb.add_asset(data, ext))
+        if not done:
+            return
         w_mm, h_mm = self.nb.size_mm(pid)
         fit = min(w_mm * 0.6 * model.UNIT / width, h_mm * 0.5 * model.UNIT / height)
         w, h = int(width * fit), int(height * fit)
@@ -1360,17 +1486,23 @@ class NotesWindow(kiteui.Window):
     def import_pdf_file(self, path):
         from . import pdfimport
         folder = self.folder
+        self._say_working("Importing %s…" % os.path.basename(path))
 
         def done(nb):
+            self._show_sync()
             if pdfimport.is_large(nb) and self.syncer and self.syncer.status.get("state") != "local":
                 kiteui.message(self, "This PDF is large", "GitHub warns about files over 50 MB and refuses "
                                "files over 100 MB, so it may not reach your other computers. "
                                "Your writing on its pages still syncs.")
             if self.syncer:
                 self.syncer.saved([nb.path], self._message_for(nb, "imported"))
-            self.open_notebook(nb)
+            if self.nb is None:
+                self.open_notebook(nb)
+            else:                       # somebody is writing in another one by now
+                kiteui.message(self, "“%s” is imported" % nb.title, "It is with your notebooks.")
 
         def failed(error):
+            self._show_sync()
             kiteui.message(self, "Couldn't import that PDF", str(error), error=True)
         kiteui.run_async(lambda: pdfimport.import_pdf(folder, path), done, failed)
 
@@ -1379,8 +1511,10 @@ class NotesWindow(kiteui.Window):
         answer = dialogs.notebook_dialog(self, None)
         if not answer:
             return
-        nb = model.create(self.folder, answer["title"], paper=answer["paper"], cover=answer["cover"],
-                          password=answer.get("password"))
+        done, nb = self._try("Couldn't make the notebook", lambda: model.create(
+            self.folder, answer["title"], paper=answer["paper"], cover=answer["cover"], password=answer.get("password")))
+        if not done:
+            return
         if nb.encrypted:
             self.keys[nb.id] = nb.codec.key
         if self.syncer:
@@ -1398,11 +1532,14 @@ class NotesWindow(kiteui.Window):
             if not self.save_now():
                 return
         else:
-            nb.reload()                 # a pull may have landed while the dialog was open
+            # a pull may have landed while the dialog was open
+            if not self._try("Couldn't read the notebook", nb.reload)[0]:
+                return
         nb.set_title(answer["title"])
         nb.data["paper"] = answer["paper"]
         nb.data["cover"] = answer["cover"]
-        nb.save_notebook()
+        if not self._try("Couldn't save the notebook", nb.save_notebook)[0]:
+            return
         if self.syncer:
             self.syncer.saved([nb.path], self._message_for(nb, "paper"))
         if nb is self.nb:
@@ -1423,9 +1560,9 @@ class NotesWindow(kiteui.Window):
             return
         if nb is self.nb and not self.save_now():
             return
-        nb.reload()
-        nb.set_title(name)
-        nb.save_notebook()
+        if not self._try("Couldn't rename the notebook",
+                         lambda: (nb.reload(), nb.set_title(name), nb.save_notebook()))[0]:
+            return
         if self.syncer:
             self.syncer.saved([nb.path], self._message_for(nb, "renamed"))
         if nb is self.nb:
@@ -1440,7 +1577,8 @@ class NotesWindow(kiteui.Window):
 
     def delete_notebook(self, nb):
         if not kiteui.confirm(self, "Delete “%s”?" % nb.title,
-                              "Its %d pages go to the Bin%s." % (len(nb.page_ids), (
+                              "%s to the Bin%s." % ("Its page goes" if len(nb.page_ids) == 1 else
+                                                    "Its %d pages go" % len(nb.page_ids), (
                                   " and it is removed from the repository on your other computers"
                                   if self.syncer and self.sync_status.get("state") != "local" else "")),
                               ok="Delete", destructive=True):
@@ -1470,14 +1608,28 @@ class NotesWindow(kiteui.Window):
 
     def export(self, nb=None, pages=None):
         nb = nb or self.nb
-        if nb is None or not self.unlocked(nb):
+        if not self._read_for_paper(nb):
             return
-        if nb is self.nb:
-            self.save_now()
-        else:
-            nb.reload()
         current = self.canvas.current if nb is self.nb else None
         dialogs.export_dialog(self, nb, pages or ([current] if current else None))
+
+    def _read_for_paper(self, nb):
+        """NB as it is now, unlocked and saved: True when its pages can be exported or printed."""
+        if nb is None or not self.unlocked(nb):
+            return False
+        if nb is self.nb:
+            self.save_now()
+            return True
+        return bool(self._try("Couldn't read the notebook", nb.reload)[0])
+
+    def print_notebook(self, nb=None, pages=None, target=None, ended=None):
+        """All pages, or PAGES. TARGET, ENDED: a PDF without a dialog, for the tests."""
+        nb = nb or self.nb
+        if not self._read_for_paper(nb):
+            return
+        from . import printing
+        printing.print_pages(self, nb, pages or nb.page_ids, self.canvas.current if nb is self.nb else None, target,
+                             ended=ended)
 
     def encryption(self, nb=None, action="encrypt"):
         """Put a password on a notebook, change it, or take it off."""
@@ -1555,7 +1707,6 @@ class NotesWindow(kiteui.Window):
         self.prefs["folder"] = folder if folder != prefs_mod.default_folder() else None
         self.prefs["sync"] = sync_on
         self.folder = folder
-        os.makedirs(folder, exist_ok=True)
         self._save_prefs()
         self._start_sync()
         self.fill_library()
@@ -1567,6 +1718,7 @@ class NotesWindow(kiteui.Window):
                      ("Redo", self.canvas.redo, self.canvas.can_redo(), "edit-redo-symbolic", "Ctrl+Shift+Z"),
                      None,
                      ("Export…", lambda: self.export(), True, "document-export-symbolic", "Ctrl+E"),
+                     ("Print…", lambda: self.print_notebook(), True, "document-print-symbolic", "Ctrl+P"),
                      ("Paper and cover…", lambda: self.notebook_settings(), True, "kite-notes-paper-symbolic"),
                      ("Add page", lambda: self.add_page(), True, "list-add-symbolic"),
                      ("Rename…", lambda: self.rename_notebook(self.nb), True, "document-edit-symbolic"),
@@ -1627,11 +1779,23 @@ class NotesWindow(kiteui.Window):
         if self.syncer:
             self.syncer.sync_now()
 
+    def _say_working(self, words):
+        """A job of some seconds: said where the sync's state stands until it is done."""
+        self.sync_line.set_text(words)
+        self.sync_line.set_tooltip_text(words)
+        self.sync_icon.set_from_icon_name("content-loading-symbolic", Gtk.IconSize.MENU)
+
     def _sync_notify(self, status):
         self.sync_status = status or {"state": "local"}
+        self._show_sync()
+        changed = self.sync_status.get("changed")
+        if changed:
+            self._files_changed(changed)
+
+    def _show_sync(self):
         state = self.sync_status.get("state", "local")
         when = self.sync_status.get("when")
-        at = time.strftime("%H:%M", time.localtime(when)) if when else None
+        at = kitetime.clock(when) if when else None
         lines = {
             "local": ("Saved on this computer", "kite-notes-local-symbolic"),
             "idle": ("Up to date%s" % (" at %s" % at if at else ""), "kite-notes-synced-symbolic"),
@@ -1652,9 +1816,6 @@ class NotesWindow(kiteui.Window):
         self.sync_where.set_text(where)
         self.sync_where.set_tooltip_text(self.folder)
         self.sync_button.set_visible(state not in ("local", "no-remote"))
-        changed = self.sync_status.get("changed")
-        if changed:
-            self._files_changed(changed)
 
     def _key_after_pull(self, nb):
         """After a pull: the password may have been put on, changed or taken
@@ -1773,6 +1934,8 @@ class NotesWindow(kiteui.Window):
             self.canvas.select_all()
         elif ctrl and key == Gdk.KEY_e:
             self.export()
+        elif ctrl and key == Gdk.KEY_p:
+            self.print_notebook()
         elif ctrl and key in (Gdk.KEY_plus, Gdk.KEY_equal, Gdk.KEY_KP_Add):
             self.canvas.set_zoom(self.canvas.zoom * 1.2)
         elif ctrl and key in (Gdk.KEY_minus, Gdk.KEY_KP_Subtract):
@@ -1791,6 +1954,11 @@ class NotesWindow(kiteui.Window):
         else:
             return False
         return True
+
+    def save_for_good(self):
+        """Notes is ended (signing out): what was written last goes to the disk now, and nothing asks."""
+        self.canvas.finish_text()
+        self.save_now(tell=False)
 
     def _closing(self, *_args):
         if not self.close_notebook(push=False):  # close() below hands the push to a process of its own

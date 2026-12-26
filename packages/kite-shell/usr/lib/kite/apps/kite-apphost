@@ -65,7 +65,7 @@ def in_scope():
     out-of-memory score apps have (kiteshell.appscope). D-Bus starts it in
     the session bus's own service, whose memory is protected for the
     session's helpers (session.slice). Its apps' windows share the scope; what
-    they start (a file opened from Files) stays in it as their children. One
+    Files starts (a file opened) gets one of its own (kiteapps.common). One
     asynchronous D-Bus call, sent at once; on any failure it stays where it is."""
     try:
         if apphost.SHELL_DIR not in sys.path:

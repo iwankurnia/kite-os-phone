@@ -9,18 +9,25 @@ broadcast and multicast never) it finds the program listening on that port
 and writes the entry to /run/kite/firewall/blocked.json, which the Firewall
 app and its notifier (kite-firewall-notify, in the desktop session) read.
 
+While apps are kept off metered networks (kitefirewall/metered.py) it also hears
+of every app that starts, and adds the listed ones to the set the rule asks.
+
 Cost: nothing while nothing is blocked (no timer); a read of /proc per
-blocked connection, at most 6 a minute.
+blocked connection, at most 6 a minute. With such apps: one wake-up when any app
+starts, one run of nft when a listed one does.
 """
 import errno
 import os
+import select
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
-from kitefirewall import blocked, config  # noqa: E402
+from kitefirewall import blocked, config, metered  # noqa: E402
 
 KMSG = "/dev/kmsg"
+NFT = "/usr/sbin/nft"
 
 
 def handle(line, data):
@@ -32,6 +39,27 @@ def handle(line, data):
     return True
 
 
+def watch_apps(conf):
+    """The ear for starting apps, or None when no app is kept off metered networks."""
+    if not conf["wifi_only"]:
+        return None
+    try:
+        ear = metered.Scopes()
+    except OSError as e:
+        print("kite-firewall-watch: %s" % e, file=sys.stderr)
+        return None
+    metered.fill(NFT, conf)                 # what started before
+    return ear
+
+
+def started(scope, conf):
+    """An app has started: into the set with it when it is a listed one."""
+    if metered.app_of(os.path.basename(scope)) in conf["wifi_only"] and not metered.add(NFT, scope) \
+            and os.path.isdir(os.path.join(metered.CGROUPS, scope)):
+        time.sleep(0.2)                     # the rules are being loaded anew just now: once more
+        metered.add(NFT, scope)
+
+
 def main():
     if os.geteuid() != 0:
         print("kite-firewall-watch: run as root", file=sys.stderr)
@@ -39,7 +67,16 @@ def main():
     data = blocked.load()
     fd = os.open(KMSG, os.O_RDONLY)
     os.lseek(fd, 0, os.SEEK_END)            # only what is logged from now on
+    conf = config.load()
+    ear = watch_apps(conf)
     while True:
+        if ear is not None:
+            ready = select.select([fd, ear.fd], [], [])[0]
+            if ear.fd in ready:
+                for scope in ear.new():
+                    started(scope, conf)
+            if fd not in ready:
+                continue
         try:
             raw = os.read(fd, 8192)
         except OSError as e:

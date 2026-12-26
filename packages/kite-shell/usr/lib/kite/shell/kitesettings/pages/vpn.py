@@ -3,9 +3,12 @@ adding one: import a file (WireGuard's .conf, which NetworkManager reads
 itself, and the files of any VPN plug-in that is installed, OpenVPN's .ovpn
 among them) or type a WireGuard VPN in by hand.
 
-Adding goes through `nmcli connection import` (NetworkManager's own
-importers, so a file is read exactly as nm-connection-editor would) and is
-then set not to connect by itself, as Windows' VPNs. A VPN that asks for a
+Adding goes through NetworkManager's own importers, so a file is read
+exactly as nm-connection-editor would, and it does not connect by itself, as
+Windows' VPNs. A WireGuard file is read here (libnm) and handed over with
+that already set: `nmcli connection import` adds it first, and NetworkManager
+connects it at once. The other kinds, which it never connects by itself, go
+through nmcli. A VPN that asks for a
 password or a one-time code each time is asked by the shell's secret agent
 (kiteshell/secrets.py) when it is switched on.
 
@@ -13,13 +16,14 @@ libnm's client exists only while the page is on screen, as on the Network
 page; nothing is polled.
 """
 import os
+import re
 import shutil
 import tempfile
 
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk  # noqa: E402
+from gi.repository import Gio, GLib, GObject, Gtk  # noqa: E402
 
 import kiteui  # noqa: E402
 
@@ -37,11 +41,46 @@ except (ValueError, ImportError):
 MAX_FILE = 1024 * 1024          # a VPN file is a few KB; anything this big is not one
 
 
+def import_wireguard(path, name=None):
+    """(ok, uuid or why): the WireGuard file PATH as a connection called NAME
+    (else after the file) that waits to be switched on. NetworkManager takes
+    the network interface's name from the file's, 15 characters at most: a
+    file with another name is read under one that will do."""
+    stem = os.path.splitext(os.path.basename(path))[0]
+    folder = None
+    try:
+        if not re.fullmatch(r"[A-Za-z0-9_=+.-]{1,15}", stem) or not path.endswith(".conf"):
+            folder = tempfile.mkdtemp(prefix="kite-wg-")
+            fd = os.open(os.path.join(folder, netconf.interface_name(stem) + ".conf"),
+                         os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with open(path, "rb") as source, os.fdopen(fd, "wb") as f:
+                shutil.copyfileobj(source, f)
+            path = os.path.join(folder, netconf.interface_name(stem) + ".conf")
+        conn = NM.conn_wireguard_import(path)
+        settings = conn.get_setting_connection()
+        settings.set_property(NM.SETTING_CONNECTION_ID, name or stem)
+        settings.set_property(NM.SETTING_CONNECTION_AUTOCONNECT, False)
+        Gio.bus_get_sync(Gio.BusType.SYSTEM, None).call_sync(
+            "org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager/Settings",
+            "org.freedesktop.NetworkManager.Settings", "AddConnection",
+            GLib.Variant.new_tuple(conn.to_dbus(NM.ConnectionSerializationFlags.ALL)), None,
+            Gio.DBusCallFlags.NONE, 60000, None)
+        return True, conn.get_uuid()
+    except GLib.Error as e:
+        return False, e.message
+    except OSError as e:
+        return False, e.strerror or str(e)
+    finally:
+        if folder:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
 def import_file(kind, path):
-    """(ok, uuid or why) from `nmcli connection import`; the new connection
-    is set not to connect by itself."""
+    """(ok, uuid or why): the VPN file PATH added, set not to connect by itself."""
+    if kind == "wireguard":
+        return import_wireguard(path)
     rc, out = util.run(["nmcli", "connection", "import", "type", kind, "file", path], timeout=60,
-                       env=dict(os.environ, LC_ALL="C"))
+                       env=dict(os.environ, LC_ALL="C"), errors=True)
     uuid = netconf.parse_import_uuid(out)
     if rc != 0 or uuid is None:
         return False, (out.strip().splitlines() or ["nmcli could not read the file"])[-1]
@@ -57,12 +96,9 @@ def add_wireguard(form):
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(netconf.wireguard_conf(form))
-        ok, found = import_file("wireguard", path)
+        return import_wireguard(path, form["name"].strip())
     finally:
         shutil.rmtree(folder, ignore_errors=True)
-    if ok:
-        util.run(["nmcli", "connection", "modify", found, "connection.id", form["name"].strip()], timeout=30)
-    return ok, found
 
 
 class Page(BasePage):
@@ -82,7 +118,8 @@ class Page(BasePage):
         self.client = None
         self.handlers = []
         self.queued = 0
-        self.busy = {}              # uuid -> "Connecting…" while asked
+        self.busy = {}              # uuid -> True from the switch until NetworkManager takes it up
+        self.trying = {}            # uuid -> name, from there until it is connected or fails
         self.plugins = []
         self.message = Gtk.Box()
         widgets.show(self.message, False)
@@ -108,16 +145,16 @@ class Page(BasePage):
         self.plugins = nmconn.vpn_plugins()
         kinds = ["WireGuard (.conf)"] + [netconf.vpn_kind_words("vpn", s) for _n, s in self.plugins]
         self.import_row.set_subtitle("This computer reads: %s" % ", ".join(kinds))
-        NM.Client.new_async(None, self.on_client)
+        NM.Client.new_async(None, self.on_client, self.visit)
 
-    def on_client(self, _source, result):
+    def on_client(self, _source, result, visit):
         try:
             client = NM.Client.new_finish(result)
         except GLib.Error as e:
             if self.on_screen:
                 self.show_empty("The network service is not running", e.message)
             return
-        if not self.on_screen:
+        if not self.on_screen or visit != self.visit:
             return
         self.client = client
         for signal in ("connection-added", "connection-removed", "notify::active-connections",
@@ -130,13 +167,11 @@ class Page(BasePage):
             GLib.source_remove(self.queued)
             self.queued = 0
         for obj, handler in self.handlers:
-            try:
-                obj.disconnect(handler)
-            except TypeError:
-                pass
+            GObject.signal_handler_disconnect(obj, handler)
         self.handlers = []
         self.client = None
         self.busy = {}
+        self.trying = {}
 
     # ----------------------------------------------------------------- showing --
     def queue_refresh(self, *_):
@@ -175,38 +210,51 @@ class Page(BasePage):
             if getattr(ac, "kite_watched", False):
                 continue
             ac.kite_watched = True
-            self.handlers.append((ac, ac.connect("notify::state", self.queue_refresh)))
+            self.handlers.append((ac, ac.connect("state-changed", self.on_state)))
         active = {ac.get_uuid(): ac for ac in self.client.get_active_connections()}
         vpns = sorted((c for c in self.client.get_connections() if nmconn.is_vpn(c)),
                       key=lambda c: (c.get_id() or "").lower())
-        self.list.clear()
-        if not vpns:
-            self.list.add_row(kiteui.Row("No VPN yet", "Import the file your VPN provider or IT team gave "
-                                         "you, or add a WireGuard VPN by hand.", icon="network-vpn-symbolic"))
+        rows = []
         for conn in vpns:
-            self.list.add_row(self.vpn_row(conn, active.get(conn.get_uuid())))
-        self.list.show_all()
+            looks = self.looks(conn, active.get(conn.get_uuid()))
+            rows.append((conn.get_uuid(), looks, lambda c=conn, k=looks: self.vpn_row(c, *k)))
+        widgets.sync_rows(self.list, rows or [("", None, lambda: kiteui.Row(
+            "No VPN yet", "Import the file your VPN provider or IT team gave you, or add a WireGuard VPN by "
+            "hand.", icon="network-vpn-symbolic"))])
         return False
 
-    def vpn_row(self, conn, ac):
+    def on_state(self, ac, state, _reason):
+        """A connection went up or down. One that was being made here and ends
+        without having been connected failed: say so."""
+        uuid = ac.get_uuid()
+        if state == NM.ActiveConnectionState.ACTIVATED:
+            self.trying.pop(uuid, None)
+        elif state == NM.ActiveConnectionState.DEACTIVATED and uuid in self.trying:
+            self.say("“%s” could not connect. Check its settings and that its server can be reached."
+                     % self.trying.pop(uuid), "error")
+        self.queue_refresh()
+
+    def looks(self, conn, ac):
+        """(name, kind, words, on, connected): what CONN's row shows."""
         kind = netconf.vpn_kind_words(conn.get_connection_type(), nmconn.vpn_service(conn))
         state = ac.get_state() if ac is not None else None
         if state == NM.ActiveConnectionState.ACTIVATED:
             words, on = "Connected", True
-            self.busy.pop(conn.get_uuid(), None)
         elif state == NM.ActiveConnectionState.ACTIVATING or conn.get_uuid() in self.busy:
             words, on = "Connecting…", True
         elif state == NM.ActiveConnectionState.DEACTIVATING:
             words, on = "Disconnecting…", False
         else:
             words, on = "Not connected", False
-        switch = widgets.switch(on, lambda value, c=conn: self.on_switch(c, value))
+        return conn.get_id() or kind, kind, words, on, state == NM.ActiveConnectionState.ACTIVATED
+
+    def vpn_row(self, conn, name, kind, words, on, connected):
+        switch = widgets.speak(widgets.switch(on, lambda value: self.on_switch(conn, value)), name)
         forget = kiteui.round_button("user-trash-symbolic", "Remove this VPN", compact=True)
         forget.connect("clicked", lambda *_: self.forget(conn))
         controls = widgets.buttons(forget, switch)
-        row = kiteui.Row(conn.get_id() or kind, "%s · %s" % (kind, words), icon="network-vpn-symbolic",
-                         control=controls)
-        if state == NM.ActiveConnectionState.ACTIVATED:
+        row = kiteui.Row(name, "%s · %s" % (kind, words), icon="network-vpn-symbolic", control=controls)
+        if connected:
             kiteui.add_class(row.get_child().get_children()[0], "kite-accent-icon")
         return row
 
@@ -217,18 +265,23 @@ class Page(BasePage):
         self.say("")
         if on:
             self.busy[conn.get_uuid()] = True
-            self.client.activate_connection_async(conn, None, None, None, self.on_activated, conn.get_id())
+            self.client.activate_connection_async(conn, None, None, None, self.on_activated,
+                                                  (conn.get_uuid(), conn.get_id()))
         else:
+            self.trying.pop(conn.get_uuid(), None)
             for ac in self.client.get_active_connections():
                 if ac.get_uuid() == conn.get_uuid():
                     self.client.deactivate_connection_async(ac, None, self.on_deactivated, conn.get_id())
         self.queue_refresh()
 
-    def on_activated(self, client, result, name):
+    def on_activated(self, client, result, asked):
+        uuid, name = asked
+        self.busy.pop(uuid, None)               # from here its own state says how it is
         try:
-            client.activate_connection_finish(result)
+            ac = client.activate_connection_finish(result)
+            if ac is not None and ac.get_state() != NM.ActiveConnectionState.ACTIVATED:
+                self.trying[uuid] = name
         except GLib.Error as e:
-            self.busy = {}
             if self.on_screen:
                 self.say("“%s” could not connect: %s" % (name, net_error(e.message)), "error")
         self.queue_refresh()
@@ -297,8 +350,6 @@ class Page(BasePage):
 
     def added(self, result):
         ok, detail = result
-        if not self.on_screen:
-            return
         if ok:
             self.say("The VPN is added. Switch it on to connect.")
         else:
@@ -312,4 +363,6 @@ def net_error(text):
     for prefix in ("GDBus.Error:", "Error:"):
         if text.startswith(prefix):
             text = text.split(":", 2)[-1].strip() if prefix == "GDBus.Error:" else text[len(prefix):].strip()
+    text = re.sub(r"^failed to import '.*?': ", "", text)               # nmcli's; the page has said that
+    text = re.sub(r" at (?:/|\S*\.conf:).*?(\d+)\.?$", r" (line \1 of the file)", text)
     return text or "unknown error"
