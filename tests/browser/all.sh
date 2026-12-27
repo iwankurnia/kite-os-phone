@@ -43,7 +43,6 @@ for part in "$@"; do
                 python3 -u tests/browser/ime.py kite "$out" || bad=1 ;;
         film) python3 -u tests/browser/probe/film.py "$out" || bad=1 ;;
         player) python3 -u tests/browser/probe/player.py "$out" ;;           # the real YouTube; by hand
-        told) python3 -u tests/browser/probe/told.py "$out" || bad=1 ;;
         flash) python3 -u tests/browser/probe/flash.py "$out" || bad=1 ;;
         hiding) python3 -u tests/browser/probe/hiding.py "$out" || bad=1 ;;
         *) echo "all.sh: what is $part?" >&2; bad=1 ;;

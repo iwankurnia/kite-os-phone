@@ -175,7 +175,8 @@ def inside():
                   "SetPermission", GLib.Variant("(sbssas)", ("devices", True, "camera", "", ["yes"])), None, 0, 3000, None)
     from kitebrowser import memory
     with open("/proc/%d/root/.flatpak-info" % memory.processes()[page.process], encoding="utf-8") as f:
-        check("pages have a name of their own for the portals", "name=%s\n" % shut.PAGES in f.read())
+        said = f.read()
+    check("pages have a name of their own for the portals", "name=%s\n" % shut.PAGES in said, said)
     check("and the browser has kept its", GLib.get_prgname() == "org.kiteos.Browser" and Gio.Application.get_default() is app, GLib.get_prgname())
     events.clear()
     films = new("https://shop.test/")

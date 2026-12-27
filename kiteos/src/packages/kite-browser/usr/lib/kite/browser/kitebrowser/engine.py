@@ -276,12 +276,13 @@ class Engine:
 
     def _may_tell(self, context):
         """A process for pages begins: which sites may send notifications. Without this a chat that was allowed to finds its
-        permission gone after each start (`Notification.permission`), and may ask again only after a tap. Every such process
-        is told the same, so it hears of the sites in open tabs only, not of all that somebody has ever allowed."""
+        permission gone after each start (`Notification.permission`), and may ask again only after a tap. WebKit keeps one
+        process ready before anybody knows for which site, so each hears of all sites somebody has allowed (a page that has
+        taken over its process could read these names); of a no only for what is open: who asks anew hears it then."""
         known = self.store.sites_with("notifications") if self.store else {}
-        here = {address.place_of(url) for t in self.tabs if not t.private for url in (t.url, t.typed, t.there) if url} & set(known)
-        context.initialize_notification_permissions(*([WebKit2.SecurityOrigin.new_for_uri("https://%s/" % place) for place in sorted(here) if known[place] is answer]
-                                                      for answer in (True, False)))
+        here = {address.place_of(url) for t in self.tabs if not t.private for url in (t.url, t.typed, t.there) if url}
+        context.initialize_notification_permissions(*([WebKit2.SecurityOrigin.new_for_uri("https://%s/" % place) for place in sorted(known)
+                                                       if known[place] is answer and (answer or place in here)] for answer in (True, False)))
 
     def private_context(self):
         """For private tabs: nothing of it is ever written, and it is gone with the last of them."""
@@ -991,6 +992,10 @@ class Tab:
                     view.evaluate_javascript("kite.restore(%s)" % json.dumps(json.dumps(left)), -1, WORLD, None, None, None)
             if not self.private and self.engine.store and uri.startswith(("http://", "https://")):
                 self.engine.store.visited(address.without_login(self.kept_url), "")
+            if self.visible and not self.private and uri.startswith("https:") and self.answer_for("notifications") is True:
+                # (allowed after this process was made ready, see Engine._may_tell: we answer it ourselves, _permission)
+                view.evaluate_javascript("globalThis.Notification&&Notification.permission==='default'&&Notification.requestPermission();''",
+                                         -1, WORLD, None, None, None)
             self.signin.committed()
             self.on("bars", True)
             self.on("committed")

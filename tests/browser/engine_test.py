@@ -432,18 +432,28 @@ def inside():
     remembered.set_site("news.test", "place", None)
     # A site that was allowed to send notifications on an earlier day: it looks, and does not ask again
     remembered.set_site("chat.test", "notifications", True)
-    heard = []
-    e.context.connect("initialize-notification-permissions", lambda *_: heard.append((sorted({eng.address.place_of(t.url) for t in e.tabs}), e.store.sites_with("notifications"))))
     tells = new("https://chat.test/tells")
     loaded(tells)
     until(lambda: js(tells, "Notification.permission") == "granted", 3)
-    check("a site that may send notifications knows it after a start", js(tells, "Notification.permission") == "granted", js(tells, "Notification.permission"), heard,
-          js(tells, "location.origin"))
+    check("a site that may send notifications knows it after a start", js(tells, "Notification.permission") == "granted", js(tells, "Notification.permission"))
     events.clear()
     js(tells, "new Notification('Ben',{body:'x'});''")
     until(lambda: [v for v in events if v[0] == "notification"], 5)
     check("and sends one", [v for v in events if v[0] == "notification"], events[-3:])
     check("another does not", js(news, "Notification.permission") == "default", js(news, "Notification.permission"))
+    # WebKit keeps a process ready for the next site: that one was made before anybody knew which
+    for place in ("other.test", "shop.test"):
+        if place == "shop.test":
+            remembered.set_site(place, "notifications", True)       # and before this was allowed
+        tells.go("https://%s/tells" % place)
+        until(lambda: tells.there == "https://%s/tells" % place and not tells.loading, 20)
+        spend(1)
+    until(lambda: js(tells, "Notification.permission") == "granted", 3)
+    check("also one that was allowed a moment ago", js(tells, "Notification.permission") == "granted", js(tells, "Notification.permission"))
+    remembered.set_site("shop.test", "notifications", None)
+    tells.go("https://chat.test/tells")
+    until(lambda: tells.there == "https://chat.test/tells" and not tells.loading, 20)
+    check("and when one comes back to the site", js(tells, "Notification.permission") == "granted", js(tells, "Notification.permission"))
     remembered.set_site("chat.test", "notifications", None)
     tells.close()
     show(news)

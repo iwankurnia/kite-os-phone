@@ -22,7 +22,7 @@ What the browser is and why: [BROWSER.md](../BROWSER.md), brought up to date wit
 ## Found on the way
 | | What | Now |
 |---|---|---|
-| **high** | WebKit asks for the sites that may send notifications each time a process for pages begins (`initialize-notification-permissions`); nobody answered. `Notification.permission` was "default" after each start, and a page may ask again only after a tap | answered, with the sites of open tabs only: every process hears the whole list |
+| **high** | WebKit asks for the sites that may send notifications each time a process for pages begins (`initialize-notification-permissions`); nobody answered. `Notification.permission` was "default" after each start, and a page may ask again only after a tap | answered with all sites that may. (First with those of open tabs only; but WebKit keeps a process ready before anybody knows for which site, so whoever came from another page was "default" again.) One that was allowed after that process was made asks once more by itself, and we answer |
 | medium (read, not seen) | An app opened from Downloads lived in the browser's scope: paused and ended with it | a scope of its own |
 | medium | PipeWire's own rules cannot keep a sandboxed client from recording: its Pulse server believes what the client says of itself | our program between; `desktop-lessons/browser.md` |
 | medium, only while it was built | a page's own Print button brought the page's process down when its pages were asked for inside the signal; a page's sound was no longer known as the browser's, so that KiteOS would have paused it | asked for a moment later; the true process number is told |

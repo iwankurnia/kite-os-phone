@@ -166,13 +166,13 @@ class Sound:
 def named_for_pages():
     """WebKit asks for the program's name once, when the first process for pages begins, and gives it to all of them
     (wtf/glib/Application.cpp). While this lasts the program goes by PAGES."""
-    app = Gio.Application.get_default()
-    Gio.Application.set_default(Gio.Application.new(PAGES, Gio.ApplicationFlags.NON_UNIQUE))
+    app, named = Gio.Application.get_default(), Gio.Application.new(PAGES, Gio.ApplicationFlags.NON_UNIQUE)
+    named.set_default()                     # (GIO keeps no hold of it: gone with NAMED)
     try:
         yield
     finally:
         if app is not None:
-            Gio.Application.set_default(app)
+            app.set_default()
 
 
 def camera(yes, done=None):
