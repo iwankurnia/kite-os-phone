@@ -206,7 +206,13 @@ for policy in without with; do
 			[ $rule = without ] || cp "$dev/udev/rules.d/86-kite-usb.rules" /run/udev/rules.d/
 			udevadm control --reload
 			echo '7 1' > /sys/bus/netdevsim/new_device || fail "no made-up adapter"
-			ip link set "$(ls /sys/bus/netdevsim/devices/netdevsim7/net)" name usb0 || fail "its name"
+			# (udev gives it a name of its own at that very moment: the one that was just read may be gone)
+			for turn in 1 2 3 4 5 none; do
+				[ $turn != none ] || fail "its name"
+				udevadm settle
+				ip link set "$(ls /sys/bus/netdevsim/devices/netdevsim7/net)" name usb0 && break
+				sleep 1
+			done
 			udevadm trigger --action=add /sys/class/net/usb0; udevadm settle
 			ip link set usb0 up
 			if [ $rule = without ]; then
