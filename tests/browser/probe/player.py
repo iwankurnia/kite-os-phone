@@ -11,7 +11,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 PACKAGE = os.path.join(HERE, "../../../kiteos/src/packages/kite-browser/usr")
-FILMS = ("jNQXAC9IVRw", "9bZkp7q19f0")           # the first one there ever was, and one that very many have seen
+FILMS = ("jNQXAC9IVRw", "9bZkp7q19f0", "desktop:jNQXAC9IVRw")   # the first one there ever was, one that very many have seen, and the page for a computer
 ASK = """JSON.stringify((() => { const r = window.ytInitialPlayerResponse || {}, v = document.querySelector('video');
 return {told: Object.keys(r).filter(k => /ad/i.test(k)), says: (r.playabilityStatus || {}).status, reason: (r.playabilityStatus || {}).reason,
 advert: !!document.querySelector('.ad-showing, .ad-interrupting'), at: v ? +v.currentTime.toFixed(1) : null, stands: v ? v.paused : null, page: location.host, title: document.title.slice(0, 60)} })())"""
@@ -21,6 +21,11 @@ def main():
     import wayfire
     screen = wayfire.Wayfire(sys.argv[1] + "/wayfire.log")
     os.makedirs("/tmp/bare", exist_ok=True)     # WebKit without anything of ours inside the page's process or before the sound server
+    try:
+        with open("/proc/sys/kernel/print-fatal-signals", "w", encoding="ascii") as f:
+            f.write("1")                        # who falls, and where: into the kernel's log
+    except OSError:
+        pass
     for name, more in (("as it is", {}), ("bare", {"KITE_BROWSER_LIB": "/tmp/bare"})):
         print("==", name, flush=True)
         path = "%s/player-%s.log" % (sys.argv[1], name.split()[0])
@@ -28,7 +33,9 @@ def main():
             subprocess.run(["timeout", "300"] + wayfire.USER + ["dbus-run-session", "--", sys.executable, os.path.abspath(__file__), "--inside", *sys.argv[2:]],
                            env=wayfire.env(WAYLAND_DISPLAY=screen.display, GST_DEBUG="2", GST_DEBUG_NO_COLOR="1", **more), check=False, stderr=log)
         with open(path, encoding="utf-8", errors="replace") as log:
-            print("".join(line[:300] for line in log if "a11y" not in line and line.strip())[-3500:])
+            print("".join(line[:300] for line in log if "a11y" not in line and "gst_sf_create" not in line and line.strip())[-3500:])
+        fell = subprocess.run("dmesg -c | grep -i -A3 'signal\\|segfault\\|tab-\\|pc :'", shell=True, capture_output=True, text=True, check=False).stdout
+        print("fell:", fell[:2500] or "nobody", flush=True)
     screen.picture(sys.argv[1] + "/player.png")
 
 
@@ -56,7 +63,8 @@ def inside(films):
     window.show_all()
     for film in films:
         for shields in (True, False):
-            tab = eng.Tab(e, "https://m.youtube.com/watch?v=" + film)
+            tab = eng.Tab(e, "https://%s.youtube.com/watch?v=%s" % ("www" if film.startswith("desktop:") else "m", film.rpartition(":")[2]))
+            tab.desktop = film.startswith("desktop:")
             tab.keep("shields", None if shields else False)
             view = tab.show()
             stack.add(view)
