@@ -220,12 +220,14 @@ class Page(background.Page):
         if left <= 0:
             self._ask(self._over)
         else:
-            self.timer = GLib.timeout_add(int(max(0.2, min(left, 4)) * 1000), self._go_on)
+            self.timer = GLib.timeout_add(int(max(0.2, min(left, 2)) * 1000), self._go_on)
         return False
 
     def too_large(self):
         """Looked at while a check runs, every few seconds, and at each look at a connection."""
         pid = memory.processes().get(self.tab.process) if self.tab.process else None
+        if pid:
+            memory.give_first(pid)                # (some grow by a gigabyte between two looks)
         if not pid or memory.used_mb(pid) <= MOST:
             return False
         print("kite-browser: %s takes more than %d MB without being seen: ended" % (self.app["id"], MOST), flush=True)

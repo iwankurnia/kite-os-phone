@@ -1367,7 +1367,8 @@ class Tab:
                 GLib.idle_add(lambda: view.load_uri(address.cleaned(straight)) and False)
                 return True
             policies = WebKit2.WebsitePolicies(
-                autoplay=WebKit2.AutoplayPolicy.ALLOW_WITHOUT_SOUND, custom_user_agent=DESKTOP if self.desktop else "")
+                # (nothing plays by itself where nobody looks: a film without a window is decoded all the same)
+                autoplay=WebKit2.AutoplayPolicy.DENY if self.working and not self.visible else WebKit2.AutoplayPolicy.ALLOW_WITHOUT_SOUND, custom_user_agent=DESKTOP if self.desktop else "")
             decision.use_with_policies(policies)
             return True
         if scheme == "file" and (uri == self.typed or self.url.startswith("file:")):

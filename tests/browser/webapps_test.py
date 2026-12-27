@@ -297,16 +297,29 @@ def inside(out, parts):
             before, most = cost(), [0]
             over = __import__("threading").Event()
 
-            def watch(over=over, most=most):
+            peak = {}
+
+            def watch(over=over, most=most, peak=peak):
                 while not over.wait(1):
-                    most[0] = max(most[0], cost()[0])
+                    now = cost()[0]
+                    if now > most[0]:
+                        most[0] = now
+                        peak.clear()
+                        for pid in [browser[0].pid, *memory._children(browser[0].pid)]:
+                            try:
+                                with open("/proc/%d/comm" % pid) as f:
+                                    name = f.read().strip()
+                            except OSError:
+                                continue
+                            if memory.used_mb(pid) > 5:
+                                peak[name + ":%d" % pid] = memory.used_mb(pid)
             watcher = __import__("threading").Thread(target=watch)
             watcher.start()
             result, took = look(ident)
             over.set()
             watcher.join()
-            print("     %-28s %-12s icons %d, share %s: %s after %.0f s, %.1f s of processor, %d MB at most, title %r"
-                  % (url[8:], found.name, len(icons), bool(found.share), result, took, cost()[1] - before[1], most[0], ""), flush=True)
+            print("     %-28s %-12s icons %d, share %s: %s after %.0f s, %.1f s of processor, %d MB at most %s"
+                  % (url[8:], found.name, len(icons), bool(found.share), result, took, cost()[1] - before[1], most[0], peak), flush=True)
             start()
             subprocess.run(["kite-browser", "--app=" + ident], stdout=log, stderr=log, timeout=90, check=False)
             time.sleep(12)
