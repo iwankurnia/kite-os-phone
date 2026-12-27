@@ -169,3 +169,82 @@ def test_forgotten_places_leave_nothing(monkeypatch, place):
     assert data.kept(BOGOR).now["temp"] == 28.4
     data.tidy([])
     assert data.kept(BOGOR) is None
+
+
+HOURS = {k: [1.0] * 5 for k in ("temperature_2m", "precipitation_probability", "precipitation", "weather_code", "is_day")}
+
+
+@pytest.mark.parametrize("said", [
+    dict(answer(), utc_offset_seconds=1e300), dict(answer(), utc_offset_seconds=10 ** 400), dict(answer(), hourly=dict(HOURS, time=[1e300, NOW, 10 ** 400, -5, NOW])),
+    dict(answer(), hourly=dict(answer()["hourly"], temperature_2m=[1e308] * 192)), dict(answer(), daily=dict(answer()["daily"], sunrise=[1e300] * 8, sunset=["x"] * 8)),
+    dict(answer(), hourly=dict(answer()["hourly"], weather_code=[10 ** 400] * 192))])
+def test_no_answer_stops_the_app(said, place):
+    """What was kept is read again at each start: one that throws there would keep the app from opening for ever."""
+    try:
+        w = data.Weather(BOGOR, NOW, said)
+    except data.Trouble:
+        return
+    data.write_line(w, hhmm)
+    for hour in w.hours:
+        w.there(hour["at"])
+        data.degrees(hour["temp"]), data.means(hour["code"]), hhmm(hour["at"])
+    for day in w.days:
+        w.there(day["at"]), day["rise"] and w.there(day["rise"])
+    w.current(NOW), w.rain(NOW)
+
+
+def test_answers_that_are_none(monkeypatch):
+    class Odd(Server):
+        def do_GET(self):           # noqa: N802
+            if "drips" in self.path:
+                self.send_response(200)
+                self.end_headers()
+                try:
+                    for _ in range(100):
+                        self.wfile.write(b" ")
+                        time.sleep(0.05)
+                except OSError:
+                    pass
+            elif "cut" in self.path:
+                self.send_response(200)
+                self.send_header("Content-Length", "500")
+                self.end_headers()
+                self.wfile.write(b"{")
+            elif "zip" in self.path:
+                self.send_response(200)
+                self.send_header("Content-Encoding", "gzip")
+                self.end_headers()
+                self.wfile.write(gzip.compress(b"{}" * 5000)[:-12] + b"\xff" * 12)
+            elif "deep" in self.path:
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"[" * 200000)
+            else:
+                self.wfile.write(b"no HTTP at all\r\n\r\n")
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Odd)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(data, "ANSWERS_IN", 0.5)
+    try:
+        for how in ("drips", "cut", "zip", "deep", "odd"):
+            began = time.monotonic()
+            with pytest.raises(data.Trouble):
+                data.ask("http://127.0.0.1:%d/%s" % (server.server_port, how))
+            assert time.monotonic() - began < 3, how
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_the_place_is_not_sent_on_without_encryption():
+    import urllib.error
+    import urllib.request
+    request = urllib.request.Request("https://api.open-meteo.com/v1/forecast?latitude=1")
+    with pytest.raises(urllib.error.URLError):
+        data._SameWay().redirect_request(request, None, 302, "Found", {}, "http://api.open-meteo.com/v1/forecast?latitude=1")
+
+
+def test_a_clock_that_went_ahead(place):
+    """Fetched "in 2030": Home asks again once the clock is right, and does not wait for 2030."""
+    from phoneshell import glance
+    data.write_line(data.Weather(BOGOR, NOW, answer()), hhmm)
+    assert glance.old(NOW + 60) is None and glance.old(NOW + 4 * 3600) and glance.old(NOW - 30 * 86400)

@@ -222,6 +222,113 @@ def test_a_private_tab_leaves_nothing(tmp_path):
         assert field.typist.learns()
 
 
+def test_a_private_tab_whose_compositor_is_slow(tmp_path):
+    """The app's word comes at once, what the field is for two seconds later: a compositor that is busy is waited for."""
+    field = Field(tmp_path)
+    field.typist.private()
+    since, field.typist.kept_out = field.typist.kept_out + 0.1, field.typist.kept_out
+    T.time, clock = type("Later", (), {"monotonic": staticmethod(lambda: since + 2.5)}), T.time
+    try:
+        field.typist.field(since=since)
+        assert not field.typist.learns()
+        field.typist.field(since=since + 2)
+        assert field.typist.learns()
+    finally:
+        T.time = clock
+
+
+def test_what_was_typed_once_is_not_on_the_disk(tmp_path):
+    """A page that shows the password one types says nothing of it to the keyboard."""
+    field = Field(tmp_path)
+    field.write("hunterzwo qwrtx qwrtx ")
+    field.typist.memory.save()
+    kept = (tmp_path / "words.json").read_text()
+    assert "qwrtx" in kept and "hunterzwo" not in kept
+    field.write("hunterzwo ")                                       # it counts as long as the keyboard runs
+    assert field.typist.memory.knows("hunterzwo")
+
+
+@pytest.mark.parametrize("typed", ["x7kqzt9pwrt ", "kqzt7 ", "name@kqzt ", "a/kqzt ", "a_kqzt ", "kqzt@name ", "ab.kqzt#1 "])
+def test_a_piece_of_something_else_is_no_word(tmp_path, typed):
+    field = Field(tmp_path)
+    field.write(typed * 3)
+    assert not field.typist.memory.words, field.typist.memory.words
+
+
+@pytest.mark.parametrize("typed", ["foo_besol ", "/home/besol ", "7besol ", "me@besol "])
+def test_a_piece_of_something_else_stays_as_it_is(tmp_path, typed):
+    assert Field(tmp_path).write(typed) == typed
+    assert Field(tmp_path).write("(besol ") == "(besok "
+
+
+def test_a_hidden_field_that_does_not_say_so(tmp_path):
+    """GTK 3 tells what a hidden field shows, and not that it is hidden, when the program forgot its purpose."""
+    field = Field(tmp_path)
+    typist = field.typist
+    for i, letter in enumerate("besol qwrtx "):
+        assert typist.typed(letter) is None
+        typist.said("\u25cf" * (i + 1))
+        assert not typist.offers()
+    assert not typist.memory.words
+    typist.field()
+    typist.said("")
+    field.text = ""
+    assert field.write("* besol ") == "* besok "                    # a star somebody typed is none of these
+
+
+def test_a_field_nobody_knows_yet(tmp_path):
+    """From field to field: the letters go out as they are until somebody says what the new one is for."""
+    field = Field(tmp_path)
+    field.write("beso")
+    field.typist.left()
+    assert field.typist.typed("l") is None and field.typist.typed(" ") is None and not field.typist.offers()
+    field.typist.field(fresh=True)
+    field.typist.said("beso")
+    assert field.typist.typed("l") is None and field.typist.typed(" ") is None and not field.typist.offers()
+    field.typist.unsure = False
+    field.typist.field(fresh=False)
+    assert field.typist.on
+
+
+def test_a_finger_has_moved_the_cursor(tmp_path):
+    """The app is busy and has not said so yet: "besol" stands somewhere else, and five other letters before the cursor."""
+    field = Field(tmp_path)
+    field.write("besol")
+    field.typist.tapped(T.time.monotonic() + 1)
+    assert field.typist.typed(" ") is None
+    again = Field(tmp_path)
+    again.typist.said("somewhere else")                             # the app was quicker than the news of the tap
+    again.typist.tapped(T.time.monotonic())
+    assert again.typist.told
+
+
+def test_words_that_cannot_be_read_are_not_written_over(tmp_path):
+    path = tmp_path / "words.json"
+    field = Field(tmp_path)
+    field.write("qwrtx qwrtx ")
+    field.typist.memory.save()
+    before = path.read_text()
+    real, T.open = open, lambda *a, **k: (_ for _ in ()).throw(OSError(24, "Too many open files"))
+    try:
+        memory = T.Memory(str(path))
+    finally:
+        del T.open
+    memory.heard("other", 2)
+    memory.save()
+    assert path.read_text() == before
+    memory.again()
+    assert memory.knows("qwrtx")
+
+
+def test_a_text_without_an_end(tmp_path):
+    field = Field(tmp_path)
+    began = T.time.monotonic()
+    for text in ("a" * 4000, "\u4f60\u597d" * 2000, "besok" * 800, "-'" * 2000):
+        field.typist.said(text)
+        field.typist.offers()
+    assert T.time.monotonic() - began < 1.0
+
+
 def test_the_names_of_people_are_no_slips(tmp_path, monkeypatch):
     import sqlite3
     path = tmp_path / "contacts.db"

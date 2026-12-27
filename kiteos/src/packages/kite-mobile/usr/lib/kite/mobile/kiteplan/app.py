@@ -18,7 +18,7 @@ from kitecalls import conf  # noqa: E402
 from . import ics, remind  # noqa: E402
 from .run import App, start  # noqa: E402
 from .month import Dot, Month  # noqa: E402
-from .store import Store, days_of, save_settings, settings  # noqa: E402
+from .store import TOO_MANY, Store, days_of, read_file, save_settings, settings  # noqa: E402
 
 NEXT_DAYS, NEXT_MOST = 120, 80
 BEFORE = ((None, "None"), (0, "When it starts"), (5, "5 minutes before"), (10, "10 minutes before"), (15, "15 minutes before"),
@@ -132,15 +132,17 @@ class CalendarApp(km.PhoneWindow):
         def done(fine):
             if fine is False and not quiet:
                 self.snack("Reminders cannot ring just now: the phone did not take their time")
-        kiteui.run_async(lambda: remind.plan(Store()), done)
+        kiteui.run_async(remind.plan, done)
 
     def write(self, change, words=None):
         """CHANGE() changes calendars; saved at once, and everything as before when the disk does not take it. The way back is
         the text as it was."""
+        self.store.reread()                                 # what somebody else wrote meanwhile stays
         before = {name: c.text() for name, c in self.store.calendars.items()}
         touched = []
 
         def back():
+            self.store.reread()
             for name in {n for n, c in self.store.calendars.items() if c in touched or n in before}:
                 old = before.get(name)
                 if old is None:
@@ -162,6 +164,8 @@ class CalendarApp(km.PhoneWindow):
                 self.store.calendars[name] = ics.Calendar.read(old)
             for name in set(self.store.calendars) - set(before):
                 del self.store.calendars[name]
+            self.store.stamps.clear()                       # of two files one may be on the disk: it is what stands there that counts
+            self.store.reread()
             self.look()
             km.message(self, "Not saved", "The phone's storage may be full (%s). Free some space, then try again." % (e.strerror or e), error=True)
             return False
@@ -189,15 +193,15 @@ class CalendarApp(km.PhoneWindow):
 
     def take(self, path):
         try:
-            if os.path.getsize(path) > 20 * 1024 * 1024:
-                raise ValueError("too large")
-            with open(path, encoding="utf-8", errors="replace") as f:
-                found = ics.Calendar.read(f.read())
+            found = read_file(path)
         except (OSError, ValueError):
             km.message(self, "This is no calendar", "“%s” could not be read as one." % os.path.basename(path), error=True)
             return
         if not found.events:
             km.message(self, "Nothing in it", "“%s” is a calendar without events." % os.path.basename(path))
+            return
+        if len(found.events) > TOO_MANY:
+            km.message(self, "Too many events", "“%s” has %d. Calendar takes %d of one file." % (os.path.basename(path), len(found.events), TOO_MANY), error=True)
             return
         self.push(TakePage(self, found, os.path.basename(path)))
 
@@ -368,7 +372,7 @@ class EventPage(km.Page):
     def row(self):
         """The whole row that this day belongs to."""
         event = self.m.event
-        if getattr(event, "part", None) is not None and event.part.get("RECURRENCE-ID"):
+        if getattr(event, "part", None) is not None and event.part.get("RECURRENCE-ID") and not any(e is event for e in event.calendar.events):
             return self.of.store.find(event.uid) or event
         return event
 
@@ -396,10 +400,13 @@ class EventPage(km.Page):
             how = "all"
 
         def change():
+            now = self.of.store.current(whole)
+            if now is None:
+                return                                      # somebody else has deleted it
             if how == "all":
-                whole.calendar.remove(whole)
+                now.calendar.remove(now)
             else:
-                leave(whole, self.m, how)
+                leave(now, self.m, how)
         if self.of.write(change, "Deleted"):
             self.of.pop()
 
@@ -413,7 +420,7 @@ def which(window, what, then, changed=False):
 
 def leave(event, m, how):
     """EVENT without M ("one") or without M and all after it."""
-    key = next((k for k, other in event.others.items() if other is m.event), None)
+    key = m.event.replaces() if m.event.part.get("RECURRENCE-ID") else None
     start = m.start if key is None else key
     if isinstance(start, dt.datetime) and event.start.tzinfo is not None:
         start = start.astimezone(event.start.tzinfo)
@@ -618,8 +625,12 @@ class EditPage(km.Page):
             how = "all"
 
         def change():
+            now = self.of.store.current(whole)
+            if now is None:                                                             # deleted meanwhile: what was written here is not lost
+                self.of.store.mine().add(ics.new_event(start=self.start, end=self.end, rule=self.rule or False, **dict(about, note=self.note.get_text().strip())))
+                return
             if how == "all":
-                target = whole if whole.repeats else m.event
+                target = now
                 if self._now()[:3] == self.first[:3] and self.rule == self.first[4]:    # its times stay as they are written, in their own zone
                     target.set(**about)
                     return
@@ -634,15 +645,15 @@ class EditPage(km.Page):
             rule = False
             if how == "after":
                 rule = self.rule
-                left = whole.rule.count
+                left = now.rule.count if now.rule else None
                 if left:                                                # the rest of those that were counted
                     begin = dt.datetime(1, 1, 2, tzinfo=dt.timezone.utc)
-                    gone = sum(1 for x in whole.between(begin, ics.event_start(m)) if ics.order(x) < ics.order(m))
+                    gone = sum(1 for x in now.between(begin, ics.event_start(m)) if ics.order(x) < ics.order(m))
                     rule = ";".join(p for p in self.rule.split(";") if not p.upper().startswith("COUNT")) + ";COUNT=%d" % max(1, left - gone)
             about["note"] = m.event.note if note is None else note
             new = ics.new_event(start=self.start, end=self.end, rule=rule, **about)
-            leave(whole, m, how)
-            whole.calendar.add(new)
+            leave(now, m, how)
+            now.calendar.add(new)
         self.done(change, "Saved", pages=2)
 
     def done(self, change, words, pages=1):
@@ -659,7 +670,8 @@ class TakePage(km.Page):
         self.of, self.found = window, found
         events = found.events
         gone = found.method == "CANCEL"
-        known = [e for e in events if window.store.find(e.uid)]
+        ours = {e.uid for c in window.store.calendars.values() for e in c.events if e.uid}
+        known = [e for e in events if e.uid in ours]
         count = len(events)
         many = "%d events" % count if count > 1 else "It"
         words = ("Remove %s" % ("them" if count > 1 else "it") if gone else "Update" if len(known) == count else
@@ -690,17 +702,7 @@ class TakePage(km.Page):
         count = len(self.found.events)
 
         def change():
-            for event in self.found.events:
-                old = self.of.store.find(event.uid)
-                if old is not None:
-                    where = old.calendar
-                    if not gone and not event.part.words("DTSTART"):
-                        continue
-                    where.remove(old)
-                else:
-                    where = self.of.store.mine()
-                if not gone:
-                    where.add(event)
+            self.of.store.take(self.found)
         first = self.found.events[0].start
         if self.of.write(change, "Removed" if gone else "%d events are in your calendar" % count if count > 1 else "It is in your calendar"):
             self.of.pop()

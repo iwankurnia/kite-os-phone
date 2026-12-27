@@ -12,7 +12,7 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
-from gi.repository import Gdk, GLib, GObject, Gtk, WebKit2  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, GObject, Gtk, WebKit2  # noqa: E402
 
 TOUCH_COUNTS_MS = 900       # a page may set the focus a moment after the tap (menus, search buttons)
 
@@ -34,7 +34,7 @@ class InputMethod(WebKit2.InputMethodContext):
 
     def __init__(self, view, private=False):
         super().__init__()
-        self.private = private
+        self.private, self.watch = private, 0
         self.im = Gtk.IMMulticontext()
         self.wants = self.given = False         # a field has the focus; GTK knows
         self.touched, self.place = 0, None
@@ -91,6 +91,9 @@ class InputMethod(WebKit2.InputMethodContext):
         if self.private:                                # the keyboard learns nothing there
             from kitemobile import oskclient
             oskclient.ask("Private")
+            if not self.watch:                          # one that crashed and is there again has not heard of it
+                self.watch = Gio.bus_watch_name(Gio.BusType.SESSION, "org.kiteos.Keyboard", Gio.BusNameWatcherFlags.NONE,
+                                                lambda *_: oskclient.ask("Private"), None)
         if self.on_open:
             self.on_open()
 
@@ -111,6 +114,9 @@ class InputMethod(WebKit2.InputMethodContext):
 
     def do_notify_focus_out(self):
         self.wants = False
+        if self.watch:
+            Gio.bus_unwatch_name(self.watch)
+            self.watch = 0
         if self.given:
             self.given = False
             self.im.focus_out()
