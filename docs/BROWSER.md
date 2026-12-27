@@ -38,6 +38,9 @@ What this says, and what it does not:
   after (`tests/browser/probe/film.py`): drawn after 590-1460 ms, now 220-480, by how busy the laptop was. On GitHub's arm64 machine, 27 December 2026
   ([52006461899](https://github.com/iwankurnia/kite-os-phone/actions/runs/52006461899)), several runs of the same page: without a list 490-520 ms and the first letter after 395, with it 290-350 and 75-200; a page without a film 65 and 55. A hundred of what is left is the search for
   a sound server, which that machine has none of (`no useless sinks`: 195-210). The package brings a list (`DEBIAN/postinst`), so that the very first film does not wait either.
+- **All of it again on 27 December 2026**, with the guard before the sound, the list of codecs, YouTube's script and the fraud list
+  ([52007816425](https://github.com/iwankurnia/kite-os-phone/actions/runs/52007816425), three runs each on machines of one speed, Brave's middle in brackets): 1 tab 405 MB (566), 5 tabs 594 (840), 10 tabs 605 (1134), five minutes later 604 (1047),
+  woken 0.5 times a second (19.7). The film's page 646 ms (396) where it had been 1614; news 332 (476), chat 942 (699), map 283 (239), search 93 (96). So nine MB more than two days before, seven of them already with one tab: the program itself, not its tabs.
 - **What a tab costs:** 8 to 10 MB of its 105 are the 25,000 things to hide, kept once in each page's process. Looking them up by a script instead would save most of it and show some adverts for a moment; not done.
 - **From the command to the page** it is another 200 to 550 ms, for the hand-over (110 ms) and the new site's own process. Brave opened its tabs by its own interface in 5 to 30 ms more than the page took, with a process kept
   ready. Start of the browser, files not in memory: 1.4 to 2.7 s against 1.2 to 2.3; warm 0.65 to 0.72 against 0.45 to 0.51.
