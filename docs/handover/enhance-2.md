@@ -51,6 +51,9 @@ picture shows the page still at "One moment…" when the test types the PIN. `wi
 | Laptop, last code | unit 473; 236 screens (all of Contacts, Phone, Messages, calls, lock and sign-in, Settings, Camera, Preview, keyboard, Calendar, Clock, Weather, Text); touch 156 checks; together; PIN | 0 findings, green |
 | Laptop, last code | touch cases ("does") | 219 ok; "an accent of one's own" red once under load, ok alone and on GitHub |
 | Laptop, last code | typing | 66 checks, 0 failed with this branch's plug-ins. Four failed with main's of the day before, which lack patch 26: `tools/local plugins` first in a new checkout |
+| GitHub, after the merge of the audit (`audit-new`) | Phone screens 52088051534 (the last code), Phone apps 52086604947, Calls and texts 52086608391, Browser 52086611958, KiteOS tests 52086615845 | green |
+| Laptop, after that merge | unit 522, typing 66 of 66, the keyboard's pictures, the browser's fields | green |
+| Laptop, after that merge | the browser's passwords, whole, twice, with other sessions' tests beside it | a red one each time, never the same: "no picture is kept of a page on which it can be read" once; "Save saves it" and "the same once more is not asked about" once (the password was there when the line was printed, a moment after it was compared). Both sections alone three times: 30 of 30 each; green on GitHub. Taken for the test's short waits on a loaded laptop, not proven |
 | Laptop | not run: soak, perf, chip, `slow`, films | nothing here moves differently |
 
 ## Found on the way
