@@ -1,0 +1,4 @@
+run = /repo/tests/mobile/shell/demo.py lock-help
+setup = python3 /repo/kiteos/src/tests/calls/scene.py help
+window = kite-lock
+settle = 600

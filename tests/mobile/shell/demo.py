@@ -254,6 +254,21 @@ def lock(what):
         view.show_stage("card", False)
     elif what == "lock-emergency":
         view.show_emergency()
+    elif what in ("lock-help", "login-help", "login-help-way", "login-help-calling"):      # what the owner wrote for a helper
+        if what.startswith("login"):            # as the copy outside the home says it (kitecalls/helpinfo.py)
+            sys.path.insert(0, "/repo/kiteos/src/tests/calls")
+            from kitecalls import helpinfo
+            from scene import HELP
+            helpinfo.shown = lambda _name=None: helpinfo.clean(HELP)
+        view.show_emergency()
+        if what == "lock-help":
+            from kitecalls import helpinfo
+            view.other.show_info(helpinfo.shown())
+        elif what != "login-help-way":
+            view.other.about.clicked()
+        if what == "login-help-calling":
+            view.other.caller.call_person = lambda number, said, over: said("Connected to %s" % number)
+            view.other.view.rows[0].on_activate()
     elif what == "login-emergency":             # nobody's session: the shell's own pad
         view.show_emergency()
         for digit in "112":

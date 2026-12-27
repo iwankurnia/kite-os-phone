@@ -1,6 +1,6 @@
 """Contacts: everybody, groups, and looking after them (import, export, duplicates).
 
-    kite-contacts [--uid UID] [--add NUMBER] [FILE.vcf]
+    kite-contacts [--uid UID] [--add NUMBER] [--emergency-info] [FILE.vcf]
 
 The pages are used by Phone and Messages as well."""
 import os
@@ -27,6 +27,8 @@ class ContactsApp(ui.Window):
             open_person(self, uid)
         elif number:
             add_number(self, number)
+        elif "--emergency-info" in arguments:
+            show_help_info(self)
         elif ui.option(arguments, "--tab"):
             self.show_tab(ui.option(arguments, "--tab"))
         for word in arguments:
@@ -257,6 +259,9 @@ class ManagePage(km.Page):
                                 on_activate=lambda: choose_file(self.of)), out, merge),
                  km.Section("SIM card"),
                  km.Card(km.Row("Copy from the SIM card", "The card stays as it is", icon="auth-sim-symbolic", on_activate=self.from_card)),
+                 km.Section("If something happens to you"),
+                 km.Card(km.Row("Emergency information", "What a helper sees without your PIN: blood group, allergies, whom to call",
+                                icon="user-identity-symbolic", on_activate=lambda: show_help_info(self.of))),
                  km.Label("Contacts stay on this phone. Nothing is sent anywhere.", use="second", lines=2))
 
     def from_card(self):
@@ -291,6 +296,12 @@ class ManagePage(km.Page):
                 book.close()
         ui.kiteui.run_async(work, lambda _r: self.of.snack("Saved in Documents: %s" % os.path.basename(path)),
                             lambda e: ui.tell(self.of, "Not saved", "There may be no room left on the phone."))
+
+
+def show_help_info(window):
+    from . import helpui
+    if not isinstance(window.stack.top_page(), helpui.WritePage):
+        window.push(helpui.WritePage(window))
 
 
 def ask_file(window, title, kind, patterns=(), mime=None):

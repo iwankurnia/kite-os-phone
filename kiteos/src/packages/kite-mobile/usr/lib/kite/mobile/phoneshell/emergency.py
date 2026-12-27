@@ -122,9 +122,15 @@ class Caller:
 
     def call(self, number, said, over):
         """said(text) tells how it goes; over() when there is no call any more, whoever ended it."""
-        if self.path is None:
+        def past():
             self.call_past_mm(number, said, over)
-            return
+        if self.path is None:
+            past()
+        else:
+            self.call_mm(number, said, over, past)
+
+    def call_mm(self, number, said, over, failed):
+        """The call through ModemManager; FAILED() when it does not take it."""
         said("Calling %s…" % number)
         heard = []
 
@@ -146,7 +152,7 @@ class Caller:
                 path = bus.call_finish(result).unpack()[0]
             except GLib.Error as e:
                 log("emergency call: %s" % e.message)
-                self.call_past_mm(number, said, over)
+                failed()
                 return
             heard.append(bus.signal_subscribe(MM, MM + ".Call", "StateChanged", path, None, Gio.DBusSignalFlags.NONE, changed))
             bus.call(MM, path, MM + ".Call", "Start", None, None, Gio.DBusCallFlags.NONE, 30000, None, started)
@@ -158,10 +164,21 @@ class Caller:
                 log("emergency call: %s" % e.message)
                 while heard:
                     self.bus.signal_unsubscribe(heard.pop())
-                self.call_past_mm(number, said, over)
+                failed()
         self.bus.call(MM, self.path, MM + ".Modem.Voice", "CreateCall",
                       GLib.Variant("(a{sv})", ({"number": GLib.Variant("s", number)},)), None, Gio.DBusCallFlags.NONE, 30000,
                       None, made)
+
+    def call_person(self, number, said, over):
+        """Somebody the owner named for this, on the sign-in screen: an ordinary call. It never goes the way of a call for
+        help (call_past_mm): that is for the emergency services alone."""
+        def failed():
+            said("The call could not be made. Use another phone.")
+            over()
+        if self.path is None:
+            failed()
+        else:
+            self.call_mm(number, said, over, failed)
 
     def hang_up(self):
         if self.past is not None:
@@ -172,10 +189,66 @@ class Caller:
             self.bus.call(MM, self.path, MM + ".Modem.Voice", "HangupAll", None, None, Gio.DBusCallFlags.NONE, 10000, None, None)
 
 
-class Pad(Gtk.Box):
-    """Title, number, digits, Call. ON_DONE: Back."""
+class InfoPage(Gtk.Box):
+    """What the owner wrote for a helper (kitecalls.helpui), with a title and Back. CALLER: the sign-in's, where nobody's
+    session is there to call; without one the owner's calls service does, and shows the call."""
+    themed = True
 
-    def __init__(self, on_done):
+    def __init__(self, about, done, caller=None):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        from kitecalls import helpui, ui
+        from kitemobile import look as kit
+        from . import look
+        kit.load()
+        kit.app_css(ui.CSS)
+        self.caller, self.busy = caller, False
+        head = Gtk.Box()
+        self.back_button = km.IconButton("go-previous-symbolic", "Back", done, side="start")
+        head.pack_start(self.back_button, False, False, 0)
+        head.pack_start(km.Label("Emergency information" if km.text_scale() < 1.3 else "Emergency info", "ms-page-title"), True, True, 0)
+        self.pack_start(head, False, False, 0)
+        self.view = helpui.HelpView(about, self.call if caller else None)
+        for side in ("start", "end"):
+            getattr(self.view, "set_margin_" + side)(16)
+        self.pack_start(look.Fading(look.scroller(self.view)), True, True, 0)
+        self.said = km.Label("", use="body", xalign=0.5, lines=3)
+        self.said.set_justify(Gtk.Justification.CENTER)
+        self.end = km.BigButton("End call", self.hang_up, "call-stop-symbolic", "danger")
+        for widget in (self.said, self.end):
+            widget.set_no_show_all(True)
+            for side in ("start", "end"):
+                getattr(widget, "set_margin_" + side)(16)
+            self.pack_start(widget, False, False, 0)
+        self.end.foreach(lambda w: w.show_all())
+
+    def tell(self, words):
+        self.said.set_text(words)
+        self.said.set_visible(bool(words))
+
+    def call(self, person):
+        if self.busy:
+            return
+        self._busy(True)
+        name, number = person["name"], person["number"]
+        self.caller.call_person(number, lambda words: self.tell(words.replace(number, name)), lambda: self._busy(False))
+
+    def _busy(self, busy):
+        """Nobody goes from a call that this page alone can end."""
+        self.busy = busy
+        self.end.set_visible(busy)
+        self.back_button.set_sensitive(not busy)
+        self.view.set_calling(busy)
+
+    def hang_up(self):
+        self.caller.hang_up()
+        self.tell("Call ended")
+        self._busy(False)
+
+
+class Pad(Gtk.Box):
+    """Title, number, digits, Call. ON_DONE: Back. ABOUT: what the owner wrote for a helper, which COVER(page) shows."""
+
+    def __init__(self, on_done, about=None, cover=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         from .pinpad import Digits
         self.caller, self.number, self.busy = Caller(self._looked), "", False
@@ -192,6 +265,13 @@ class Pad(Gtk.Box):
         self.said = km.Label("Only emergency numbers can be called.", "ms-quiet", xalign=0.5, lines=4)
         self.said.set_justify(Gtk.Justification.CENTER)
         top.pack_start(self.said, False, False, 0)
+        self.about = None
+        if about is not None and cover is not None:
+            self.about = Gtk.Button(halign=Gtk.Align.CENTER)
+            self.about.get_style_context().add_class("ms-glassy")
+            self.about.add(km.Label("Emergency information", xalign=0.5))
+            self.about.connect("clicked", lambda *_a: self.busy or cover(about, self.caller))
+            top.pack_start(self.about, False, False, 0)
         for side in ("start", "end"):
             getattr(top, "set_margin_" + side)(16)
         self.pack_start(top, True, True, 0)
@@ -226,6 +306,8 @@ class Pad(Gtk.Box):
     def _number(self):
         self.shown.set_text(self.number)
         self.shown.set_visible(bool(self.number))
+        if self.about is not None:
+            self.about.set_visible(not self.number)
 
     def go(self):
         if self.busy:
@@ -262,7 +344,8 @@ class PhonePage(Gtk.Box):
         head.pack_start(km.IconButton("go-previous-symbolic", "Back", self.step_back, side="start"), False, False, 0)
         head.pack_start(km.Label("Emergency call", "ms-page-title"), True, True, 0)
         self.pack_start(head, False, False, 0)
-        self.view = emergencyui.EmergencyView(done)
+        self.about = None
+        self.view = emergencyui.EmergencyView(done, info=self.show_info)
         self.view.on_step = self._step
         for side in ("start", "end"):
             getattr(self.view, "set_margin_" + side)(16)
@@ -273,7 +356,21 @@ class PhonePage(Gtk.Box):
         from . import look
         self.view.set_size_request(-1, max(0, look.output()[2] - 40 - 48 - 16 - 40) if asking else -1)
 
+    def show_info(self, about):
+        """In place of the list, which stays as it is under it."""
+        for child in self.get_children():
+            child.hide()
+        self.about = InfoPage(about, self.back)
+        self.pack_start(self.about, True, True, 0)
+        self.about.show_all()
+
     def back(self):
+        if self.about is not None:
+            self.about.destroy()
+            self.about = None
+            for child in self.get_children():
+                child.show()
+            return True
         return self.view.back()
 
     def step_back(self):
@@ -281,10 +378,11 @@ class PhonePage(Gtk.Box):
             self.done()
 
 
-def view(done, own=False):
+def view(done, own=False, person=None, cover=None):
     """What asks for the number: Phone's own page, which knows this country's
     numbers and the service that calls; the plain pad above where there is no
-    such service (OWN: the login screen, before anybody's session)."""
+    such service (OWN: the login screen, before anybody's session). There PERSON is
+    whose phone it is, and COVER(page) puts another page in its place."""
     if not own:
         try:
             page = PhonePage(done)
@@ -293,7 +391,17 @@ def view(done, own=False):
             return page
         except Exception as e:
             log("emergency call without Phone: %s" % e)
-    pad = Pad(done)
+    about = None
+    if cover is not None:
+        from kitecalls import helpinfo
+        about = helpinfo.shown(person) if person else None
+
+    def show_info(found, caller):
+        page = InfoPage(found, lambda: cover(view(done, own, person, cover)), caller)
+        page.set_margin_top(40)
+        page.set_margin_bottom(40)
+        cover(page)
+    pad = Pad(done, about, show_info)
     pad.set_margin_top(40)
     pad.set_margin_bottom(40)
     return pad

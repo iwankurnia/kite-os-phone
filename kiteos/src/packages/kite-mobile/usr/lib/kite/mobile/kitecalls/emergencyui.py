@@ -3,7 +3,7 @@ then one large button. Two touches at different places with a pause between them
 that no pocket calls; and it says plainly when this phone cannot call at all.
 
 EmergencyView works without a window of its own, for the lock screen as well."""
-from . import emergency, pad, ui
+from . import emergency, helpinfo, pad, ui
 from .ui import GLib, Gtk, MARGIN, SMALL, add_class, km
 
 ARMED_AFTER = 700               # ms the last button is dead: two quick taps are one
@@ -16,10 +16,11 @@ def known():
 
 class EmergencyView(Gtk.Stack):
     """The list, a pad, and the question. DONE() when the call has begun or the person
-    goes back from the list."""
+    goes back from the list. INFO(info) shows what the owner wrote for a helper (helpui.py)."""
 
-    def __init__(self, done, number=None):
+    def __init__(self, done, number=None, info=None):
         super().__init__(transition_type=Gtk.StackTransitionType.NONE, homogeneous=False)
+        self.info = info
         self.done, self.phone = done, ui.client.get()
         self.asking = self.on_step = None
         self.phone.follow(lambda what: what == "Line" and self.asking is None and self.show_list(), self)
@@ -59,6 +60,10 @@ class EmergencyView(Gtk.Stack):
         warning = self.warning()
         if warning is not None:
             box.pack_start(warning, False, False, 0)
+        about = helpinfo.shown() if self.info else None
+        if about is not None:
+            from . import helpui
+            box.pack_start(km.Card(helpui.way_in(about, lambda: self.info(about))), False, False, 0)
         card = km.Card()
         for number, what in known():
             row = ui.PersonRow(None, number, what, on_activate=lambda n=number: self.ask(n))
@@ -132,12 +137,16 @@ class EmergencyPage(km.Page):
     def __init__(self, window, number=None):
         self.of = window
         super().__init__("Emergency call")
-        self.view = EmergencyView(window.pop, number)
+        self.view = EmergencyView(window.pop, number, info=self.show_info)
         self.quiet_back = True
         self.on_back = lambda: number is None and self.view.back()
         self.add(self.view)
         self.view.on_step = self.step
         self.step(bool(number))
+
+    def show_info(self, about):
+        from . import helpui
+        self.of.push(helpui.HelpPage(self.of, about))
 
     def step(self, asking):
         """The question stands in the middle of what is free."""
