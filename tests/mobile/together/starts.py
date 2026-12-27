@@ -6,7 +6,7 @@
                                               looks whether it does
 
 The real compositor, app host, Calculator, Settings and kitelife, with a stand-in for what a container on the laptop has not: systemd's
-scopes and the kernel's freezer (a folder and SIGSTOP). An app is paused after 2 s here and not after 10, so that a slow start and
+scopes and the kernel's freezer (a folder and SIGSTOP). An app is paused after 0.6 s here and not after 10, so that a slow start and
 the pause meet on a fast computer, too. The real freezer: kiteos/src/tests/life/vm, test_opens_slowly; the whole image: only=opens."""
 import concurrent.futures
 import os
@@ -16,7 +16,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-LEAVE = 2                       # s until an app out of sight is paused, and that one gets for a call
+LEAVE = 0.6                     # s until an app out of sight is paused, and that one gets for a call
 SIDE_BY_SIDE = 3
 LIMIT = 45                      # as the image's test
 HOST = "/usr/lib/kite/apps/kite-apphost"
@@ -127,7 +127,7 @@ def main():
     out = sys.argv[1]
     times = int(sys.argv[2]) if len(sys.argv) > 2 else 16
     without = "without" in sys.argv[3:]
-    moments = [round(LEAVE - 1 + 2.5 * n / times, 2) for n in range(times)]     # from a second before the pause until it is long there
+    moments = [round(LEAVE - 0.5 + 1.8 * n / times, 2) for n in range(times)]   # from half a second before the pause until it is long there
     with concurrent.futures.ThreadPoolExecutor(SIDE_BY_SIDE) as pool:
         rows = sorted(sum(pool.map(lambda n: phone(n + 1, out, moments[n::SIDE_BY_SIDE], without), range(SIDE_BY_SIDE)), []))
     took = sorted(t for _after, t in rows if t is not None)

@@ -32,8 +32,19 @@ Run 52039633727. Its picture `13-open-again` shows "Choose a new PIN" with "One 
 which kite-crypt says as soon as the recovery key has opened the home; the new PIN is written after that, and only then does the pad come back. On that
 slow machine the test typed the PIN before, into nothing. It now waits for the page.
 
-## 3. Main's full tests, started 12:55
-MAINRUNS
+## 3. Main's full tests, started 12:55 (commit 73ce4648)
+Fifteen of the seventeen workflows were green. Red:
+- **Background apps** 52065276464: `kite-splash-draw`, "and asks that one, too". The test took the framebuffer away for 60 ms; a drawing that is slow just
+  then looks up to 400 ms apart and never saw it. The test, mended: it waits until the program has seen it.
+- **Image** 52065276523, two checks:
+  - Settings did not come: number 1 above, once more, on a slow machine (34 s to KiteOS's start).
+  - "How often to look for messages": **a fault in KiteOS, mended.** "Often" was chosen at the first start and "Normally" is what the phone did. The shell
+    told kitelife once as it started and noted that all was done; when kitelife starts after the shell, nobody hears it and the choice is lost for good. It is
+    now owed until kitelife has taken it (`phoneshell/firstrun.py`, a unit test; the run kept no journal of that moment, so that this is what happened there
+    is concluded from the code and the "normal" it found).
+
+Seen in my own full run of Background apps (52069492120): the test in which the kernel ends one page of an app gave the app its memory limit while it
+was still starting, and the kernel took the app as well. The test, mended: it waits until the app's memory stands still.
 
 ## What the image's test keeps from now on
 - When an app shows no window: which processes are stopped, where in the kernel each one waits, `kite-life status`, the compositor's state, the app host's Python
