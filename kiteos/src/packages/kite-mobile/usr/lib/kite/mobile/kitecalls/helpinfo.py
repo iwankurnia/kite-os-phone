@@ -127,6 +127,8 @@ def save(info):
     place for the copy yet; it has one after the next restart)."""
     info = clean(info)
     os.makedirs(conf.folder(), exist_ok=True)
+    if os.path.lexists(own_file()) and _read(own_file()) is None:       # it could not be shown either: what was in it is not gone
+        os.replace(own_file(), own_file() + ".unread")
     _write(own_file(), info, 0o600)
     return publish(info)
 

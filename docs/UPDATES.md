@@ -25,7 +25,7 @@ Read this before the first one. Settings > Updates > Kernel says the same; a pho
 3. **That does not help either.** Start TWRP: Volume up + Power, from switched off (one that stands still: hold Volume down + Power for 8 seconds first, then at once these). **Install > Install Image**, folder `/data/boot`,
    `kiteos-former.img`, choose **Boot**, swipe. Then Reboot > System. No computer needed. TWRP opens in another folder: tap `..` until you see
    `data`. **Boot and nothing else**: "Recovery" would replace TWRP itself, "System Image" Samsung's Android.
-4. **TWRP cannot open `/data`** (damaged; encrypting the owner's home does not matter here, `/boot` lies outside it): from a computer, with the folder of any KiteOS image and the phone in TWRP,
+4. **TWRP cannot open `/data`** (damaged; encrypting the owner's home does not matter here, `/boot` lies outside it): from a computer, with the phone in TWRP and the folder of the KiteOS image it was made from, or of the release it had last (another's kernel starts, but its drivers are not on the phone: no Wi-Fi),
    `bash flash.sh kernel . ~/a8-backup-1` ([PREPARE-PHONE.md](PREPARE-PHONE.md), step 8). Files and settings stay.
 
 Nothing of this touches RECOVERY (TWRP), EFS or your files. **Without TWRP in RECOVERY no kernel is written from the phone**: ways 3 and 4 need it.

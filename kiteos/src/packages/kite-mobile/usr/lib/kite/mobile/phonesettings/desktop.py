@@ -237,7 +237,7 @@ class _Toolkit(types.ModuleType):
 
 toolkit = _Toolkit("kiteui")
 toolkit.Row, toolkit.label = Row, label
-for _name in ("confirm", "message", "empty_state", "banner"):
+for _name in ("confirm", "message", "ask_text", "empty_state", "banner"):
     setattr(toolkit, _name, _worded(_name))
 
 

@@ -1,0 +1,4 @@
+run = /repo/tests/mobile/data/format.py
+settle = 900
+variants = light dark text160 end keyboard
+group = files

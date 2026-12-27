@@ -41,6 +41,13 @@ AGENT_XML = """<node><interface name="org.bluez.obex.Agent1">
 </interface></node>"""
 
 
+STARTING = 8000                 # ms that obexd may take from its name to its first answer
+
+
+def not_there_yet(message):
+    return "UnknownMethod" in message or "UnknownObject" in message or "UnknownInterface" in message or "doesn't exist" in message
+
+
 class Service:
     """The session bus and obexd: who started it, and stopping it again."""
 
@@ -59,14 +66,26 @@ class Service:
             return False
 
     def call(self, path, interface, method, args, reply_type, done, timeout=30000):
+        # obexd takes its name on the bus a moment before it offers anything
+        # there: the call that starts it may find nothing yet.
+        again = [STARTING // 250]
+
         def finished(bus, result):
             try:
                 value = bus.call_finish(result)
-                done(value.unpack() if value is not None else None, None)
             except GLib.Error as e:
-                done(None, e)
-        self.bus.call(OBEX, path, interface, method, args, GLib.VariantType(reply_type) if reply_type else None,
-                      Gio.DBusCallFlags.NONE, timeout, None, finished)
+                if again[0] and not_there_yet(e.message):
+                    again[0] -= 1
+                    GLib.timeout_add(250, lambda: ask() and False)
+                else:
+                    done(None, e)
+                return
+            done(value.unpack() if value is not None else None, None)
+
+        def ask():
+            self.bus.call(OBEX, path, interface, method, args, GLib.VariantType(reply_type) if reply_type else None,
+                          Gio.DBusCallFlags.NONE, timeout, None, finished)
+        ask()
 
     def watch_transfer(self, path, callback):
         """CALLBACK(props) whenever the transfer at PATH changes."""

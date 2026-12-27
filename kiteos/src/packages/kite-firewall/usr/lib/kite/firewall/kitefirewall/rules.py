@@ -19,6 +19,8 @@ What is always let in, on every network:
     and, for when this computer is the group owner and NetworkManager hands
     out the addresses, DHCP and DNS. A group links this computer to the one
     display it chose to cast to, nothing else is on it.
+  - what a package needs that brings an interface of its own (DOORS): the
+    phone's development image, ssh on its USB cable and nowhere else.
 On a private network also: mDNS (devices finding each other: printers,
 phones), ping, and the apps allowed on private networks. Everywhere: the
 apps allowed on all networks. Everything else is dropped.
@@ -30,6 +32,7 @@ at most LOG_RATE, with LOG_PREFIX: kite-firewall-watch reads that.
 The script replaces the whole table in one transaction (nft -f): a fault in
 it leaves the rules that were there before.
 """
+import os
 import re
 
 from . import config, metered
@@ -46,6 +49,8 @@ HOTSPOT_IFACE = "kiteap0"
 # the Miracast display connects to the Wi-Fi Display control port.
 P2P_IFACES = "p2p-*"
 WFD_RTSP_PORT = 7236
+# One file a package, lines like "usb0 tcp 22": this port, on this interface only.
+DOORS = "/usr/lib/kite/firewall/doors.d"
 _IFNAME = re.compile(r"[A-Za-z0-9._@:+-]{1,15}")
 
 ICMP_ALWAYS = "destination-unreachable, time-exceeded, parameter-problem"
@@ -68,6 +73,26 @@ def _allowed(conf, where):
     for item in conf["allowed"]:
         if item["where"] == where:
             lines.append("\t\t%s dport %s accept" % (item["proto"], _ports(item)))
+    return lines
+
+
+def doors(folder=None):
+    """The lines for DOORS; what is not of that form is left out."""
+    lines = []
+    try:
+        names = sorted(os.listdir(folder or DOORS))
+    except OSError:
+        return lines
+    for name in names:
+        try:
+            with open(os.path.join(folder or DOORS, name), encoding="ascii") as f:
+                said = f.read(4096).splitlines()
+        except (OSError, ValueError):
+            continue
+        for line in said:
+            m = re.fullmatch(r"([A-Za-z0-9._-]{1,15}) (tcp|udp) (\d{1,5})", line)
+            if m and 0 < int(m.group(3)) < 65536:
+                lines.append('\t\tiifname "%s" %s dport %d accept' % (m.group(1), m.group(2), int(m.group(3))))
     return lines
 
 
@@ -107,7 +132,7 @@ def build(conf, interfaces, paid=()):
         out += ['\t\tiifname "%s" udp dport { 53, 67 } accept' % device,
                 '\t\tiifname "%s" tcp dport 53 accept' % device]
     out += ['\t\tiifname "%s" tcp dport { 53, %d } accept' % (P2P_IFACES, WFD_RTSP_PORT),
-            '\t\tiifname "%s" udp dport { 53, 67 } accept' % P2P_IFACES]
+            '\t\tiifname "%s" udp dport { 53, 67 } accept' % P2P_IFACES, *doors()]
     for device in private:
         out.append('\t\tiifname "%s" jump private' % device)
     out += ["\t\tjump everywhere",

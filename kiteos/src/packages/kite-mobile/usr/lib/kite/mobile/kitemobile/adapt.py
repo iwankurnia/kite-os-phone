@@ -27,7 +27,7 @@ gi.require_version("Gtk", "3.0")
 import kiteui  # noqa: E402
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
-from . import glass, look, metrics, oskclient, sheet, widgets, window  # noqa: E402
+from . import glass, look, metrics, motion, oskclient, sheet, widgets, window  # noqa: E402
 from .scroll import Kinetic, Scroller  # noqa: E402
 from .touch import claim  # noqa: E402
 
@@ -742,6 +742,93 @@ def _wrap(kind, after):
     kind.__init__ = init
 
 
+KEEP_ABOVE = sheet.KEEP          # what a dialog leaves of the page above it
+
+
+def _all(widget, kind):
+    if isinstance(widget, kind):
+        yield widget
+    if isinstance(widget, Gtk.Container):
+        for child in widget.get_children():
+            yield from _all(child, kind)
+
+
+def _roomy(dialog):
+    """A laptop's form on a phone. It may be higher than the screen, or than what the keyboard leaves of it: its title lay
+    under the status bar and its buttons under the edge. What is in it scrolls between them. And it may grow while it is
+    open (the files to send, a sentence about what went wrong): the compositor gave the window its size, and GTK keeps to
+    that; what came was there and could not be seen."""
+    if getattr(dialog, "kite_roomy", None) is not None or isinstance(dialog, Gtk.MessageDialog):
+        return
+    area, actions = dialog.get_content_area(), dialog.get_action_area()
+    inside = [c for c in area.get_children() if c is not actions and not actions.is_ancestor(c)]
+    dialog.kite_roomy = False
+    if not inside or any(isinstance(c, Gtk.ScrolledWindow) for c in inside):
+        return                                  # one with a list that scrolls: that is what gives way
+    for button in _all(area, Gtk.CheckButton):          # radio buttons are some, too
+        for label in _all(button, Gtk.Label):
+            label.set_line_wrap(True)
+            label.set_xalign(0)
+    column = Gtk.Box(orientation=area.get_orientation(), spacing=area.get_spacing())
+    for child in inside:
+        how = {name: area.child_get_property(child, name) for name in ("expand", "fill", "padding", "pack-type")}
+        area.remove(child)
+        column.add(child)
+        for name, value in how.items():
+            column.child_set_property(child, name, value)
+    # the space around it was the area's: it moves along, so that what scrolls goes to the edges
+    column.set_border_width(area.get_border_width())
+    area.set_border_width(0)
+    scroller = dialog.kite_roomy = Scroller(column)
+    scroller.set_propagate_natural_height(True)
+    area.pack_start(scroller, True, True, 0)
+    column.show()
+    scroller.show()
+    parent, state = dialog.get_transient_for(), {"timer": 0, "seen": None}
+    own = None
+    if parent is not None and not dialog.get_realized() and dialog.get_titlebar() is None:
+        # a sheet of the kit's says itself how high it is, also later (sheet._OwnWindow)
+        dialog.set_decorated(False)
+        if not dialog.get_app_paintable():
+            def ground(widget, cr):             # GTK itself takes a window without a frame for one with square corners
+                Gtk.render_background(widget.get_style_context(), cr, 0, 0, widget.get_allocated_width(), widget.get_allocated_height())
+            dialog.set_app_paintable(True)
+            dialog.connect("draw", ground)
+        visual = dialog.get_screen().get_rgba_visual()
+        if visual is not None:
+            dialog.set_visual(visual)
+        own = motion.Motion(dialog)
+        own.role("sheet")
+        own.dismiss("all")
+        own.on_dismissed = lambda _reason: dialog.close()
+
+    def fit():
+        state["timer"] = 0
+        width = dialog.get_allocated_width() if dialog.get_mapped() else metrics.SCREEN[0]
+        # with the keyboard up the window under it is as much lower
+        height = parent.get_allocated_height() if parent is not None and parent.get_allocated_height() > 1 else metrics.SCREEN[1]
+        foot = actions.get_preferred_height_for_width(width)[1] if actions.get_children() else 0
+        room = max(96, height - KEEP_ABOVE - foot)
+        wish = column.get_preferred_height_for_width(width)[1]
+        if (room, wish, foot) != state["seen"]:
+            state["seen"] = room, wish, foot
+            scroller.set_max_content_height(room)
+            if own is not None and dialog.get_mapped():
+                dialog.set_size_request(width, -1)
+                dialog.resize(width, min(room, wish) + foot)
+        return False
+
+    def soon(*_):
+        if not state["timer"]:
+            state["timer"] = GLib.idle_add(fit)
+    column.connect("size-allocate", soon)
+    if parent is not None:
+        link = parent.connect("size-allocate", soon)
+        dialog.connect("destroy", lambda *_: parent.handler_is_connected(link) and parent.disconnect(link))
+    dialog.connect("destroy", lambda *_: state["timer"] and GLib.source_remove(state["timer"]))
+    fit()
+
+
 def _scrolled(sw):
     if getattr(sw, "kite_kinetic", None) is None:
         Kinetic(sw)
@@ -758,6 +845,33 @@ def _menu_button(button):
 
 
 _done = [False]
+
+
+def _switches():
+    """A switch says that it was turned from inside the frame that ends its slide. Whoever asks something first ("The SIM card's PIN")
+    and waits for the answer there never lets that frame end: the window draws nothing any more, and the question is not to be seen.
+    So a switch turned by a finger or a key is told of right after that frame; one that the program sets says so at once, as ever."""
+    setting = [0]
+
+    def set_active(switch, on, _own=Gtk.Switch.set_active):
+        setting[0] += 1
+        try:
+            _own(switch, on)
+        finally:
+            setting[0] -= 1
+
+    def connect(switch, signal, handler, *data, _own=Gtk.Switch.connect):
+        if signal != "notify::active":
+            return _own(switch, signal, handler, *data)
+
+        def heard(*args):
+            source = GLib.main_current_source()
+            if setting[0] or source is None or "frame_clock" not in (source.get_name() or ""):
+                handler(*args)
+            else:
+                GLib.idle_add(lambda: handler(*args) and False, priority=GLib.PRIORITY_HIGH)
+        return _own(switch, signal, heard, *data)
+    Gtk.Switch.set_active, Gtk.Switch.connect = set_active, connect
 
 
 def install(ui):
@@ -782,11 +896,17 @@ def install(ui):
 
     _wrap(Gtk.ScrolledWindow, _scrolled)
     Gtk.ScrolledWindow.set_overlay_scrolling = lambda _sw, _on: None        # scroll.Bar draws it
+    _switches()
     _wrap(Gtk.Scale, widgets.tame_slider)
     _wrap(Gtk.ComboBox, _combo)
     _wrap(Gtk.ComboBoxText, _combo)
     _wrap(Gtk.MenuButton, _menu_button)
     _wrap(Gtk.Dialog, lambda dialog: add_class(dialog, "km-window", "km-dialog"))
+    for name in ("show", "show_all", "present", "run"):
+        def shown(dialog, *args, _own=getattr(Gtk.Dialog, name)):
+            _roomy(dialog)
+            return _own(dialog, *args)
+        setattr(Gtk.Dialog, name, shown)
     _wrap(Gtk.MessageDialog, lambda dialog: add_class(dialog, "km-window", "km-dialog"))
     Gtk.Menu.popup_at_pointer = lambda menu, _event=None: sheet.menu_sheet(menu) and None
     Gtk.Menu.popup_at_widget = lambda menu, widget, *_how: sheet.menu_sheet(menu, widget) and None

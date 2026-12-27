@@ -15,7 +15,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gio, GLib, Gtk  # noqa: E402
 
-from kiteshell import app as laptop  # noqa: E402
+from kiteshell import app as laptop, secrets  # noqa: E402
 
 from . import log, look, notes, words  # noqa: E402
 
@@ -28,6 +28,7 @@ SERVICES = ("flight", "thememode", "power", "battery", "polkitagent", "secrets",
 
 class Shell(Gtk.Application):
     def __init__(self, services=SERVICES):
+        secrets.pin_elsewhere = True            # the SIM card's PIN is asked for by Phone's notification and by Settings
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE)
         self.services = list(services)
         self.parts = {}
@@ -56,6 +57,7 @@ class Shell(Gtk.Application):
         self.bar.show_all()
         self.line.show_all()
         self.device = device.Device(self.on_device)
+        self.device.on_client = self.on_network
         self.device.sorry = self.sorry
         look.backdrop().listeners.append(self.inks)
         import kitetheme
@@ -760,6 +762,10 @@ class Shell(Gtk.Application):
         except GLib.Error as e:
             log("%s: %s" % (uri, e.message))
             self.home.kite_phone.snack("No app opens this")
+
+    def on_network(self, client):
+        from . import weblogin
+        self.weblogin = weblogin.WebLogin(self, client)
 
     def choose_wallpaper(self):
         self.home.done()

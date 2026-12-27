@@ -1,6 +1,7 @@
 """Hurried hands, strangers' files and power cuts, by the thousand and at random: Calendar, its reminders, the keyboard's words, Weather.
 SECONDS for each here; for an hour of it: a larger number. A failure says its seed."""
 import datetime as dt
+import itertools
 import json
 import os
 import random
@@ -60,7 +61,8 @@ WORDS = ["BEGIN:VEVENT", "END:VEVENT", "BEGIN:VALARM", "END:VALARM", "BEGIN:VTIM
          "UID:a", "UID:b", "DTSTART:20270115T100000Z", "DTSTART;VALUE=DATE:20270115", "DTSTART;TZID=Odd:20270115T100000", "DTSTART;TZID=Europe/Berlin:20270328T023000",
          "DTEND:20270115T110000Z", "DTEND;VALUE=DATE:20270117", "DTEND:20260115T110000Z", "DURATION:PT1H", "DURATION:-P3W", "SUMMARY:Words", "LOCATION:Here", "TRIGGER:-PT15M", "TRIGGER:PT0S",
          "TRIGGER;RELATED=END:PT5M", "ACTION:DISPLAY", "RECURRENCE-ID:20270122T100000Z", "RECURRENCE-ID;VALUE=DATE:20270122", "EXDATE:20270116T100000Z,20270117T100000Z", "RDATE:20270401T100000Z",
-         "RDATE;VALUE=DATE:20270402", "STATUS:CANCELLED", "METHOD:CANCEL", "METHOD:REQUEST", "TZID:Odd", "TZOFFSETTO:+0530", "TZOFFSETTO:-9999", "TZOFFSETFROM:+0000"]
+         "RDATE;VALUE=DATE:20270402", "STATUS:CANCELLED", "METHOD:CANCEL", "METHOD:REQUEST", "TZID:Odd", "TZOFFSETTO:+0530", "TZOFFSETTO:-9999", "TZOFFSETFROM:+0000",
+         "EXDATE;VALUE=DATE:20270122", "EXDATE;TZID=Europe/Berlin:20270122T000000", "RECURRENCE-ID;TZID=Europe/Berlin:20270122T100000", "RECURRENCE-ID:20270329T003000Z"]
 RULE = {"FREQ": ["DAILY", "WEEKLY", "MONTHLY", "YEARLY", "HOURLY", ""], "INTERVAL": ["1", "2", "13", "0", "-4", "99999999999999999999"], "COUNT": ["1", "10", "0", "-1", "100000"],
         "UNTIL": ["20270301", "20270301T000000Z", "19990101", "99999999"], "BYDAY": ["MO", "-1FR,2TU", "53SU", "MO,TU,WE,TH,FR,SA,SU", "XX"], "BYMONTHDAY": ["31", "-1", "0", "1,15,-40"],
         "BYMONTH": ["2", "13", "1,6,12", "-1"], "BYSETPOS": ["1", "-1", "0", "400"], "WKST": ["SU", "MO", "??"]}
@@ -81,9 +83,26 @@ def strange(rnd):
     return text
 
 
+# files the attack has found, for good
+FOUND = ["""BEGIN:VCALENDAR
+BEGIN:VEVENT
+DTSTART;VALUE=DATE:20270115
+RRULE:BYMONTHDAY=-1;UNTIL=19990101;INTERVAL=1;FREQ=WEEKLY
+UID:a
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=Odd:20270115T100000
+UID:a
+RECURRENCE-ID;VALUE=DATE:20270122
+DTEND:20270115T110000Z
+END:VEVENT
+END:VCALENDAR"""]
+
+
 def test_strangers_calendars(home):
-    for seed in seeds():
-        text = strange(random.Random(seed))
+    remind.plan(Store(), NOW, taken)                                            # what is loaded once is not counted
+    for seed in itertools.chain(range(len(FOUND)), seeds()):
+        text = FOUND[seed] if seed < len(FOUND) else strange(random.Random(seed))
         began = time.monotonic()
         try:
             found = ics.Calendar.read(text)
@@ -106,9 +125,16 @@ def test_strangers_calendars(home):
             for event in list(again.mine().events):                             # and it can be changed and deleted
                 m = next(iter(event.between(dt.datetime(2027, 1, 1, tzinfo=ics.UTC), dt.datetime(2027, 4, 1, tzinfo=ics.UTC))), None)
                 if m is not None and event.repeats:
-                    event.leave_out(m.start if not isinstance(m.start, dt.datetime) else m.start.astimezone(event.start.tzinfo))
+                    day = event.stands_for(m)
+                    event.leave_out(day)
                     left = event.between(dt.datetime(2027, 1, 1, tzinfo=ics.UTC), dt.datetime(2027, 4, 1, tzinfo=ics.UTC))
-                    assert m.start not in [x.start for x in left if x.event is event], "a day that was left out is still there"
+                    assert day not in [event.stands_for(x) for x in left], "a day that was left out is still there"
+                    if left:                                                    # "this one and all after it"
+                        day = event.stands_for(left[-1])
+                        event.end_before(day)
+                        event.calendar.tidy(event)
+                        after = event.between(dt.datetime(2027, 1, 1, tzinfo=ics.UTC), dt.datetime(2027, 4, 1, tzinfo=ics.UTC))
+                        assert not event.rule or all(event.stands_for(x) < day for x in after), "there is more after the end"
                 event.set(title="Other", reminders=[5])
                 event.calendar.remove(event)
             again.save(again.mine())

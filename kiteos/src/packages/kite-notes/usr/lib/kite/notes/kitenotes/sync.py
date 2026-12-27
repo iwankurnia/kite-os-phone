@@ -6,10 +6,11 @@ never anything else in the repository) and pushes in groups: the push waits
 PUSH_DELAY seconds after the last save, and always happens when a notebook
 or the app closes. Pages edited on two computers are merged item by item by
 kite-notes-merge, which git runs through settings given on the command line
-(-c ...): the person's settings and files are left alone. Only two things
+(-c ...): the person's settings and files are left alone. Only these
 are ever written into the repository's .git folder: the upstream branch,
-when Notes pushes a branch that tracks nothing yet (`git push -u`), and an
-empty lock file, kite-notes.lock. Notes never pushes the person's own
+when Notes pushes a branch that tracks nothing yet (`git push -u`), and
+three small files of its own (kite-notes.lock, kite-notes-files.lock, and
+kite-notes-work while it works, see Git._after_a_cut). Notes never pushes the person's own
 commits outside the notes folder, never runs hooks or signs commits (they
 would prompt or hang), and waits while a merge, rebase, cherry-pick, revert
 or bisect of the person's own is in progress. Notes uses the git credentials the computer already has (SSH keys,
@@ -34,7 +35,9 @@ once while the push finishes):
     python3 -m kitenotes.sync push|pull|status FOLDER [-m MESSAGE] [PATH...]
 """
 import collections
+import contextlib
 import fcntl
+import glob
 import json
 import os
 import pwd
@@ -78,8 +81,10 @@ MESSAGES = {
     "no-remote": "Saved in git on this computer (no remote)",
 }
 
-# On every git command: hooks and commit signing would prompt or hang.
-SAFE_CONFIG = ("commit.gpgsign=false", "core.hooksPath=/dev/null")
+# On every git command: hooks and commit signing would prompt or hang. And what git writes is on the disk before it has its
+# name: without that a power cut leaves empty objects, and a repository nobody can use without a terminal.
+SAFE_CONFIG = ("commit.gpgsign=false", "core.hooksPath=/dev/null", "core.fsync=all")
+WORK = "kite-notes-work"            # in .git while Notes changes the repository: with what it merges, or empty
 # Never committed: model.write_text's temporary files and add_asset's .part.
 TEMP_EXCLUDES = (":(exclude,glob)**/.kite-notes-*", ":(exclude,glob)**/*.part")
 # The person's own operations in progress (files in .git), and what to call them.
@@ -298,6 +303,7 @@ class Git:
             if not ssh and "GIT_SSH_COMMAND" not in os.environ and "GIT_SSH" not in os.environ:
                 self.env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o ConnectTimeout=15"
         self.files = Files(self.gitdir)
+        self.working = False
 
     # -- running git --
     def _git(self, args, timeout=LOCAL_TIMEOUT, config=()):
@@ -400,6 +406,125 @@ class Git:
         out = self._out(["rev-list", "--count"] + revs)
         return int(out) if out.isdigit() else 0
 
+    # -- cut off in the middle --
+    @contextlib.contextmanager
+    def _at_work(self, merging=""):
+        """Says in .git that Notes is changing something there, until it is done."""
+        path, outer = os.path.join(self.gitdir, WORK), self.working
+        self.working = True
+        try:
+            if merging or not outer:
+                with open(path, "w", encoding="ascii") as f:
+                    f.write(merging)
+        except OSError:
+            pass                        # (a full disk: git will say so)
+        try:
+            yield
+        finally:
+            self.working = outer
+            if not outer:
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
+
+    def _somebody_runs_git(self):
+        """Does a git of this account work in this repository just now?"""
+        root = os.path.realpath(self.root)
+        for pid in filter(str.isdigit, os.listdir("/proc")):
+            try:
+                with open("/proc/%s/comm" % pid, encoding="utf-8", errors="replace") as f:
+                    if re.match(r"git(-.*)?$", f.read().strip()) and (os.readlink("/proc/%s/cwd" % pid) + "/").startswith(root + "/"):
+                        return True
+            except OSError:
+                continue
+        return False
+
+    def _after_a_cut(self):
+        """Notes was ended in the middle of its git work: by the battery, by a phone whose memory was short, by "Force stop". Git's
+        locks then stay for good, and a merge half done: nothing was ever saved to git or sent again, and nobody on a phone has a
+        terminal. What Notes itself had begun, and only that, is brought to its end."""
+        path = os.path.join(self.gitdir, WORK)
+        if not self.gitdir or self.working or not os.path.exists(path):
+            return
+        end = time.monotonic() + LOCK_WAIT
+        while self._somebody_runs_git():        # one that outlived the window: it may still come to its end
+            if time.monotonic() > end:
+                return
+            time.sleep(0.2)
+        try:
+            with open(path, encoding="ascii") as f:
+                merging = f.read().strip()
+        except (OSError, ValueError):
+            merging = ""
+        git, refs = glob.escape(self.gitdir), "refs/**/*.lock"
+        for lock in glob.glob(git + "/*.lock") + glob.glob(os.path.join(git, refs), recursive=True):
+            if not os.path.basename(lock).startswith("kite-notes"):
+                try:
+                    os.unlink(lock)
+                except OSError:
+                    pass
+        if re.fullmatch("[0-9a-f]{40,64}", merging):
+            with self.files:                    # the window may be open and writing already
+                self._end_merge(merging)
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+    def _end_merge(self, merging):
+        self._half_files(merging)
+        try:
+            with open(os.path.join(self.gitdir, "MERGE_HEAD"), encoding="ascii") as f:
+                ours = f.read().split()[:1] == [merging]
+        except (OSError, ValueError):
+            ours = False
+        if ours and not self._settle_deletions(merging) and (
+                self._unmerged() or self._git(["commit", "-q", "--no-verify", "--no-edit"], config=self._identity_config())[0] != 0):
+            self._abort_merge(merging)
+
+    def _half_files(self, merging):
+        """Git writes the files of a merge in their place, without waiting for the disk: one may be cut short or empty."""
+        folder = self._relpaths([self.folder]) or ["."]
+        known = set(self._git(["ls-files", "-z", "--"] + folder)[1].split("\0"))
+        theirs = set(self._git(["ls-tree", "-r", "-z", "--name-only", merging])[1].split("\0"))
+        found = self._git(["ls-files", "-z", "-m", "-o", "--"] + folder)[1].split("\0")
+        for name in dict.fromkeys(filter(None, found)):
+            path = os.path.join(self.root, name)
+            if _notes_kind(name):
+                try:
+                    if isinstance(model.read_json(path), dict):
+                        continue                # whole: the merge's, or what was written since
+                except FileNotFoundError:
+                    continue                    # deleted
+                except ValueError:
+                    pass
+                except OSError:
+                    continue
+            elif os.path.basename(os.path.dirname(name)) != "assets" or not os.path.exists(path):
+                continue                        # (a picture is named by its contents and never changes)
+            if name in known:
+                self._git(["checkout", "-q", "--", name])
+            elif name in theirs:
+                try:
+                    os.unlink(path)             # the merge brings it again
+                except OSError:
+                    pass
+
+    def _on_the_disk(self, paths):
+        """What a merge has put in its place: git does not wait for the disk."""
+        for path in paths:
+            try:
+                fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
+            except OSError:
+                continue
+            try:
+                os.fsync(fd)
+            except OSError:
+                pass
+            finally:
+                os.close(fd)
+
     def busy(self):
         """The person's own git operation in progress here, as a short line,
         or None. Notes waits for it and never touches it."""
@@ -455,9 +580,14 @@ class Git:
         Nothing changed is not an error."""
         if not self.root:
             return {"ok": True, "committed": False, "error": None}
+        self._after_a_cut()
         waiting = self.busy()
         if waiting:
             return self._fail(waiting, committed=False)
+        with self._at_work():
+            return self._commit(paths, message)
+
+    def _commit(self, paths, message):
         rel = self._relpaths(paths)
         if rel:
             rc, tracked, _err = self._git(["ls-files", "-z", "--"] + rel)
@@ -584,9 +714,14 @@ class Git:
         app can read those notebooks again."""
         if not self.root:
             return {"ok": True, "changed": [], "error": None}
+        self._after_a_cut()
         waiting = self.busy()
         if waiting:
             return self._fail(waiting, changed=[])
+        with self._at_work():
+            return self._pull()
+
+    def _pull(self):
         remote, rbranch, _has_up = self._target()
         if not remote:
             self._settle()
@@ -615,6 +750,10 @@ class Git:
             self._settle()
             return {"ok": True, "changed": [], "error": None}
         merged = self._out(["rev-parse", ref + "^{commit}"])
+        with self._at_work(merged):
+            return self._merge_it(merged, old, url)
+
+    def _merge_it(self, merged, old, url):
         rc, _out, err = self._git(["merge", "-q", "--no-edit", "--no-stat", "--allow-unrelated-histories", merged],
                                   timeout=NETWORK_TIMEOUT, config=self._merge_config() + self._identity_config())
         if rc != 0 and not self._settle_deletions(merged):
@@ -628,6 +767,7 @@ class Git:
         self.when = time.time()
         self._settle()
         changed = self._changed(old, self.head())
+        self._on_the_disk(changed)
         if changed and self.on_changed:
             self.on_changed(changed)
         return {"ok": True, "changed": changed, "error": None}
@@ -656,9 +796,14 @@ class Git:
         folder are never pushed."""
         if not self.root:
             return {"ok": True, "pushed": False, "changed": [], "error": None}
+        self._after_a_cut()
         waiting = self.busy()
         if waiting:
             return self._fail(waiting, pushed=False, changed=[])
+        with self._at_work():
+            return self._push()
+
+    def _push(self):
         remote, rbranch, has_up = self._target()
         if not remote:
             if self.remotes():

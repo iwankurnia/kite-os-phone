@@ -177,3 +177,78 @@ def test_a_broken_look_does_not_stop_the_viewfinder(tmp_path, monkeypatch):
     one.stop()
     pipe.set_state(Gst.State.NULL)
     assert seen[:2] == [[], []]
+
+
+@pytest.mark.parametrize("end, fine", [("ACTIVATED", True), ("DEACTIVATED", False)])
+def test_the_phone_hears_how_the_joining_went(monkeypatch, end, fine):
+    """libnm says nothing more about a connection once its client has gone; a network that was not joined is forgotten again."""
+    import enum
+    import gc
+    import types
+    import weakref
+
+    import gi.repository
+    from kiteqr import wifi, words
+    states = enum.Enum("ActiveConnectionState", "ACTIVATING ACTIVATED DEACTIVATED")
+    clients, forgotten, told, tell = [], [], [], []
+
+    class Active:
+        state, client = states.ACTIVATING, None
+
+        def get_state(self):
+            return self.state
+
+        def get_connection(self):
+            return types.SimpleNamespace(delete_async=lambda _cancel, _done, held: forgotten.append(1) if held is self.client() else None) if self.client() else None
+
+        def connect(self, _what, call):
+            tell.append(call)
+            return 1
+
+        def disconnect(self, _which):
+            tell.clear()
+
+    class Wifi:
+        def get_access_points(self):
+            return [types.SimpleNamespace(get_ssid=lambda: gi.repository.GLib.Bytes.new(b"Cafe"), get_strength=lambda: 50, get_path=lambda: "/ap",
+                                          get_rsn_flags=lambda: 0)]
+
+        def get_active_access_point(self):
+            return None
+
+    active = Active()
+
+    class Client:
+        new_async = staticmethod(lambda _cancel, ready: ready(None, None))
+
+        @classmethod
+        def new_finish(cls, _result):
+            it = cls()
+            clients.append(weakref.ref(it))
+            return it
+
+        def get_devices(self):
+            return [Wifi()]
+
+        def wireless_get_enabled(self):
+            return True
+
+        def add_and_activate_connection_async(self, _made, _device, _path, _cancel, begun, data):
+            active.client = weakref.ref(self)
+            begun(self, None, data)
+
+        def add_and_activate_connection_finish(self, _result):
+            return active
+    nm = types.SimpleNamespace(Client=Client, DeviceWifi=Wifi, ActiveConnectionState=states)
+    setattr(nm, "80211ApSecurityFlags", types.SimpleNamespace(KEY_MGMT_SAE=1, KEY_MGMT_PSK=2))
+    monkeypatch.setattr(gi, "require_version", lambda *_a: None)
+    monkeypatch.setattr(gi.repository, "NM", nm, raising=False)
+    monkeypatch.setattr(wifi, "make", lambda *_a: None)
+    wifi.join(words.parse("WIFI:T:WPA;S:Cafe;P:long enough;;"), lambda _words, over: told.append(over))
+    gc.collect()
+    assert clients[0]() is not None, "the client has gone"
+    active.state = states[end]
+    tell[0]()
+    assert told[-1] is fine and forgotten == ([] if fine else [1])
+    gc.collect()
+    assert clients[0]() is None, "it stays for good"

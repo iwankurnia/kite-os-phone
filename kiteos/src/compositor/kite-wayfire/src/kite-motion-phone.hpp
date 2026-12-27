@@ -6095,11 +6095,13 @@ class phone_t
             place(*t);
         }
 
-        if ((g.height > t->place.height) && !t->shrink && (t->reminded < 3))
+        if ((g.height != t->place.height) && !t->shrink && (t->reminded < 3))
         {
             // It drew its old size once more after the time for the new one was
             // up. Wayfire takes that for its wish; it is asked again. (Three
-            // times: one that cannot be lower stays as it is.)
+            // times: one that cannot be lower stays as it is.) Lower than its
+            // place is the same: an app that was busy as the keyboard went stayed
+            // as short as that had made it, with Home to be seen under it.
             t->reminded++;
             place(*t);
         }

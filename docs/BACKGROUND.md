@@ -343,7 +343,7 @@ the clock set an hour ahead; the compositor's news missed; a call, a text and a 
 4. **Crash:** `pkill -9 -f kite-powerd`: every app goes on at once.
 5. **Memory:** open Brave with ten pages and every KiteOS app. Which ends, does the phone stay quick, does its card say so?
 6. **What it saves:** `kite-power-check drain` (screen on, reading, three apps behind) with pausing, then with `SetSetting pause false`. An hour each.
-7. **Sleep**, once `POWER.md` 1 to 4 have passed: remove `sleep.conf.d/60-kite-jackpotlte.conf`. Screen off, unplugged:
+7. **Sleep**, once `POWER.md` 1 to 4 have passed: lift `sleep.conf.d/60-kite-jackpotlte.conf` (POWER.md, "What user space has to do"). Screen off, unplugged:
    asleep after 5 s. Woken by key, a text, a call (it must ring; twenty times), Clock's alarm, a check-in. After each `busctl --user call
    org.kiteos.Life1 /org/kiteos/Life1 org.kiteos.Life1 LastNight`: is the reason right?
 8. **The race:** call the phone at the moment the screen goes off, again and again, 3 to 7 s after. No call may be missed.

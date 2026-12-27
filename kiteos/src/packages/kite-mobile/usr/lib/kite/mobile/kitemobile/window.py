@@ -25,7 +25,7 @@ from .motion import Motion  # noqa: E402
 from .oskclient import ask as ask_keyboard  # noqa: E402
 from .scroll import Scroller  # noqa: E402
 from .strips import Strips  # noqa: E402
-from .widgets import BigButton, Column, Fab, IconButton, Label, Snackbar, TabPill, Title, _role, icon_image, set_name  # noqa: E402
+from .widgets import BigButton, Column, Fab, IconButton, Label, Snackbar, TabPill, Title, _role, icon_image, set_name, takes_its_shadow  # noqa: E402
 
 add_class = kiteui.add_class
 BAR = metrics.EDGE                        # a page's title row, under the status bar
@@ -815,7 +815,7 @@ class Frame:
         self.tabs = TabPill(items, self.show_tab, active, on_again=self._tab_again)
         if self._size is not None:
             self.tabs.fit(self._size[0])
-        self.layers.add_overlay(self.tabs)
+        self.layers.add_overlay(takes_its_shadow(self.tabs))
         for side in ("start", "end"):
             getattr(self.tabs, "set_margin_" + side)(metrics.MARGIN)
         if self.tab_makers:
@@ -895,7 +895,7 @@ class Frame:
             self.fab.set_halign(Gtk.Align.END)
             self.fab.set_valign(Gtk.Align.END)
             self.fab.set_margin_end(metrics.GAP)         # it takes touches 4 wider than it is drawn: 16 to the eye
-            self.layers.add_overlay(self.fab)
+            self.layers.add_overlay(takes_its_shadow(self.fab))
             self.fab.show_all()
             self.fit()
         return self.fab

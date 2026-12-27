@@ -1,0 +1,8 @@
+Name: KiteOS: the login keyring is there before the first sign-in
+Default: yes
+Priority: 0
+Auth-Type: Additional
+Auth:
+	[default=ignore]	pam_exec.so quiet seteuid expose_authtok /usr/lib/kite/kite-keyring-first
+Auth-Initial:
+	[default=ignore]	pam_exec.so quiet seteuid expose_authtok /usr/lib/kite/kite-keyring-first

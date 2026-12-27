@@ -8,6 +8,8 @@
 //! type and SEC_LOCK_INFORMATION: what Samsung's own libsec-ril sends to the
 //! Shannon of a Galaxy Tab S2 (elkir0/omarchy-tab-s2, ipc41_catalogue.md, GPL-2.0);
 //! the first of them is also used on a Galaxy A22 (Dodaskot/a22x-mainline, GPL-2.0).
+//! SEC_PHONE_LOCK, SEC_CHANGE_LOCKING_PW, NET_PLMN_LIST and NET_PLMN_SEL: libsamsung-ipc's sec.h and net.h, sent as
+//! Replicant's samsung-ril does (sim.c, network.c); on older Samsung modems, not yet on a Shannon.
 //! CALL_ECC_LIST: starbite-project/starbite, sbm_link.c, Galaxy S9.
 
 // kinds of requests
@@ -36,11 +38,15 @@ pub const SMS_DELIVER_REPORT: u16 = 0x0406;
 pub const SMS_DEVICE_READY: u16 = 0x0407;
 pub const SMS_SVC_CENTER_ADDR: u16 = 0x040a;
 pub const SEC_PIN_STATUS: u16 = 0x0501;
+pub const SEC_PHONE_LOCK: u16 = 0x0502;
+pub const SEC_CHANGE_LOCKING_PW: u16 = 0x0503;
 pub const SEC_RSIM_ACCESS: u16 = 0x0505;
 pub const SEC_LOCK_INFORMATION: u16 = 0x0508;
 pub const SEC_SIM_ICCID: u16 = 0x050c;
 pub const DISP_RSSI_INFO: u16 = 0x0706;
+pub const NET_PLMN_SEL: u16 = 0x0802;
 pub const NET_SERVING_NETWORK: u16 = 0x0803;
+pub const NET_PLMN_LIST: u16 = 0x0804;
 pub const NET_REGIST: u16 = 0x0805;
 pub const NET_SERVICE_DOMAIN_CONFIG: u16 = 0x0808;
 pub const NET_IDENTITY: u16 = 0x080c;

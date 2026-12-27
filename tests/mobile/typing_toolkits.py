@@ -158,6 +158,9 @@ def toolkit(out, name, *command, xwayland=False, **env):
             top = phone.session.keyboard_top()
             phone.session.tap(330, top + 20)
             check("%s: the button on the strip puts it away" % name, phone.up(False))
+            end = time.monotonic() + 3              # the app draws itself once more: on a busy machine a moment after the keyboard went
+            while phone.fields().get("height", 0) <= 660 and time.monotonic() < end:
+                time.sleep(0.1)
             check("%s: the window has its height back" % name, phone.fields().get("height", 0) > 660, phone.fields())
             phone.cost()
             check("%s: a tap into the field that has the focus brings it again" % name, phone.up())

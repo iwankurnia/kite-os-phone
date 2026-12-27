@@ -36,6 +36,7 @@ class Window:
         self.nb, self.dirty, self.dirty_nb, self.save_source = nb, set(), False, 0
         self.unsaved_since, self.writing, self.uncommitted = 0, None, False
         self.saved_nb, self.thumb_stale, self.failed, self.commits = None, set(), [], []
+        self.asking, self.news_waiting = False, []
 
     def _refresh_thumbs(self):
         pass
@@ -172,7 +173,7 @@ def test_typed_words_do_not_wait_for_a_pause():
 def test_another_computers_strokes_are_merged_and_not_written_over(tmp):
     nb = notebook(tmp)
     pid, w = nb.page_ids[0], Window(nb)
-    w.canvas = types.SimpleNamespace(page_changed=lambda _pid: None, forget_history=lambda _pid: None)
+    w.canvas, w.syncer, w.keys, w.thumbs = quiet_canvas(), None, {}, {}
     w.write(pid, stroke("mine", 500, 500))
     other = model.open_notebook(nb.path)
     other.page(pid)["items"] = [stroke("theirs", 500, 2000)]
@@ -248,6 +249,74 @@ def test_a_password_put_on_by_another_computer_is_not_written_away(tmp):
     assert sorted(i["id"] for i in again.page(pid)["items"]) == ["mine", "theirs"]
     with open(nb.page_path(pid), encoding="utf-8") as f:
         assert "points" not in f.read()
+
+
+def test_strokes_that_a_pull_has_just_brought_are_not_written_away(tmp):
+    """Git has merged, its news is still on its way to the window, and whole pages are written: other paper, a password."""
+    for what in ("paper", "password", "not open"):
+        nb = notebook(os.path.join(str(tmp), what))
+        pid, w = nb.page_ids[0], Window(nb)
+        w.canvas, w.syncer, w.keys, w.thumbs = quiet_canvas(), None, {}, {}
+        w._files, w._try = types.MethodType(window.NotesWindow._files, w), types.MethodType(window.NotesWindow._try, w)
+        w.write(pid, stroke("mine", 500, 500))
+        assert w.save_now()
+        other = model.open_notebook(nb.path)
+        other.page(pid)["items"].append(stroke("theirs", 500, 2000))
+        other.save_page(pid)
+        if what != "paper":
+            other.save_notebook()
+
+        def write():
+            if what == "paper":
+                nb.page(pid)["pattern"] = "dots"
+                nb.save_page(pid)
+            else:
+                nb.encrypt("secret words")
+        assert w._try("", write)[0]
+        again = model.open_notebook(nb.path)
+        if again.encrypted:
+            again.unlock("secret words")
+        assert sorted(i["id"] for i in again.page(pid)["items"]) == ["mine", "theirs"], what
+
+
+def test_a_password_changed_elsewhere_is_asked_for_once(tmp):
+    """While the question is open the save's second is over, and more news comes."""
+    from kitenotes import dialogs
+    nb = notebook(tmp)
+    pid, w = nb.page_ids[0], Window(nb)
+    w.canvas, w.syncer, w.keys, w.thumbs = quiet_canvas(), None, {}, {}
+    w.nb_title = types.SimpleNamespace(get_text=lambda: "Test")
+    nb.encrypt("first words")
+    w.write(pid, stroke("old", 500, 500))
+    assert w.save_now()
+    w.write(pid, stroke("mine", 500, 900))
+    other = model.open_notebook(nb.path)
+    other.unlock("first words")
+    other.change_password("other words")
+    other.page(pid)["items"].append(stroke("theirs", 500, 2000))
+    other.save_page(pid)
+    asked = []
+
+    def ask(*_a, **_b):
+        asked.append(1)
+        if len(asked) == 1:             # what its loop does meanwhile
+            w._save_due()
+            other.page(pid)["items"].append(stroke("later", 500, 3000))
+            other.save_page(pid)
+            w._files_changed([nb.own_path, nb.page_path(pid)])
+        return "other words"
+    was, dialogs.ask_password = dialogs.ask_password, ask
+    try:
+        w._files_changed([nb.own_path, nb.page_path(pid)])
+        assert w.save_now()
+    finally:
+        dialogs.ask_password = was
+    assert len(asked) == 1, "asked %d times" % len(asked)
+    again = model.open_notebook(nb.path)
+    again.unlock("other words")
+    assert sorted(i.get("id") for i in again.page(pid)["items"]) == ["later", "mine", "old", "theirs"]
+    assert not any("enc" in i for i in again.page(pid)["items"])
+    assert sorted(i.get("id") for i in nb.page(pid)["items"]) == ["later", "mine", "old", "theirs"] and not w.failed
 
 
 def test_a_long_notebook_is_not_read_to_be_opened(tmp):

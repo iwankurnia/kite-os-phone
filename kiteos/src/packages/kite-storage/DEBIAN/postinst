@@ -20,6 +20,18 @@ if [ "$1" = configure ]; then
     if command -v flatpak >/dev/null; then
         flatpak remotes --system >/dev/null 2>&1 || echo "kite-storage: could not add Flathub (flatpak remotes failed)" >&2
     fi
+    # A memory card or disk that was set up for apps before December 2026: whoever has it in another computer can put a program
+    # on it that runs as root here, or a device. In fstab for the next start, and at once where it is mounted.
+    card=$(sed -n 's/^EXT_MOUNT=//p' /etc/kite/storage.conf 2>/dev/null) || card=
+    if [ -n "$card" ] && awk -v m="$card" '$2 == m && $4 !~ /(^|,)nosuid(,|$)/ { old = 1 } END { exit !old }' /etc/fstab; then
+        tmp=$(mktemp /etc/fstab.XXXXXX)
+        awk -v m="$card" '$2 == m && $4 !~ /(^|,)nosuid(,|$)/ { $4 = $4 ",nosuid,nodev" } { print }' /etc/fstab > "$tmp"
+        chmod --reference=/etc/fstab "$tmp"
+        sync "$tmp"
+        mv "$tmp" /etc/fstab
+        [ ! -d /run/systemd/system ] || systemctl daemon-reload || true
+        mountpoint -q "$card" && mount -o remount,nosuid,nodev "$card" || true
+    fi
     # KiteOS's look for Flatpak apps (2026-12-21): every app may read
     # ~/.themes, where kite-accent mirrors the theme in use (GTK 3 apps in a
     # sandbox see neither ~/.local/share/themes nor /usr/share/themes). Read

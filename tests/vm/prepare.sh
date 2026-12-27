@@ -5,6 +5,7 @@
 # Debian 13 for arm64. Debian's own kernel starts it: the phone's has no
 # drivers for a virtual machine.
 # Usage: tests/vm/prepare.sh <rootfs.img> <folder>
+#   KITE_SERVICES=1  with the stand-ins of tests/vm/services
 set -euo pipefail
 T=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(realpath "${1:?usage: prepare.sh <rootfs.img> <folder>}")
@@ -72,6 +73,7 @@ chmod 755 "$W/charging/init"
 
 echo "==> KiteOS with what the test needs"
 cp --sparse=always "$IMAGE" "$W/root.img"
+[ -z "${KITE_SERVICES:-}" ] || { truncate -s +800M "$W/root.img"; e2fsck -fp "$W/root.img" > /dev/null || true; resize2fs "$W/root.img" 2> /dev/null; }
 mount -o loop "$W/root.img" "$MNT"
 mkdir -p "$MNT/usr/lib/modules"
 cp -r "$LIB/$release" "$MNT/usr/lib/modules/"
@@ -164,6 +166,7 @@ head = b"ANDROID!" + struct.pack("<10I", len(kernel), 0x10008000, len(packed), 0
 open(os.path.join(w, "recovery.img"), "wb").write(head.ljust(page, b"\0") + kernel + bytes(-len(kernel) % page) + packed)
 open(path, "w").write(text)
 EOF
+[ -z "${KITE_SERVICES:-}" ] || "$T/tests/vm/services/setup.sh" "$MNT" "$release" "$W"
 # A file that says it is a disk with a BOOT of its own: any app can open one as a disk
 truncate -s 100M "$MNT/usr/share/kite-test-cut/forged.img"
 printf 'label: gpt\nstart=1MiB, size=32MiB, name="BOOT"\nstart=33MiB, name="USERDATA"\n' | sfdisk -q "$MNT/usr/share/kite-test-cut/forged.img"
