@@ -138,11 +138,10 @@ def make_app():
         """(pixbuf, full width, full height, animation or None, reduced).
         With MAX_W/MAX_H a big picture is decoded at about that size first
         (the full one only when it is zoomed into or edited)."""
-        info = GdkPixbuf.Pixbuf.get_file_info(path)
-        fmt, w, h = info if info and len(info) == 3 else (None, 0, 0)
+        fmt, w, h = thumbs.info(path)
         if thumbs.too_large(path, reduced=bool(max_w)):
             raise GLib.Error("The picture says that it is %d × %d: that is more than fits in the memory" % (w, h))
-        if fmt is not None and fmt.get_name() in ("gif", "webp"):
+        if fmt in ("gif", "webp"):
             anim = GdkPixbuf.PixbufAnimation.new_from_file(path)
             if not anim.is_static_image():
                 return anim.get_static_image(), anim.get_width(), anim.get_height(), anim, False
@@ -450,11 +449,10 @@ def make_app():
             kind = job[0]
             if kind == "image-thumb":
                 path = job[2]
-                info = GdkPixbuf.Pixbuf.get_file_info(path)
+                kind, w, h = thumbs.info(path)
                 if thumbs.too_large(path, reduced=True):
                     return None
-                small = info and len(info) == 3 and info[0] is not None and \
-                    info[1] <= THUMB_W * 2 and info[2] <= THUMB_H * 2
+                small = kind is not None and w <= THUMB_W * 2 and h <= THUMB_H * 2
                 # a small picture is decoded as it is: never blown up past 1:1 (audit 28)
                 pb = GdkPixbuf.Pixbuf.new_from_file(path) if small else \
                     GdkPixbuf.Pixbuf.new_from_file_at_scale(path, THUMB_W * 2, THUMB_H * 2, True)
