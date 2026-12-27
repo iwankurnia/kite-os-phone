@@ -233,7 +233,7 @@ class Phone:
             self.tap(folder, 2)
         self.tap(name, 2)
         for button in ("Choose", "Import", "Open"):         # with a button of its own when several may be chosen
-            if self.here(button) and self.here(name):
+            if button in self.ask("controls") and self.here(name):      # (not a row that says "Choose a file")
                 self.tap(button, 2)
                 break
 
