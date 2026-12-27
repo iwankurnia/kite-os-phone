@@ -171,6 +171,7 @@ def a_proxy(phone):
     phone.over("8080", "3128")
     phone.shot("proxy")
     phone.tap("Save", 2)
+    phone.pin_asked(limit=20)                   # for updates and App Centre, which are not the person's own programs
     phone.run(phone.user("setsid -f xdg-open http://192.168.77.1:8000/?by-proxy >/dev/null 2>&1"), 30)
     phone.check("a page of the browser comes by the proxy", phone.until("grep -q by-proxy /run/kite-test/proxy.log", "the proxy's log", 90),
                 phone.out("cat /run/kite-test/proxy.log; " + phone.user("gsettings list-recursively org.gnome.system.proxy")))
@@ -179,6 +180,7 @@ def a_proxy(phone):
     phone.tap("Use a proxy", 1)
     phone.tap("Off", 1)
     phone.tap("Save", 2)
+    phone.pin_asked(limit=20)
     phone.check("and off again", phone.out(phone.user("gsettings get org.gnome.system.proxy mode")) == "'none'")
 
 

@@ -211,7 +211,9 @@ class Phone:
 
     def choose(self, name, folder="Downloads"):
         """A file in the kit's chooser, by its place."""
-        if not self.here(name, 3):
+        for _again in range(3):                 # (the chooser may still be on its way up when it is touched)
+            if self.here(name, 4):
+                break
             self.tap(folder, 2)
         self.tap(name, 2)
         for button in ("Choose", "Import", "Open"):         # with a button of its own when several may be chosen

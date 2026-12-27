@@ -632,8 +632,11 @@ class Page(BasePage):
                 self.pending = None
                 self.busy_ssid = None
             elif new == NM.DeviceState.FAILED or \
-                    (new == NM.DeviceState.DISCONNECTED and reason == NM.DeviceStateReason.NO_SECRETS):
-                wrong = reason in (NM.DeviceStateReason.NO_SECRETS,
+                    (new == NM.DeviceState.DISCONNECTED and (reason == NM.DeviceStateReason.NO_SECRETS or
+                                                             reason == NM.DeviceStateReason.NONE and connection is not None)):
+                # (NetworkManager goes from "failed" to "disconnected, for no reason" within milliseconds, and a
+                # computer with much to do hears of the last one only)
+                wrong = reason in (NM.DeviceStateReason.NONE, NM.DeviceStateReason.NO_SECRETS,
                                    NM.DeviceStateReason.SUPPLICANT_DISCONNECT,
                                    NM.DeviceStateReason.SUPPLICANT_TIMEOUT)
                 self.pending = None
