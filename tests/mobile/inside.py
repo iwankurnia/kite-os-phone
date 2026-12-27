@@ -498,11 +498,12 @@ def press(session, words, purpose=None):
     top = session.keyboard_top()
     pictures = [("recent", "")] + [(line.split(":")[0], "") for line in open("/usr/share/kite/mobile/words/emoji.txt", encoding="utf-8")
                                    if not line.startswith("#")]
-    board = K.places(K.layout(K.LETTERS, purpose or K.NORMAL), session.wide)
+    lies = (session.high < K.LOW_SCREEN, K.WORDS_SIDE if (purpose or K.NORMAL) in (K.NORMAL, K.ALPHA, K.NAME) else K.SIDE)
+    board = K.places(K.layout(K.LETTERS, purpose or K.NORMAL), session.wide, *lies)
     wanted = [words] if words in ("EMOJI", "ABC") else words.replace("_", " ")
     for letter in wanted:
         if letter == "ABC":
-            board = K.places(K.emoji_layout([], 0, pictures), session.wide)
+            board = K.places(K.emoji_layout([], 0, pictures), session.wide, *lies)
         for line in board:
             for key, x, y, w, h in line:
                 if letter in (key.text or None, {K.BACK: "\b", K.ENTER: "\n", K.SPACE: " "}.get(key.kind)) or \
