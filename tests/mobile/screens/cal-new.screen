@@ -1,0 +1,5 @@
+run = kite-calendar --new
+env = PATH=$HOME/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin
+setup = python3 /repo/tests/mobile/data/agenda.py
+variants = light dark text160 keyboard
+settle = 600

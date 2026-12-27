@@ -17,7 +17,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from inside import SILK, Session, make_look  # noqa: E402
 
-DATA = "python3 /repo/tests/mobile/data/media.py folders photos document music video text notes recordings"
+DATA = "python3 /repo/tests/mobile/data/media.py folders photos document music video text notes recordings && " \
+       "python3 /repo/tests/mobile/data/agenda.py && python3 /repo/tests/mobile/data/weather.py"
 WITH = "/repo/tests/mobile/data/with.py "
 APPS = [("Files", "kite-files"), ("Camera (test picture)", WITH + "KITE_CAMERA_TEST=2 kite-camera"), ("Music", "kite-music"),
         ("Video, list", "kite-video"), ("Video, playing", 'kite-video "$HOME/Videos/Kite festival 2026.ogv"'),
@@ -25,7 +26,9 @@ APPS = [("Files", "kite-files"), ("Camera (test picture)", WITH + "KITE_CAMERA_T
         ("Preview, PDF", 'kite-preview "$HOME/Documents/Kite making.pdf"'), ("Notes", "kite-notes"), ("Calculator", "kite-calc"),
         ("Text Editor", 'kite-text "$HOME/Documents/trip.md"'),
         ("Terminal", "kite-terminal -e sh /repo/tests/mobile/data/terminal.sh"), ("Screenshot", "kite-screenshot-app"),
-        ("Sound Recorder", "kite-recorder"), ("Font Viewer", "kite-fonts"), ("Paint", "kite-paint")]
+        ("Sound Recorder", "kite-recorder"), ("Font Viewer", "kite-fonts"), ("Paint", "kite-paint"),
+        ("Calendar", "kite-calendar"),
+        ("Weather", WITH + "KITE_WEATHER_SERVER=http://127.0.0.1:9/ kite-weather")]
 
 
 def ticks(pid):

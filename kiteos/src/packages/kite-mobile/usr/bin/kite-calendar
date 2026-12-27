@@ -1,0 +1,14 @@
+#!/usr/bin/python3
+"""KiteOS Calendar for the phone (kiteplan/app.py). --remind and --plan come from its timer and at the sign-in, and load no GTK."""
+import os
+import sys
+
+sys.path.insert(0, os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile"))
+sys.path.insert(1, os.environ.get("KITE_APPS_DIR", "/usr/lib/kite/apps"))
+if sys.argv[1:2] in (["--remind"], ["--plan"]):
+    from kiteplan import remind
+    remind.remind() if sys.argv[1] == "--remind" else remind.plan()
+    sys.exit(0)
+from kiteplan import app  # noqa: E402
+
+sys.exit(app.main(sys.argv))

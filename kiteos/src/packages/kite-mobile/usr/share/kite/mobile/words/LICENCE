@@ -1,0 +1,15 @@
+en-id.words, the keyboard's word list, is made by KiteOS (kiteos/src/scripts/make-words.py) from
+
+1. FrequencyWords by Hermit Dave, https://github.com/hermitdave/FrequencyWords, the lists for English and Indonesian of 2018,
+   counted from OpenSubtitles 2018 (http://www.opensubtitles.org), under Creative Commons Attribution-ShareAlike 4.0
+   (https://creativecommons.org/licenses/by-sa/4.0/). Changed: filtered, rare words and slips left out, capitals added, packed.
+2. SCOWL, Spell Checker Oriented Word Lists: "The collective work is Copyright 2000-2011 by Kevin Atkinson as well as any of the
+   copyrights mentioned" in its README. "Permission to use, copy, modify, distribute and sell these word lists, the associated
+   scripts, the output created from the scripts, and its documentation for any purpose is hereby granted without fee, provided that
+   the above copyright notice appears in all copies and that both that copyright notice and this permission notice appear in
+   supporting documentation. Kevin Atkinson makes no representations about the suitability of this array for any purpose. It is
+   provided "as is" without express or implied warranty." Used to tell which English words are words, and which have a capital.
+3. Words added by hand for KiteOS.
+
+en-id.words is therefore under Creative Commons Attribution-ShareAlike 4.0. next.txt and emoji.txt were written for KiteOS and
+have its licence.

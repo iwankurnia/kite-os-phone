@@ -6,9 +6,9 @@ nothing.** The list is made from the code and the pictures, not from the documen
 | Area | List | Rows | Mended |
 |---|---|---|---|
 | Phone, Messages, Contacts, Clock, the SIM card, the screens of a call, emergency calls | [functions/calls.md](functions/calls.md) | 104 | 36 |
-| Settings, Task Manager, Firewall, Drivers, encryption, updates | [functions/settings.md](functions/settings.md) | 118 | 24 |
-| Files, Camera, Music, Video, Preview, Notes, tools, sharing, App Centre | [functions/apps.md](functions/apps.md) | 147 | 33 |
-| Home, Start, shades, tiles, cards, Task view, lock, sign-in, first start, keyboard, browser | [functions/shell.md](functions/shell.md) | 109 | 41 |
+| Settings, Task Manager, Firewall, Drivers, encryption, updates | [functions/settings.md](functions/settings.md) | 120 | 24 |
+| Files, Camera, Music, Video, Preview, Notes, Calendar, Weather, tools, sharing, App Centre | [functions/apps.md](functions/apps.md) | 165 | 33 |
+| Home, Start, shades, tiles, cards, Task view, lock, sign-in, first start, keyboard, browser | [functions/shell.md](functions/shell.md) | 110 | 41 |
 
 A row says how it was tried and where its effect was looked for: a file, a service, a D-Bus call, a process, the next start. "read" means that somebody followed the code to the line that has the
 effect and that no test does it; about one row in five has only that. A row with only the phone's word is on [FIRST-DAY.md](FIRST-DAY.md).

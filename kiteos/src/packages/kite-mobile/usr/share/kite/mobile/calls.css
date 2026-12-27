@@ -131,7 +131,6 @@ button.kc-send:active { background-color: shade(@kite_accent, 0.88); }
 .kc-over button.kc-snooze label { color: #1b1b1b; }
 .kc-over .kc-said { padding: 12px 16px; border-radius: 12px; background-color: alpha(#000000, 0.72); }
 .kc-over eventbox.kc-dark { background-color: #000000; }
-.kc-band { border-radius: 16px; background-color: @kite_accent_soft; }
 .km-window button.kc-go { min-width: 56px; min-height: 56px; border-radius: 28px; background-color: @kite_accent_soft; }
 .km-window button.kc-go image { color: @km_accent_words; }
 .km-window button.kc-go.kc-running { background-color: @kite_accent; }

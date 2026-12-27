@@ -663,7 +663,7 @@ class Tab:
         else:
             with shut.named_for_pages():
                 self.view = v = WebKit2.WebView(**how)
-        self.ime = ime.InputMethod(v)
+        self.ime = ime.InputMethod(v, self.private)
         self.ime.on_open = lambda: self.on("typing")
         for signal, handler in (
                 ("load-changed", self._load_changed), ("load-failed", self._load_failed),

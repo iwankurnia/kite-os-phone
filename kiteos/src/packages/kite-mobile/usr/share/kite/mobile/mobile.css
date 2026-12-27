@@ -304,3 +304,6 @@ button.km-bar-button:active, button.km-bar-button:checked { background-color: @k
 }
 messagedialog.km-window .message-area { padding: 24px 16px 8px 16px; }
 messagedialog.km-window .message-area label.title { font-size: 13.5pt; font-weight: 600; }
+
+/* the chosen line of the wheels (wheel.py) */
+.km-band { border-radius: 16px; background-color: @kite_accent_soft; }

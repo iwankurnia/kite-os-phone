@@ -11,7 +11,7 @@ What it hears
                 field does not bring the keyboard up; a tap does, again and again
     windows     the window with the focus, to bring the keyboard back where it was up
     apps        org.kiteos.Keyboard on the session bus: Show, Hide, Toggle,
-                Action(what Enter does); the properties Shown and Deaf
+                Action(what Enter does), Private (learn nothing in this field); the properties Shown and Deaf
 
 Deaf: the program in front cannot say when a text field has the focus (X11
 programs speak no text-input protocol). The shell then shows a keyboard button
@@ -35,6 +35,7 @@ from . import glass, keymodel as K, keyboard, look, motion  # noqa: E402
 NAME, PATH = "org.kiteos.Keyboard", "/org/kiteos/Keyboard"
 INTERFACE = """<node><interface name="%s">
   <method name="Show"/><method name="Hide"/><method name="Toggle"/>
+  <method name="Private"/>
   <method name="Action"><arg name="words" type="s" direction="in"/></method>
   <property name="Shown" type="b" access="read"/>
   <property name="Deaf" type="b" access="read"/>
@@ -42,6 +43,9 @@ INTERFACE = """<node><interface name="%s">
 TAP_LASTS = 0.6                 # a field may take the focus when the finger comes down; the tap ends when it lifts
 FIELD_GONE_MS = 120             # from field to field the focus is nowhere for a moment
 FIELD_SOON_MS = 700             # asked for before the field has the focus: its keys come with it, not the last field's
+
+
+CTX_DELETE = 5                  # zwp_input_method_context_v1.delete_surrounding_text(index, length)
 
 
 TELL = bool(os.environ.get("KITE_KEYBOARD_LOG"))        # what it hears, for tests; never what is typed
@@ -62,6 +66,10 @@ class Relay:
 
     def commit_text(self, text):
         return self.target is not None and self.target.commit_text(text)
+
+    def replace(self, count, text):
+        """COUNT letters before the cursor go, TEXT comes."""
+        return self.target is not None and self.target.replace(count, text)
 
     def tap(self, name):
         tell("key %s", name)
@@ -99,6 +107,7 @@ class Keyboard:
         L.set_keyboard_mode(window, L.KeyboardMode.NONE)
         self.keys = keyboard.Keys(self.relay, self.put_away, self.pulled)
         self.keys.on_height = self.as_high
+        self.said = None
         window.add(self.keys)
         self.keys.show()
         self.motion = motion.Motion(window)
@@ -117,6 +126,37 @@ class Keyboard:
         if not self.motion.available:
             self.L.set_exclusive_zone(self.window, height)
 
+    # -- words
+    def with_words(self):
+        """What typist.py needs is read when the keyboard has been drawn once: a second later nobody notices."""
+        from . import typist
+        try:
+            words = typist.Typist()
+        except (OSError, ValueError) as e:
+            log("no words: %s" % e)
+            words = None
+        self.said, self.typist = typist.settings(), typist
+        self.keys.words = words
+        self.keys.set_pictures(typist.pictures(), typist.used_pictures(), typist.keep_used_pictures)
+        if words is not None:
+            words.names = typist.names()
+            words.field(self.keys.purpose, self.keys.hints)
+        self.keys._changed()
+        return False
+
+    def new_words(self):
+        """The keyboard comes up: Settings or Contacts may have changed."""
+        words = self.keys.words
+        if words is None:
+            return
+        words.memory.again()
+        chosen = self.typist.settings()
+        if chosen != self.said:
+            self.said = chosen
+            words.choose_settings(chosen)
+            words.field(self.keys.purpose, self.keys.hints)
+        words.names = self.typist.names(words.names)
+
     # -- up, down
     def show_or_hide(self, up):
         if up == self.up:
@@ -127,8 +167,12 @@ class Keyboard:
             (self.motion.show if up else self.motion.hide)()
         else:
             self.window.set_visible(up)
-        if not up:
+        if up:
+            GLib.idle_add(lambda: self.new_words() and False)
+        else:
             self.keys.let_go()
+            if self.keys.words is not None:
+                self.keys.words.memory.save()
         self.changed("Shown", up)
 
     def changed(self, name, value):
@@ -234,6 +278,9 @@ class Keyboard:
                 if not self.up and not self.wish.field:
                     self.keys.set_field()               # nobody says what the field is for
                 self.show_or_hide(self.wish.ask(not self.up))
+            elif method == "Private":
+                if self.keys.words is not None:
+                    self.keys.words.private()
             elif method == "Action":
                 self.action = parameters.unpack()[0][:10]
                 self.keys.set_field(self.keys.purpose, self.keys.hints, self.action, False)
@@ -274,11 +321,22 @@ def make_client(oskwl, board):
             self.start_grab()
             self.on_activate(0, 0)
 
-        def _surrounding(self, _data, _ctx, text, cursor, _anchor):
+        def _surrounding(self, _data, _ctx, text, cursor, anchor):
             before = (text or b"")[:cursor].decode("utf-8", "ignore")
+            behind = (text or b"")[cursor:cursor + 64].decode("utf-8", "ignore")
             if text and not before:             # GTK 3 tells it before the tap has moved the cursor: no telling where it is
                 before = None
-            GLib.idle_add(lambda: board.keys.set_before(before) and False)
+            GLib.idle_add(lambda: board.keys.set_before(before, behind, cursor != anchor) and False)
+
+        def replace(self, count, text):
+            """COUNT letters before the cursor go and TEXT comes, for the app in one breath."""
+            before = (board.keys.words.gone if board.keys.words is not None else "")[-count:] if count else ""
+            if not self.ctx:
+                return False
+            if count:
+                size = len(before.encode("utf-8"))
+                oskwl._marshal(self.lib, self.ctx, CTX_DELETE, None, 1, 0, -size, size)
+            return self.commit_text(text)
 
         def _state(self, data, ctx, serial):
             self.on_commit_state(data, ctx, serial)
@@ -426,6 +484,7 @@ def main():
     chosen()
     shellconf.watch(chosen)
     board.serve()
+    GLib.timeout_add(600, board.with_words)
     log("ready, %s, %s" % ("moved by the compositor" if board.motion.available else "on its own",
                            "opens for taps" if board.wish.taps else "opens for every field"))
     loop.run()

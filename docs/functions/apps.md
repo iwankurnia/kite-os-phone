@@ -197,3 +197,27 @@ None of this has run on the phone.
 - Office files have no app that fits a phone; Files says so and leads to App Centre.
 - Sync with a repository over ssh is for who knows how to make a key in Terminal; the page says it.
 - Paint is still in Settings > Apps, as an installed app with its rights.
+
+## Calendar (27 December 2026)
+| Where | What it offers and promises | How it was tried | Where its effect was seen | Result |
+|---|---|---|---|---|
+| Month | the days with dots for events, holidays, birthdays, joint leave; a tap shows the day; sideways to the next month; Go to today | screens cal-month, cal-other | the list under it | ok |
+| Coming up | the next four months, 80 entries at most | screens cal-next, cal-none | | ok |
+| Add an event: name, day, hours, all day, repeat, reminder, place, note | | does: an event is written down | `calendar/mine.ics` | ok |
+| An event: Edit, Share, Delete with Undo; of a repeated one this day, this and all after, or all | | does (changed, deleted for a day, brought back, shared); test_calendar | `mine.ics`, `kite-share` | ok |
+| Reminders | at their minute, asleep or not; those missed with the phone off at the next start | does: its reminder has a timer; test_calendar (the timer, due, one word for two) | `kite-clock-calendar.timer` | phone: that it wakes, sounds and sleeps again |
+| Search | name, place, note; what comes first | screen cal-search; test_calendar | | ok |
+| A calendar file or an invitation: what is in it, then Add, Update or Remove | | does: an invitation is taken | `mine.ics` | ok |
+| Holidays, joint leave, birthdays; Remind me | switches | does; test_calendar (18 and 8 days, as the decree counts) | `calendar.json` | ok; the next year's holidays come with an update |
+| Share all my events | one file for the share sheet | read `MonthPage.share` | `kite-share` | ok |
+
+## Weather (27 December 2026)
+| Where | What it offers and promises | How it was tried | Where its effect was seen | Result |
+|---|---|---|---|---|
+| Choose a place | found by its name; the time zone's city is offered | test_weather (places found); screen weather-find; the real server asked once by hand | `weather.json`, rounded to 0.1 degree | ok |
+| Now, rain, 24 hours, 8 days, sun, wind | | screens weather-now, weather-old; test_weather | | ok |
+| Pulled down, opened, come back to | asks again, not within 20 minutes unless pulled | test_weather, read `PlacePage.ask` | | ok |
+| No network | what was known, and how old it is; without anything "Try again" | screen weather-old; test_weather (asking) | | ok |
+| Places: another, Show on Home, Remove with Undo | | does (two) | `weather.json`, the cache | ok |
+| Celsius, Fahrenheit | | test_weather (words) | `weather.json`, the line on Home | ok |
+| The line on Home and the lock | brought up to date when one looks and it is three hours old | test_weather, test_calendar | `glance/weather.json` | ok; phone: over mobile data |

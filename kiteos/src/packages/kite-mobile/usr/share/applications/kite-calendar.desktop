@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Calendar
+GenericName=Calendar
+Comment=Events, reminders, holidays and birthdays
+Exec=kite-calendar %u
+Icon=kite-calendar
+Terminal=false
+StartupNotify=true
+StartupWMClass=kite-calendar
+Categories=Office;Calendar;
+Keywords=date;event;appointment;reminder;holiday;birthday;month;agenda;ics;kalender;jadwal;libur;
+MimeType=text/calendar;
+Actions=new;
+
+[Desktop Action new]
+Name=New event
+Exec=kite-calendar --new

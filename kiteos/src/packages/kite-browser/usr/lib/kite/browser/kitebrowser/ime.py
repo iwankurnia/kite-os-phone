@@ -32,8 +32,9 @@ HINTS = ((WebKit2.InputHints.SPELLCHECK, Gtk.InputHints.SPELLCHECK), (WebKit2.In
 class InputMethod(WebKit2.InputMethodContext):
     __gtype_name__ = "KiteBrowserInputMethod"
 
-    def __init__(self, view):
+    def __init__(self, view, private=False):
         super().__init__()
+        self.private = private
         self.im = Gtk.IMMulticontext()
         self.wants = self.given = False         # a field has the focus; GTK knows
         self.touched, self.place = 0, None
@@ -87,6 +88,9 @@ class InputMethod(WebKit2.InputMethodContext):
         self.given = True
         self._kind()
         self.im.focus_in()
+        if self.private:                                # the keyboard learns nothing there
+            from kitemobile import oskclient
+            oskclient.ask("Private")
         if self.on_open:
             self.on_open()
 

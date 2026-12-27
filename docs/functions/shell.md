@@ -7,7 +7,7 @@ tests/mobile/test_shell_rules.py; `engine`, `app_test` = tests/browser. "read" n
 ## Home
 | Where | What it offers and promises | How it was tried | Where its effect was seen | Result |
 |---|---|---|---|---|
-| Date, weather, event | a tap opens Clock, or the app that wrote the line | read `home.Head._open`, `glance.py` | Shell.launch | ok; nothing in KiteOS writes weather or event yet (known) |
+| Date, weather, event | a tap opens Clock, or the app that wrote the line; Weather and Calendar write them, for a day and two weeks ahead | read `home.Head._open`; rules, test_weather, test_calendar (the line) | Shell.launch, `glance/*.json` | ok |
 | An app's tile, the dock's four | opens it; an open one comes forward | touch: together "opened", locks | compositor's state, a new scope | ok |
 | Start's sign in the dock | Start | together, read `home.fill` | panel `start` | ok |
 | A folder | its apps in a sheet; Rename | rules (folders), read `open_folder` | home.json | ok |
@@ -137,7 +137,8 @@ tests/mobile/test_shell_rules.py; `engine`, `app_test` = tests/browser. "read" n
 | Held letters: digits, accents; Shift, twice: locked; Backspace held; along the space bar | | test_keys, typing_toolkits | | ok |
 | Strip: Paste, left, right, away; pulled down; Back | | typing_toolkits | | ok |
 | Opens by itself; the button on the gesture bar | Settings' switch counts | together (keyboard by button) | osk_auto | ok |
-| Emoji, suggestions | not offered anywhere | read | | nothing to mend; worth having |
+| Emoji: seven groups, those used last, sideways to the next page | | screens keys-emoji | what is typed arrives as other letters do | ok |
+| Words over the keys; a slip put right with the space, Backspace brings it back; two spaces for a full stop | in ordinary text, nowhere else | test_words (typed, late apps, private tabs), typing_toolkits (GTK 3, GTK 4, Qt 6, in the middle of a text too) | the field's words, `keyboard/words.json` | ok; needs kite-wayfire +kite7; not on a screen that lies on its side |
 
 ## Browser
 | Where | What it offers and promises | How it was tried | Where its effect was seen | Result |
