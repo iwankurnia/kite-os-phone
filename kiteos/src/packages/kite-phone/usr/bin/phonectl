@@ -71,7 +71,7 @@ def call(p, method, *args, sig=None):
 
 def notify(text):
     if not sys.stdout.isatty():
-        subprocess.run(["notify-send", "-a", "Phone", "-i", "phone", "Phone", text], check=False)
+        subprocess.run(["notify-send", "-a", "Phone", "-i", "phone", "Phone", GLib.markup_escape_text(text)], check=False)
 
 
 def pick(state, argv, need_pkg=False):

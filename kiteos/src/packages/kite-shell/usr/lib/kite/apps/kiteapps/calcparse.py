@@ -31,38 +31,52 @@ _OPS = {"+": "+", "-": "-", "−": "-", "*": "*", "×": "*", "x": "*", "X": "*",
         "/": "/", "÷": "/", ":": "/", "^": "^", "%": "%", "(": "(", ")": ")", "√": "sqrt"}
 
 
+def decimal_mark():
+    """The region's: "," or "." (the few others are read and written as ".")."""
+    return "," if locale.localeconv()["decimal_point"] == "," else "."
+
+
+def number(typed):
+    """TYPED, digits with points and commas, as a plain number's text, or None. The other mark parts the thousands:
+    1.000 and 1.234,50 where the comma is the decimal mark, 1,000 and 1,234.50 elsewhere. There a point that parts no
+    thousands is a decimal point still (1.5; many a keyboard has no other); a comma elsewhere never is one."""
+    mark = decimal_mark()
+    other = "." if mark == "," else ","
+    whole, _mark, rest = typed.partition(mark)
+    if re.fullmatch(r"[1-9]\d{0,2}(?:%s\d{3})+" % re.escape(other), whole) and re.fullmatch(r"\d*", rest):
+        return whole.replace(other, "") + "." + rest
+    if mark == ",":
+        typed = typed.replace(",", ".")
+    return typed if re.fullmatch(r"\d+\.?\d*|\.\d+", typed) else None
+
+
 def tokenize(text):
     """Return a list of (kind, value): ("num", Decimal), ("op", str), ("name", str)."""
     tokens = []
-    # 1,234.50, pasted; not 0,125, and nothing where the comma is the decimal mark
-    if locale.localeconv()["decimal_point"] != ",":
-        text = re.sub(r"(?<![\d.,])[1-9]\d{0,2}(?:,\d{3})+(?![\d,])", lambda m: m.group().replace(",", ""), text)
     i, n = 0, len(text)
     while i < n:
         c = text[i]
         if c.isspace():
             i += 1
-        elif c.isdigit() or c == ".":
+        elif c.isdigit() or c in ".,":
             j = i
-            seen_dot = False
-            while j < n and (text[j].isdigit() or (text[j] == "." and not seen_dot)):
-                seen_dot = seen_dot or text[j] == "."
+            while j < n and (text[j].isdigit() or text[j] in ".,"):
                 j += 1
-            chunk = text[i:j]
-            if chunk == ".":
-                raise CalcError("Unexpected '.'")
+            chunk = number(text[i:j])
+            if chunk is None:
+                raise CalcError("Unexpected '%s'" % c if j == i + 1 else "Not a number: %s" % text[i:j])
             # an exponent such as 1e5 or 2.5E-3
             if j < n and text[j] in "eE" and j + 1 < n and (text[j + 1].isdigit() or (
                     text[j + 1] in "+-" and j + 2 < n and text[j + 2].isdigit())):
                 k = j + 2
                 while k < n and text[k].isdigit():
                     k += 1
-                chunk = text[i:k]
+                chunk += text[j:k]
                 j = k
             try:
                 tokens.append(("num", Decimal(chunk)))
             except InvalidOperation:
-                raise CalcError("Not a number: %s" % chunk)
+                raise CalcError("Not a number: %s" % text[i:j])
             i = j
         elif c == "π":
             tokens.append(("name", "pi"))
@@ -254,8 +268,8 @@ def evaluate(text, ans=None, lenient=False):
 
 
 def format_number(value, digits=DISPLAY_DIGITS):
-    """A result as the display shows it: DIGITS significant digits, no
-    trailing zeros, a minus sign, exponent form only for very big or small."""
+    """A result as the display shows it: DIGITS significant digits, the
+    region's decimal mark, no trailing zeros, a minus sign, exponent form only for very big or small."""
     value = Decimal(value)
     if value == 0:
         return "0"
@@ -265,11 +279,11 @@ def format_number(value, digits=DISPLAY_DIGITS):
         mant = rounded.scaleb(-exp10)
         mant_text = format(mant.normalize(), "f")
         sign = "+" if exp10 > 0 else "-"
-        return "%sE%s%d" % (mant_text, sign, abs(exp10))
+        return "%sE%s%d" % (mant_text.replace(".", decimal_mark()), sign, abs(exp10))
     text = format(rounded, "f")
     if "." in text:
         text = text.rstrip("0").rstrip(".")
-    return "0" if text == "-0" else text
+    return "0" if text == "-0" else text.replace(".", decimal_mark())
 
 
 def to_display(expr):

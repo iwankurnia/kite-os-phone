@@ -93,7 +93,7 @@ class Page(BasePage):
                 more = kiteui.round_button("emblem-system-symbolic", "Printer settings and queue", compact=True)
                 more.connect("clicked", lambda *_: self.open_manager())
                 controls.pack_start(more, False, False, 0)
-            title = printer["description"] or printer["name"].replace("_", " ")
+            title = " ".join(printer["description"].split()) or printers.shown(printer["name"])
             words = printer["words"] + (" · %s" % printer["location"] if printer["location"] else "")
             row = kiteui.Row(title, words, icon="printer-symbolic", control=controls)
             self.list.add_row(row)

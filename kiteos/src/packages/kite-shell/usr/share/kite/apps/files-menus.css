@@ -26,5 +26,5 @@ menu.kite-files-menu menuitem radio:disabled, menu.kite-files-menu menuitem chec
     color: alpha(@kf_accent, 0.45);
 }
 menu.kite-files-menu menuitem accelerator { color: @kf_muted; margin-left: 28px; }
-/* a key GTK would write Shift first, rewritten Ctrl first (toolbar.windows_keys) */
-menu.kite-files-menu menuitem label.kite-files-key { color: @kf_muted; margin-left: 28px; }
+/* a key GTK would write Shift first, rewritten Ctrl first (kiteui.menu_keys) */
+menu.kite-files-menu menuitem label.kite-menu-key { color: @kf_muted; margin-left: 28px; }

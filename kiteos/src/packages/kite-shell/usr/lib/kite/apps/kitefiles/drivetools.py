@@ -95,7 +95,7 @@ def eject(window, obj):
     def done(o, result, how):
         try:
             getattr(o, how + "_finish")(result)
-            window.status.set_text("“%s” can be removed now" % name)
+            window.say("“%s” can be removed now" % name)
         except GLib.Error as e:
             kiteui.message(window, "Could not eject “%s”" % name, e.message, error=True)
     if isinstance(obj, Gio.Drive) and not obj.can_eject() and obj.can_stop():
@@ -340,7 +340,7 @@ def format_drive(window, where, after=None):
     new_name = udisks.clean_label(fstype, label) or name
     return _steps_job(window, client, objs, udisks.blocks_of_drive(objs, drive), "Formatting “%s”" % name,
                "format “%s”" % name, steps,
-               lambda point: window.status.set_text("“%s” is formatted and ready" % new_name if point else
+               lambda point: window.say("“%s” is formatted and ready" % new_name if point else
                                                     "“%s” is formatted" % new_name), after)
 
 
@@ -370,7 +370,7 @@ def format_partition(window, where, after=None):
     steps = udisks.format_partition_steps(objs, block, fstype, label, erase,
                                           remount=access == "removable" or was_open)
     return _steps_job(window, client, objs, udisks.subtree(objs, block), "Formatting %s" % name,
-                      "format %s" % name, steps, lambda _p: window.status.set_text("%s is formatted" % _cap(name)),
+                      "format %s" % name, steps, lambda _p: window.say("%s is formatted" % _cap(name)),
                       after)
 
 
@@ -875,7 +875,7 @@ def new_partition(window, drive, segment, after=None):
         return
     steps = udisks.create_steps(objs, drive, segment.offset, size, fstype, label, remount=access == "removable")
     return _steps_job(window, client, objs, [], "Making a partition", "make the partition", steps,
-               lambda _p: window.status.set_text("The new partition is ready"), after)
+               lambda _p: window.say("The new partition is ready"), after)
 
 
 def delete_partition(window, drive, block, after=None):
@@ -897,7 +897,7 @@ def delete_partition(window, drive, block, after=None):
     client, objs, _b, access = again
     steps = udisks.delete_steps(objs, block)
     return _steps_job(window, client, objs, udisks.subtree(objs, block), "Deleting %s" % name,
-                      "delete %s" % name, steps, lambda _p: window.status.set_text("%s is deleted" % _cap(name)),
+                      "delete %s" % name, steps, lambda _p: window.say("%s is deleted" % _cap(name)),
                       after)
 
 
@@ -976,7 +976,7 @@ def _resize_ask_inner(window, client, objs, drive, block, access, used, after):
     client, objs, _b, access = again
     steps = udisks.resize_steps(objs, block, new)
     return _steps_job(window, client, objs, udisks.subtree(objs, block), "Resizing %s" % name, "resize %s" % name,
-               steps, lambda _p: window.status.set_text("%s is now %s" % (name, names.format_size(new))), after)
+               steps, lambda _p: window.say("%s is now %s" % (name, names.format_size(new))), after)
 
 
 # ---------------------------------------------------- check and repair ---

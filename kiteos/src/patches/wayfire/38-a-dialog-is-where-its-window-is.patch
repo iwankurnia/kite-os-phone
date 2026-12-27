@@ -1,0 +1,27 @@
+Description: A screen unplugged while a window with a dialog is opening on it does not end the session
+ The windows of a screen that goes are moved to another, those not shown yet
+ each by itself; a dialog asked before its window was an assertion, which in
+ Wayfire ends the session. Now a dialog takes the screen its window is on, and goes
+ along when that is moved.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-27
+
+--- a/src/view/toplevel-view.cpp
++++ b/src/view/toplevel-view.cpp
+@@ -204,8 +204,13 @@
+ 
+ void wf::toplevel_view_interface_t::set_output(wf::output_t *new_output)
+ {
+-    wf::dassert(!this->parent || this->parent->get_output() == new_output,
+-        "Cannot set different output for a view with a parent!");
++    // A dialog is where its window is, whoever asks, and goes when that goes. (This was an assertion, which ends the
++    // session: a screen unplugged while a window with a dialog was opening on it was enough.)
++    if (this->parent && (this->parent->get_output() != new_output))
++    {
++        new_output = this->parent->get_output();
++    }
++
+     wf::view_interface_t::set_output(new_output);
+     for (auto& view : this->children)
+     {

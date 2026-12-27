@@ -45,7 +45,7 @@ _SCOPE = re.compile(r"/app-(?:kite|flatpak)-(.+)-(\d+)\.scope")
 INTERPRETERS = ("python", "perl", "ruby", "node", "sh", "bash", "dash")
 # Programs that start others: their name says nothing about the app.
 STARTERS = {"env", "sh", "bash", "dash", "flatpak", "snap", "pkexec", "sudo", "xdg-open", "gtk-launch", "kite-app",
-            "kite-run-app", "python3", "python", "java", "wine", "steam"}
+            "kite-run-app", "kite-webapp", "python3", "python", "java", "wine", "steam"}
 
 
 # ------------------------------------------------------------- what is typed --
@@ -306,7 +306,7 @@ def running(app, procs, windows=(), own=None):
     """(pids, instances) of APP among PROCS. APP: "id" and "command" (its Exec
     line); WINDOWS: [(pid, app id)] of the open windows. An instance is a
     process of the app that no other one started."""
-    from . import appscope
+    from . import appscope, webapps
     if not can_end(app):
         return [], 0
     own = os.getpid() if own is None else own
@@ -317,6 +317,7 @@ def running(app, procs, windows=(), own=None):
     if program:                                 # a link, or a wrapper with the program's name after a dot
         names |= {os.path.basename(os.path.realpath(words[0]))} - STARTERS if words[0].startswith("/") else set()
     ids = {did.lower(), (app.get("wmclass") or "").lower()} - {""}
+    web = did.startswith("kite-webapp-")        # all of them run the same program, and the browser's
     units = {appscope.escape(did), did}
 
     def left_out(p):
@@ -329,9 +330,10 @@ def running(app, procs, windows=(), own=None):
         m = _SCOPE.search(p["cgroup"])
         return m is not None and m.group(1) in units and int(m.group(2)) == pid
 
-    shown = {pid for pid, app_id in windows if (app_id or "").lower() in ids}
+    shown = {pid for pid, app_id in windows if (app_id or "").lower() in ids or web and webapps.of_window(app_id) == did}
     found = {pid for pid, p in procs.items() if pid != own and not left_out(p)
-             and (p["name"] in names or pid in shown or started_as(pid, p))}
+             and (p["name"] in names or pid in shown or started_as(pid, p) or
+                  web and (p["name"] == "kite-webapp" or "brave" in p["name"] or "chrom" in p["name"]) and webapps.of_pid(pid) == did)}
     children = {}
     for pid, p in procs.items():
         children.setdefault(p["ppid"], []).append(pid)

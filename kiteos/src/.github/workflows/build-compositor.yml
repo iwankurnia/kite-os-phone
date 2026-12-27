@@ -34,3 +34,11 @@ jobs:
           path: out/*.deb
           if-no-files-found: error
           retention-days: 14
+      # With these scripts/explain-crash.sh says which lines a wayfire-crash-*.log from this build is about.
+      - name: Keep the symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: kite-symbols
+          path: out/symbols/*.tar.xz
+          if-no-files-found: error
+          retention-days: 90

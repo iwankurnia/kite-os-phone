@@ -14,6 +14,9 @@ when Files opens is offered again: Continue, or Leave it.
     clean(entry)                          its half-written files
     end(entry.path)                       crossed out
 
+Beside it, while it runs, a list of what is there already: Undo after Continue takes back the whole copy, not only
+what Continue brought. It is put on the disk once a second at most; what a power cut takes of it is not undone.
+
 One small file each in ~/.local/state/kite/files, nothing that runs. No GTK.
 From the phone's kitemedia/files/journal.py. Tested by tests/shell/test_files_journal.py.
 """
@@ -26,6 +29,7 @@ import time
 
 from . import engine, names, places
 
+NOTE_EVERY = 1.0            # s between two writes of the list to the disk
 PART = re.compile(r"^\.(?P<name>.*)" + re.escape(engine.PART) + r"[0-9a-f]{6}$", re.S)
 KEPT_DAYS = 30              # one whose drive never came back
 _state = {"leaving": False}
@@ -63,6 +67,7 @@ class Entry:
         self.point, self.started = point, started
         self.there = set(there)     # names of the sources that DEST had already before this began
         self.points = points            # the drives it came from
+        self.whole, self.again = [], []     # (source, copy) that Continue found whole, or had to copy again
 
 
 # ------------------------------------------------------------ written down --
@@ -140,25 +145,136 @@ def _let_go(ticket):
 
 
 def end(ticket):
-    if ticket:
+    for path in (ticket, _list_of(ticket)) if ticket else ():
         try:
-            os.unlink(ticket)
+            os.unlink(path)
         except OSError:
             pass
 
 
+# ------------------------------------------------------------ what is there --
+def _list_of(ticket):
+    return ticket[:-len(".json")] + ".did" if ticket.endswith(".json") else ticket + ".did"
+
+
+class _List:
+    """What a copy has made so far, a line each: [source, copy, kind, size, time, mode of the source's folder]."""
+
+    def __init__(self, ticket, before=()):
+        self.last = time.monotonic()
+        try:
+            self.file = open(_list_of(ticket), "w", encoding="ascii")
+            for line in before:
+                self.file.write(json.dumps(line) + "\n")
+            if before:
+                self._out()
+        except OSError:
+            self.file = None
+
+    def _out(self):
+        self.file.flush()
+        os.fdatasync(self.file.fileno())
+        self.last = time.monotonic()
+
+    def __call__(self, source, copy):
+        if self.file is None:
+            return
+        try:
+            st = os.lstat(copy)
+            self.file.write(json.dumps([source, copy, stat.S_IFMT(st.st_mode), st.st_size, st.st_mtime,
+                                        stat.S_IMODE(os.stat(os.path.dirname(source)).st_mode)]) + "\n")
+            self.file.flush()           # the kernel has it, should the program end now
+            if time.monotonic() - self.last > NOTE_EVERY:
+                self._out()
+        except (OSError, ValueError):
+            pass                        # no room: then Undo takes back less
+
+    def close(self):
+        if self.file is not None:
+            try:
+                self.file.close()
+            except OSError:
+                pass
+
+
+def _listed(ticket):
+    out = []
+    try:
+        with open(_list_of(ticket), encoding="ascii") as f:
+            for line in f:
+                try:
+                    source, copy, kind, size, when, mode = json.loads(line)
+                    if source.startswith("/") and copy.startswith("/"):
+                        out.append([source, copy, int(kind), int(size), float(when), int(mode) & 0o7777])
+                except (ValueError, TypeError, AttributeError, OverflowError):
+                    pass                # the last one, cut short
+    except (OSError, ValueError):
+        pass
+    return out
+
+
+def _still(line):
+    """Is the copy of that LINE still what was copied?"""
+    try:
+        st = os.lstat(line[1])
+    except OSError:
+        return False
+    return stat.S_IFMT(st.st_mode) == line[2] and (stat.S_ISDIR(st.st_mode) or
+                                                   st.st_size == line[3] and abs(st.st_mtime - line[4]) < 2.1)
+
+
+def _altogether(entry, lines, result):
+    """RESULT of going on with ENTRY becomes that of the whole copy: LINES are what was there of it."""
+    before = [line for line in lines if _still(line) and
+              (entry.op == "copy" or stat.S_ISDIR(line[2]) or not os.path.lexists(line[0]))]
+    ours = {line[1] for line in before}
+    pairs = [(line[0], line[1]) for line in before]
+    for source, copy in entry.again + (entry.whole if entry.op == "copy" else []):
+        top = os.path.relpath(copy, entry.dest).split(os.sep)[0]
+        if copy not in ours and top not in entry.there and os.path.lexists(copy):       # the list had lost it
+            pairs.append((source, copy))
+            ours.add(copy)
+    pairs += [pair for pair in result.pairs if pair[1] not in ours]
+    folders = {copy for _source, copy in pairs if os.path.isdir(copy) and not os.path.islink(copy)}
+
+    def inside(path):
+        while path not in ("/", entry.dest):
+            path = os.path.dirname(path)
+            if path in folders:
+                return True
+        return False
+    result.pairs = [pair for pair in pairs if not inside(pair[1])]
+    again = {copy for _source, copy in entry.again}
+    result.replaced = [path for path in result.replaced if path not in again]
+    if entry.op == "move":
+        for source, _copy, _kind, _size, _when, mode in before:
+            above = os.path.dirname(source)
+            while above != "/" and not os.path.lexists(above):
+                result.emptied.setdefault(above, mode)
+                above = os.path.dirname(above)
+
+
 def written(op, sources, dest, run, instead=None):
-    """RUN() with the job written down until it is over. INSTEAD: the entry
+    """RUN, the engine.Job (or a function), with the job written down until it is over. INSTEAD: the entry
     this one continues, crossed out once this one is written."""
+    before, noted = [], None
+    job, run = (run, run.run) if isinstance(run, engine.Job) else (None, run)
     try:
         if instead is not None:
             clean(instead)
+            before = _listed(instead.path)
         ticket = None if dest is None or _at_once(op, sources, dest) else begin(op, sources, dest, instead)
+        if job is not None and ticket:
+            noted = job.noted = _List(ticket, before)
         if instead is not None and ticket:          # (else the old one holds till the end)
             end(instead.path)
         over = True
         try:
             result = run()
+            if noted is not None:
+                noted.close()
+            if instead is not None:
+                _altogether(instead, before, result)
             # Not over: stopped by the end of the session, a drive that was pulled out (it may come back),
             # or one that went on and had no room (there may be some later).
             if _state["leaving"] and result.cancelled:
@@ -194,6 +310,8 @@ def _entries():
                     os.unlink(path)
             except OSError:
                 pass
+        if name.startswith("copy-") and name.endswith(".did") and name[:-4] + ".json" not in listed:
+            end(path[:-4] + ".json")
         if not (name.startswith("copy-") and name.endswith(".json")):
             continue
         try:
@@ -275,11 +393,13 @@ def answer(entry, ask, cancel=None):
             if clash.dst_size == clash.src_size or same_time and clash.dst_size < clash.src_size:
                 whole, cut = _compare(clash.src, clash.dst, cancel)
             if whole and entry.op == "copy":
+                entry.whole.append((clash.src, clash.dst))
                 return engine.SKIP, False           # it is there (some drives and all links keep no time)
             # The same name, size and time are no proof that the words are there: a stick that lost its
             # power may have a file's name and nothing in it. A move takes its source away, so after another whole copy.
             # Anything else in it is somebody's: asked about, also when it kept the time (an edit with "touch -r").
             if whole or same_time and cut:
+                entry.again.append((clash.src, clash.dst))
                 return engine.REPLACE, False
         reply = chosen.get(clash.kind, chosen.get("*"))
         if reply in clash.choices:

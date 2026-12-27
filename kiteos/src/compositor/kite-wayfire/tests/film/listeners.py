@@ -1,4 +1,4 @@
-"""Programs that are slow to read what the compositor tells them, or never do (patches/wayfire/25): run in the films
+"""Programs that are slow to read what the compositor tells them, or never do (patches/wayfire/39): run in the films
 (scenes.py) and beside the shell (tests/mobile/together/listeners.py). Without the patch the first loses the rest of a message
 and reads the next in the middle of it."""
 import json

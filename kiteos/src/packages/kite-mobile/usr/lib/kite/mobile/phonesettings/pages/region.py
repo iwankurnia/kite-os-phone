@@ -1,10 +1,16 @@
-"""Settings > Region and language on a phone: the laptop's page without the login
-screen's own language, which a phone with one person does not have, and without the short
-date, which stands on the laptop's taskbar and nowhere here (the region sets it for the
-week's first day in the notifications' calendar)."""
+"""Settings > Region and language on a phone: the laptop's page without the language of the whole
+computer, which a phone with one person does not have, and without the short date, which stands on
+the laptop's taskbar and nowhere here (the region sets it). A language is used from the next start
+on: nobody signs out here."""
+import subprocess
+
+import kitemobile as km
+import kiteui
+
 from .. import desktop, host
 
 desk = desktop.module("pages.region")
+desk.READY = "The new language is ready. Restart the phone to use it."
 
 
 class Page(desk.Page):
@@ -12,13 +18,14 @@ class Page(desk.Page):
 
     def build(self):
         column = super().build()
-        self.empty.set_text("Only the languages on this phone are listed.")
+        self.out_row.title.set_text("Restart to use it")
+        self.out_row.set_subtitle("Apps start with the new language and formats from the phone's next start on.")
         host.out(self.anchors["date-order"])
         return column
 
-    def signed_in_note(self):
-        super().signed_in_note()
-        self.sign_in_note.set_text("Restart the phone to see the change everywhere.")   # nobody signs out here
+    def on_sign_out(self, _button):
+        if km.confirm(self.window, "Restart the phone now?", "All your apps are closed. Save your work first.", ok="Restart"):
+            kiteui.run_async(lambda: subprocess.run(["systemctl", "reboot"], check=False), lambda _r: None, lambda _e: None)
 
     def fill(self, *args):
         super().fill(*args)

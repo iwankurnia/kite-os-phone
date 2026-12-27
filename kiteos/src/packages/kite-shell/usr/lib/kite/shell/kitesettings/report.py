@@ -568,7 +568,8 @@ WHAT = {"about this computer.txt": "KiteOS version, kernel, computer model, proc
         "journal - the start before.txt": "Warnings and errors from the time the computer ran before that.",
         "crash list.txt": "Apps that crashed and when (no memory contents).",
         "kiteos-logs/": "What the desktop session (session.log) and the shell (shell.log, shell-crash.log) "
-                        "wrote; .old is the start before.",
+                        "wrote; .old is the start before. wayfire-crash: where the window manager crashed, as "
+                        "places in programs (no memory contents), and the names of the apps that were open.",
         "crash records/": "The kernel's last messages from earlier starts that ended in a kernel crash or a "
                           "serious kernel error (from /var/lib/systemd/pstore), newest first."}
 FOLDERS = ("kiteos-logs/", "crash records/")

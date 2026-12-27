@@ -119,6 +119,8 @@ def make_app():
             grid = Gtk.Grid(row_spacing=8, column_spacing=8, row_homogeneous=True, column_homogeneous=True)
             for r, row in enumerate(KEYS):
                 for c, (text, kind, value) in enumerate(row):
+                    if text == ".":
+                        text = value = calcparse.decimal_mark()         # the region's: 1,5 in much of the world
                     b = Gtk.Button(label=text)
                     kiteui.add_class(b, "kite-key", "kite-key-" + kind)
                     b.set_can_focus(False)
@@ -160,6 +162,9 @@ def make_app():
             if event.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
                 self.equals()
                 return True
+            if event.keyval in (Gdk.KEY_KP_Decimal, Gdk.KEY_KP_Separator):
+                self.type_text(calcparse.decimal_mark())        # the number pad has one mark, whatever its layout calls it
+                return True
             if not event.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK):
                 self.begin(chr(Gdk.keyval_to_unicode(event.keyval)))
             return False
@@ -168,7 +173,7 @@ def make_app():
             """After an answer a number, a bracket or a root starts a new sum;
             + − × ÷ ^ % go on with the answer, as every calculator does."""
             if self.answered and self.entry.get_position() == self.entry.get_text_length() and (
-                    text[:1].isalnum() or text[:1] in ("(", ".", "√", "π")):
+                    text[:1].isalnum() or text[:1] in ("(", ".", ",", "√", "π")):
                 self.entry.set_text("")
 
         def on_key_click(self, _b, kind, value):
@@ -262,7 +267,7 @@ def make_app():
         def _is_sum(text):
             """False when the text is just a number (then no '= ' in front)."""
             try:
-                float(text.replace(" ", ""))
+                float(text.replace(" ", "").replace(",", "."))
                 return False
             except ValueError:
                 return True

@@ -79,7 +79,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell, Pango, PangoCairo 
 
 from . import appicon  # noqa: E402
 from . import desktopdata as data  # noqa: E402  (also puts KiteOS Files' modules on the path)
-from kitefiles import engine, journal, names, selectmode, thumbs, trash  # noqa: E402
+from kitefiles import dragging, engine, journal, names, selectmode, thumbs, trash  # noqa: E402
 
 # The shared KiteOS UI helpers (kitetouch: the touch rule, the tick box):
 # /usr/lib/kite/ui, or the tree's own ui beside shell/ when run from it.
@@ -537,6 +537,9 @@ class Desktop:
                                 "metadata::custom-icon-name", Gio.FileQueryInfoFlags.NONE, None)
             item.content_type = info.get_content_type() or ""
             item.gicon = (item.is_dir and _custom_icon(info)) or info.get_icon()
+            if item.content_type == names.EMPTY:            # nothing in it yet: its name says what it is
+                item.content_type = names.kind_of_empty(item.name)
+                item.gicon = Gio.content_type_get_icon(item.content_type)
         except GLib.Error:
             item.content_type = "inode/directory" if item.is_dir else "application/octet-stream"
             item.gicon = Gio.ThemedIcon.new("folder" if item.is_dir else "text-x-generic")
@@ -1408,6 +1411,14 @@ class Desktop:
             action = context.get_suggested_action() or Gdk.DragAction.COPY
             if not internal and not (action & actions):
                 action = Gdk.DragAction.COPY
+            # what will be done, not the plus that GTK shows for every plain drag
+            into = self.items[target].path if target is not None else self.dir
+            if internal:
+                mine = [self.items[i].path for i in self.drag_ids if i in self.items and self.items[i].path]
+                if mine:
+                    action = Gdk.DragAction.MOVE if self.drop_op(mine, into) == "move" else Gdk.DragAction.COPY
+            elif target is not None or action != Gdk.DragAction.LINK:
+                action = dragging.action(area, context, into, time)
         Gdk.drag_status(context, action, time)
         return True
 
@@ -1433,7 +1444,9 @@ class Desktop:
         area.drag_get_data(context, Gdk.Atom.intern(URI_LIST, False), time)
         return True
 
-    def on_drag_data_received(self, _area, context, x, y, selection, _info, time):
+    def on_drag_data_received(self, area, context, x, y, selection, _info, time):
+        if dragging.looked(area, context, selection):
+            return
         folder = self.folder_under(x, y, False)
         self.set_drop_target(None)
         uris = selection.get_uris() if selection is not None else []
@@ -1451,24 +1464,8 @@ class Desktop:
         Gtk.drag_finish(context, True, False, time)
 
     def drop_op(self, paths, dest):
-        """What a drop of PATHS on the folder DEST does, as in Files and
-        Windows: Shift moves, Ctrl copies, a plain drop moves on the same
-        drive and copies across drives. (GTK's suggested action is COPY
-        for every plain drag, so it is not asked.)"""
-        mods = 0
-        win = self.area.get_window()
-        seat = Gdk.Display.get_default().get_default_seat() if win is not None else None
-        if seat is not None:
-            mods = win.get_device_position(seat.get_pointer())[3]
-        if mods & Gdk.ModifierType.SHIFT_MASK and not mods & Gdk.ModifierType.CONTROL_MASK:
-            return "move"
-        if mods & Gdk.ModifierType.CONTROL_MASK:
-            return "copy"
-        try:
-            same = os.lstat(paths[0]).st_dev == os.stat(dest).st_dev
-        except OSError:
-            same = False
-        return "move" if same else "copy"
+        """What a drop of PATHS on the folder DEST does, as in Files."""
+        return dragging.operation(paths, dest, dragging.mods_now(self.area))
 
     def moved(self, ids, x, y):
         """Our own icons dropped on the desktop: where they now go."""

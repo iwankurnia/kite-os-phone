@@ -428,6 +428,12 @@ inline GDesktopAppInfo *find_app_info(const std::string& app_id)
     }
 
     std::vector<std::string> tries = {app_id};
+    const std::string web = kite_web_icon::launcher(app_id);
+    if (!web.empty())
+    {
+        tries.push_back(web);
+    }
+
     std::string lower = app_id;
     std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
     if (lower != app_id)

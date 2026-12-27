@@ -485,6 +485,34 @@ check "hibernation never set up, or no Secure Boot: nothing is touched (the Chro
 check "apply at start sets the lid too" kp_py \
     'put(kp.HIBERNATE_CONF, "x"); lockdown("none [integrity] confidentiality"); kp.apply(); assert os.path.exists(kp.LID_SLEEP)'
 
+echo "== what may wake the computer"
+W='import json
+def dev(name, wakeup, vendor="046d", product="c52b", words="USB Receiver", cls="00", removable="removable", inter=("03", "02")):
+    d = S + "/bus/usb/devices/" + name
+    for k, v in (("idVendor", vendor), ("idProduct", product), ("product", words), ("bDeviceClass", cls), ("removable", removable)): put(d + "/" + k, v + "\n")
+    if wakeup: put(d + "/power/wakeup", wakeup + "\n")
+    put(d + "/%s:1.0/bInterfaceClass" % name, inter[0] + "\n"); put(d + "/%s:1.0/bInterfaceProtocol" % name, inter[1] + "\n")
+    return d + "/power/wakeup"
+def val(path): return open(path).read().strip()
+def named(): return {d["key"]: (d["name"], d["kind"], d["on"]) for d in kp.wake_devices()}
+'
+check "kite-power wake: mice, keyboards and network adapters that can, no hub, no built-in part that never did" kp_py \
+    "$W"'dev("1-1", "enabled"); dev("1-2", "disabled", product="0001", words=" Odd\n name ", inter=("03", "01")); dev("1-3", None, product="0002")
+dev("1-4", "enabled", product="0003", cls="09"); dev("1-5", "disabled", product="0004", removable="fixed", inter=("ff", "00"))
+dev("1-6", "enabled", product="0005", words="", inter=("02", "06"))
+assert named() == {"usb:046d:c52b": ("USB Receiver", "mouse", True), "usb:046d:0001": ("Odd name", "keyboard", False), "usb:046d:0005": ("Network adapter", "network", True)}, named()'
+if [ "$(id -u)" = 0 ]; then
+check "kite-power wake KEY off: at once, again before each sleep, and nothing else is touched" kp_py \
+    "$W"'a = dev("1-1", "enabled"); b = dev("1-2", "enabled", product="0001"); assert kp.main(["wake", "usb:046d:c52b", "off"]) == 0
+assert val(a) == "disabled" and val(b) == "enabled" and json.load(open(kp.WAKE_STATE)) == {"usb:046d:c52b": False}
+put(a, "enabled\n"); assert kp.main(["sleep", "pre", "suspend"]) == 0 and val(a) == "disabled" and val(b) == "enabled"
+assert kp.main(["wake", "usb:046d:c52b", "on"]) == 0 and val(a) == "enabled" and kp.tune_wake() is None'
+check "kite-power wake refuses a device that is not there, and other words" kp_py \
+    "$W"'dev("1-1", "enabled"); assert kp.main(["wake", "../../x", "off"]) == 3 and not os.path.exists(kp.WAKE_STATE) and kp.main(["wake", "usb:046d:c52b", "maybe"]) == 2'
+check "a damaged list of choices is as good as none" kp_py \
+    "$W"'a = dev("1-1", "enabled"); put(kp.WAKE_STATE, "[1"); assert kp.tune_wake() is None; put(kp.WAKE_STATE, "{\"usb:046d:c52b\": 0}"); assert kp.tune_wake() is None and val(a) == "enabled"'
+fi
+
 echo "== battery tuning per driver: charge limit, newer Intel graphics, AMD panel"
 B='b = S + "/class/power_supply/BAT0"
 def battery(**files):

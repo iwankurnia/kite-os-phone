@@ -145,50 +145,12 @@ def show_submenu_icons(menu):
     return menu
 
 
-def windows_keys(menu):
-    """Keys written as Windows writes them: GTK 3 puts Shift first
-    ("Shift+Ctrl+1"), Windows Ctrl ("Ctrl+Shift+1"). Each such key in MENU
-    and its submenus moves from the item's GtkAccelLabel to a plain label at
-    its right (class kite-files-key, files-menus.css)."""
-    both = Gdk.ModifierType.SHIFT_MASK | Gdk.ModifierType.CONTROL_MASK
-    for child in menu.get_children():
-        if not isinstance(child, Gtk.MenuItem):
-            continue
-        sub = child.get_submenu()
-        if sub is not None:
-            windows_keys(sub)
-        box = child.get_child()
-        if not isinstance(box, Gtk.Box):
-            continue
-        for label in box.get_children():
-            if not isinstance(label, Gtk.AccelLabel):
-                continue
-            key, mods = label.get_accel()
-            if not key or (mods & both) != both:
-                continue
-            text = "Ctrl+Shift+" + Gtk.accelerator_get_label(key, mods & ~both)
-            label.set_accel(0, 0)
-            # GtkModelMenuItem packs its label at the box's end: the name
-            # keeps the room on the left, the key goes after it
-            for part in box.get_children():
-                box.child_set_property(part, "pack-type", Gtk.PackType.START)
-                if isinstance(part, Gtk.Image):
-                    box.reorder_child(part, 0)
-            box.child_set_property(label, "expand", True)
-            label.set_xalign(0.0)
-            shown = Gtk.Label(label=text, xalign=1.0)
-            kiteui.add_class(shown, "kite-files-key")
-            box.pack_end(shown, False, False, 0)
-            shown.show()
-    return menu
-
-
 def menu_look(menu):
     """Files' look on a menu made from a model: the submenus' pictures
-    (show_submenu_icons), Windows' key order (windows_keys) and the class
+    (show_submenu_icons), the keys as KiteOS names them (kiteui.menu_keys) and the class
     kite-files-menu on it and on its submenus (files.css, files-menus.css)."""
     show_submenu_icons(menu)
-    windows_keys(menu)
+    kiteui.menu_keys(menu)
 
     def mark(m):
         kiteui.add_class(m, "kite-files-menu")

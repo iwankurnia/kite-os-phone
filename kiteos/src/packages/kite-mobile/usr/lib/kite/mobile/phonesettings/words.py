@@ -31,7 +31,11 @@ _WORDS = (
     # what unlocks the phone, not the password of a network or a site
     (re.compile(r"\ban administrator's password(?: is asked for)?\. Press Edit and Save again\."),
      "your PIN or password. Tap Proxy and save it again."),
-    (re.compile(r"\ban administrator's password is asked for\b"), "your PIN or password is asked for"),
+    (re.compile(r"\b([Aa])n administrator's password\b"), lambda m: "%sour PIN or password" % ("Y" if m[1] == "A" else "y")),
+    (re.compile(r"\bOn the taskbar and the lock screen\b"), "At the top and on the lock screen"),
+    (re.compile(r"\bIn the taskbar's calendar\b"), "In Calendar and beside the notifications"),
+    (re.compile(r"\bBrave, OnlyOffice and other apps use it where they are translated\. KiteOS itself is in English only\."),
+     "Apps use it where they are translated. KiteOS itself is in English."),
     (re.compile(r"\b([Aa]sks? for|[Nn]eeds?) your password\b"), r"\1 your PIN or password"),
     (re.compile(r"\b([Yy])our password (?=(?:is|was) asked for\b)"), r"\1our PIN or password "),
     (re.compile(r"\bfor your password (?=(?:again|once more)\b)"), "for your PIN or password "),

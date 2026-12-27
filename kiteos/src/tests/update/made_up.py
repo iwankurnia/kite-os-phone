@@ -84,7 +84,7 @@ def packages(folder, n, postinst="sleep 0.1\n"):
     """KiteOS at step N: a desktop that needs the plug-ins of the same step (and the other way
     round, as kite-shell and kite-wayfire-plugins do), from step 2 on something of Debian's."""
     deb(folder, "kite-shell", "2.1.%d" % n, "kite-wayfire-plugins (>= 0.5.%d), kite-system (>= 1.5.%d)" % (n, n) + (", madeup-new" if n > 1 else ""),
-        postinst=postinst)
+        more="Provides: kite-desktop\nBreaks: kite-desktop (<< 2.0~)\nReplaces: kite-desktop (<< 2.0~)\n", postinst=postinst)
     deb(folder, "kite-wayfire-plugins", "0.5.%d" % n, more="Breaks: kite-shell (<< 2.1.%d)\n" % n, postinst=postinst)
     deb(folder, "kite-system", "1.5.%d" % n, postinst=postinst)
     deb(folder, "kite-storage", "1.3.%d" % n, "kite-shell (>= 2.1.%d)" % n, postinst=postinst)
@@ -205,6 +205,156 @@ def processes(leader):
         if int(rest.split()[3]) == leader or name.split("(", 1)[1] in ("dpkg", "apt-get", "http", "store") or "postinst" in name:
             out.append(int(pid))
     return out
+
+
+def debians(*args, **how):
+    """A package of the made-up Debian's anew, and its list."""
+    deb(HUB + "/debian", *args, **how)
+    with open(HUB + "/debian/Packages", "w", encoding="ascii") as f:
+        subprocess.run(["dpkg-scanpackages", "."], cwd=HUB + "/debian", stdout=f, stderr=subprocess.DEVNULL, check=True)
+    must("apt-get", "update")
+
+
+def without(kept, name="madeup-new"):
+    return {k: v for k, v in kept.items() if k != name}
+
+
+def torn(*names):
+    """At step 2, with NAMES half unpacked and nothing on the disk to go on with."""
+    fresh()
+    must(sys.executable, KU)
+    shutil.rmtree(CACHE)
+    with open("/var/lib/dpkg/status", encoding="utf-8") as f:
+        paragraphs = f.read().split("\n\n")
+    for i, p in enumerate(paragraphs):
+        if p.split("\n", 1)[0].removeprefix("Package: ") in names:
+            paragraphs[i] = p.replace("Status: install ok installed", "Status: install reinstreq half-installed")
+    with open("/var/lib/dpkg/status", "w", encoding="utf-8") as f:
+        f.write("\n\n".join(paragraphs))
+
+
+def beside_debian():
+    print("== going back beside a package of Debian's that cannot be set up")
+    fresh()
+    debians("madeup-new", "1", postinst="exit 1\n")
+    code, said = run()
+    check("the update brings one, and says that it did not finish", code != 0 and "did not finish" in said, (code, said))
+    code, said = run("--previous")
+    check("--previous goes back, and takes it off again", code == 0 and kites() == ONE and sound() and not os.path.exists(PENDING), (code, said, kites()))
+    check("  so says what it did", "went back to the earlier packages" in said and "did not work" not in said, said)
+    debians("madeup-new", "1")
+
+    fresh(step_two=False)
+    packages(HUB + "/releases/v2026.12.20", 2)
+    os.unlink(HUB + "/releases/v2026.12.20/kite-wayfire_0.9.0+kite2_all.deb")
+    publish("v2026.12.20")
+    must(sys.executable, KU)
+    bad = deb(W + "/mine", "madeup-bad", "1", postinst="exit 1\n")
+    sh("dpkg", "-i", bad)
+    code, said = run("--previous")
+    check("one that somebody installed: KiteOS goes back, and it is said that the other is not in order",
+          code == 0 and without(kites()) == ONE and "madeup-bad" in said and "apt-get -f install" in said and release() != "v2026.12.20", (code, said, kites()))
+    check("  it is left alone", "madeup-bad" in must("dpkg-query", "-W"))
+    must("dpkg", "--purge", "madeup-bad")
+
+    fresh()
+    must(sys.executable, KU)
+    sh("dpkg", "-i", bad)
+    code, said = run("--previous")
+    check("where Debian's own cannot take its place back meanwhile, that is said", code == 1 and "kite-wayfire is still there" in said and
+          {k: v for k, v in kites().items() if k in KITE} == {k: v for k, v in ONE.items() if k in KITE}, (code, said, kites()))
+    must("dpkg", "--purge", "madeup-bad")
+    code, said = run("--previous")
+    check("  and a second time it does", code == 0 and without(kites()) == ONE and sound(), (code, said, kites()))
+
+
+def no_record():
+    print("== going back when nothing was kept (installed from the USB stick, or a second time)")
+    fresh()
+    must(sys.executable, KU)
+    shutil.rmtree(CACHE)
+    code, said = run("--previous")
+    check("to the release before the installed one, from GitHub", code == 0 and {k: v for k, v in kites().items() if k in KITE} ==
+          {k: v for k, v in ONE.items() if k in KITE} and sound() and release() == "v2026.12.19", (code, said, kites(), release()))
+    shutil.rmtree(CACHE)
+    code, said = run("--previous")
+    check("  before the first one there is none, and it says so", code == 1 and "no KiteOS release before v2026.12.19" in said, (code, said))
+
+
+def short_release():
+    print("== a release that lacks one of its own files")
+    fresh()
+    os.unlink(HUB + "/releases/v2026.12.20/kite-wayfire-plugins_0.5.2_all.deb")
+    nothing_changed("an update does not begin", "is not complete on GitHub")
+    fresh()
+    deb(HUB + "/releases/v2026.12.20", "kite-unheard-of", "1.0")
+    deb(HUB + "/releases/v2026.12.20", "kite-storage", "1.3.2", "kite-shell (>= 2.1.2), kite-unheard-of")
+    publish("v2026.12.20")
+    code, said = run()
+    check("one that needs a new package of the release's gets it", code == 0 and kites() == dict(TWO, **{"kite-unheard-of": "1.0"}) and sound(), (code, said, kites()))
+    fresh()
+    shutil.rmtree(HUB + "/releases/v2026.12.20")
+    deb(HUB + "/releases/v2026.12.20", "kite-storage", "1.3.2", "kite-desktop")
+    publish("v2026.12.20")
+    code, said = run()
+    check("one that needs what an installed one stands for goes in", code == 0 and kites()["kite-storage"] == "1.3.2" and sound(), (code, said, kites()))
+    for name in ("kite-shell", "kite-storage"):
+        torn(name)
+        packages(HUB + "/releases/v2026.12.21", 3)
+        os.unlink(HUB + "/releases/v2026.12.21/kite-wayfire-plugins_0.5.3_all.deb")
+        publish("v2026.12.21")
+        code, said = run("--repair")
+        check("%s torn: one --repair is enough" % name, code == 0 and kites() == TWO and sound() and release() == "v2026.12.20"
+              and not os.path.exists(PENDING), (code, said, kites()))
+    torn("kite-storage")
+    packages(HUB + "/releases/v2026.12.21", 3)
+    os.unlink(HUB + "/releases/v2026.12.21/kite-storage_1.3.3_all.deb")
+    publish("v2026.12.21")
+    code, said = run("--repair")
+    check("the file that is lacking is the torn one's: the same", code == 0 and kites() == TWO and sound(), (code, said, kites()))
+
+
+def kept_back():
+    print("== a package that somebody keeps back (apt-mark hold)")
+
+    def holds(name):
+        return must("dpkg-query", "-W", "-f", "${db:Status-Abbrev}", name).startswith("h")
+    fresh()
+    must("apt-mark", "hold", "kite-shell")
+    code, said = run("--check", "--json")
+    check("it is offered while nobody knows", json.loads(said)["state"] == "updates", said)
+    code, said = run()
+    check("what the others need is kept back: said, and nothing is changed", code == 1 and "kite-shell is kept back" in said and
+          "unhold" in said and kites() == without(ONE, "kite-shell") and not os.path.exists(PENDING), (code, said, kites()))
+    code, said = run("--check", "--json")
+    check("  and the desktop does not offer it again", json.loads(said)["state"] == "current", said)
+    must("apt-mark", "unhold", "kite-shell")
+    code, said = run("--check", "--json")
+    check("  until it is let go", json.loads(said)["state"] == "updates", said)
+    fresh()
+    must("apt-mark", "hold", "kite-storage")
+    code, said = run()
+    check("nothing needs it: the others go on", code == 0 and kites() == without(TWO, "kite-storage") and holds("kite-storage"), (code, said, kites()))
+    code, said = run("--check", "--json")
+    check("  and it is not offered", json.loads(said)["state"] == "current", said)
+    fresh()
+    must("apt-mark", "hold", "wayfire")
+    code, said = run()
+    check("Debian's own, whose place KiteOS's would take, is kept back: it stays", code == 0 and holds("wayfire") and "wayfire is kept back" in said
+          and {k: v for k, v in kites().items() if k in KITE} == {k: v for k, v in TWO.items() if k in KITE}, (code, said, kites()))
+    torn("kite-shell")
+    must("apt-mark", "hold", "kite-storage")
+    packages(HUB + "/releases/v2026.12.21", 3)
+    publish("v2026.12.21")
+    code, said = run("--repair")
+    check("--repair of another one leaves it alone", code == 0 and sound() and holds("kite-storage") and
+          kites() == without(THREE, "kite-storage") and "1.3.2" in must("dpkg-query", "-W", "kite-storage"), (code, said, kites()))
+    torn("kite-storage")
+    must("sed", "-i", "s/^Status: install reinstreq half-installed/Status: hold reinstreq half-installed/", "/var/lib/dpkg/status")
+    packages(HUB + "/releases/v2026.12.21", 3)
+    publish("v2026.12.21")
+    code, said = run("--repair")
+    check("torn itself, it comes back as it was", code == 0 and sound() and "1.3.2" in must("dpkg-query", "-W", "kite-storage"), (code, said, kites()))
 
 
 def main():
@@ -442,17 +592,6 @@ esac
 
     print("== half unpacked, and nothing on the disk to go on with (an update by 2026.12.19)")
 
-    def torn(*names):
-        fresh()
-        must(sys.executable, KU)
-        shutil.rmtree(CACHE)
-        with open("/var/lib/dpkg/status", encoding="utf-8") as f:
-            paragraphs = f.read().split("\n\n")
-        for i, p in enumerate(paragraphs):
-            if p.split("\n", 1)[0].removeprefix("Package: ") in names:
-                paragraphs[i] = p.replace("Status: install ok installed", "Status: install reinstreq half-installed")
-        with open("/var/lib/dpkg/status", "w", encoding="utf-8") as f:
-            f.write("\n\n".join(paragraphs))
     for names in (("kite-storage",), ("kite-shell", "kite-wayfire-plugins")):
         torn(*names)
         check("%s torn" % " and ".join(names), not sound())
@@ -465,6 +604,11 @@ esac
     online()
     code, said = run("--repair")
     check("  then with it", code == 0 and kites() == TWO and sound(), (code, said))
+
+    beside_debian()
+    no_record()
+    short_release()
+    kept_back()
 
     print("== what a start does about it (kite-finish-picture)")
     shutil.rmtree(PENDING, ignore_errors=True)

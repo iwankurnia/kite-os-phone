@@ -7,6 +7,8 @@ the system to change.
 """
 import math
 import os
+import re
+import unicodedata
 
 import gi
 
@@ -485,12 +487,44 @@ def choices_first(items, current, at_once=CHOICES_AT_ONCE):
     return [items[place]] + items[:place] + items[place + 1:]
 
 
-def choose_from_list(parent, title, items, current=None, placeholder="Search"):
+_NO_ACCENT = str.maketrans("ıłøđħŧŋßæœþð", "ilodhtnsaotd")
+
+
+def plain(text):
+    """TEXT as a search compares it: small letters without accents, every mark
+    between words a space ("Español (México), es_MX" -> "espanol mexico es mx")."""
+    text = unicodedata.normalize("NFKD", (text or "").casefold().translate(_NO_ACCENT))
+    return " ".join("".join(c if c.isalnum() else "" if unicodedata.combining(c) else " " for c in text).split())
+
+
+def found(items, typed):
+    """Those of ITEMS ([(id, plain words, ...)]) that have every word of TYPED:
+    whole words first, then words that begin so, then the rest; in each a name
+    that begins with what was typed ("Hindi" before "Fiji Hindi"), then their order."""
+    words, whole = plain(typed).split(), plain(typed)
+    if not words:
+        return list(items)
+    out = []
+    for item in items:
+        has, worst = item[1].split(), 0
+        for word in words:
+            rank = 0 if word in has else 1 if any(h.startswith(word) for h in has) else 2 if word in item[1] else 3
+            worst = max(worst, rank)
+        if worst < 3:
+            names = re.split(r"[(),;·–-]", item[2]) if len(item) > 2 and isinstance(item[2], str) else ()
+            out.append(((worst, not any(plain(name).startswith(whole) for name in names)), item))
+    return [item for _rank, item in sorted(out, key=lambda pair: pair[0])]
+
+
+def choose_from_list(parent, title, items, current=None, placeholder="Search", width=420):
     """Pick one of many (a keyboard layout, a time zone): a list with a
-    search field. ITEMS is [(id, label)]; returns the id, or None. Rows are
-    made as they are scrolled to: 3,970 headphones took three seconds."""
+    search field. ITEMS is [(id, label)], or [(id, label, more words to find it
+    by, group)]: a new group's name stands over its first row while nothing is
+    searched for. Returns the id, or None. Rows are made as they are scrolled
+    to: 3,970 headphones took three seconds."""
     dialog = Gtk.Dialog(title=title, transient_for=parent, modal=True, use_header_bar=True)
-    dialog.set_default_size(420, 520)
+    room = kiteui.fit_to_screen(round(width * max(1.0, kiteui.text_scale())), 520, parent)
+    dialog.set_default_size(*room)
     kiteui.add_class(dialog, "kite-window")
     dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
     ok = dialog.add_button("Choose", Gtk.ResponseType.OK)
@@ -509,14 +543,15 @@ def choose_from_list(parent, title, items, current=None, placeholder="Search"):
     scroller.add(listbox)
     kiteui.let_go(scroller)
     box.pack_start(scroller, True, True, 0)
-    known = [(item_id, label, ("%s %s" % (label, item_id)).lower()) for item_id, label in
-             choices_first(items, current)]
+    known = [(item[0], plain("%s %s %s" % (item[1], item[0], item[2] if len(item) > 2 else "")), item[1],
+              item[3] if len(item) > 3 else "") for item in (items if any(len(i) > 3 for i in items)
+                                                             else choices_first(items, current))]
     waiting = []                    # matches whose rows are not made yet
 
     def add_more(count=CHOICES_AT_ONCE):
-        for item_id, label, _words in waiting[:count]:
+        for item_id, _words, label, group in waiting[:count]:
             row = Gtk.ListBoxRow()
-            row.item_id = item_id
+            row.item_id, row.group = item_id, group
             text = kiteui.label(label, ellipsize=True)
             text.set_margin_top(8)
             text.set_margin_bottom(8)
@@ -528,13 +563,21 @@ def choose_from_list(parent, title, items, current=None, placeholder="Search"):
         del waiting[:count]
 
     def show_matches(*_):
-        words = entry.get_text().lower().split()
         for row in listbox.get_children():
             listbox.remove(row)
-        waiting[:] = [item for item in known if all(word in item[2] for word in words)]
+        waiting[:] = found(known, entry.get_text())
         place = next((i for i, item in enumerate(waiting) if item[0] == current), 0)
         add_more(max(CHOICES_AT_ONCE, place + 10))
         adjustment.set_value(0)
+        chosen = next((row for row in listbox.get_children() if row.item_id == current), None)
+        if chosen is not None:                      # the one in use is marked again when it is there again
+            listbox.select_row(chosen)
+
+    def heading(row, before):
+        """The group's name over its first row; none over the results of a search."""
+        name = row.group if not entry.get_text().strip() and (before is None or before.group != row.group) else ""
+        row.set_header(group_label(name) if name else None)
+    listbox.set_header_func(heading)
 
     def scrolled(adj):
         if waiting and adj.get_value() + 2 * adj.get_page_size() > adj.get_upper():
@@ -570,6 +613,15 @@ def choose_from_list(parent, title, items, current=None, placeholder="Search"):
     result = row.item_id if answer == Gtk.ResponseType.OK and row is not None else None
     dialog.destroy()
     return result
+
+
+def group_label(text):
+    words = kiteui.label(text, "kite-muted", "kite-small")
+    words.set_margin_top(10)
+    words.set_margin_bottom(4)
+    words.set_margin_start(12)
+    words.show()
+    return words
 
 
 def nothing_found():

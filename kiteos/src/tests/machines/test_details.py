@@ -86,6 +86,7 @@ def test_many_of_one_kind_are_one_line():
     lines = [a["words"] for a in details.joined(said)]
     assert lines[:2] == ["box9 " + said[0]["words"].split(" ", 1)[1], "box8 " + said[1]["words"].split(" ", 1)[1]]
     assert lines[2:] == ["7 containers were deleted"]
+    assert [a["words"] for a in details.joined(details.activity([event(n) for n in range(90)], None))] == ["90 containers were deleted"]
     assert details.joined([]) == []
     volumes = details.joined(details.activity([event(n, "create", "volume") for n in range(3)], 30))
     assert [a["words"] for a in volumes] == ["3 volumes were made"]

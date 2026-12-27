@@ -1,10 +1,14 @@
 """The clock of the lock and login screens: its text, and how long to sleep
 until the next minute begins (one wake a minute, on the minute)."""
+import os
+import sys
 import time
 
-DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
-MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August",
-          "September", "October", "November", "December")
+_UI = os.environ.get("KITE_UI_LIB") or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "ui")
+if _UI not in sys.path:
+    sys.path.append(_UI)
+import kitedate  # noqa: E402
 
 
 def time_text(now=None, twelve_hour=False):
@@ -16,9 +20,16 @@ def time_text(now=None, twelve_hour=False):
 
 
 def date_text(now=None):
-    """"Tuesday 1 December": the day first, no leading zero, no year."""
-    t = time.localtime(now)
-    return "%s %d %s" % (DAYS[t.tm_wday], t.tm_mday, MONTHS[t.tm_mon - 1])
+    """"Tuesday 1 December", without the year, as the region whose formats are
+    in use writes it (kitedate.py): the person's on the lock screen, the
+    computer's on the login screen (/etc/default/locale, which PAM hands on)."""
+    order = None
+    try:
+        from kiteshell import shellconf
+        order = shellconf.values().get("date_order")        # chosen in Settings; the login screen has none
+    except Exception:                                       # noqa: BLE001 - the region's own, then
+        pass
+    return kitedate.with_weekday(time.localtime(now), order)
 
 
 def seconds_to_next_minute(now=None):

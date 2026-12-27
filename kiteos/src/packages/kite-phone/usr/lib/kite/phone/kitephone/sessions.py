@@ -386,6 +386,11 @@ def video_buffer(how="wifi"):
     return WIFI_VIDEO_BUFFER_MS if how == "wifi" else 0
 
 
+def english():
+    """The surroundings of a program whose words are read here."""
+    return dict(os.environ, LC_ALL="C.UTF-8")
+
+
 def parse_ping(text):
     """`ping -c N -i 0.2 ADDR` -> {"rtt", "jitter", "loss", "rtts"} (ms, ms,
     per cent, each reply's round trip in ms: empty with ping -q), or None."""

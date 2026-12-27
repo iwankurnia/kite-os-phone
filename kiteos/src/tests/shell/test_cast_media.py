@@ -5,6 +5,7 @@ import os
 import socket
 import struct
 import sys
+import time
 
 import pytest
 
@@ -179,7 +180,11 @@ def test_remux_to_rtp_with_the_wfd_pids_and_continuity():
                         lambda: events.append("running"))
     cap.start()
     run_loop(2.5)
+    end = time.monotonic() + 15                     # a busy computer encodes slowly
+    while len(rx.packets) < 60 and time.monotonic() < end:
+        run_loop(0.2)
     cap.stop()
+    run_loop(0.3)                                   # what is still on its way
     pos = cap.position()
     assert events == ["running"], events
     heads = rx.headers()

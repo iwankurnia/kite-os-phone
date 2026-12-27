@@ -109,9 +109,9 @@ def test_a_pin_outlives_an_update_of_its_app():
 
 
 # ------------------------------------------------------- Pinned and Recent --
-def test_recent_is_the_last_four_without_a_card():
+def test_recent_is_the_last_four_pinned_or_not():
     cfg = dict(OLD, pinned=ids("a"), recent=ids("b", "a", "gone", "e", "c", "f", "d"))
-    assert data.recent(cfg, HAVE) == ids("b", "e", "c", "f") and data.RECENT_SHOWN == 4
+    assert data.recent(cfg, HAVE) == ids("b", "a", "e", "c") and data.RECENT_SHOWN == 4
     assert data.recent(dict(cfg, pinned=[], recent=[]), HAVE) == []
 
 

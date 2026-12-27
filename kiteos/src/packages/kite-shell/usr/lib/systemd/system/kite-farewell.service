@@ -1,0 +1,23 @@
+# KiteOS: from the desktop, or the login page, to the shutdown screen without the text console in between (owner,
+# 2026-12-27: "check screen continuity ... from desktop to shutdown/restart"). It starts as soon as the computer is told
+# to switch off or start again, while the desktop still has the screen. When that has gone, the picture of the start
+# screen is in the console's framebuffer, and the console draws nothing any more; Plymouth's shutdown screen looks the
+# same and takes over. Without the pictures, or with an older kite-splash, nothing happens.
+[Unit]
+Description=KiteOS: the start screen's picture until the computer is off
+DefaultDependencies=no
+ConditionPathExists=/usr/lib/kite/compositor/kite-splash
+ConditionPathExists=/sys/class/graphics/fb0/state
+# (without the start screen somebody wants to see the text)
+ConditionKernelCommandLine=splash
+ConditionKernelCommandLine=!nosplash
+ConditionKernelCommandLine=!plymouth.enable=0
+Before=plymouth-poweroff.service plymouth-reboot.service plymouth-halt.service plymouth-kexec.service
+
+[Service]
+Type=forking
+GuessMainPID=no
+User=_greetd
+SupplementaryGroups=video
+ExecStart=-/usr/lib/kite/compositor/kite-splash /var/cache/kite-cover/boot-%%ux%%u.cover --limit 120 --until-off
+TimeoutStartSec=5

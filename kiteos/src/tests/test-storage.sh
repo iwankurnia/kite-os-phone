@@ -65,7 +65,23 @@ made; KITE_TEST_CUT=out1 "$KS" move-dir "$CUT" >/dev/null 2>&1 || true
 mkdir -p "$CUT"; echo new > "$CUT/profile"      # the app was opened meanwhile and made it anew
 "$KS" verify --repair >/dev/null 2>&1 || true
 check "a folder made anew after the cut is kept beside the real one" bash -c "$(declare -f whole); CUT='$CUT'; whole && [ \"\$(cat '$CUT'.new-*/profile)\" = new ]"
+"$KS" verify --repair >/dev/null 2>&1 || true
+check "... and told once, to the administrators" bash -c "[ \"\$(stat -c '%G %a' '$KITE_STATE_DIR'/notes/*)\" = 'sudo 440' ] && grep -qxP 'anew\t$CUT\t$CUT.new-\d+' '$KITE_STATE_DIR'/notes/*"
 rm -rf "$CUT".new-*
+# written to at the last moment, and the power goes before it has its name, or before it is told
+for at in late1 late2; do
+    made; rm -rf "$KITE_STATE_DIR/notes"
+    # (a shell of its own: the cut ends $$, which in "( )" is this script)
+    # shellcheck disable=SC2016
+    KS=$KS CUT=$CUT KITE_TEST_CUT=$at bash -c 'set +u; . "$KS"; eval "real_$(declare -f moving_drop)"
+        moving_drop() { real_moving_drop "$@"; echo late > "$CUT.kite-moving/late"; }
+        cmd_move_dir "$CUT"; echo "not cut" > "$KITE_STATE_DIR/not-cut"' >/dev/null 2>&1 || true
+    check "(the power went at $at)" test ! -e "$KITE_STATE_DIR/not-cut"
+    "$KS" heal >/dev/null 2>&1 || true
+    check "written to late, cut at $at: kept, and told once" bash -c "grep -qx late '$CUT'.kept-*/late && [ \"\$(cat '$KITE_STATE_DIR'/notes/* | wc -l)\" = 1 ] &&
+        [ -e \"\$(cut -f3 '$KITE_STATE_DIR'/notes/*)/late\" ] && ! ls '$KITE_STATE_DIR'/notes/.[0-9]* 2>/dev/null"
+done
+rm -rf "$KITE_STATE_DIR/notes" "$CUT".kept-*; "$KS" restore-dir "$CUT" >/dev/null 2>&1
 made; KITE_TEST_CUT=back1 bash -c '"$0" move-dir "$1" >/dev/null; KITE_TEST_CUT=back1 "$0" restore-dir "$1"' "$KS" "$CUT" >/dev/null 2>&1 || true
 mv "$T/ext/kite" "$T/ext/away"; "$KS" verify --repair >/dev/null 2>&1 || true; mv "$T/ext/away" "$T/ext/kite"
 "$KS" verify --repair >/dev/null 2>&1 || true
@@ -355,12 +371,17 @@ check "... once: a line put back by hand is left alone" grep -qxF "$old_line" "$
 
 echo "== a folder of a person's that is a real folder again"
 mkdir -p "$T/ext/kite/home/kitetest/Videos" "$H/Videos"
-echo old > "$T/ext/kite/home/kitetest/Videos/only-there"; echo new > "$H/Videos/new"
+echo old > "$T/ext/kite/home/kitetest/Videos/only-there"; echo new > "$H/Videos/new"; chown -R kitetest: "$H/Videos" "$T/ext/kite/home/kitetest/Videos"
 printf 'data\tfolder\tkitetest\t%s\t%s\n' "$H/Videos" "$T/ext/kite/home/kitetest/Videos" > "$KITE_STATE_DIR/moved.tsv"
 "$KS" verify --repair --quiet 2>/dev/null || true
 check "goes back to the external disk, and what was there is kept beside it" bash -c \
     "[ -L '$H/Videos' ] && [ -e '$H/Videos/new' ] && grep -qx old '$T/ext/kite/home/kitetest/Videos.stale-'*/only-there"
+check "... and told" grep -qxP "older\t$H/Videos\t$T/ext/kite/home/kitetest/Videos.stale-\d+" "$KITE_STATE_DIR"/notes/*
 : > "$KITE_STATE_DIR/moved.tsv"
+
+echo "== names that an ordinary account changes under root"
+"$REPO/tests/test-storage-owner.sh" > "$T/owner" 2>&1 || true
+check "$(tail -1 "$T/owner")" grep -q ' 0 failed$' "$T/owner"; grep FAIL "$T/owner" || true
 
 echo "== a folder that changes while it is moved"
 # CHANGE runs on the folder that is copied, right after the copy was compared
@@ -374,7 +395,7 @@ moving_with() {
 }
 V=$H/Films E=$T/ext/kite/home/kitetest/Films
 films() { rm -rf "$V" "$E"; mkdir -p "$V/a"; echo one > "$V/a/1"; echo two > "$V/a/2"; echo three > "$V/3"; chown -R kitetest: "$V"; }
-change='echo later > a/1; rm a/2; mkdir -p b; echo new > b/4; ln -s 3 link'
+change='echo later > a/1; rm a/2; mkdir -p b; echo new > b/4; ln -s 3 link; chown -hR kitetest: .'
 latest() { [ "$(cat "$1/a/1")" = later ] && [ ! -e "$1/a/2" ] && [ "$(cat "$1/b/4")" = new ] && [ "$(readlink "$1/link")" = 3 ] && [ "$(cat "$1/3")" = three ]; }
 nothing_left() { ! ls -d "$V".kite-* "$E".kite-* >/dev/null 2>&1; }
 films
@@ -402,16 +423,26 @@ check "a file that is only read is no reason" test -L "$V"
 exec 7<&-
 if "$KS" move-dir "$V/a" --user kitetest >/dev/null 2>&1; then bad "a folder in a moved folder was moved again"
 else check "a folder in a moved folder stays where it is" test -e "$V/a/1"; fi
-mkdir -p "$H/Outer/inner"; "$KS" move-dir "$H/Outer/inner" --user kitetest >/dev/null
+mkdir -p "$H/Outer/inner"; chown -R kitetest: "$H/Outer"; "$KS" move-dir "$H/Outer/inner" --user kitetest >/dev/null
 if "$KS" move-dir "$H/Outer" --user kitetest >/dev/null 2>&1; then bad "a folder with a moved one in it should be refused"
 else check "a folder with a moved one in it is refused" test -d "$H/Outer/inner" -a ! -L "$H/Outer"; fi
 "$KS" restore-dir "$H/Outer/inner" >/dev/null; "$KS" restore-dir "$V" >/dev/null
 # something written to the old folder at the last moment (by a program that stands in it)
 mkdir -p "$T/late/x"; since=$(date +%s.%N); sleep 0.05; echo x > "$T/late/x/y"
-( . "$KS"; drop_moved "$T/late" "$since" ) 2>/dev/null
-check "a folder something was written to at the last moment is kept" test -e "$T/late/x/y"
-sleep 0.05
-( . "$KS"; drop_moved "$T/late" "$(date +%s.%N)" )
+rm -rf "$KITE_STATE_DIR/notes"
+# shellcheck disable=SC2034  # drop_moved's callers have these
+( . "$KS"; orig=$H/Films user=kitetest; drop_moved "$T/late" "$since" "$H/Films" ) > "$T/said" 2>&1
+check "a folder something was written to at the last moment is kept, beside the other" bash -c "[ ! -e '$T/late' ] && [ -e '$H/Films'.kept-*/x/y ]"
+check "... App Centre is told so" grep -q "^kite-storage: partial: “$H/Films” was moved, but .*“$H/Films.kept-" "$T/said"
+check "... and whoever's folder it is, in a note for them alone" bash -c \
+    "[ \"\$(stat -c '%U %a' '$KITE_STATE_DIR'/notes/*)\" = 'kitetest 400' ] && grep -qP '^late\t$H/Films\t$H/Films.kept-' '$KITE_STATE_DIR'/notes/*"
+"$KS" heal
+check "... which stays while both are there" bash -c "[ -e '$KITE_STATE_DIR'/notes/* ]"
+rm -rf "$H/Films".kept-*; "$KS" heal
+check "... and goes with the other one" bash -c "! ls '$KITE_STATE_DIR'/notes/* 2>/dev/null"
+mkdir -p "$T/late"; sleep 0.05
+# shellcheck disable=SC2034
+( . "$KS"; orig=$T/late; drop_moved "$T/late" "$(date +%s.%N)" "$T/late" )
 check "... and else it goes" test ! -e "$T/late"
 
 echo "== the Trash on the external disk"

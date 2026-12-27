@@ -39,18 +39,24 @@ jobs:
       # search override is compiled against (tests/shell/test_settings_search.py);
       # libglib2.0-bin: glib-compile-schemas for it.
       # xorriso: a small ISO for the checksum list's tests (tests/test-bios.sh).
+      # xvfb, cage, GStreamer, g++, locales-all and the rest of that line: 98 tests were passed over in silence without
+      # them (27 December 2026), and hid a cast that went out without its picture. `-rs` in test-shell.sh says what still is.
+      # ffmpeg: makes the films of Video's tests.
       # libarchive-tools: bsdtar, without which the tests of Files' archives are passed over.
       - name: Install test tools
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ca-certificates curl \
             shellcheck libxml2-utils python3-yaml plymouth-themes e2fsprogs dpkg-dev file \
-            python3-pytest python3-gi python3-gi-cairo python3-pampy python3-dbus python3-dbusmock \
+            python3-pytest python3-pytest-xdist python3-gi python3-gi-cairo python3-pampy python3-dbus python3-dbusmock \
             gir1.2-gdkpixbuf-2.0 gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 gir1.2-gtksessionlock-0.1 \
             gir1.2-libxfce4windowing-0.0 gir1.2-nm-1.0 gir1.2-upowerglib-1.0 gir1.2-dbusmenu-gtk3-0.4 \
             gir1.2-accountsservice-1.0 gir1.2-vte-2.91 gir1.2-gtksource-4 librsvg2-common \
             gir1.2-poppler-0.18 python3-cryptography rsync \
-            libglib2.0-bin tracker-extract xorriso libarchive-tools
+            libglib2.0-bin tracker-extract xorriso libarchive-tools \
+            xvfb xauth cage dbus-daemon g++ pkg-config python3-apt qpdf locales-all xdg-desktop-portal gir1.2-appstream-1.0 python3-libvirt qemu-utils \
+            gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav ffmpeg
       - uses: actions/checkout@v5
       - name: Tests
         run: |
@@ -78,6 +84,13 @@ jobs:
           path: out/debs/*.deb
           retention-days: 2                     # the release has them; the VM test needs them for an hour
           if-no-files-found: error
+      # What the record of a crash of the window manager is read with (scripts/explain-crash.sh)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kite-symbols
+          path: out/debs/symbols/*.tar.xz
+          retention-days: 30
+          if-no-files-found: error
 
   publish-debs:
     needs: debs
@@ -90,6 +103,10 @@ jobs:
         with:
           name: kite-debs
           path: debs
+      - uses: actions/download-artifact@v4
+        with:
+          name: kite-symbols
+          path: symbols
       - name: Put the packages on the release and make it a full release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -112,7 +129,8 @@ jobs:
           # never looks at one), then the release goes full: kite-update on
           # installed computers offers it from now on. "Latest" waits for
           # the VM test (the latest job).
-          gh release upload "$TAG" kite-*.deb kite-packages.sha256 --clobber
+          # (the symbols are for whoever reads a crash; no computer fetches them)
+          gh release upload "$TAG" kite-*.deb kite-packages.sha256 ../symbols/*.tar.xz --clobber
           gh release edit "$TAG" --prerelease=false --latest=false
           gh release view "$TAG" --json isPrerelease,assets -q '"pre-release: \(.isPrerelease), files: \(.assets | length)"'
 

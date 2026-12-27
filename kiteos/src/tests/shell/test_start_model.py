@@ -247,7 +247,7 @@ def test_recent():
     for i in range(12):
         cfg = start.record_use(cfg, "app%d" % i)
     cfg = start.record_use(cfg, "app5")
-    assert cfg["recent"][0] == "app5" and len(cfg["recent"]) == data.RECENT_KEEP
+    assert cfg["recent"][0] == "app5" and len(cfg["recent"]) == min(12, data.RECENT_KEEP)
     assert cfg["recent"].count("app5") == 1
     assert "app0" not in cfg["recent"]                          # the oldest fell off
 

@@ -141,7 +141,7 @@ class Notifier:
         try:
             reply = self.bus.call_sync(
                 NOTIFY[0], NOTIFY[1], NOTIFY[2], "Notify",
-                GLib.Variant("(susssasa{sv}i)", ("Firewall", 0, "security-high", summary, body,
+                GLib.Variant("(susssasa{sv}i)", ("Firewall", 0, "security-high", summary, GLib.markup_escape_text(body),
                                                   actions, hints, -1)),
                 GLib.VariantType.new("(u)"), Gio.DBusCallFlags.NONE, 5000, None)
         except GLib.Error as e:

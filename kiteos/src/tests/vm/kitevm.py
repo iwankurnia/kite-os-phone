@@ -81,7 +81,7 @@ def start(name, argv):
     import argparse
     ap = argparse.ArgumentParser()
     ap.add_argument("--iso"); ap.add_argument("--disk"); ap.add_argument("--usb")
-    ap.add_argument("--mem", default="4096"); ap.add_argument("--smp", default="2")
+    ap.add_argument("--mem", default=os.environ.get("KITEVM_MEM", "4096")); ap.add_argument("--smp", default="2")
     ap.add_argument("--kernel"); ap.add_argument("--initrd"); ap.add_argument("--append")
     ap.add_argument("--boot-disk", action="store_true")
     ap.add_argument("--secure-boot", action="store_true")
@@ -117,12 +117,13 @@ def start(name, argv):
         "-cpu", os.environ.get("KITEVM_CPU", "Denverton"),
         "-smp", a.smp, "-m", a.mem,
         *firmware,
-        "-device", f"VGA,xres={W},yres={H},edid=on",
+        "-device", os.environ.get("KITEVM_GPU", "VGA") + f",xres={W},yres={H},edid=on",
         "-device", "qemu-xhci,id=xhci", "-device", "usb-tablet,bus=xhci.0",
         "-device", "ahci,id=ahci",
         "-netdev", "user,id=n0", "-device", "virtio-net-pci,netdev=n0",
         "-device", "intel-hda", "-device", "hda-duplex,audiodev=a0", "-audiodev", "none,id=a0",
         "-qmp", f"unix:{p(name, 'qmp')},server=on,wait=off",
+        "-qmp", f"unix:{p(name, 'cam')},server=on,wait=off",                # for tests/vm/film/camera.py
         "-chardev", f"socket,id=ser0,path={p(name, 'ser')},server=on,wait=off,logfile={p(name, 'serial.log')}",
         "-serial", "chardev:ser0",
         "-display", "none", "-daemonize", "-pidfile", p(name, "pid"),

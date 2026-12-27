@@ -159,6 +159,34 @@ rm -rf $T; mv $T.away $T
 mkdir "$W/bin"; mv /usr/bin/date "$W/bin/"; goes_on "there is no clock"; mv "$W/bin/date" /usr/bin/
 mount -t tmpfs -o size=4k,nr_inodes=1 none $T 2>/dev/null && { goes_on "the disk is full"; umount $T; }
 
+echo "== company accounts: PAM has sss alone (sss's own profile; its module is unix's under another name)"
+lib=$(dirname "$(find /usr/lib -name pam_unix.so | head -1)")
+cp "$lib/pam_unix.so" "$lib/pam_sss.so"
+printf 'Name: SSS authentication\nDefault: yes\nPriority: 128\nAuth-Type: Primary\nAuth:\n\t[success=end default=ignore]\tpam_sss.so use_first_pass\nAuth-Initial:\n\t[success=end default=ignore]\tpam_sss.so forward_pass\n' > /usr/share/pam-configs/sss
+sed 's/^        if messages\[i\].contents.style in (1, 2):$/&\n            print("ASKED")/' "$W/try.py" > "$W/try-asked.py"
+asked() { python3 "$W/try-asked.py" "$@" | grep -c ASKED; }
+pam-auth-update --package --enable sss
+check "beside unix: the right password opens" login sam-right
+check "  a wrong one does not" not login nonsense
+check "  and it is asked for once, right or wrong" [ "$(asked greetd sam sam-right)$(asked greetd sam nonsense)" = 11 ]
+check "  giving up while asked is not asked again ($(asked greetd sam -))" [ "$(asked greetd sam -)" = 1 ]
+: > $T/sam~greetd
+mv $G $G.away
+check "  without the program too: asked for once, right or wrong" [ "$(asked greetd sam sam-right)$(asked greetd sam nonsense)" = 11 ]
+mv $G.away $G
+pam-auth-update --package --disable unix
+check "sss is alone now" not grep -qE '^[^#]*pam_unix.so (try_first|nullok)' /etc/pam.d/common-auth
+check "the right password opens" login sam-right
+check "  a wrong one does not" not login nonsense
+check "  the lock screen too" lock sam-right
+check "  and it is asked for once" [ "$(asked greetd sam sam-right)" = 1 ]
+mv $G $G.away; goes_on "sss alone, and the program is gone"; mv $G.away $G
+pam-auth-update --package --disable kite-password-wait kite-password-ask kite-password-count kite-password-right
+check "with KiteOS's switched off, sss asks for itself" login sam-right
+pam-auth-update --package --enable unix kite-password-wait kite-password-ask kite-password-count kite-password-right
+rm -f /usr/share/pam-configs/sss; pam-auth-update --package --remove sss; rm -f "$lib/pam_sss.so"
+check "unix is back, and sss gone" login sam-right
+
 echo "== taken out again"
 sed -n '/kite-password-guard: begin/,/kite-password-guard: end/p' "$P/DEBIAN/prerm" > "$W/prerm"
 ( set -- remove; . "$W/prerm" )

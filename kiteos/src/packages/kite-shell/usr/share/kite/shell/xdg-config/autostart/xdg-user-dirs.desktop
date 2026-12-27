@@ -1,0 +1,9 @@
+# In place of the system's: KiteOS is English, and so are the folders that a new account gets. (In the computer's
+# language half of the names in Files would be English and half not.) Folders that are there already keep their names.
+[Desktop Entry]
+Type=Application
+Name=User folders update
+TryExec=xdg-user-dirs-update
+Exec=env LC_ALL=C xdg-user-dirs-update
+StartupNotify=false
+NoDisplay=true

@@ -319,7 +319,10 @@ def _surface(w=120, h=80):
 
 
 def _pixels(s):
+    import cairo
     s.flush()
+    if not isinstance(s, cairo.ImageSurface):           # a widget's own kind of surface
+        s = s.map_to_image(None)
     return bytes(s.get_data())
 
 

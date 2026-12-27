@@ -1781,6 +1781,14 @@ app("kite-machines", [
     front(_mc_box, tone="teal"), through(_mc_screen, _mc_box, "blue"), white("".join(card(x, 24, x + 4, 38, 2) for x in (20, 28, 36)))], "48", [
     front(card(3, 3, 33, 30, 4), tone=("#7FA0FF", "#4A5FEA", "#3B3BC4", "#2A2A92")), shade(R(15, 18, 45, 45), card(3, 3, 33, 30, 4)),
     front(card(15, 18, 45, 45, 4), tone="teal"), white(bars((21, 24, 25, 39), (28, 24, 32, 39), (35, 24, 39, 39)))])
+# Web Apps (2026-12-27): a website, the globe, that has got a window of its own.
+_wa_window, _wa_globe = card(2, 4, 42, 36, 6), circle(32, 32, 14)
+TONE_OF["kite-webapps"] = "kite"
+app("kite-webapps", [
+    front(_wa_window, tone="violet"), white(card(8, 9, 12, 13, 2) + card(15, 9, 19, 13, 2)), white(R(8, 18, 36, 30, 2), 0.3), shade(_wa_globe, _wa_window, 0.7),
+    front(_wa_globe, tone="sky"), *globe_lines(32, 32, 8.6, 2.4)], "48", [
+    front(card(3, 3, 39, 33, 4), tone="violet"), white(R(9, 9, 15, 12) + R(18, 9, 33, 12)), shade(circle(31, 31, 15), card(3, 3, 39, 33, 4)),
+    front(circle(31, 31, 15), tone="sky"), *globe_lines(31, 31, 9, 3)])
 app("kite-security", shield(white(TICK)))
 app("preferences-system-network-vpn", shield(white(circle(54, 49.5, 6) + rpoly([(51, 52), (57, 52), (59.5, 66), (48.5, 66)], 1.8))))
 app("kite-disks", [

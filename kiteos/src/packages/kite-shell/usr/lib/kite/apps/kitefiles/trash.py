@@ -28,6 +28,7 @@ class Item:
         self.name = name                # the name inside files/
         self.original = original        # where it came from (absolute)
         self.deleted = deleted          # seconds since the epoch, or 0
+        self.was = None                 # its os.lstat when it was put here just now: Undo looks whether it still is that
         self.path = os.path.join(trash.files, name)
         self.info = os.path.join(trash.info, name + ".trashinfo")
 
@@ -179,7 +180,12 @@ class TrashDir:
                 pass
             raise
         when = time.time()
-        return Item(self, name, os.path.abspath(path), when)
+        item = Item(self, name, os.path.abspath(path), when)
+        try:
+            item.was = os.lstat(item.path)
+        except OSError:
+            pass
+        return item
 
 
 # ------------------------------------------------------------ finding them --

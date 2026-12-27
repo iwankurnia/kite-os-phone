@@ -101,7 +101,7 @@ it), weighed by how common they are, by where the finger was beside the keys, an
 - **What is kept:** `~/.local/share/kite/keyboard/words.json`, words it did not know that were typed twice, and which word followed which; 1,500 and 3,000 at most, for the owner only. Names from Contacts are known.
   What was typed once is known to the running keyboard only. Neither changed nor learned: a piece of something else (`x7kqzt9`, `name@place`, `a/path`), a hidden field that forgot its purpose, a field nobody has said the purpose of
   yet (a busy compositor), and on a web page whatever comes after its password field (with "Show" that is one for words).
-- **Needs kite-wayfire +kite7**: Wayfire's own bridge took as many letters away behind the cursor as before it, and twice (patch 26).
+- **Needs kite-wayfire +kite8**: Wayfire's own bridge took as many letters away behind the cursor as before it, and twice (patch 40).
 - **Cost:** after a letter is out about 2 ms of one laptop core for the next words, five to eight times that on the phone's small cores; nothing between letters, 5 MB more memory (measured on the laptop). `test_words.py` types 157 words with a thumb
   that scatters by 10 px: 119 arrive right without the words, 148 with them.
 - On a screen that lies on its side the words stand one under the other in the column at the keys' right, which is wider (170) for the whole of such a field; a field without words has the narrow one.

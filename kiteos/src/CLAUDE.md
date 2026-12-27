@@ -60,5 +60,5 @@ tests/vm/kitevm.py --help             # drive a QEMU test VM (boot, click, type,
 - `qt/kite-qt-style/`: KiteOS's look for Qt apps (style, icon engine), built by `scripts/build-qt-style.sh`
 - `live/`: live-build config: package lists, hooks, the installer (`usr/lib/kite/installer`), boot menu theme
 - `artwork/`: SVG sources; `render.sh` renders PNGs; `render-start.py` draws the start screen (Plymouth, the USB stick's menu). `artwork/icons`: the icon theme's generator (`kite-icons.py`, coloured icons) and `symbols.py`, which says which Fluent System Icon each one-colour name shows
-- `tests/`: unit tests, a private desktop from the checkout with pictures, random use and memory (`tests/desk`), Wi-Fi on software cards (`tests/wifi`), VM driver (`tests/vm`), measurement helpers (`tests/measure`), a window of every control per toolkit (`tests/toolkits`)
+- `tests/`: unit tests, a private desktop from the checkout with pictures, random use and memory (`tests/desk`), Wi-Fi on software cards (`tests/wifi`), VM driver (`tests/vm`), measurement helpers (`tests/measure`), a window of every control per toolkit (`tests/toolkits`), web apps with the real Brave on a desk (`tests/webapps/run`)
 - `docs/`: user docs, `TEST-REPORT.md`, `HANDOFF.md`

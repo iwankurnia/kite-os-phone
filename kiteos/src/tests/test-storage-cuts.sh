@@ -23,6 +23,13 @@ there() {               # every file, wherever it is
     for f in $FILES; do grep -rqx "film $f" "$T" 2>/dev/null || { say "$f is gone after $1"; return 1; }; done
     [ ! -e "$T/made" ] || grep -rqx "made anew" "$T/opt" "$T/ext" 2>/dev/null || { say "what was made anew is gone after $1"; return 1; }
 }
+told() {                # each folder that was kept beside another has its note, and only one
+    local d
+    while read -r d; do
+        [ "$(cat "$T/state/notes/"[0-9]* 2>/dev/null | cut -f3 | grep -cxF "$d")" = 1 ] || { say "nobody is told of $d after $1"; return 1; }
+    done < <(find "$T/opt/" "$T/ext/" \( -name '*.kept-*' -o -name '*.new-*' -o -name '*.stale-*' \) -prune 2>/dev/null |
+        sed 's,//,/,; s,/ext/second/,/ext/kite/,')          # (the disk with another name, below)
+}
 quiet() { ( "$@"; exit $? ) >> "$T/said" 2>&1; }          # (a shell of its own: "Killed" goes to the file too)
 
 for at in $OUT $BACK; do for what in $MEDDLE; do
@@ -59,7 +66,7 @@ for at in $OUT $BACK; do for what in $MEDDLE; do
         heal*) KITE_TEST_CUT=$what quiet "$KS" verify --repair ;;
     esac
     there "$what" || continue
-    quiet "$KS" verify --repair; there "putting it right" || { tail -5 "$T/said"; continue; }
+    quiet "$KS" verify --repair; there "putting it right" && told "putting it right" || { tail -5 "$T/said"; continue; }
     quiet "$KS" restore-dir "$C"; there "bringing it back at once" || { tail -5 "$T/said"; continue; }
     if [ -n "$kept" ]; then
         if [ "$what" = other-disk ]; then mv "$T/ext/kite" "$T/ext/second"; fi
@@ -72,7 +79,7 @@ for at in $OUT $BACK; do for what in $MEDDLE; do
     fi
     quiet "$KS" move-dir "$C"; there "the next move" || { tail -5 "$T/said"; continue; }
     quiet "$KS" restore-dir "$C"; there "the next way back" || { tail -5 "$T/said"; continue; }
-    quiet "$KS" move-dir "$C"; quiet "$KS" restore-dir "$C"; there "one more of each" || { tail -5 "$T/said"; continue; }
+    quiet "$KS" move-dir "$C"; quiet "$KS" restore-dir "$C"; there "one more of each" && told "it all" || { tail -5 "$T/said"; continue; }
     [ ! -e "$T/state/moving.tsv" ] || say "still in the list: $(cat "$T/state/moving.tsv")"
     case $what in nothing|disk-away|heal*)          # nobody touched it: as if nothing had been
         for f in one two three six sub/four sub/five; do grep -qx "film ${f##*/}" "$C/$f" 2>/dev/null || { say "$f is not in its place"; break; }; done

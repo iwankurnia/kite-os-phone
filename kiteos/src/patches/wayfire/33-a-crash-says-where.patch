@@ -1,0 +1,569 @@
+Description: A crash leaves a record of where it was, on any computer
+ Wayfire asked addr2line for the lines of its trace; without that program,
+ which only developers have, it printed letters that happened to be in memory,
+ and not even the addresses. It also started programs from inside the signal
+ handler, which can wait for ever for a lock the crashed code holds: a screen
+ that stands still instead of the login page. Now a record is written with
+ write() alone, to $KITE_CRASH_DIR/wayfire-crash-<time>.log and the log:
+ signal, address, each step as library + offset with the library's build id
+ (scripts/explain-crash.sh reads it with the symbols kept from the build), and
+ the last 48 things that happened (windows by app id, never by title; requests
+ over IPC by name). An assertion of Wayfire's and an exception nobody catches
+ are recorded too, and end with 255, not with 0 as if all were well. A crash
+ within the record ends the session after five seconds at most.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-27
+
+--- /dev/null
++++ b/src/core/crash-record.cpp
+@@ -0,0 +1,377 @@
++#include "crash-record.hpp"
++
++#include <algorithm>
++#include <csignal>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <ctime>
++#include <dlfcn.h>
++#include <execinfo.h>
++#include <fcntl.h>
++#include <link.h>
++#include <sys/prctl.h>
++#include <sys/stat.h>
++#include <ucontext.h>
++#include <unistd.h>
++
++#include "wayfire/core.hpp"
++#include "wayfire/output.hpp"
++#include "wayfire/output-layout.hpp"
++#include "wayfire/seat.hpp"
++#include "wayfire/signal-definitions.hpp"
++#include "wayfire/view.hpp"
++
++namespace
++{
++// ---- the last things that happened, in a ring ----
++constexpr int NOTES = 48, LONG = 112;
++struct note_t
++{
++    timespec when;
++    char text[LONG];
++};
++note_t notes[NOTES];
++unsigned noted = 0;
++
++char folder[512];
++timespec began;
++volatile sig_atomic_t dying = 0;
++alignas(16) char stack[64 * 1024];
++
++// ---- writing without anything that takes memory or a lock ----
++struct out_t
++{
++    int to[2] = {-1, -1};
++    char line[512];
++    size_t used = 0;
++
++    out_t& operator <<(const char *text)
++    {
++        while (text && *text && (used < sizeof(line)))
++        {
++            line[used++] = *text++;
++        }
++
++        return *this;
++    }
++
++    out_t& number(uint64_t n, unsigned base = 10, unsigned digits = 1)
++    {
++        char buf[24];
++        unsigned i = sizeof(buf);
++        buf[--i] = 0;
++        do {
++            buf[--i] = "0123456789abcdef"[n % base];
++            n /= base;
++            digits -= digits ? 1 : 0;
++        } while ((n || digits) && i);
++        return *this << buf + i;
++    }
++
++    void end()
++    {
++        used = std::min(used, sizeof(line) - 1);
++        line[used++] = '\n';
++        for (int fd : to)
++        {
++            for (size_t done = 0; fd >= 0 && done < used;)
++            {
++                const ssize_t n = write(fd, line + done, used - done);
++                if (n <= 0)
++                {
++                    break;
++                }
++
++                done += n;
++            }
++        }
++
++        used = 0;
++    }
++};
++
++const char *name_of(int sig)
++{
++    switch (sig)
++    {
++      case SIGSEGV:
++        return "segmentation fault";
++
++      case SIGBUS:
++        return "bus error";
++
++      case SIGFPE:
++        return "arithmetic error";
++
++      case SIGILL:
++        return "illegal instruction";
++
++      case SIGABRT:
++        return "aborted";
++
++      default:
++        return "ended by itself";
++    }
++}
++
++/** The library an address is in, where that is loaded, and its build id. */
++struct place_t
++{
++    uintptr_t address, base = 0;
++    const char *file = nullptr;
++    unsigned char id[20];
++    unsigned id_size = 0;
++};
++
++int look_at(dl_phdr_info *info, size_t, void *data)
++{
++    auto& place = *static_cast<place_t*>(data);
++    bool here   = false;
++    for (int i = 0; i < info->dlpi_phnum; i++)
++    {
++        const auto& p = info->dlpi_phdr[i];
++        const uintptr_t start = info->dlpi_addr + p.p_vaddr;
++        here |= (p.p_type == PT_LOAD) && (place.address >= start) && (place.address < start + p.p_memsz);
++    }
++
++    if (!here)
++    {
++        return 0;
++    }
++
++    place.base = info->dlpi_addr;
++    place.file = (info->dlpi_name && *info->dlpi_name) ? info->dlpi_name : "/usr/bin/wayfire";
++    for (int i = 0; i < info->dlpi_phnum; i++)
++    {
++        const auto& p = info->dlpi_phdr[i];
++        if (p.p_type != PT_NOTE)
++        {
++            continue;
++        }
++
++        const char *at = reinterpret_cast<const char*>(info->dlpi_addr + p.p_vaddr), *end = at + p.p_memsz;
++        while (at + sizeof(ElfW(Nhdr)) <= end)
++        {
++            auto n = reinterpret_cast<const ElfW(Nhdr)*>(at);
++            const char *name = at + sizeof(*n), *desc = name + ((n->n_namesz + 3) & ~3u);
++            if ((n->n_type == NT_GNU_BUILD_ID) && (n->n_namesz == 4) && !memcmp(name, "GNU", 4) &&
++                (n->n_descsz <= sizeof(place.id)))
++            {
++                place.id_size = n->n_descsz;
++                memcpy(place.id, desc, n->n_descsz);
++            }
++
++            at = desc + ((n->n_descsz + 3) & ~3u);
++        }
++    }
++
++    return 1;
++}
++
++void write_record(int sig, const siginfo_t *info, void *context, const char *why)
++{
++    timespec now, up;
++    clock_gettime(CLOCK_REALTIME, &now);
++    clock_gettime(CLOCK_MONOTONIC, &up);
++
++    out_t out;
++    out.to[0] = STDERR_FILENO;
++    if (folder[0])
++    {
++        out << folder << "/wayfire-crash-";
++        out.number(now.tv_sec) << ".log";
++        out.line[std::min(out.used, sizeof(out.line) - 1)] = 0;
++        out.to[1] = open(out.line, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
++        out.used  = 0;
++    }
++
++    char thread[32] = "";
++    prctl(PR_GET_NAME, thread);
++    (out << "KiteOS: the window manager has crashed: " << name_of(sig)).end();
++    if (why)
++    {
++        (out << "why: " << why).end();
++    }
++
++    (out << "wayfire " << WAYFIRE_VERSION << " built " << __DATE__).end();
++    out << "at: ";
++    out.number(now.tv_sec) << " after ";
++    out.number(up.tv_sec - began.tv_sec) << " s, thread " << thread;
++    out.end();
++    if (info && ((sig == SIGSEGV) || (sig == SIGBUS)))
++    {
++        out << "memory: 0x";
++        out.number((uintptr_t)info->si_addr, 16) << " code ";
++        out.number(info->si_code).end();
++    }
++
++    void *way[96];
++    int steps = 0;
++#ifdef __x86_64__
++    // The place itself: the steps may miss it when the fault was a jump into nowhere.
++    if (context)
++    {
++        way[steps++] = (void*)static_cast<ucontext_t*>(context)->uc_mcontext.gregs[REG_RIP];
++    }
++
++#endif
++    steps += backtrace(way + steps, 96 - steps);
++    (out << "the way there (library + offset, build id):").end();
++    for (int i = 0; i < steps; i++)
++    {
++        place_t place;
++        place.address = (uintptr_t)way[i];
++        dl_iterate_phdr(look_at, &place);
++        out << "#";
++        out.number(i) << " ";
++        if (place.file)
++        {
++            out << place.file << " + 0x";
++            out.number(place.address - place.base, 16) << " ";
++            for (unsigned b = 0; b < place.id_size; b++)
++            {
++                out.number(place.id[b], 16, 2);
++            }
++
++            Dl_info symbol;
++            if (dladdr(way[i], &symbol) && symbol.dli_sname)
++            {
++                out << " " << symbol.dli_sname;
++            }
++        } else
++        {
++            out << "0x";
++            out.number(place.address, 16);
++        }
++
++        out.end();
++    }
++
++    (out << "before that (seconds before the end, what):").end();
++    for (unsigned i = (noted > NOTES) ? noted - NOTES : 0; i < noted; i++)
++    {
++        const auto& n = notes[i % NOTES];
++        const int64_t ago = (up.tv_sec - n.when.tv_sec) * 1000 + (up.tv_nsec - n.when.tv_nsec) / 1000000;
++        out << "-";
++        out.number(std::max<int64_t>(ago, 0) / 1000) << ".";
++        out.number(std::max<int64_t>(ago, 0) % 1000, 10, 3) << " " << n.text;
++        out.end();
++    }
++
++    (out << "(end)").end();
++}
++
++[[noreturn]] void finish(int sig, const siginfo_t *info, void *context, const char *why)
++{
++    // Whatever happens in here, the session ends, and is not left as a picture that stands still.
++    signal(SIGALRM, SIG_DFL);
++    sigset_t none;
++    sigemptyset(&none);
++    sigaddset(&none, SIGALRM);
++    sigprocmask(SIG_UNBLOCK, &none, nullptr);
++    alarm(5);
++    if (!dying)
++    {
++        dying = 1;
++        write_record(sig, info, context, why);
++    }
++
++    _exit(255);
++}
++
++void on_signal(int sig, siginfo_t *info, void *context)
++{
++    finish(sig, info, context, nullptr);
++}
++
++// ---- what is noted by itself ----
++void note_view(const char *what, wayfire_view view)
++{
++    char more[LONG];
++    if (view)
++    {
++        // (never the title: it may be a letter's, and the record is for sending on)
++        snprintf(more, sizeof(more), "%u %s", view->get_id(), view->get_app_id().c_str());
++    }
++
++    kite::crash::kite_crash_note(what, view ? more : "none");
++}
++
++wf::signal::connection_t<wf::view_mapped_signal> on_mapped =
++    [] (wf::view_mapped_signal *ev) { note_view("shown", ev->view); };
++wf::signal::connection_t<wf::view_unmapped_signal> on_unmapped =
++    [] (wf::view_unmapped_signal *ev) { note_view("gone", ev->view); };
++wf::signal::connection_t<wf::keyboard_focus_changed_signal> on_focus =
++    [] (wf::keyboard_focus_changed_signal *ev) { note_view("keyboard to", wf::node_to_view(ev->new_focus)); };
++wf::signal::connection_t<wf::reload_config_signal> on_settings =
++    [] (auto) { kite::crash::kite_crash_note("settings read", ""); };
++wf::signal::connection_t<wf::output_added_signal> on_screen =
++    [] (wf::output_added_signal *ev) { kite::crash::kite_crash_note("screen", ev->output->to_string().c_str()); };
++wf::signal::connection_t<wf::output_pre_remove_signal> on_screen_gone =
++    [] (wf::output_pre_remove_signal *ev)
++{
++    kite::crash::kite_crash_note("screen gone", ev->output->to_string().c_str());
++};
++}
++
++void kite::crash::kite_crash_note(const char *what, const char *more)
++{
++    auto& n = notes[noted % NOTES];
++    clock_gettime(CLOCK_MONOTONIC, &n.when);
++    snprintf(n.text, sizeof(n.text), "%s %s", what, more ? more : "");
++    noted++;
++}
++
++void kite::crash::die(const char *why)
++{
++    finish(0, nullptr, nullptr, why);
++}
++
++void kite::crash::init()
++{
++    clock_gettime(CLOCK_MONOTONIC, &began);
++    if (const char *dir = getenv("KITE_CRASH_DIR"))
++    {
++        struct stat st;
++        if ((strlen(dir) < sizeof(folder) - 40) && (stat(dir, &st) == 0) && S_ISDIR(st.st_mode))
++        {
++            strcpy(folder, dir);
++        }
++
++        unsetenv("KITE_CRASH_DIR"); // not for the programs started from here
++    }
++
++#ifdef PRINT_TRACE
++    // The first call loads a library, which must not happen in a program that is broken.
++    void *first[2];
++    backtrace(first, 2);
++
++    // A stack that has run full (two things that ask each other) has no room left to say so.
++    stack_t own = {};
++    own.ss_sp   = stack;
++    own.ss_size = sizeof(stack);
++    sigaltstack(&own, nullptr);
++
++    struct sigaction act = {};
++    act.sa_sigaction = on_signal;
++    act.sa_flags     = SA_SIGINFO | SA_ONSTACK;
++    for (int sig : {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT})
++    {
++        sigaction(sig, &act, nullptr);
++    }
++
++#endif
++}
++
++void kite::crash::listen()
++{
++    auto& core = wf::get_core();
++    core.connect(&on_mapped);
++    core.connect(&on_unmapped);
++    core.connect(&on_focus);
++    core.connect(&on_settings);
++    core.output_layout->connect(&on_screen);
++    core.output_layout->connect(&on_screen_gone);
++}
+--- /dev/null
++++ b/src/core/crash-record.hpp
+@@ -0,0 +1,25 @@
++#pragma once
++
++/**
++ * What is left of a crash (KiteOS). Wayfire asked addr2line for the places in its code: on a computer without it (any
++ * but a developer's) that printed nothing of use, not even the addresses, and it started programs and took memory for
++ * it, which in a program whose memory is broken can wait for ever, with the screen standing still.
++ *
++ * Now a crash writes, with nothing but write(), into $KITE_CRASH_DIR/wayfire-crash-<time>.log and into the session's
++ * log: the signal, each step of the way there as library + offset, those libraries' build ids (with which
++ * scripts/explain-crash.sh finds the lines in the symbols kept from the build), and the last things that happened.
++ */
++namespace kite::crash
++{
++/** Once, at the start: from now on crashes are written down. */
++void init();
++
++/** Once the core is there: windows that come and go, the keyboard, screens and settings are noted. */
++void listen();
++
++/** Something that happened, for the end of the record. Costs a copy of at most a hundred letters. */
++extern "C" __attribute__((visibility("default"))) void kite_crash_note(const char *what, const char *more);
++
++/** The program cannot go on (an assertion, an exception nobody caught): records it, and ends the program. */
++[[noreturn]] void die(const char *why);
++}
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -5,6 +5,7 @@ wayfire_sources = ['geometry.cpp',
+ 
+                    'core/window-manager.cpp',
+                    'core/first-frame.cpp',
++                   'core/crash-record.cpp',
+                    'core/client-filter.cpp',
+                    'core/output-layout.cpp',
+                    'core/plugin-loader.cpp',
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -14,6 +14,7 @@
+ #include "wayfire/config-backend.hpp"
+ #include "core/plugin-loader.hpp"
+ #include "core/core-impl.hpp"
++#include "core/crash-record.hpp"
+ 
+ static void print_version()
+ {
+@@ -110,21 +111,8 @@ static void wlr_log_handler(wlr_log_importance level,
+ static std::optional<int> exit_because_signal;
+ static void signal_handler(int signal)
+ {
+-    std::string error;
+     switch (signal)
+     {
+-      case SIGSEGV:
+-        error = "Segmentation fault";
+-        break;
+-
+-      case SIGFPE:
+-        error = "Floating-point exception";
+-        break;
+-
+-      case SIGABRT:
+-        error = "Fatal error(SIGABRT)";
+-        break;
+-
+       case SIGINT:
+         exit_because_signal = SIGINT;
+         wf::get_core().shutdown();
+@@ -136,12 +124,8 @@ static void signal_handler(int signal)
+         return;
+ 
+       default:
+-        error = "Unknown";
++        break;
+     }
+-
+-    LOGE("Fatal error: ", error);
+-    wf::print_trace(false);
+-    std::_Exit(-1);
+ }
+ 
+ static std::optional<std::string> choose_socket(wl_display *display)
+@@ -349,22 +333,28 @@ int main(int argc, char *argv[])
+     parse_extended_debugging(extended_debug_categories);
+     wlr_log_init(WLR_DEBUG, wlr_log_handler);
+ 
+-#ifdef PRINT_TRACE
+-    /* In case of crash, print the stacktrace for debugging.
+-     * However, if ASAN is enabled, we'll get better stacktrace from there. */
+-    signal(SIGSEGV, signal_handler);
+-    signal(SIGFPE, signal_handler);
+-    signal(SIGABRT, signal_handler);
+-#endif
++    /* In case of crash, write down where it was. However, if ASAN is enabled, we'll get better stacktrace from there. */
++    kite::crash::init();
+ 
+     signal(SIGINT, signal_handler);
+     signal(SIGTERM, signal_handler);
+ 
+     std::set_terminate([] ()
+     {
+-        std::cout << "Unhandled exception" << std::endl;
+-        wf::print_trace(false);
+-        std::abort();
++        std::string what = "an exception nobody caught";
++        try {
++            if (auto thrown = std::current_exception())
++            {
++                std::rethrow_exception(thrown);
++            }
++        } catch (const std::exception& e)
++        {
++            what += std::string(": ") + e.what();
++        } catch (...)
++        {}
++
++        LOGE(what);
++        kite::crash::die(what.c_str());
+     });
+ 
+     LOGI("Starting wayfire version ", WAYFIRE_VERSION);
+@@ -450,6 +440,7 @@ int main(int argc, char *argv[])
+ 
+     setenv("WAYLAND_DISPLAY", core.wayland_display.c_str(), 1);
+     core.post_init();
++    kite::crash::listen();
+ 
+     wl_display_run(core.display);
+     if (exit_because_signal == SIGINT)
+--- a/src/debug.cpp
++++ b/src/debug.cpp
+@@ -1,4 +1,5 @@
+ #include <string>
++#include "core/crash-record.hpp"
+ #include <wayfire/config/option-types.hpp>
+ #include <wayfire/util/log.hpp>
+ #include <wayfire/debug.hpp>
+@@ -230,6 +231,8 @@ void wf::print_trace(bool fast_mode)
+         int *p = 0;
+         *p = 1;
+     #endif
++        // Only an assertion asks for it, and exits then (dassert.hpp): with the state 0, as if all were well.
++        kite::crash::die("an assertion of Wayfire's: the line before this in the session's log says which");
+     }
+ 
+     void *addrlist[MAX_FRAMES];
+--- a/plugins/ipc/ipc.cpp
++++ b/plugins/ipc/ipc.cpp
+@@ -10,6 +10,9 @@
+ #include <sys/ioctl.h>
+ #include <unistd.h>
+ 
++// What has been asked for lately is written down with a crash (src/core/crash-record.hpp)
++extern "C" void kite_crash_note(const char *what, const char *more);
++
+ /**
+  * Handle WL_EVENT_READABLE on the socket.
+  * Indicates a new connection.
+@@ -133,6 +136,11 @@
+ void wf::ipc::server_t::handle_incoming_message(
+     client_t *client, nlohmann::json message)
+ {
++    if (message["method"].is_string())
++    {
++        kite_crash_note("asked for", message["method"].get_ref<const std::string&>().c_str());
++    }
++
+     // A value of the wrong kind throws, in here or in the method, and what is thrown through the event loop
+     // ends the session.
+     nlohmann::json answer;

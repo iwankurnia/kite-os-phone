@@ -3,6 +3,8 @@ set -e
 if [ "$1" = configure ]; then
     # Hibernation writes a swap file as large as the memory and sets up GRUB: neither fits a phone.
     systemctl mask kite-hibernate-firstboot.service >/dev/null 2>&1 || true
+    # The laptops' picture between the desktop and plymouth, which is not used here: kite-picture-off does it.
+    systemctl mask kite-farewell.service >/dev/null 2>&1 || true
     # The start screen is kite-splash's, from the start-up image on (image/start). plymouth, which is there as a part of
     # KiteOS, would take the screen from it, and has kept a phone from mounting its files.
     for unit in start read-write quit quit-wait switch-root poweroff reboot halt kexec; do

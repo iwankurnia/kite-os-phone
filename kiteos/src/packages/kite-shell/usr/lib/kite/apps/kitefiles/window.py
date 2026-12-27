@@ -31,17 +31,18 @@ from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 import kiteui  # noqa: E402
 from kiteapps import common  # noqa: E402
 
-from . import archive, dialogs, drivetools, engine, jobs, journal, names, openwith, places, properties, selectmode, tabs, trash, udisks, undo  # noqa: E402,E501
+from . import archive, dialogs, dragging, drivetools, engine, jobs, journal, names, openwith, places, properties, selectmode, tabs, trash, udisks, undo  # noqa: E402,E501
 from .computer import ComputerView, home_and_folders  # noqa: E402
 from .preview import PreviewPane, PreviewRow  # noqa: E402
 from .sidebar import DIR_ICONS, Sidebar, add_bookmark, user_dirs  # noqa: E402
 from .toolbar import (Toolbar, menu_item, menu_look, menus, sort_menu, submenu_item,  # noqa: E402
                       view_menu)
-from .view import Entry, FolderView, drop_operation, mode_from_setting, pointer_mods  # noqa: E402
+from .view import Entry, FolderView, mode_from_setting  # noqa: E402
 
 SETTINGS = os.path.expanduser("~/.config/kite/files.json")
 DESKTOP_JSON = os.path.expanduser("~/.config/kite/desktop.json")
 HOME = os.path.expanduser("~")
+SAID_MS = 5000              # how long the foot of the window says what was done
 CHOOSE_APP_ICON = "system-search-symbolic"      # "Choose another app…" in Open with
 
 
@@ -156,7 +157,7 @@ class FilesWindow(kiteui.Window):
         self.model = tabs.Tabs()
         self._close_after_jobs = False
         self._special_icons = {}
-        self._places = {}
+        self._places, self._known = {}, None
         self._computer_client = None        # the UDisks client Computer listens to while the window lives
         self._computer_source = 0
 
@@ -219,7 +220,7 @@ class FilesWindow(kiteui.Window):
         self.strip.on_close = lambda tab: self.close_tab(tab)
         self.strip.on_new = lambda: self.new_tab(HOME)
         self.strip.on_reorder = self._tab_reordered
-        self.strip.on_drop = self._tab_dropped
+        self.strip.on_drop, self.strip.drop_action = self._tab_dropped, self._tab_drop_action
         self.strip.on_take = self._tab_taken
         self.strip.on_tear_out = self._tab_torn_out
         self.strip.on_menu = self._tab_menu
@@ -273,6 +274,7 @@ class FilesWindow(kiteui.Window):
         status = Gtk.Box(spacing=8)
         kiteui.add_class(status, "kite-files-status")
         self.status = kiteui.label("", "kite-muted", "kite-small", ellipsize=True)
+        self._said, self._count = 0, ""
         self.free = kiteui.label("", "kite-muted", "kite-small")
         status.pack_start(self.status, True, True, 0)
         switch = Gtk.Box(spacing=2)
@@ -530,7 +532,12 @@ class FilesWindow(kiteui.Window):
         self.strip.sync(self.model, lambda t: self._tab_title(t.location), lambda t: self._tab_icon(t.location))
 
     def _tab_title(self, location):
-        return tabs.title_for(location, HOME, self._places)
+        return tabs.title_for(location, HOME, {**self._known_names(), **self._places})
+
+    def _known_names(self):
+        if self._known is None:
+            self._known = {path: label for _key, label, path in user_dirs()}
+        return self._known
 
     def _tab_icon(self, location):
         if not self._special_icons:
@@ -559,6 +566,15 @@ class FilesWindow(kiteui.Window):
                 self._sync_strip()
                 return
 
+    def _tab_drop_action(self, tab, context, widget):
+        """What files from a Files window would be on TAB (another program's list is not known before the drop)."""
+        dragged = getattr(Gtk.drag_get_source_widget(context), "kite_dragged", None)
+        if dragged is None or not tab.location:
+            return None
+        if tab.location == "trash:":
+            return Gdk.DragAction.MOVE
+        return dragging.action(widget, context, tab.location, 0) if tab.location.startswith("/") else None
+
     def _tab_dropped(self, tab, uris, widget):
         paths = [p for p in (names.uri_to_path(u) for u in uris) if p]
         loc = tab.location
@@ -569,7 +585,8 @@ class FilesWindow(kiteui.Window):
             return
         if not loc.startswith("/"):
             return
-        op = drop_operation(paths, loc, pointer_mods(widget))
+        widget.kite_drag = None
+        op = dragging.operation(paths, loc, dragging.mods_now(widget))
         if op == "move" and all(os.path.dirname(p) == loc for p in paths):
             return
         self._drop_transfer(op, paths, loc)
@@ -808,7 +825,7 @@ class FilesWindow(kiteui.Window):
         if self.location in places.SPECIAL:
             parts = [(self._tab_title(self.location), self.location)]
         else:
-            parts = names.crumbs(self.location, places=self._places)
+            parts = names.crumbs(self.location, places=self._places, known=self._known_names())
             if parts and parts[0][1] != HOME:
                 # Outside Home the path starts at Computer, as Explorer's at This PC.
                 if parts[0][0] == "/":
@@ -1026,6 +1043,27 @@ class FilesWindow(kiteui.Window):
     def selection(self):
         return self.view.selected_paths()
 
+    def say(self, text):
+        """TEXT at the foot of the window for SAID_MS, then the number of things again. What was done makes the list
+        read anew, and the new number took the words away before anybody could read them."""
+        if self._said:
+            GLib.source_remove(self._said)
+        self.status.set_text(text)
+        self._said = GLib.timeout_add(SAID_MS, self._said_enough)
+
+    def _said_enough(self):
+        self._said = 0
+        self.status.set_text(self._count)
+        return False
+
+    def _show_count(self, text):
+        self._count = text
+        if self._said and Gtk.get_current_event() is not None:      # a click or a key: the person has gone on
+            GLib.source_remove(self._said)
+            self._said = 0
+        if not self._said:
+            self.status.set_text(text)
+
     def _selection_changed(self):
         page = self.page
         if page is None:
@@ -1045,7 +1083,7 @@ class FilesWindow(kiteui.Window):
             size = sum(e.size for e in entries if not e.is_dir)
             if any(not e.is_dir for e in entries):
                 text += " · %s" % names.format_size(size)
-        self.status.set_text(text)
+        self._show_count(text)
         self.select_count.set_text(selectmode.count_text(len(entries)))
         has = bool(paths)
         in_trash = self.location == "trash:"
@@ -1370,7 +1408,8 @@ class FilesWindow(kiteui.Window):
             (K.KEY_Return, alt): self.properties, (K.KEY_Return, ctrl): self.open_selection_in_tabs,
             (K.KEY_C, ctrl | shift): self.copy_path, (K.KEY_c, ctrl | shift): self.copy_path,
             (K.KEY_Menu, 0): self._keyboard_menu, (K.KEY_F10, shift): self._keyboard_menu,
-            (K.KEY_z, ctrl): self.undo,
+            (K.KEY_z, ctrl): self.undo, (K.KEY_y, ctrl): self.redo,
+            (K.KEY_z, ctrl | shift): self.redo, (K.KEY_Z, ctrl | shift): self.redo,
         }
         if self.location == "trash:":
             table[(K.KEY_Delete, 0)] = self.delete_forever
@@ -1697,7 +1736,7 @@ class FilesWindow(kiteui.Window):
             return              # restore first: the Trash is not a place to copy from
         self.app.clipboard.put(op, paths)
         n = len(paths)
-        self.status.set_text("%s %s · paste with Ctrl+V" % (
+        self.say("%s %s · paste with Ctrl+V" % (
             "Cut" if op == "cut" else "Copied", "“%s”" % names.base(paths[0]) if n == 1
             else "%d items" % n))
 
@@ -1716,7 +1755,7 @@ class FilesWindow(kiteui.Window):
 
         def got(op, paths):
             if not paths:
-                self.status.set_text("Nothing to paste: the clipboard holds no files.")
+                self.say("Nothing to paste: the clipboard holds no files.")
                 return
             move = op == "cut"
             self.jobs.transfer("move" if move else "copy", paths, dest,
@@ -1788,30 +1827,45 @@ class FilesWindow(kiteui.Window):
         done; after a move to the Trash a notice offers Undo, as Windows'
         does."""
         if record:
-            self.app.undos = self.app.undos[1 - undo.STEPS:] + [record]
+            older = self.app.undos
+            if record.kind in ("copy", "move"):         # one that was cut short and gone on with is one step
+                mine = set(record.pairs)
+                older = [r for r in older if r.kind != record.kind or not r.pairs or not mine.issuperset(r.pairs)]
+            self.app.undos = older[1 - undo.STEPS:] + [record]
+            self.app.redos.clear()
         else:
-            self.status.set_text(text)
+            self.say(text)
             return
-        self.status.set_text("%s · Ctrl+Z to undo" % text)
+        self.say("%s · Ctrl+Z to undo" % text)
         if banner and self.page is not None and self.is_folder():
             button = kiteui.pill_button("Undo", compact=True)
             button.connect("clicked", lambda *_: self.undo(record))     # this one, whatever came after it
             self.page.banner(text, [button])
 
     def undo(self, record=None):
-        """Reverse RECORD, or the last thing that was done. One at a time: the
-        one before may need what this one puts back."""
+        """Reverse RECORD, or the last thing that was done."""
+        self._step(record)
+
+    def redo(self):
+        """Do once more what was undone last."""
+        self._step(None, again=True)
+
+    def _step(self, record, again=False):
+        """One at a time: the one before may need what this one puts back."""
         if self.app.undoing:
-            self.app.undo_next.append((self, record))
+            self.app.undo_next.append((self, record, again))
             return
-        if record is not None and record not in self.app.undos:
+        mine, other = (self.app.redos, self.app.undos) if again else (self.app.undos, self.app.redos)
+        if record is not None and record not in mine:
             return                      # done already
-        if not self.app.undos:
-            self.status.set_text("Nothing to undo")
+        if not mine:
+            self.say("Nothing to redo" if again else "Nothing to undo")
             return
         if record is None:
-            record = self.app.undos[-1]
-        self.app.undos.remove(record)
+            record = mine[-1]
+        elif record is not mine[-1]:
+            other.clear()               # from the middle: what was undone before it no longer follows on it
+        mine.remove(record)
         self.app.undoing = True
         if self.page is not None:
             self.page.banner(None)
@@ -1821,27 +1875,34 @@ class FilesWindow(kiteui.Window):
             back, failed = result if result else ([], [])
             following, self.app.undo_next = self.app.undo_next, []
             if record.stopped:
-                self.app.undos.append(record)
+                mine.append(record)
             elif not failed and following:
-                (window, wanted), self.app.undo_next = following[0], following[1:]
-                GLib.idle_add(lambda: (window.undo(wanted), False)[1])
+                (window, wanted, way), self.app.undo_next = following[0], following[1:]
+                GLib.idle_add(lambda: (window._step(wanted, way), False)[1])
             if failed:
-                # the steps before it count on this one: undone alone they would take the wrong things
-                self.app.undos.clear()
-                kiteui.message(self, "Some things could not be put back",
+                # the others count on this one: alone they would take the wrong things
+                mine.clear()
+                other.clear()
+            if record.again:
+                other.append(record.again)
+            if failed:
+                kiteui.message(self, "Some things could not be done again" if again else "Some things could not be put back",
                                "\n".join("%s: %s" % (names.base(p), m) for p, m in failed[:6]), error=True)
             elif record.stopped:
-                self.status.set_text("Stopped. Ctrl+Z undoes the rest.")
+                self.say("Stopped. Ctrl+Y does the rest." if again else "Stopped. Ctrl+Z undoes the rest.")
+            elif result and again:
+                self.say("Done again: %s%s" % (record.label()[5:], " · Ctrl+Y for the next one"
+                                                           if self.app.redos else " · Ctrl+Z to undo"))
             elif result:
-                self.status.set_text("Undone: %s%s" % (record.label()[5:], " · Ctrl+Z for the one before"
-                                                       if self.app.undos else ""))
+                self.say("Undone: %s · Ctrl+Y to redo%s" % (record.label()[5:], ", Ctrl+Z for the one before"
+                                                                        if self.app.undos else ""))
             if self.page is not None and self.is_folder():
                 self.reload()
                 if back:
                     self.view._select_after = [p for p in back if os.path.dirname(p) == self.location]
             self._trash_changed()
 
-        self.jobs.run(record.label(), "edit-undo-symbolic", "undo", record.reverse, done)
+        self.jobs.run(record.label(), "edit-redo-symbolic" if again else "edit-undo-symbolic", "undo", record.reverse, done)
 
     def delete_forever(self):
         paths = self.selection()
@@ -1897,7 +1958,7 @@ class FilesWindow(kiteui.Window):
         def done(res, err):
             if res is not None and res.created:
                 n = len(res.created)
-                self.status.set_text("Restored %s" % ("“%s”" % names.base(res.created[0])
+                self.say("Restored %s" % ("“%s”" % names.base(res.created[0])
                                                      if n == 1 else "%d items" % n))
             self._trash_changed()
         self.jobs.run("Restoring %d item%s" % (len(items), "" if len(items) == 1 else "s"),
@@ -1935,7 +1996,7 @@ class FilesWindow(kiteui.Window):
         if not paths:
             return
         Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text("\n".join(paths), -1)
-        self.status.set_text("Path copied")
+        self.say("Path copied")
 
     def terminal(self):
         entries = self.view.selected_entries()
@@ -1983,12 +2044,12 @@ class FilesWindow(kiteui.Window):
         except OSError as e:
             kiteui.message(self, "Could not set the wallpaper", engine._message(e), error=True)
             return
-        self.status.set_text("Wallpaper set")
+        self.say("Wallpaper set")
 
     def bookmark(self):
         if self.is_folder():
             add_bookmark(self.location)
-            self.status.set_text("Added “%s” to the bookmarks" % (names.base(self.location) or "/"))
+            self.say("Added “%s” to the bookmarks" % (names.base(self.location) or "/"))
 
     # ---------------------------------------------------------- archives --
     def _archive_entry(self):
@@ -2173,7 +2234,7 @@ class FilesWindow(kiteui.Window):
         def done(m, result, eject):
             try:
                 (m.eject_with_operation_finish if eject else m.unmount_with_operation_finish)(result)
-                self.status.set_text("“%s” can be removed now" % m.get_name())
+                self.say("“%s” can be removed now" % m.get_name())
             except GLib.Error as e:
                 kiteui.message(self, "Could not eject “%s”" % m.get_name(), e.message, error=True)
         if mount.can_eject():
@@ -2191,13 +2252,13 @@ class FilesWindow(kiteui.Window):
 
     def _sidebar_bookmarked(self, _s, added, dropped):
         if len(added) == 1:
-            self.status.set_text("Added “%s” to the bookmarks" % (names.base(added[0].rstrip("/")) or "/"))
+            self.say("Added “%s” to the bookmarks" % (names.base(added[0].rstrip("/")) or "/"))
         elif added:
-            self.status.set_text("Added %d folders to the bookmarks" % len(added))
+            self.say("Added %d folders to the bookmarks" % len(added))
         elif any(os.path.isdir(p) for p in dropped):
-            self.status.set_text("Already in the bookmarks")
+            self.say("Already in the bookmarks")
         else:
-            self.status.set_text("Only folders can go in the bookmarks")
+            self.say("Only folders can go in the bookmarks")
 
     # ------------------------------------------------------------ closing --
     def _closing(self, *_):
@@ -2219,6 +2280,9 @@ class FilesWindow(kiteui.Window):
         return False
 
     def _destroyed(self, *_):
+        if self._said:
+            GLib.source_remove(self._said)
+            self._said = 0
         if self._computer_client is not None:
             self._computer_client.unlisten(self._computer_changed)
             self._computer_client = None

@@ -1,16 +1,37 @@
 #!/bin/sh
 # KiteOS (kite-system): GRUB's menu is black, as the start screen after it.
 # Debian draws it white on blue. It shows beside another system (Windows) and
-# after a start that failed. A picture, a theme or colours of your own in
-# /etc/default/grub (GRUB_BACKGROUND, GRUB_THEME, GRUB_COLOR_NORMAL) go before.
+# after a start that failed. A picture or a theme of your own in
+# /etc/default/grub (GRUB_BACKGROUND, GRUB_THEME) goes before; colours of your
+# own there (GRUB_COLOR_NORMAL, GRUB_COLOR_HIGHLIGHT: "yellow/blue") are used.
 set -e
-if [ -n "${GRUB_BACKGROUND:-}${GRUB_THEME:-}${GRUB_COLOR_NORMAL:-}${GRUB_COLOR_HIGHLIGHT:-}" ]; then
+
+# grub-mkconfig hands the picture and the theme on, the colours not: its files are
+# read again, as it reads them, in a shell of their own. Whatever is wrong in them
+# is grub-mkconfig's to say; here it only means "nothing set".
+defaults=${KITE_GRUB_DEFAULT:-/etc/default/grub}
+own=$(
+    set +e
+    {
+        for f in "$defaults" "$defaults".d/*.cfg; do
+            # shellcheck disable=SC1090
+            if [ -f "$f" ]; then . "$f"; fi
+        done
+    } </dev/null >/dev/null 2>&1
+    printf '%s\n%s\n%s\n' "${GRUB_BACKGROUND:-}${GRUB_THEME:-}" "${GRUB_COLOR_NORMAL:-}" "${GRUB_COLOR_HIGHLIGHT:-}"
+) || own=
+if [ -n "${GRUB_BACKGROUND:-}${GRUB_THEME:-}$(printf '%s\n' "$own" | sed -n 1p)" ]; then
     exit 0
 fi
-cat <<'GRUBCFG'
+# "colour/colour", as GRUB writes them, else what is KiteOS's
+colour() {
+    said=$(printf '%s\n' "$own" | sed -n "$1p" | grep -xE '[a-z]+(-[a-z]+)*/[a-z]+(-[a-z]+)*') || said=
+    echo "${said:-$2}"
+}
+cat <<GRUBCFG
 # kite-black 1
 set color_normal=light-gray/black
 set color_highlight=white/black
-set menu_color_normal=light-gray/black
-set menu_color_highlight=black/light-gray
+set menu_color_normal=$(colour 2 light-gray/black)
+set menu_color_highlight=$(colour 3 black/light-gray)
 GRUBCFG

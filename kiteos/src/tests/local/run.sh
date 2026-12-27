@@ -8,11 +8,10 @@
 #   tests/local/run.sh bash tests/local/each.sh       each suite, going on after a failure
 #   tests/local/run.sh tests/test-notes.sh [ARGUMENT ...]      one of the scripts
 #
-# Without real root (rootless Podman) two checks fail, as the score of the out-of-memory
-# killer cannot be lowered: "gets the desktop's score back" in test-system.sh and
-# test_a_guard_started_from_an_app_becomes_part_of_the_desktop in tests/shell.
+# Without real root (rootless Podman, Docker's own limits) two checks are passed over, and say so: the
+# score of the out-of-memory killer cannot be lowered.
 #
-# The image (kite-tests, about 900 MB) is made at the first run, and anew when the list
+# The image (kite-tests, about 1.8 GB) is made at the first run, and anew when the list
 # of packages in the workflow changes. `docker rmi kite-tests` takes it away.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -28,5 +27,5 @@ fi
 git ls-files -co --exclude-standard -z | (while IFS= read -r -d '' f; do [ -e "$f" ] || [ -L "$f" ] && printf '%s\0' "$f"; done) |
     tar --null -T - -cf - |
     nice "$engine" run --rm -i --network none --name "kite-tests-$$" "$tag" bash -c '
-        mkdir /work && cd /work && tar xf - && git init -q . && git config --global --add safe.directory /work &&
+        useradd -m -s /bin/bash kiteperson; mkdir /work && cd /work && tar xf - && git init -q . && git config --global --add safe.directory /work &&
         git -c user.name=t -c user.email=t@localhost add -A && exec "$@" </dev/null' _ "$@"

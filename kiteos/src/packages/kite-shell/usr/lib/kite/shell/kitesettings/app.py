@@ -41,6 +41,7 @@ Pages: %s
   --list        the page ids, one per line"""
 
 JUMP_MS = 350
+AIM_MS = 3000                   # how long a row is held in its place while its page fills in
 
 
 def log(text):
@@ -449,17 +450,54 @@ class SettingsWindow(kiteui.Window):
         return False
 
     def jump_to(self, page, row_key):
-        """Scroll a row into view and mark it for a moment."""
-        widget = page.anchors.get(row_key)
+        """Scroll a row into view and mark it for a moment. What a page shows comes in after it (networks,
+        devices): the row is held in its place for AIM_MS while the page grows above it, or waited for
+        when it is not there yet, unless somebody scrolls or goes to another page meanwhile."""
+        self.end_aim()
         scroller = self.built.get(page.id)
-        if widget is None or scroller is None or not widget.get_mapped():
+        if page.anchors.get(row_key) is None or scroller is None:
             return False
-        spot = widget.translate_coordinates(scroller.column, 0, 0)
+        adj = scroller.get_vadjustment()
+        aim = self.aim = {"page": page, "row": row_key, "adj": adj, "value": None, "upper": adj.get_upper(), "marked": False}
+        aim["handlers"] = [adj.connect("changed", lambda *_: GLib.idle_add(self.aim_again, aim)),
+                           adj.connect("value-changed", self.on_aim_moved, aim)]
+        aim["timer"] = GLib.timeout_add(AIM_MS, lambda: (aim.update(timer=0), self.end_aim())[1])
+        self.aim_again(aim)
+        return False
+
+    aim = None
+
+    def end_aim(self):
+        aim, self.aim = self.aim, None
+        if aim is not None:
+            for handler in aim["handlers"]:
+                aim["adj"].disconnect(handler)
+            if aim["timer"]:
+                GLib.source_remove(aim["timer"])
+        return False
+
+    def on_aim_moved(self, adj, aim):
+        """Moved by hand (and not by the page's growing or shrinking): the person has it."""
+        if aim is self.aim and aim["value"] is not None and abs(adj.get_value() - aim["value"]) > 1 \
+                and adj.get_upper() == aim["upper"]:
+            self.end_aim()
+
+    def aim_again(self, aim):
+        if aim is not self.aim:
+            return False
+        if self.current != aim["page"].id:
+            return self.end_aim()
+        widget, adj = aim["page"].anchors.get(aim["row"]), aim["adj"]
+        if widget is None or not widget.get_mapped():
+            return False                                # hidden until the page knows more
+        spot = widget.translate_coordinates(self.built[aim["page"].id].column, 0, 0)
         if spot is not None:
-            adj = scroller.get_vadjustment()
-            adj.set_value(max(0, min(spot[1] - 60, adj.get_upper() - adj.get_page_size())))
-        kiteui.add_class(widget, "kite-flash")
-        GLib.timeout_add(1200, lambda: (widget.get_style_context().remove_class("kite-flash"), False)[1])
+            aim["value"], aim["upper"] = max(0, min(spot[1] - 60, adj.get_upper() - adj.get_page_size())), adj.get_upper()
+            adj.set_value(aim["value"])
+        if not aim["marked"]:
+            aim["marked"] = True
+            kiteui.add_class(widget, "kite-flash")
+            GLib.timeout_add(1200, lambda: (widget.get_style_context().remove_class("kite-flash"), False)[1])
         return False
 
     def show_first(self):
@@ -467,6 +505,7 @@ class SettingsWindow(kiteui.Window):
             self.show_page(self.order[0])
 
     def on_close(self, *_):
+        self.end_aim()
         if self.current is not None:
             self.call(self.pages[self.current], "hidden")
             self.current = None

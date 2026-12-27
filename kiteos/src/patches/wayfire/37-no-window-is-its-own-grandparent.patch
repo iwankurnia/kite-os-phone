@@ -1,0 +1,30 @@
+Description: Two windows cannot be each other's parents
+ A window that was hidden and shown again has no parent any more for wlroots,
+ and kept it in Wayfire. When its program then made it the parent of its former
+ parent, each was the other's child: the session stood still, or ended when
+ the stack was full. Such a parent is refused now.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-27
+
+--- a/src/view/toplevel-view.cpp
++++ b/src/view/toplevel-view.cpp
+@@ -104,6 +104,18 @@
+ 
+ void wf::toplevel_view_interface_t::set_toplevel_parent(wayfire_toplevel_view new_parent)
+ {
++    // Each the other's parent (a window that was hidden forgets its parent for the program, and not here): whoever
++    // follows the parents, or the children, never comes to an end.
++    for (auto up = new_parent; up; up = up->parent)
++    {
++        if (up.get() == this)
++        {
++            LOGW("The parent of ", self(), " would be its own child: ", new_parent);
++            new_parent = nullptr;
++            break;
++        }
++    }
++
+     auto old_parent = parent;
+     if (parent != new_parent)
+     {

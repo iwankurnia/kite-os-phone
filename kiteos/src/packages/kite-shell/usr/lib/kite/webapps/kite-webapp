@@ -1,0 +1,197 @@
+#!/usr/bin/python3 -I
+"""kite-webapp: the program behind the web apps (docs/WEBAPPS.md).
+
+  kite-webapp open ID [ADDRESS]   the app's window (what its launcher does)
+  kite-webapp check ID [--now [--tell]]    look for messages without a window, once; NOW: a person asked for it
+                                  TELL: and hears when there was nothing
+  kite-webapp stay ID             stay connected without a window
+  kite-webapp stop ID             end what runs of it, window or background
+  kite-webapp closed ID           its window has gone (open runs this)
+
+ID is an app of the window "Web Apps" (kite-webapps). check and stay are run
+by the shell (kiteshell/webapps.py) at the moments the app's settings say.
+Exit status: 0 done, 1 no such app or no browser, 2 usage, 3 not now (it is
+open, or offline ...), 4 it came to nothing.
+"""
+import signal
+
+for _early in (signal.SIGUSR1, signal.SIGUSR2):     # the shell's "the network has gone, is back": before anybody listens they
+    signal.signal(_early, signal.SIG_IGN)           # would end this program
+
+import os  # noqa: E402
+import sys  # noqa: E402
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path[:0] = [HERE, os.environ.get("KITE_SHELL_DIR") or os.path.join(os.path.dirname(HERE), "shell")]
+
+from kitewebapps import brave, lock, store  # noqa: E402
+
+ME = os.path.join(HERE, "kite-webapp")
+WINDOW = '"$@" 9>&-; exec 9>&-; exec "$KITE_WEBAPP_PROGRAM" closed "$KITE_WEBAPP"'
+VIEWS, FOCUS = "window-rules/list-views", "window-rules/focus-view"
+
+
+def window_file(ident):
+    return os.path.join(store.run_dir(), ident + ".window")
+
+
+def bring_forward(ident):
+    """The app's window to the front, when it has one."""
+    from kiteshell import wf
+    try:
+        for view in wf.call(VIEWS, timeout=2.0):
+            if store.of_window(view.get("app-id")) == store.PREFIX + ident:
+                wf.call(FOCUS, {"id": view["id"]}, timeout=2.0)
+                return True
+    except (wf.Error, OSError, KeyError, TypeError, AttributeError):
+        pass
+    return False
+
+
+def last_title(ident):
+    """What the app's window was called when it was closed (kiteshell/taskbar.py writes it down), or None."""
+    path = os.path.join(store.run_dir(), ident + ".title")
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            title = f.read(500)
+        os.unlink(path)
+        return title
+    except OSError:
+        return None
+
+
+def manage(ident):
+    """The app's page in Web Apps, which says what is the matter."""
+    os.execvp("kite-webapps", ["kite-webapps", "--app", ident])
+
+
+def open_window(app, url=None):
+    ident = app["id"]
+    browser = brave.find()
+    if browser is None:
+        manage(ident)
+    if url is not None and (store.web_address(url) is None or brave.origin(url) != brave.origin(app["url"])):
+        url = None
+    for _again in range(3):
+        fd = lock.take_from_background(ident, "window")
+        if fd is not None:
+            break
+        if url is not None and bring_forward(ident):
+            os.execvp(browser, brave.window_command(browser, app, url))        # the one that runs opens it
+        if bring_forward(ident):
+            return 0
+        fd = lock.take(ident, "window", 3)      # it is just closing, or just opening
+        if fd is not None:
+            break
+    else:
+        return 0
+    if brave.left_over(ident) and bring_forward(ident):
+        return 0                                # only the program that waits for the window was ended: the window is there
+    brave.prepare(app)
+    with open(window_file(ident), "w") as f:
+        f.write("%d\n" % os.getpid())
+    for sig in (signal.SIGUSR1, signal.SIGUSR2):
+        signal.signal(sig, signal.SIG_DFL)      # (the browser's own)
+    os.dup2(fd, 9)
+    os.set_inheritable(9, True)                 # the lock stays with the waiting sh, not with the browser
+    env = dict(os.environ, KITE_WEBAPP=ident, KITE_WEBAPP_PROGRAM=ME)
+    os.execve("/bin/sh", ["kite-webapp", "-c", WINDOW, "kite-webapp"] + brave.window_command(browser, app, url), env)
+
+
+def closed(ident):
+    app = store.load(ident)
+    if app is not None:
+        from kitewebapps import rules
+        store.note(ident, **rules.closed_with(dict(store.state(ident), when=store.now(), took=0, bytes=0, messages=0, result="",
+                                                   failed=0, told=False, running=""), last_title(ident)))
+    try:
+        os.unlink(window_file(ident))           # the shell sees this, and connects again when it should
+    except OSError:
+        pass
+    if app is not None and not app["looked_up"]:        # added while its site could not be read: once more
+        from kitewebapps import made
+        sys.path.append(os.path.join(os.path.dirname(HERE), "ui"))
+        try:
+            import kiteproxy
+            made.look_again(ident, kiteproxy.env())
+        except (ImportError, OSError) as e:
+            print("kite-webapp: %s" % e, file=sys.stderr)
+    return 0
+
+
+def without_window(app, what, asked=False, tell=False):
+    from kitewebapps import background, moment, rules, send, words
+    ident = app["id"]
+
+    def answer(why=""):
+        if tell and (why or not store.state(ident)["messages"]):
+            send.notify(app, *words.asked(app, why, store.state(ident)), answer=True)
+    now = moment.now(ident)
+    why = rules.reason(app, now, asked)
+    if why:
+        print(words.REASON[why], file=sys.stderr)
+        answer(words.REASON[why])
+        return 3
+    background.own_scope(ident, what)
+    turn = None
+    if what == "check":                         # one at a time, of all apps
+        import fcntl
+        os.makedirs(store.run_dir(), mode=0o700, exist_ok=True)
+        turn = open(os.path.join(store.run_dir(), "checks.lock"), "w")
+        fcntl.flock(turn, fcntl.LOCK_EX)
+    fd = lock.take(ident, what)
+    if fd is None:
+        answer(words.CONNECTED if lock.holder(ident) == "stay" else words.REASON[rules.WINDOW])
+        return 3
+    result = background.run(app, brave.find(), what, app["longest"] * 60 if what == "check" else None)
+    if result != rules.OPENED:
+        answer()
+    return 0 if result in (rules.OK, rules.LIMIT, rules.OPENED) else 4
+
+
+def stop(ident):
+    who, _pid = lock.read(ident)
+    if who == "window":
+        pid = brave.left_over(ident)            # (the browser's own note of who has the profile)
+        if pid:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+        fd = lock.take(ident, "stop", 6)
+    else:
+        fd = lock.take_from_background(ident, "stop")
+    if fd is None:
+        return 4
+    brave.end_left_over(ident)
+    os.close(fd)
+    return 0
+
+
+def main(argv):
+    if len(argv) < 3 or argv[1] not in ("open", "check", "stay", "stop", "closed"):
+        print(__doc__.strip(), file=sys.stdout if argv[1:2] in (["--help"], ["-h"]) else sys.stderr)
+        return 0 if argv[1:2] in (["--help"], ["-h"]) else 2
+    what, ident, rest = argv[1], argv[2], argv[3:]
+    if not store.is_id(ident):
+        print("kite-webapp: no such app", file=sys.stderr)
+        return 1
+    if what == "stop":
+        return stop(ident)
+    if what == "closed":
+        return closed(ident)
+    app = store.load(ident)
+    if app is None:
+        print("kite-webapp: no such app", file=sys.stderr)
+        return 1
+    if what == "open":
+        return open_window(app, rest[0] if rest else None)
+    if brave.find() is None:
+        print("kite-webapp: no browser", file=sys.stderr)
+        return 1
+    return without_window(app, what, "--now" in rest, "--tell" in rest)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    sys.exit(main(sys.argv))

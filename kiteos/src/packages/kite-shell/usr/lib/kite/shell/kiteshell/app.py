@@ -9,6 +9,7 @@ While idle this file costs nothing: no timer, only the application's name on
 the session bus.
 """
 import importlib
+import locale
 import os
 import signal
 import sys
@@ -18,6 +19,9 @@ import gi
 gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+
+Gtk.Widget.set_default_direction(Gtk.TextDirection.LTR)     # English words: see kiteui.py
+locale.setlocale(locale.LC_MESSAGES, "C")
 
 # Icon buttons get a name for a screen reader (kitespoken), before any part
 # of the shell makes one: /usr/lib/kite/ui, or the tree's own beside shell/.
@@ -42,7 +46,11 @@ MODULES += ("cliphist", "emoji", "screenreader")     # Super+V, Super+., the scr
 MODULES += ("indexer",)     # Start's file search: the indexer with the session, paused in Battery saver (2026-12-20)
 MODULES += ("portal",)      # the exact accent for Flathub apps, through the settings portal (2026-12-21)
 MODULES += ("crashnotice",)  # after a kernel crash: one notification at sign-in, Report a problem (2026-12-21)
+MODULES += ("storagenotes",)  # App Centre kept both copies of a moved folder: told once (2026-12-27)
 MODULES += ("castui",)     # Cast to a wireless display: the `cast` action (Super+K); nothing runs until it is used
+MODULES += ("netsignin",)  # a hotel's Wi-Fi: "wants you to sign in", and its page (2026-12-27); waits for NetworkManager
+MODULES += ("farewell",)   # switching off: the desktop fades into the start screen's picture (2026-12-27)
+MODULES += ("webapps",)    # web apps' checks for messages in the background (2026-12-27); nothing runs without one
 MODULES += ("project",)    # Super+P: how a second screen is used (2026-12-23); nothing runs until it is pressed
 FIRST = ("wallpaper", "panel")
 SEEN = ("wallpaper", "panel", "desktop", "notify")   # what the desktop looks like; the sign-in picture waits for them
@@ -62,6 +70,14 @@ def log(text):
 def ending_path():
     runtime = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
     return os.path.join(runtime, "kite", ENDING_MARK)
+
+
+def unmark_ending():
+    """It does not end after all (a shutdown that was called off)."""
+    try:
+        os.unlink(ending_path())
+    except OSError:
+        pass
 
 
 def mark_ending():

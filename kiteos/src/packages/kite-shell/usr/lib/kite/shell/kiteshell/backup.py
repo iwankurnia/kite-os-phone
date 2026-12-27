@@ -186,15 +186,15 @@ class Backup:
         if status == engine.OK:
             size = state.get("last_size") or 0
             where = "%s%s" % (self.label, " (%s)" % engine.format_size(size) if size else "")
+            said = engine.vanished_words(state) + engine.elsewhere_words(state)
             if state.get("problems"):
                 self.notify("Backup finished, but not of everything",
                             "%s The rest is on %s." % (" ".join(
-                                [engine.problem_words(state)] + engine.elsewhere_words(state)), where), quiet=True)
-            elif engine.elsewhere_words(state):
-                self.notify("Backup finished", "%s Everything else is on %s." % (
-                    " ".join(engine.elsewhere_words(state)), where), quiet=True)
+                                [engine.problem_words(state)] + said), where), quiet=True)
+            elif not engine.everything(state) and said:
+                self.notify("Backup finished", "%s Everything else is on %s." % (" ".join(said), where), quiet=True)
             else:
-                self.notify("Backup finished", "Your files are on %s." % where, quiet=True)
+                self.notify("Backup finished", " ".join(["Your files are on %s." % where] + said), quiet=True)
         elif status in (engine.FAILED, engine.REMOVED) or (status == engine.NO_DESTINATION and not self.auto):
             self.notify("Backup failed", state.get("last_error") or "The backup did not finish.", failed=True)
 

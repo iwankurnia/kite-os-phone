@@ -1,0 +1,91 @@
+Description: A panel whose margins leave it no room does not end the session
+ A layer-shell surface that is anchored to two sides, with margins larger than
+ the screen (one that has been turned, or become smaller), was closed in the
+ middle of the arranging of all panels, which went on with the freed one. Now
+ it gets the least size there is and stays. Also: a panel that moved to the
+ lowest layer as its first change of all stayed in the list of the other layer
+ after its end; one made for a screen that has just been switched off had no
+ output, and Wayfire took one for granted; and a panel that goes before it was
+ ever shown is listened to no longer.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-27
+
+--- a/src/view/layer-shell/layer-shell.cpp
++++ b/src/view/layer-shell/layer-shell.cpp
+@@ -205,8 +205,15 @@ struct wf_layer_shell_manager
+     void handle_unmap(wayfire_layer_shell_view *view)
+     {
+         view->remove_anchored(false);
+-        remove_view_from_layer(view, view->lsurface->current.layer);
+-        arrange_layers(view->get_output());
++        for (int i = 0; i < COUNT_LAYERS; i++)
++        {
++            remove_view_from_layer(view, i);
++        }
++
++        if (view->get_output())
++        {
++            arrange_layers(view->get_output());
++        }
+     }
+ 
+     layer_t filter_views(wf::output_t *output, int layer)
+@@ -431,14 +438,15 @@ std::shared_ptr<wayfire_layer_shell_view> wayfire_layer_shell_view::create(wlr_l
+      * an output */
+     if (lsurface->output)
+     {
++        // (none: a screen that has just been switched off, whose name the program still had)
+         auto wo = wf::get_core().output_layout->find_output(lsurface->output);
+-        self->set_output(wo);
++        self->set_output(wo ?: wf::get_core().seat->get_active_output());
+     } else
+     {
+         self->set_output(wf::get_core().seat->get_active_output());
+     }
+ 
+-    lsurface->output = self->get_output()->handle;
++    lsurface->output = self->get_output() ? self->get_output()->handle : nullptr;
+ 
+     // Initial configure
+     self->on_commit_unmapped.emit(NULL);
+@@ -448,10 +456,12 @@ std::shared_ptr<wayfire_layer_shell_view> wayfire_layer_shell_view::create(wlr_l
+ 
+ void wayfire_layer_shell_view::handle_destroy()
+ {
++    this->lsurface->data = nullptr;
+     this->lsurface = nullptr;
+     on_map.disconnect();
+     on_unmap.disconnect();
+     on_new_popup.disconnect();
++    on_commit_unmapped.disconnect();
+     remove_anchored(true);
+ }
+ 
+@@ -506,6 +516,12 @@ void wayfire_layer_shell_view::map()
+ 
+     /* Read initial data */
+     keyboard_focus_enabled = lsurface->current.keyboard_interactive;
++    // commit() goes by what has changed since: a first change to layer 0 was taken for none.
++    prev_state = lsurface->current;
++    if (!get_output())
++    {
++        return;
++    }
+ 
+     wf::scene::add_front(get_output()->node_for_layer(get_layer()), get_root_node());
+     wf_layer_shell_manager::get_instance().handle_map(this);
+@@ -628,8 +644,11 @@ void wayfire_layer_shell_view::configure(wf::geometry_t box)
+ 
+     if ((box.width < 0) || (box.height < 0))
+     {
+-        LOGE("layer-surface has calculated width and height < 0");
+-        close();
++        // Its margins leave no room (a screen that has become smaller, a turned one). Closing it from here
++        // freed it under those who are still at work with it: arrange_layers() for all of them, commit().
++        LOGW("no room for layer-surface ", self(), " between its margins: ", box);
++        box.width  = std::max(box.width, 1);
++        box.height = std::max(box.height, 1);
+     }
+ 
+     // TODO: transactions here could make sense, since we want to change x,y,w,h together, but have to wait

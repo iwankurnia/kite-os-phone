@@ -35,9 +35,9 @@ jobs:
           - {name: at-125, scale: 1.25, seeds: 2, own: 1}
           # The same with the address sanitiser: a use after free ends the session on a laptop.
           - {name: sanitiser, scale: 1, seeds: 12, own: 1, asan: 1,
-             scenes: 'windows_move task_view task_view_lives cards snapped locked lock_page_dies copies_wait hostile'}
-          # Proof that a fault is found: Debian's own Wayfire has these, and has to be caught with each.
-          - {name: caught, scale: 1, seeds: 1, scenes: 'locked lock_page_dies dark_screen field_kinds sandboxed minimised_video', fails: 6}
+             scenes: 'windows_move dialog_closes task_view task_view_lives cards snapped locked lock_page_dies copies_wait closed_menu menu_in_a_menu half_a_window before_the_beginning moved_before_the_beginning each_others_parent no_room fill_the_other_screen opening_as_the_screen_goes the_other_screen_instead a_pen_comes_near locked_while_the_screen_goes odd_requests types_at_once x_hides_and_is_back hostile crowd'}
+          # Proof that a fault is found: Debian's own Wayfire has these, and has to be caught with each. (Those of ends.py end it.)
+          - {name: caught, scale: 1, seeds: 1, scenes: 'dialog_closes locked lock_page_dies dark_screen field_kinds sandboxed minimised_video', fails: 7}
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45

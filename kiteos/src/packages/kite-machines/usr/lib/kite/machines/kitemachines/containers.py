@@ -26,6 +26,7 @@ import re
 import shlex
 import time
 
+import kitedate         # /usr/lib/kite/ui, as the next
 import kitetime         # /usr/lib/kite/ui
 
 from . import util
@@ -152,8 +153,7 @@ def when_words(when, now=None):
     yesterday = time.localtime(now - 86400)
     if t[:3] == yesterday[:3]:
         return "yesterday " + kitetime.clock(t)
-    day = "%d %s" % (t.tm_mday, time.strftime("%b", t))
-    return day if t.tm_year == today.tm_year else "%s %d" % (day, t.tm_year)
+    return kitedate.date(t, short=True, year=t.tm_year != today.tm_year)
 
 
 _HEALTH_WORDS = {"healthy": ", healthy", "unhealthy": ", not healthy"}

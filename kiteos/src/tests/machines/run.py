@@ -37,6 +37,7 @@ import importlib.util  # noqa: E402
 import inspect  # noqa: E402
 import shutil  # noqa: E402
 import traceback  # noqa: E402
+import unittest  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -49,6 +50,7 @@ sys.path.append(os.path.join(REPO, "packages", "kite-shell", "usr", "lib", "kite
 def main(argv):
     pattern = argv[1] if len(argv) > 1 else ""
     passed = failed = 0
+    skipped = {}                        # why -> how many: said at the end, or nobody knows what was not tried
     for name in sorted(os.listdir(HERE)):
         if not (name.startswith("test_") and name.endswith(".py")):
             continue
@@ -76,6 +78,9 @@ def main(argv):
                 func(**kwargs)
                 passed += 1
                 print("ok   " + label)
+            except unittest.SkipTest as e:
+                skipped[str(e)] = skipped.get(str(e), 0) + 1
+                print("skip " + label)
             except Exception:           # noqa: BLE001
                 failed += 1
                 print("FAIL " + label)
@@ -84,7 +89,7 @@ def main(argv):
                 if tmp:
                     shutil.rmtree(tmp, ignore_errors=True)
     shutil.rmtree(SANDBOX, ignore_errors=True)
-    print("%d passed, %d failed" % (passed, failed))
+    print("%d passed, %d failed%s" % (passed, failed, "".join(", %d passed over (%s)" % (n, why) for why, n in sorted(skipped.items()))))
     return 1 if failed or not passed else 0
 
 

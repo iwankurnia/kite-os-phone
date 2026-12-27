@@ -1,0 +1,133 @@
+#!/usr/bin/python3 -I
+"""kite-wifi-signin: the sign-in page of a network (hotel, airport, train) in
+a window of its own.
+
+Any plain http page does: the network answers it with its own. The one asked
+for is the address NetworkManager checks with, which never moves on to https.
+The everyday browser is the wrong place for it: it turns addresses into https,
+asks its own DNS server, goes through the proxy of Settings, and would hand
+the network its cookies. So this is the same browser with a profile made for
+the moment, without any of that, and thrown away with the window. What a page
+stores stays in the browser's own memory (--incognito, whose share is limited:
+/run/user is small), and it can save no file. (macOS,
+Windows and GNOME have a window of their own for it too; this one needs no
+second web engine on the disk.)
+
+Brave, Chromium, Chrome, Edge or Vivaldi; else Firefox; else the page is
+handed to whatever browser there is. A second start brings the window that is
+there to the front.
+
+KITE_WIFI_SIGNIN_URL and KITE_WIFI_SIGNIN_FLAGS: tests only.
+"""
+import fcntl
+import json
+import os
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+
+URL = "http://network-test.debian.org/nm"
+CHROMIUMS = ("brave-browser-stable", "brave-browser", "chromium", "google-chrome-stable", "google-chrome",
+             "microsoft-edge-stable", "vivaldi-stable")
+FIREFOXES = ("firefox-esr", "firefox")
+APP_ID = "network-test.debian.org__nm"          # part of the window's app id in a Chromium
+FLAGS = ("--no-first-run", "--no-default-browser-check", "--no-proxy-server", "--disable-extensions", "--disable-sync",
+         "--disable-component-update", "--disable-background-networking", "--password-store=basic",
+         "--incognito", "--disk-cache-size=16777216", "--window-size=900,680",
+         "--disable-features=HttpsUpgrades,HttpsFirstBalancedMode,HttpsFirstBalancedModeAutoEnable,HttpsFirstModeV2,"
+         "BraveHttpsByDefault")
+LOCAL_STATE = {"dns_over_https": {"mode": "off", "templates": ""}, "browser": {"enabled_labs_experiments": []}}
+PREFERENCES = {"credentials_enable_service": False, "credentials_enable_autosignin": False,
+               "profile": {"password_manager_enabled": False,
+                           "default_content_setting_values": {"automatic_downloads": 2, "notifications": 2}}, "https_only_mode_enabled": False,
+               # nothing is saved on this computer: the page is a stranger's, and downloads by itself if it is let
+               "download_restrictions": 3, "download": {"prompt_for_download": False}}
+USER_JS = {"network.proxy.type": 0, "network.trr.mode": 5, "dom.security.https_only_mode": False,
+           "dom.security.https_first": False, "browser.fixup.fallback-to-https": False, "signon.rememberSignons": False,
+           "network.captive-portal-service.enabled": False, "browser.shell.checkDefaultBrowser": False,
+           "browser.aboutwelcome.enabled": False, "datareporting.policy.dataSubmissionEnabled": False,
+           "toolkit.telemetry.reportingpolicy.firstRun": False, "browser.privatebrowsing.autostart": True,
+           "browser.cache.disk.enable": False, "browser.download.useDownloadDir": False,
+           "browser.download.always_ask_before_handling_new_types": True}
+
+
+def folder():
+    base = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
+    path = os.path.join(base, "kite", "wifi-signin")
+    os.makedirs(path, mode=0o700, exist_ok=True)
+    return path
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def command(profile, url, which=shutil.which):
+    """The browser's command line, its profile written; None without one."""
+    for name in CHROMIUMS:
+        if which(name):
+            write(os.path.join(profile, "Local State"), json.dumps(LOCAL_STATE))
+            write(os.path.join(profile, "Default", "Preferences"), json.dumps(PREFERENCES))
+            return [name, "--user-data-dir=" + profile] + list(FLAGS) + ["--app=" + url]
+    for name in FIREFOXES:
+        if which(name):
+            write(os.path.join(profile, "user.js"), "".join(
+                "user_pref(%s, %s);\n" % (json.dumps(k), json.dumps(v)) for k, v in USER_JS.items()))
+            return [name, "--no-remote", "--profile", profile, "--new-window", url]
+    return None
+
+
+def bring_forward(run=subprocess.run):
+    """The window of the one that runs already, to the front."""
+    try:
+        out = run(["kite-wf", "call", "window-rules/list-views"], stdout=subprocess.PIPE, timeout=5).stdout
+        for view in json.loads(out or b"[]"):
+            if APP_ID in str(view.get("app-id")):
+                run(["kite-wf", "call", "window-rules/focus-view", json.dumps({"id": view["id"]})],
+                    stdout=subprocess.DEVNULL, timeout=5)
+                return True
+    except (OSError, ValueError, KeyError, AttributeError, subprocess.SubprocessError):
+        pass
+    return False
+
+
+def main():
+    url = os.environ.get("KITE_WIFI_SIGNIN_URL", URL)
+    base = folder()
+    lock = open(os.path.join(base, "lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        bring_forward()
+        return 0
+    profile = os.path.join(base, "profile")         # in memory, and gone with the session at the latest
+    shutil.rmtree(profile, ignore_errors=True)
+    os.mkdir(profile, 0o700)
+    argv = command(profile, url)
+    if argv is None:
+        return subprocess.run(["gio", "open", url]).returncode
+    argv += shlex.split(os.environ.get("KITE_WIFI_SIGNIN_FLAGS", ""))
+    env = {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy")}
+    child = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, start_new_session=True)
+
+    def stop(*_):
+        try:
+            os.killpg(child.pid, signal.SIGTERM)
+        except OSError:
+            pass
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, stop)
+    try:
+        child.wait()
+    finally:
+        shutil.rmtree(profile, ignore_errors=True)
+    return 0
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    sys.exit(main())

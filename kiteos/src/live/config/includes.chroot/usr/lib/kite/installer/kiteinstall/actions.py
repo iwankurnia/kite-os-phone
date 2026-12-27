@@ -197,7 +197,7 @@ class SetKeys(Action):
 
 
 class SetLocale(Action):
-    """LANG in /etc/default/locale, generated first when the new system
+    """LANG in /etc/locale.conf, generated first when the new system
     lacks it (Calamares' localecfg). An unknown language falls back to
     C.UTF-8, which is always there."""
 
@@ -205,7 +205,7 @@ class SetLocale(Action):
         self.lang = lang
 
     def describe(self, rt):
-        return "language %s: in /etc/locale.gen (locale-gen) and /etc/default/locale" % self.lang
+        return "language %s: in /etc/locale.gen (locale-gen) and /etc/locale.conf" % self.lang
 
     def run(self, rt):
         lang = self.lang
@@ -240,7 +240,9 @@ class SetLocale(Action):
                     Run(["locale-gen"], chroot=True, timeout=900).run(rt)
                 else:
                     rt.log("locale-gen is not in the new system: %s is left for the first-start setup" % lang)
-        Write(rt.in_target("/etc/default/locale"), "LANG=%s\n" % lang).run(rt)
+        # /etc/default/locale is Debian's link to it: a file of its own there would hide what is set later
+        Write(rt.in_target("/etc/locale.conf"), "LANG=%s\n" % lang).run(rt)
+        Symlink("../locale.conf", rt.in_target("/etc/default/locale")).run(rt)
 
 
 class Require(Action):

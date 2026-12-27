@@ -25,7 +25,7 @@ import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
 from gi.repository import Gdk, GdkPixbuf, GLib, Gst, Gtk  # noqa: E402
 
-from kiteapps import common  # noqa: E402
+from kiteapps import common, picfile, picview, substream  # noqa: E402
 from kitefiles import names, sidebar  # noqa: E402
 from kitemobile import metrics  # noqa: E402
 
@@ -219,6 +219,11 @@ class VideosPage(FootPage):
             self.player.phone.snack("Moved “%s” to the trash" % item.name, undo=back)
 
 
+def file_number(file):
+    """Which language of a file with pictures is read (None: the first, or a file of words)."""
+    return getattr(file, "number", None)
+
+
 def window(Base, videodata):                    # noqa: N803 - a class
     class PhonePlayer(Base):
         """See kite-video's Player."""
@@ -245,16 +250,13 @@ def window(Base, videodata):                    # noqa: N803 - a class
             self.area = Gtk.EventBox(visible_window=False)
             self.area.set_above_child(True)     # the picture has a window of its own, which would take the finger
             over.add(self.area)
-            self.sub_label = km.Label("", "kk-subtitle", lines=4, xalign=0.5)
-            self.sub_label.set_justify(Gtk.Justification.CENTER)
-            self.sub_label.set_halign(Gtk.Align.CENTER)
-            self.sub_label.set_valign(Gtk.Align.END)
-            for side in ("start", "end"):
-                getattr(self.sub_label, "set_margin_" + side)(space.MARGIN)
             self.sub_css = Gtk.CssProvider()
-            self.sub_label.get_style_context().add_provider(self.sub_css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 20)
-            over.add_overlay(self.sub_label)
-            over.set_overlay_pass_through(self.sub_label, True)
+            self.sub_label, self.sign_label = self._words_label(Gtk.Align.END), self._words_label(Gtk.Align.START)
+            self.tracks = substream.Tracks(self._subtitles_came)        # those in the film
+            self.pic_view = picview.PictureLayer()                      # and the ones that are pictures
+            over.add_overlay(self.pic_view)
+            over.set_overlay_pass_through(self.pic_view, True)
+            self.chip, self.chip_again = Gtk.Box(), Gtk.Button()        # the laptop's; here it is a snack
 
             self.word = km.Label("", "kk-over-word", xalign=0.5, use="head")        # what a finger does now
             self.word.set_halign(Gtk.Align.CENTER)
@@ -289,6 +291,14 @@ def window(Base, videodata):                    # noqa: N803 - a class
             self.phone.push(self.videos)
             self.phone.on_fit(self._fit)
             self.sight = Sight(self, self._front)
+
+        def _words_label(self, where):
+            label = super()._words_label(where)
+            label.get_style_context().remove_class("kite-subtitle")
+            kiteui.add_class(label, "kk-subtitle")
+            for side in ("start", "end"):
+                getattr(label, "set_margin_" + side)(space.MARGIN)
+            return label
 
         def _build_controls(self):
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=space.HEAD_GAP)
@@ -335,15 +345,21 @@ def window(Base, videodata):                    # noqa: N803 - a class
             if px != self.sub_px:
                 self.sub_px = px
                 self.sub_css.load_from_data(("label { font-size: %dpx; }" % px).encode())
-            self._place_texts()
+            # not in here: GTK forgets a new size that is asked for while it shares out the old one
+            GLib.idle_add(lambda: (self._place_texts(), False)[1], priority=GLib.PRIORITY_HIGH_IDLE)
 
         def _place_texts(self):
-            bottom = self.phone.insets()[2]
+            top, _right, bottom, _left = self.phone.insets()
+            bars = self.revealer.get_reveal_child()
             # (what the bars will take: they have no height yet when they come, and lay on the words for a moment)
             lift = bottom + space.MARGIN + (self.revealer.get_child().get_preferred_height()[1] + space.HEAD_GAP
-                                            if self.revealer.get_reveal_child() else 0)
+                                            if bars else 0)
             if self.sub_label.get_margin_bottom() != lift:
                 self.sub_label.set_margin_bottom(lift)
+            low = top + space.MARGIN + (self.top_row.get_preferred_height()[1] if bars else 0)
+            if self.sign_label.get_margin_top() != low:
+                self.sign_label.set_margin_top(low)
+            self.pic_view.set_controls(lift - space.MARGIN)
 
         def show_start(self):
             """The list of videos (or the player, when a file came with the call)."""
@@ -366,7 +382,8 @@ def window(Base, videodata):                    # noqa: N803 - a class
 
         def _left(self, page):
             self.remember(save=True)
-            self._drop_texts()
+            self._use_file(None)                # (what reads it stops, too)
+            self._drop_subtitles()
             self.playbin.set_state(Gst.State.NULL)
             self.want_play = self.prerolled = self.shown = False
             self.path = self.pending = self.waiting = None
@@ -491,8 +508,14 @@ def window(Base, videodata):                    # noqa: N803 - a class
                 self.seek.get_adjustment().set_upper(max(1.0, self.duration))
                 self.total.set_text(videodata.format_time(self.duration))
 
-        def _show_chip(self, text):
-            self.phone.snack(text, action="Start over", on_action=lambda: self.seek_to(0, accurate=True))
+        def _show_chip(self, text, again=True):
+            if again:
+                self.phone.snack(text, action="Start over", on_action=lambda: self.seek_to(0, accurate=True))
+            else:
+                self.phone.snack(text)
+
+        def _hide_chip(self):
+            return False                        # a snack goes by itself
 
         def _seek_touched(self, slider, _before):
             held = bool(slider.get_state_flags() & Gtk.StateFlags.ACTIVE)
@@ -661,16 +684,19 @@ def window(Base, videodata):                    # noqa: N803 - a class
 
         # ----------------------------------------------------------- menus --
         def choose_subtitles(self):
-            streams = self.text_streams() if self.prerolled else []
-            current = self.playbin.get_property("current-text")
-            own = [(idx, tags) for idx, ext, tags in streams if not ext]
-            items = [("off", "Off")]
-            items += [(("own", idx), videodata.track_label("subtitle", n + 1, tags)) for n, (idx, tags) in enumerate(own)]
-            items += [(("file", sub), videodata.subtitle_label(self.path, sub)) for sub in self.subs if self.path]
+            items, own = [("off", "Off")], self.text_streams() if self.prerolled else []
+            items += [(("own", idx), videodata.track_label("subtitle", idx + 1, tags)) for idx, tags in own]
+            for sub in self.subs if self.path else ():
+                if not picfile.is_picture(sub):
+                    items.append((("file", sub, None), videodata.subtitle_label(self.path, sub)))
+                    continue
+                found, _first = self.sub_tracks.get(sub) or ([("", None)], None)
+                items += [(("file", sub, number), videodata.picture_label(self.path, sub, language, len(found) > 1))
+                          for language, number in self._languages(sub, found)]
             items.append(("open", "Open a subtitle file"))
-            outside = [idx for idx, ext, _tags in streams if ext]
-            active = "off" if not self.subs_on or not streams else \
-                ("file", self.ext_sub) if outside and outside[0] == current else ("own", current)
+            file = self.sub_file
+            active = "off" if not self.subs_on or not (own or file) else ("own", self.sub_track) if file is None else next(
+                (key for key, _words in items if key[0] == "file" and key[1] == file.path and file_number(file) in (key[2], None)), "off")
 
             def pick(which):
                 if which == "off":
@@ -680,7 +706,7 @@ def window(Base, videodata):                    # noqa: N803 - a class
                 elif which[0] == "own":
                     self.set_subtitles(which[1])
                 else:
-                    self.use_subtitle_file(which[1])
+                    self.use_subtitle_file(which[1], which[2])
             km.choose(self, "Subtitles", items, active, pick)
 
         def choose_audio(self):

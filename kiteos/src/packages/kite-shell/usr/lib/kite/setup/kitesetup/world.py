@@ -218,6 +218,22 @@ def _category(root, name, category, depth=0):
 
 
 _language_names = {}
+# iso-codes' names where people say it otherwise
+LANGUAGE_FIXES = {"el": "Greek", "nb": "Norwegian Bokmål", "nn": "Norwegian Nynorsk", "oc": "Occitan", "ia": "Interlingua",
+                  "to": "Tongan", "pa": "Punjabi", "yuw": "Yau", "brx": "Bodo", "km": "Khmer", "ps": "Pashto",
+                  "ug": "Uyghur", "ky": "Kyrgyz", "or": "Odia", "nr": "Southern Ndebele", "st": "Southern Sotho",
+                  "unm": "Lenape", "ha": "Hausa", "ht": "Haitian Creole", "nds": "Low German", "fy": "Frisian", "si": "Sinhala"}
+# Two ways of writing one language: named with it, as people ask for it
+SCRIPT_FIXES = {"zh_CN": "Simplified Chinese", "zh_SG": "Simplified Chinese", "zh_TW": "Traditional Chinese",
+                "zh_HK": "Traditional Chinese", "cmn_TW": "Mandarin Chinese", "yue_HK": "Cantonese"}
+TERRITORY_FIXES = {"Hong Kong SAR China": "Hong Kong", "Myanmar (Burma)": "Myanmar", "malta": "Malta",
+                   "Antigua & Barbuda": "Antigua and Barbuda", "Bosnia & Herzegovina": "Bosnia and Herzegovina",
+                   "Russian Federation": "Russia", "Czech Republic": "Czechia", "Macedonia": "North Macedonia",
+                   "Tonga Islands": "Tonga"}
+COUNTRY_OF_NONE = {"tt": "Russia"}           # (the file of tt_RU@iqtelif names none)
+# What stands after the @ in a locale's name
+MODIFIERS = {"latin": "Latin letters", "cyrillic": "Cyrillic letters", "devanagari": "Devanagari letters",
+             "iqtelif": "Latin letters", "abegede": "Abegede order", "valencia": "Valencian"}
 
 
 def language_names(root="/"):
@@ -246,18 +262,59 @@ def describe(lang, root="/"):
     info = _category(root, source_name(lang), "LC_IDENTIFICATION")
     language, territory = info.get("language", ""), info.get("territory", "")
     code = source_name(lang).split("@")[0].split("_")[0]
-    language = language_names(root).get(code) or language
+    language = LANGUAGE_FIXES.get(code) or language_names(root).get(code) or language
     if not language:
         base = source_name(lang).split("@")[0]
         language, _sep, territory = base.partition("_")
+    language = SCRIPT_FIXES.get(source_name(lang), language)
+    territory = TERRITORY_FIXES.get(territory, territory)
     if "@" in source_name(lang):
-        territory = "%s, %s" % (territory, source_name(lang).split("@", 1)[1])
+        modifier = source_name(lang).split("@", 1)[1]
+        territory = ", ".join(part for part in (territory or COUNTRY_OF_NONE.get(code, ""), MODIFIERS.get(modifier, modifier))
+                              if part)
     return language, territory
 
 
 def locale_labels(root="/"):
     """{LANG: (language, territory)} of every supported UTF-8 locale."""
-    return {lang: describe(lang, root) for lang in supported(root)}
+    return {lang: describe(lang, root) for lang in supported(root) if lang != "C.UTF-8"}
+
+
+# Where glibc's own files say no name of the language or the country
+NATIVE_FIXES = {"zh_CN": ("简体中文", "中国"), "zh_TW": ("繁體中文", "台灣"), "zh_HK": ("繁體中文", "香港"),
+                "ps_AF": ("پښتو", "افغانستان"), "tr_TR": ("Türkçe", "Türkiye"), "tr_CY": ("Türkçe", "Kıbrıs"),
+                "de_LI": ("Deutsch", "Liechtenstein"), "id_ID": ("Bahasa Indonesia", "Indonesia"),
+                "ms_MY": ("Bahasa Melayu", "Malaysia"), "ca_ES@valencia": ("Valencià", "Espanya"),
+                "eu_FR": ("Euskara", "Frantzia"), "tt_RU@iqtelif": ("Tatar tele", "Rusiä")}
+
+
+def native(lang, root="/"):
+    """(language, territory) as the people who speak it write them
+    ("Deutsch", "Deutschland"), from the locale's LC_ADDRESS; "" for what
+    the file does not say."""
+    name = source_name(lang)
+    fixed = NATIVE_FIXES.get(name) or NATIVE_FIXES.get(name.split("@")[0])
+    if fixed:
+        return fixed
+    info = _category(root, name, "LC_ADDRESS")
+    language, territory = info.get("lang_name", ""), info.get("country_name", "")
+    if language and language[0] < "\u0530" and not language.startswith("isi"):    # Latin, Greek, Cyrillic
+        language = language[0].upper() + language[1:]
+    return language, territory
+
+
+def native_labels(root="/"):
+    """{LANG: "Deutsch (Deutschland)"} of every supported UTF-8 locale; its
+    English words where the file has none of its own."""
+    out = {}
+    for lang in supported(root):
+        if lang == "C.UTF-8":
+            continue
+        language, territory = native(lang, root)
+        english = describe(lang, root)
+        territory = territory or english[1].split(", ")[0]      # (its own letters show which writing it is)
+        out[lang] = language_label((language or english[0], territory))
+    return out
 
 
 def language_label(names):

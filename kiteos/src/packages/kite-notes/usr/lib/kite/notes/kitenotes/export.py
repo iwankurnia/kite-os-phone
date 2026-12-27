@@ -48,6 +48,12 @@ def _temp_beside(path):
     return os.path.join(folder, ".%s.%s.part" % (os.path.basename(path), secrets.token_hex(4)))
 
 
+def _on_disk(tmp):
+    """Before it takes another file's place: a power cut leaves the one or the other."""
+    with open(tmp, "rb") as f:
+        os.fsync(f.fileno())
+
+
 def _discard(tmp):
     try:
         os.unlink(tmp)
@@ -73,6 +79,7 @@ def export_pdf(nb, page_ids, path, pattern=True):
             render.draw_page(cr, nb, page_id, PDF_SCALE, pattern=pattern)
             cr.show_page()
         surface.finish()
+        _on_disk(tmp)
         os.replace(tmp, path)
     except BaseException:
         _discard(tmp)
@@ -104,6 +111,7 @@ def _write_png(nb, page_id, path, dpi, pattern):
     tmp = _temp_beside(path)
     try:
         surface.write_to_png(tmp)
+        _on_disk(tmp)
         os.replace(tmp, path)
     except BaseException:
         _discard(tmp)

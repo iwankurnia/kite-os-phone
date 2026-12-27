@@ -206,7 +206,7 @@ def date_text(mtime, now=None):
         return "Today, " + clock
     if t[:3] == time.localtime(now - 86400)[:3]:
         return "Yesterday, " + clock
-    return "%d %s %d, %s" % (t.tm_mday, time.strftime("%b", t), t.tm_year, clock)
+    return "%s, %s" % (common.kitedate.date(t, short=True), clock)
 
 
 def speed_text(speed):

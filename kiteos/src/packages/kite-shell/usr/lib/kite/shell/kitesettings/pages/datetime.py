@@ -18,6 +18,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gio, GLib, Gtk  # noqa: E402
 
+import kitedate  # noqa: E402
 import kiteui  # noqa: E402
 
 from .. import sysinfo, util, widgets  # noqa: E402
@@ -115,7 +116,8 @@ class Page(BasePage):
 
     def tick(self):
         fmt = "%H:%M" if self.hours.get_active() else "%-I:%M %p"
-        self.now.set_text(time.strftime("%A %-d %B %Y, " + fmt))
+        now = time.localtime()
+        self.now.set_text("%s, %s, %s" % (kitedate.weekday(now), kitedate.date(now), time.strftime(fmt, now)))
 
     def on_zones(self, zones):
         self.zones = zones
