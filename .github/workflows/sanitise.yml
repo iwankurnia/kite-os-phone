@@ -3,9 +3,6 @@ name: Compositor, sanitised
 # UndefinedBehaviorSanitizer, under the phone's real shell, keyboard and apps (tests/mobile/sanitise, tests/mobile/together/moments.py).
 # By hand (it takes long, and the laptop does the same (tools/local sanitised; SAN=1 tools/local run OUT --moments)).
 on:
-  push:                             # (a workflow that main has not yet can be started no other way)
-    branches: [wip/sanitise]
-    paths: ['.github/workflows/sanitise.yml']
   workflow_dispatch:
     inputs:
       minutes: {description: 'How long each job goes on', default: '25'}
@@ -63,7 +60,7 @@ jobs:
       fail-fast: false
       matrix:
         on: [ubuntu-24.04-arm, ubuntu-24.04]
-        what: ${{ fromJSON(inputs.what || '["first 5 drm", "apps 6 drm", "apps 7", "first 8"]') }}
+        what: ${{ fromJSON(inputs.what) }}
         exclude: ${{ fromJSON(inputs.only == 'arm' && '[{"on":"ubuntu-24.04"}]' || inputs.only == 'amd' && '[{"on":"ubuntu-24.04-arm"}]' || '[{"on":"none"}]') }}
     name: ${{ matrix.what }} (${{ matrix.on }})
     runs-on: ${{ matrix.on }}
@@ -104,7 +101,7 @@ jobs:
           else
             set -- ${{ matrix.what }}
             [ -z "${3:-}" ] || MOBILE_DOCKER+=" -e KITE_TEST_DRM=$(ls /dev/dri/card* | head -n1)"
-            tests/mobile/run.sh out --moments "$1" $((${{ inputs.minutes || 25 }} * 60)) $((${{ inputs.seed || 1 }} * 10 + $2)) || bad=1
+            tests/mobile/run.sh out --moments "$1" $((${{ inputs.minutes }} * 60)) $((${{ inputs.seed }} * 10 + $2)) || bad=1
           fi
           exit $bad
       - uses: actions/upload-artifact@v4

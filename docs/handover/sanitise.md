@@ -15,3 +15,30 @@
   killed and stopped apps, the question for a PIN at the first moment of a session with the cover over the screen; the programs or the compositor stopped for up to 88 % of the time, or the compositor for 3 s; programs that ask over IPC and are gone before the answer (`kite-wf` gives up after 3 s); the settings written anew all the while, with plug-ins that go and come.
   With `KITE_TEST_DRM` on a screen of the kernel's (vkms).
 - The films (`container.sh`) run on that compositor too, when it is there.
+
+## What came of it
+| | |
+|---|---|
+| Films (`hostile` with 20 seeds, `crowded`, `unplugged`, `lock_dies`, `x_menu` and 26 more), amd64 and arm64, 52168310741 | 376 checks each, nothing from the checker |
+| Our tests on it, both kinds of processor, 52168310741: `together`, `starts`, `starts again`, `short`, `deaf`, `turns`, `lock-busy`, `touch`, `typing`, `rest`, `lock` | nothing from the checker. Red are four checks that go by time or memory (a throw that a slow phone takes for Task view, one flick, what is made ahead, and the memory after deaf listeners, which the checker keeps) |
+| The moments, drawn by the processor, no kernel screen, 52164082325 (25 minutes each) | 48 sessions with 717 rounds of the second moment, 457 sessions of the first: nothing |
+| The moments with a kernel's screen (vkms, 1024 x 768), 52166453573 and 52168310741 | 231 sessions, 1,239 rounds: nothing |
+| The laptop, its graphics chip: the moments, all tests, 95 screens of Settings | nothing |
+| valgrind (also what is read before it was written), 14 sessions of both moments on the laptop | nothing. Asked on purpose about the fault above it says "Invalid write of size 8" twice, and the session goes on: that is how such a fault looks without a checker |
+| One false alarm: `strndup` of an X11 atom's name (`strict_string_checks`), left out in `build.sh` | |
+
+## Read
+All of `kite-motion-*.hpp`, `kite-cover`, `kite-damage`, `kite-rest`, `kite-hang`, `kite-rotate`, `kite-power-key`, `kite-touch`, the taps of `kite-keyboard`; patches 21, 25 to 40; of Wayfire transactions, timers, signals, scene, transformers, render manager, seat, touch, xdg-shell, layer-shell, subsurfaces, input-method-v1, IPC, activation, foreign-toplevel, gtk-shell; of wlroots xdg-surface, layer-shell, surface, presentation, activation, client buffers. Not read: `kite-a11y-keys`, session-lock beyond its patches, wlroots' DRM backend.
+- **`tasks`, `sheets`, `bars` do not change under a loop.** Tasks and sheets are taken out only in `settle()` and `thin_out()`, both from idle calls. `place()` can end in `geometry_changed` at once (a transaction with nothing to wait for), but not in the end of a window: an unmap waits in a transaction of its own, and `pre_unmap` only marks. The second `place()` in `geometry_changed` is bounded by `reminded`, `least` and `waited`.
+- **A timer that sets itself anew from its own call frees that call** (`wl_timer`). `ask_laggards`, the rehearsal's steps and `alarm` do it as their last act, so nothing is read afterwards. Whoever adds a line behind such a call makes a fault of it.
+- **Render instances are raw pointers for the length of a frame**: nothing that is called while a frame is painted (`paint` of our nodes, `practise`, kite-cover's hook) changes the scene.
+- **IPC**: a program that is gone before the answer is only marked (`cut_off`), and taken away by the event loop; every plug-in's list of listeners hears of it. What a method throws is caught.
+- **Assertions a program could reach**: wlroots' for a window that shows itself with its first commit and hides (patch 27 closes it for xdg-shell; layer-shell's own is behind its reset and cannot fail), `wlr_text_input_v3_send_enter/leave` (patch 26 closes it), two for a dialog's screen (31, 38), "transformer is missing a parent" (each of ours is taken off once). No other was found in the two moments.
+
+## What the two deaths have in common, from what was kept of them
+- Both came within the first minutes of a session: the second 169 s after the shell began, at 17:51:25, just as Calculator was being asked for. Both as something was moved for the first time that had not been before (a sheet with the keyboard; a card on its way to its icon), on a machine without KVM.
+- Memory was not short in the second (2.4 of 3 GB free half a minute later). Nothing in KiteOS ends a compositor that is slow: every program that sends signals was looked for. The compositor has no real-time priority, so no limit of that kind either.
+- What no run here has: QEMU's emulated processor. New movements mean new drawing programs, which llvmpipe compiles as it goes; a fault of the emulator or of llvmpipe's there would look like this, and would not be the phone's. **This is a guess**: only a record from the image can say it (`audit-final` keeps them now).
+
+## Only the phone can tell
+Its own graphics driver and its DRM backend.
