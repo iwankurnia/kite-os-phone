@@ -12,7 +12,7 @@ repository. A point leaves the first table only when it is merged and tested; it
 | `wip/kernel-rest` | night light by the panel's own colour engine (it has no gamma table, but Samsung's tables for this panel have a night mode); Bluetooth loops the chip can make spin; descriptors read from shared memory after the check (Wi-Fi, sound DSP); code nobody has read | **merged**: `handover/kernel-rest.md` |
 | `wip/calls-rest` | a ringtone of one's own; countdowns that a set clock moves; two people's alarms and one clock chip; numbers in right-to-left text; an emergency number's note | **merged**: `handover/calls-rest.md` |
 | `wip/passwords-audit` | saved passwords by somebody who did not write them; `kite-rest.cpp` and what the background's second audit changed; the rescue mode, now that the home is encrypted | **merged**: `handover/passwords-audit.md` |
-| `wip/services` | what was only read, with real services: formatting and checking a card, VPN, hotspot, sending by Bluetooth, ModemManager's refusals, NetworkManager with modem and hotspot, X11 programs | done, to be merged: `handover/services.md` |
+| `wip/services` | what was only read, with real services: formatting and checking a card, VPN, hotspot, sending by Bluetooth, ModemManager's refusals, NetworkManager with modem and hotspot, X11 programs | **merged**: `handover/services.md` |
 | `wip/media-rest` (after the laptops') | Notes paints its whole window in each frame of a scroll; typed words lost at a power cut; a screen recording that a power cut ends; edits of a PDF with a password; places in HEIC, WebP and PNG; a playlist called like a film | **merged**: `handover/media-rest.md` |
 | `wip/enhance` | what is worth having beyond faults: research, then the best three or four (`ENHANCE.md`) | **merged**: `handover/enhance.md` |
 | `wip/audit-new` | an independent audit of all that was merged on 27 December | **merged**: `handover/audit-new.md` |
@@ -25,7 +25,9 @@ repository. A point leaves the first table only when it is merged and tested; it
 ## Seen in the image's test, cause not found (27 December, 12:00)
 - ~~Settings did not show its window~~: KiteOS's own fault, mended (`wip/slow`): an open app asked a busy compositor once for the front; and the small apps' process was paused in the middle of opening one (Screenshot).
 - ~~"The new PIN signs in" waited too long for Home~~: the test typed the PIN before the page asked for it. Both: `handover/slow.md`.
-- Not built or filmed together on GitHub yet: kite-wayfire with patches 25 and 26. Main's full tests come after `wip/services`.
+- **The compositor died once**, as the first sheet and keyboard after a sign-in came (52092111093; about one of 60 sign-ins, no trace). `handover/services.md`, "Open". When `wip/laptops-24` is in
+  (the laptops' mends against a session that ends): `image.yml -f only=services:stress`, several times; a core and a trace are kept now.
+- The film `turns`: now and then one frame in mid-turn is 10° the wrong way.
 
 ## Only the phone can tell
 Each hand-over has its list; `FIRST-DAY.md` puts them in order.
