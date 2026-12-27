@@ -25,7 +25,7 @@ Weather ([../WEATHER.md](../WEATHER.md)). **Nothing has run on the phone.**
 ## Runs
 | | What | Result |
 |---|---|---|
-| Laptop | unit tests | 391 passed, 1 skipped |
+| Laptop, after the last merge of main (with `smooth`'s patch 25 beside 26) | plug-ins built, unit tests, typing, pictures of all that is new, `--together` | 402 passed, 1 skipped; 66 checks and 29 screens without a finding; together green |
 | Laptop | typing in GTK 3, GTK 4, Qt 6, X11, Terminal, the kit, with patch 26 | 66 checks, 0 failed; before the patch Qt 6 failed three |
 | Laptop | pictures: all of Calendar, Weather, the keyboard, Settings > Keyboard, two of Clock, Home; light, dark, 160 % | 0 findings, each looked at |
 | Laptop | done by touch: 16 things in Calendar and Weather, then the file | ok |
