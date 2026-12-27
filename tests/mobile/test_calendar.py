@@ -538,3 +538,42 @@ def test_a_reminder_that_passes_while_the_timer_is_set(place, clock, monkeypatch
 def test_the_timer_is_set_at_each_start():
     unit = open(os.path.join(HERE, "..", "..", "kiteos", "src", "packages", "kite-mobile", "usr", "lib", "systemd", "user", "kite-clock-restore.service")).read()
     assert "kite-calendar --plan" in unit
+
+
+def test_a_day_named_by_its_date_and_a_time_named_in_a_row_of_days():
+    """Outlook and others: EXDATE and RECURRENCE-ID as a date in a row of hours, and one day of a row of whole days moved to an hour."""
+    text = """BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:hours
+DTSTART;TZID=Asia/Jakarta:20270104T090000
+DTEND;TZID=Asia/Jakarta:20270104T100000
+RRULE:FREQ=WEEKLY;COUNT=4
+EXDATE;VALUE=DATE:20270111
+END:VEVENT
+BEGIN:VEVENT
+UID:hours
+RECURRENCE-ID;VALUE=DATE:20270118
+DTSTART;TZID=Asia/Jakarta:20270119T130000
+DTEND;TZID=Asia/Jakarta:20270119T140000
+END:VEVENT
+BEGIN:VEVENT
+UID:days
+DTSTART;VALUE=DATE:20270104
+RRULE:FREQ=WEEKLY;COUNT=3
+EXDATE;TZID=Asia/Jakarta:20270111T000000
+END:VEVENT
+BEGIN:VEVENT
+UID:days
+RECURRENCE-ID;TZID=Asia/Jakarta:20270118T000000
+DTSTART;TZID=Asia/Jakarta:20270118T080000
+DTEND;TZID=Asia/Jakarta:20270118T090000
+END:VEVENT
+END:VCALENDAR"""
+    begin, end = dt.datetime(2027, 1, 1, tzinfo=JAKARTA), dt.datetime(2027, 2, 10, tzinfo=JAKARTA)
+    said = lambda e: [m.start.strftime("%d %H") if isinstance(m.start, dt.datetime) else m.start.strftime("%d") for m in e.between(begin, end)]        # noqa: E731
+    hours, days = (ics.Calendar.read(text).by_uid(uid) for uid in ("hours", "days"))
+    assert said(hours) == ["04 09", "19 13", "25 09"] and said(days) == ["04", "18 08"]
+    moved = days.between(begin, end)[-1]                        # and that day is deleted, as the app does it
+    days.leave_out(days.stands_for(moved))
+    days.calendar.tidy(days)
+    assert said(days) == ["04"] and said(ics.Calendar.read(days.calendar.text()).by_uid("days")) == ["04"]
