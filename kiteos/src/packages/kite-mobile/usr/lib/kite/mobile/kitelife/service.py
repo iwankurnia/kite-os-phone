@@ -40,6 +40,9 @@ STALLED = 300                   # a download that is not finished and stands sti
 AIR_AFTER, AIR_FOR = 3 * 3600, 2        # paused this long: goes on for a moment, to read what was said to all
 DEAF = 3                        # the sound server did not answer this often: then nothing plays
 HOME, WINDOWS = "whether Home is in front", "the windows"        # in Life.lost: to be asked of the compositor, not answered yet
+BREATH_MS = 1000                # between hearing who calls an app and stopping it: what reached it just before is seen to
+OPENING = 60                    # s: an app that was asked for something may take so long until its window comes
+WORKING = 0.15                  # of a processor in that second: it is still at it
 ENDING_MS = 10000               # one that does not even die after this keeps no other from ending
 
 XML = """
@@ -53,6 +56,7 @@ XML = """
   <method name="Forget"><arg type="s" name="app" direction="in"/></method>
   <method name="CloseAll"/>
   <method name="SetUnsaved"><arg type="b" name="unsaved" direction="in"/></method>
+  <method name="SetOpening"><arg type="b" name="opening" direction="in"/></method>
   <method name="RequestBackground"><arg type="s" name="app" direction="in"/><arg type="s" name="policy" direction="in"/>
     <arg type="b" name="asked" direction="out"/></method>
   <method name="SetSetting"><arg type="s" name="name" direction="in"/><arg type="v" name="value" direction="in"/></method>
@@ -141,6 +145,9 @@ class App:
         self.reasons = {}               # why it runs in the background -> pids that end it, or []
         self.stuck = False              # could not be paused: not worth staying awake for
         self.unsaved = set()            # bus connections with unsaved work
+        self.opening = {}               # bus connections at work on a window -> since when
+        self.listened = False           # about to be paused: who calls it is heard already
+        self.asked = -OPENING           # when somebody last wanted something of it: a call, a second start
         self.sample = None
         self.share = 0.0                # of a processor, in the seconds before it was paused
         self.scores = {}                # pid -> its own out-of-memory score
@@ -421,8 +428,8 @@ class Life:
             # and wait for its answer (every Chromium does, on a socket of its own).
             mine = set(map(policy.owner, app.names()))
             for other in list(self.apps.values()):
-                if other is not app and other.paused and mine & set(map(policy.owner, other.names() | set(self.members(other)))):
-                    self.thaw(other)
+                if other is not app and not other.shown and mine & set(map(policy.owner, other.names() | set(self.members(other)))):
+                    self.wanted(other)
         for app in list(self.apps.values()):
             left = [k for k in app.cg.keys if k in keys]
             if not left:
@@ -739,7 +746,8 @@ class Life:
     # ------------------------------------------------- may it be paused? --
     def facts(self, app):
         return policy.Facts(shown=app.shown, left=app.left, had_window=app.had_window, policy=self.policy_of(app),
-                            checking=app.checking, grace=app.grace, shared_host=app.name == HOST and not app.windows)
+                            checking=app.checking, shared_host=app.name == HOST and not app.windows,
+                            grace=max(app.grace, *(since + OPENING for since in app.opening.values()), 0.0))
 
     def drop_timers(self, app):
         if app.timer:
@@ -1027,22 +1035,39 @@ class Life:
                 app.stuck = True
                 self.later(app, 60)
                 return
+            app.listened = True
+            GLib.timeout_add(BREATH_MS, stop, app.cg.cpu_seconds())
+
+        def stop(cpu):
+            """Who calls from now on is heard. A call that came before lies in the app, and nobody would ever let it
+            go on for that: with this second it has either begun (SetOpening, its window) or is at work."""
+            app.listened = False
             now = self.clock()
-            if app.left_cpu is not None and now > app.left_cpu[0]:
-                app.share = max(0.0, app.cg.cpu_seconds() - app.left_cpu[1]) / (now - app.left_cpu[0])
-            app.paused, app.stuck, app.since = True, False, now
-            app.kills = cgroups.Group("", self.base).oom_kills()
-            app.sample = None
-            if not app.cg.freeze():
-                app.paused, app.stuck = False, True
-                log("%s cannot be paused" % app.name)
-                return
-            debug("%s pauses" % app.key)
-            self.booked()
-            self.rescore()
-            self.changed(*self.members(app))
-            self.sleeper.look()
+            if turn != app.turn or app.shown or app.paused or app.key not in self.apps or self.stopped or not self.pausing():
+                self.listen_soon()
+            elif now - app.asked < OPENING and app.cg.cpu_seconds() - cpu > WORKING * BREATH_MS / 1000:
+                self.later(app, policy.GRACE)
+                self.listen_soon()
+            else:
+                self.stop_now(app, now)
+            return False
         self.names_of(app, named)
+
+    def stop_now(self, app, now):
+        if app.left_cpu is not None and now > app.left_cpu[0]:
+            app.share = max(0.0, app.cg.cpu_seconds() - app.left_cpu[1]) / (now - app.left_cpu[0])
+        app.paused, app.stuck, app.since = True, False, now
+        app.kills = cgroups.Group("", self.base).oom_kills()
+        app.sample = None
+        if not app.cg.freeze():
+            app.paused, app.stuck = False, True
+            log("%s cannot be paused" % app.name)
+            return
+        debug("%s pauses" % app.key)
+        self.booked()
+        self.rescore()
+        self.changed(*self.members(app))
+        self.sleeper.look()
 
     def thaw(self, app, grace=policy.GRACE):
         """Let APP go on at once; it is not paused again for GRACE seconds."""
@@ -1050,6 +1075,14 @@ class Life:
         app.cg.thaw()
         if app.paused:
             self.let_go(app)
+        else:
+            app.turn += 1               # a pause that is under way is off
+            self.review(app)
+
+    def wanted(self, app):
+        """Somebody wants something of it: a call, or the same app started again. Its window may take a while."""
+        app.asked = self.clock()
+        self.thaw(app)
 
     def let_go(self, app, how=""):
         debug("%s goes on %s" % (app.key, how))
@@ -1063,6 +1096,9 @@ class Life:
         self.booked()
         self.changed(*self.members(app))
         self.review(app)
+        self.listen_soon()
+
+    def listen_soon(self):
         if self.monitor is not None and not self.listen_due and not self.stopped:
             self.listen_due = GLib.timeout_add(1000, self.listen_to_fewer)
 
@@ -1079,7 +1115,7 @@ class Life:
     def listen_to_fewer(self):
         """An open app is called often: do not wake up for it."""
         self.listen_due = 0
-        if not any(a.paused for a in self.apps.values()):
+        if not any(a.paused or a.listened for a in self.apps.values()):
             self.close_monitor()
         elif not self.stopped:
             self.names_of(None, lambda names: names is not None and self.listen(names))
@@ -1088,7 +1124,7 @@ class Life:
     def names_of(self, app, answer):
         """The bus connections of every paused app and of APP: answer(names)."""
         def finish():                           # as things stand when the bus has answered
-            pids = {p for a in self.apps.values() if a.paused or a is app for p in a.cg.pids()}
+            pids = {p for a in self.apps.values() if a.paused or a.listened or a is app for p in a.cg.pids()}
             answer({n for n, p in self.pids_on_bus.items() if n.startswith(":") and p in pids})
 
         def listed(bus, result):
@@ -1152,7 +1188,7 @@ class Life:
     def thaw_pid(self, pid):
         app = self.app_of_pid(pid, new=False)
         if app is not None and not app.shown:
-            self.thaw(app)
+            self.wanted(app)
 
     # ------------------------------------------------------------ clock --
     def watch_clock(self):
@@ -1488,6 +1524,22 @@ class Life:
         self.ask_pid(sender, known)
         return call
 
+    def do_SetOpening(self, sender, call, opening):
+        """A process that serves several apps works on a window of one of them. Paused halfway it would never show it:
+        the call that asked for it has been answered or lies in the process, so nothing comes that lets it go on."""
+        def known():
+            app = self.app_of_pid(self.pids_on_bus.get(sender), new=False)
+            if app is not None:
+                if opening:
+                    app.opening[sender] = self.clock()
+                    self.follow_name(sender)
+                else:
+                    app.opening.pop(sender, None)
+                self.wanted(app)
+            call.return_value(None)
+        self.ask_pid(sender, known)
+        return call
+
     def follow_name(self, sender):
         """What a program said counts until it leaves the bus."""
         def left(_bus, _name):
@@ -1495,6 +1547,7 @@ class Life:
             self.sleeper.drop_wakes(sender)
             for app in self.apps.values():
                 app.unsaved.discard(sender)
+                app.opening.pop(sender, None)
         if sender not in self.name_watch:
             self.name_watch[sender] = Gio.bus_watch_name_on_connection(self.bus, sender, Gio.BusNameWatcherFlags.NONE,
                                                                        None, left)

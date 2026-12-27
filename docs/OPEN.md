@@ -20,8 +20,8 @@ repository. A point leaves the first table only when it is merged and tested; it
 | `wip/enhance-2` | emergency information on the lock screen and at the sign-in, texts and calls from Android, QR codes, words on a screen that lies on its side, account names told to the keyboard | **merged**: `handover/enhance-2.md` |
 
 ## Seen in the image's test, cause not found (27 December, 12:00)
-- Settings did not show its window within 45 s (runs 52006470530 and 52041238606, good when run again): twice is no chance.
-- "The new PIN signs in" waited too long for Home (52039633727).
+- ~~Settings did not show its window~~: KiteOS's own fault, mended (`wip/slow`): an open app asked a busy compositor once for the front; and the small apps' process was paused in the middle of opening one (Screenshot).
+- ~~"The new PIN signs in" waited too long for Home~~: the test typed the PIN before the page asked for it. Both: `handover/slow.md`.
 - Not built or filmed together on GitHub yet: kite-wayfire with patches 25 and 26. Main's full tests come after `wip/services`.
 
 ## Only the phone can tell

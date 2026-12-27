@@ -61,6 +61,14 @@ Ten seconds after its last window left the screen the service looks once. The ap
 **KeepScreenOn is no reason.** It counts while the app is seen: behind another, or with the screen switched off by the key, it keeps neither the screen
 nor the phone awake. A transfer without such a file counts for two hours in the dark, then it is a page that loads for ever.
 
+**One that was asked for something is let finish.** KiteOS's small apps share a process: with its last window gone for ten seconds, or let go on for
+a call, it was paused in the middle of building the next app's window. The call had been taken, so nothing let it go on, and the app did not come
+(Settings and Screenshot in the image's test on slow machines, 27 December 2026; a phone short of memory is no faster). Now:
+- the app host says when it begins and when it is done (`SetOpening`): not paused until then, a minute at most;
+- a second passes between listening for calls and pausing: what had reached the app just before shows itself in it, and any call, `SetOpening`,
+  window or second start of the same app puts the pause off;
+- another app that was called or started again within the last minute and works in that second (more than 15 % of a processor) gets another 10 s.
+
 After a reason ends it gets another 10 s (the next song). Never paused: anything outside the user's `app.slice` (shell,
 compositor, sound, phone and messages services, input method), programs that never had a window ("helper"), and
 everything while a screen reader runs, because that asks every app and waits for each answer.
@@ -199,6 +207,7 @@ Session bus, `/org/kiteos/Life1`. In Python use `kitelife.client.Life`. App ids 
 | `Forget(s app)` | its "Closed to save memory" card was swiped away |
 | `CloseAll()` | Task view's button: closes the windows of all but what runs in the background, as if by hand: one with unsaved work may ask |
 | `SetUnsaved(b)` | an app about itself: it has unsaved work |
+| `SetOpening(b)` | a process about itself: it works on a window (`true`), and is done (`false`): not paused in between, a minute at most |
 | `RequestBackground(s app, s policy) -> b` | an app (or the shell for it, at its first notification) wants `checkin` or `always`: true if the person will be asked. Once per app |
 | `SetSetting(s name, v value)` | `checkins`: often, normal, rarely, never; `charging`: stay awake while charging; `pause`: pausing at all |
 | `CheckNow()` | a check-in now |

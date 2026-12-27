@@ -35,6 +35,7 @@ case ${1:-} in
     --power) program=together/power.py; shift ;;
     --first) program=together/first.py; shift ;;
     --turns) program=together/turns.py; shift ;;
+    --starts) program=together/starts.py; shift ;;
     --deaf) program=together/deaf.py; shift ;;
     --lock-busy) program=together/lock_busy.py; shift
         chown -R kite /usr/lib/kite/mobile/phonelock ;;         # it breaks the page on purpose

@@ -130,6 +130,12 @@ def forgotten(vm, r, account, pin, lit):
     words(new)
     words(new)
     ok = vm.wait("kite-crypt status %s | grep -q open=yes" % account, "the home to open", 120)
+    # The home is open before the new PIN has been written, and until then the page says "One moment...": digits for a pad that
+    # is not there yet are lost (run 52039633727). Where the first field was, white, the pad's page is dark.
+    end = time.time() + 120 * SLOW
+    while max(vm.point(330, 273)) > 200 and time.time() < end:
+        time.sleep(1)
+    time.sleep(1 * SLOW)
     vm.shot("13-open-again", 2, 12)
     r.check("a forgotten PIN: the recovery key opens the phone at the sign-in", len(key) == 39 and ok, "" if len(key) == 39 else key)
     vm.pin(new, *PAD)
