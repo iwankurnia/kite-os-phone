@@ -8,4 +8,4 @@ variants = keys-light keyboard
 step = tap Message to
 step = press tolog
 # half of it is scrolled away over the field
-allow = Button 'You, 09:52: See you there!' takes
+allow = : See you there!' takes
