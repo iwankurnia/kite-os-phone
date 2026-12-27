@@ -1,0 +1,4 @@
+run = kite-weather
+setup = python3 /repo/tests/mobile/data/weather.py
+variants = light
+size = 740x360

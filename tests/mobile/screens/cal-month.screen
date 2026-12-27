@@ -1,0 +1,4 @@
+run = kite-calendar
+setup = python3 /repo/tests/mobile/data/calendar.py
+says = Team sync
+says = Dinner with Rina

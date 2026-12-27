@@ -1,0 +1,4 @@
+run = kite-weather
+setup = python3 /repo/tests/mobile/data/weather.py none
+variants = light dark
+says = Choose a place

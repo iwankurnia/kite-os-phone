@@ -245,6 +245,9 @@ def test_the_timer_stands_at_the_next_reminder(place, clock):
     remind.remind(store, at("2027-02-02T09:30").timestamp(), lambda m, _now: said.append(m.event.title), run)
     assert said == ["Standup", "Trip", "Standup"] and "2027-02-03 01:50:00 UTC" in unit.read_text()
     store.mine().remove(store.mine().events[0])
+    remind.plan(store, at("2027-02-04T09:30").timestamp(), run)          # nothing left: the line on Home is known for two weeks, and no longer
+    assert "2027-02-17" in unit.read_text() and "WakeSystem" not in unit.read_text()
+    store.calendars, store.holidays = {}, {}
     remind.plan(store, at("2027-02-04T09:30").timestamp(), run)
     assert not unit.exists() and any(s.startswith("disable --now") for s in run.said)
 

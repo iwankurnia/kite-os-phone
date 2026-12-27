@@ -1,0 +1,6 @@
+run = kite-calendar
+setup = python3 /repo/tests/mobile/data/calendar.py
+variants = light keyboard
+step = tap Search
+step = wait 300
+step = type din

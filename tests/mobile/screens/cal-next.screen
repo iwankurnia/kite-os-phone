@@ -1,0 +1,3 @@
+run = kite-calendar --tab next
+setup = python3 /repo/tests/mobile/data/calendar.py
+

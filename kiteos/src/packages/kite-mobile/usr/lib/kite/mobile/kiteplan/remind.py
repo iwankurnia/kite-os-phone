@@ -121,8 +121,8 @@ def write_lines(store, now=None):
 
 
 # --------------------------------------------------------------- timer --
-def set_timer(epoch, run=None):
-    """The timer at EPOCH, or none (None). Returns False when systemd did not take it."""
+def set_timer(epoch, run=None, wakes=True):
+    """The timer at EPOCH, or none (None); WAKES: the phone gets up for it. Returns False when systemd did not take it."""
     import subprocess
     from kiteapps import clockdata as cd
     run = run or subprocess.run
@@ -136,12 +136,13 @@ def set_timer(epoch, run=None):
                 os.unlink(base + end)
         return cd.systemctl(["daemon-reload"], run)
     timer = ("# Written by KiteOS Calendar: the next reminder\n[Unit]\nDescription=KiteOS Calendar: the next reminder\n\n[Timer]\n"
-             "OnCalendar=%s\nAccuracySec=1s\nPersistent=true\n%s\n[Install]\nWantedBy=timers.target\n" % (cd.utc_calendar(epoch), cd.WAKE))
+             "OnCalendar=%s\nAccuracySec=1s\nPersistent=true\n%s\n[Install]\nWantedBy=timers.target\n" % (cd.utc_calendar(epoch), cd.WAKE if wakes else ""))
     service = ("# Written by KiteOS Calendar\n[Unit]\nDescription=KiteOS Calendar: a reminder\n\n[Service]\nType=oneshot\nExecStart=%s --remind\n%s\n" %
                (PROGRAM, "\n".join(cd.PHONE_PLACE)))
     try:
         with open(base + ".timer", encoding="utf-8") as f:
-            same = f.read().replace(cd.WAKE, "") == timer.replace(cd.WAKE, "")
+            old = f.read()
+            same = old == timer or wakes and old == timer.replace(cd.WAKE, "")
     except OSError:
         same = False
     if same and cd.systemctl(["is-active", "--quiet", UNIT + ".timer"], run):
@@ -150,7 +151,7 @@ def set_timer(epoch, run=None):
     stamp = os.path.join(cd.stamp_dir(), "stamp-%s.timer" % UNIT)       # Persistent: the new time has not been missed
     if os.path.exists(stamp):
         os.unlink(stamp)
-    for wake in (True, False):                                          # not allowed to set the clock chip: kite-powerd does it for us
+    for wake in (True, False) if wakes else (False,):                                          # not allowed to set the clock chip: kite-powerd does it for us
         for end, text in ((".timer", timer if wake else timer.replace(cd.WAKE, "")), (".service", service)):
             with open(base + end + ".new", "w", encoding="utf-8") as f:
                 f.write(text)
@@ -188,8 +189,12 @@ def plan(store=None, now=None, run=None):
         _say_until(now)
     write_lines(store, dt.datetime.fromtimestamp(now).astimezone())
     ahead = coming(store, now)
-    fine = set_timer(ahead[0][0] if ahead else None, run)
-    return fine or not ahead
+    again = now + (LINES - 1) * 86400                   # nothing to remind of till then: the line is known for two weeks only
+    if ahead and ahead[0][0] <= again:
+        return set_timer(ahead[0][0], run)
+    if not ahead and not store.calendars and not store.holidays and not store.born:
+        return set_timer(None, run)
+    return set_timer(again, run, wakes=False) or not ahead
 
 
 def due(store, now):

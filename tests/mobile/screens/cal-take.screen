@@ -1,0 +1,4 @@
+run = kite-calendar $HOME/invite.ics
+setup = python3 /repo/tests/mobile/data/calendar.py
+settle = 400
+says = Add to my calendar

@@ -1,0 +1,5 @@
+run = kite-calendar
+setup = python3 /repo/tests/mobile/data/calendar.py
+step = tap Team sync
+says = Every week
+says = 10 minutes before

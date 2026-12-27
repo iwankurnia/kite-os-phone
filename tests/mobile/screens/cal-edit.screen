@@ -1,0 +1,4 @@
+run = kite-calendar
+setup = python3 /repo/tests/mobile/data/calendar.py
+step = tap Dinner with Rina
+step = tap Edit

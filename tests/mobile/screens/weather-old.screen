@@ -1,0 +1,5 @@
+run = kite-weather
+setup = python3 /repo/tests/mobile/data/weather.py old dry
+variants = light
+# there is no network in the test: what was known stays, and says how old it is
+says = As it was said

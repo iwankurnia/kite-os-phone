@@ -1,0 +1,4 @@
+run = kite-weather
+setup = python3 /repo/tests/mobile/data/weather.py
+variants = light text160
+step = tap Places

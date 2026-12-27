@@ -487,6 +487,11 @@ def order(m):
     return m.start, 0, dt.datetime.min, m.event.title
 
 
+def event_start(what):
+    """The start of an event or a moment as a time, a whole day's at its midnight."""
+    return what.start if isinstance(what.start, dt.datetime) else dt.datetime.combine(what.start, dt.time()).astimezone()
+
+
 class Calendar:
     def __init__(self):
         self.root = Component("VCALENDAR")

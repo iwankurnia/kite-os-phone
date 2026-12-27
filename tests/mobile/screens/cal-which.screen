@@ -1,0 +1,5 @@
+run = kite-calendar
+setup = python3 /repo/tests/mobile/data/calendar.py
+variants = light
+step = tap Team sync
+step = tap Delete
