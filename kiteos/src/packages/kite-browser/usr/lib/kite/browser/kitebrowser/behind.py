@@ -388,7 +388,7 @@ class Behind:
         import os
         os.makedirs(records.config_dir(), mode=0o700, exist_ok=True)
         self.monitor = self.monitor.monitor_directory(Gio.FileMonitorFlags.NONE, None)
-        self.monitor.connect("changed", lambda _m, f, _o, _e: f.get_basename().endswith(".json") and self._changed_soon())
+        self.monitor.connect("changed", self._record_changed)
         self.net = Gio.NetworkMonitor.get_default()
         self.net.connect("network-changed", lambda *_: [page.network(self.online()) for page in list(self.pages.values())])
 
@@ -520,6 +520,14 @@ class Behind:
         for ident in [i for i, page in self.pages.items() if records.load(i) is None]:
             self.app.forget_app(ident)
         self._rest()
+
+    def _record_changed(self, _monitor, file, _other, event):
+        name = file.get_basename()
+        if not name.endswith(".json"):
+            return
+        if event == Gio.FileMonitorEvent.DELETED and records.is_id(name[:-5]):
+            self.app.was_removed(name[:-5])
+        self._changed_soon()
 
     def _changed_soon(self):
         if not self.changing:

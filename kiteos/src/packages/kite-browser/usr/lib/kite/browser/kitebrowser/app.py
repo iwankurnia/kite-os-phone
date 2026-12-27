@@ -706,9 +706,14 @@ class App(km.Application):
             window.destroy()
         self.behind.end(ident)
         if webapps.records.is_id(ident) and not webapps.ident_of(ident):
-            webapps.is_gone(ident)
-            for seconds in (2, 6, 18):              # (on a busy phone WebKit takes longer than one would think)
-                GLib.timeout_add_seconds(seconds, webapps.sweep)
+            self.was_removed(ident)
+
+    @staticmethod
+    def was_removed(ident):
+        """Whoever removed it, and whether it has a page here or had one: WebKit writes on for some seconds."""
+        webapps.is_gone(ident)
+        for seconds in (2, 6, 18):
+            GLib.timeout_add_seconds(seconds, webapps.sweep)
 
     def style(self):
         import kiteui
