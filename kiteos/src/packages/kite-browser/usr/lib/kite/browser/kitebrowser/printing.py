@@ -202,7 +202,7 @@ class Printing:
         self.pages = Pages()
         self.places = km.Card()
         self.looking = km.Row("Looking for printers\u2026", icon="printer-symbolic")
-        self._place(PDF, "A PDF in Downloads", "folder-download-symbolic")
+        self._place(PDF, "Save as PDF", "folder-download-symbolic")
         self.places.add_row(self.looking)
         self.copies, self.grey, self.both = Copies(), km.Switch(False), km.Switch(False)
         self.across = km.Switch(False)

@@ -9,5 +9,5 @@ step = drag 180 600 180 250
 step = wait 500
 step = tap Print
 step = wait 2500
-step = tap A PDF in Downloads
+step = tap Save as PDF
 step = wait 400
