@@ -41,6 +41,18 @@ kite-firewall 1.2.1, kite-notes 1.1.10, plug-ins 0.5.46, kite-wayfire 0.9.0-5+ki
 - Was in ours too: S4 (markup), Q1, K1 (Backup's list), L1 (dates): above.
 - Not on the phone: Machines, Cast's page, Files' drag and drop, the wake switches, the sign-in window in Brave (S3, S5, S6: ours opens on a tap only, downloads nothing, keeps nothing).
 
+## "The compositor died once" (`services.md`): which of the new patches could explain it
+The moment was the first sheet with a field, and the first keyboard, after a sign-in: an app's window that is new, a field that asks for the keyboard, an input method that begins. No trace, so this is an order by how well each fits, not a proof.
+1. **26** (the plug-in of the input method, always loaded): it kept a surface that has the keyboard after that surface was freed, and used a context the input method had already taken away. The next program that makes its text input reads it. The
+   place is right and so is "only once". What its text names as the way there (an X11 window that is resized, an unplugged screen) a phone hardly has; the input method's own context it has at each first keyboard.
+2. **27**: a window was told its size, place or decoration before its first commit; a program that answers, draws and hides again meets an assertion of wlroots', which ends the session. A sheet is such a window, and `services`' own change
+   (`geometry_changed`) asks apps again at that very time.
+3. **34**: what is told of a touch takes itself away over it (a card that closes when it is tapped), and the rest of the call reads freed memory.
+4. Little: 25 (who gets the keyboard; no crash), 28, 31, 32, 37, 38 (X11, a second screen, films), 29 (a panel without room: only with a turned screen), 30 (a request over IPC with a wrong value: the shell sends none, but an exception did end the session), 36 (the lock screen's program,
+   not the compositor). `kite-place`'s fault, found here, cannot be it: a phone does not load it.
+
+The fifteen ways of the laptops' `ends.py`, and their crowd, were tried on our compositor under the address sanitiser and hold; so do our own films, for the first time on KiteOS's Wayfire (job `sanitiser`). 33 leaves a record of any other from now on.
+
 ## PDF forms and signatures: what it would take
 Not small, so not done. Reading, saving and drawing the fields is shared already (`pdfform.py`, `signatures.py`; what is filled in on a laptop is shown). The rest is made for a mouse and a keyboard (`formview.py` 1,191 lines, `signing.py` 371):
 1. live fields over the phone's page, which pans and zooms under the finger: a tap on a field zooms to it and brings it over the keyboard; "Previous" and "Next" over the keys; choices as a sheet (about 300 lines beside `formview.Layer`, which would have to be parted into what it knows and how it is touched);
