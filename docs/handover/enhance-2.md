@@ -37,7 +37,26 @@ Nothing else of the list was begun, and why: ENHANCE.md, the end of "Built".
 - **A payment code is words**: this phone has no bank's app, and a name in a code proves nothing.
 
 ## Runs
-RUNS
+| | What | Result |
+|---|---|---|
+| Laptop | unit tests; the calls service with everything new | 473 passed; 221 passed |
+| Laptop | KiteOS's shell tests | 4,334 passed, after two symbols got their 20 px form (GitHub had found that) |
+| Laptop | every new page, light, dark, 160 % | 0 findings, each looked at |
+| Laptop | browser: engine, fields, 211 checks of saved passwords | green |
+| GitHub | Phone screens 52069677631 (all), Browser 52069686734 | green |
+| GitHub | KiteOS tests 52073648434, Calls and texts 52073645868, Phone apps 52073643052 | green |
+| GitHub | Phone screens 52073651073 | one red: "a code in a photo". It was right: see below; mended after it |
+| GitHub | Image 52069695953 | all but one check. The two new ones pass in the real system: the copy is there (2750, 640, the person and `_greetd`), and with the home shut `_greetd` reads it and `nobody` does not. Red: "and the new PIN signs in", the one of OPEN.md: its
+picture shows the page still at "One moment…" when the test types the PIN. `wip/slow` has the mending |
+| Laptop, last code | unit 473; 236 screens (all of Contacts, Phone, Messages, calls, lock and sign-in, Settings, Camera, Preview, keyboard, Calendar, Clock, Weather, Text); touch 156 checks; together; PIN | 0 findings, green |
+| Laptop, last code | touch cases ("does") | 219 ok; "an accent of one's own" red once under load, ok alone and on GitHub |
+| Laptop, last code | typing | 66 checks, 0 failed with this branch's plug-ins. Four failed with main's of the day before, which lack patch 26: `tools/local plugins` first in a new checkout |
+| Laptop | not run: soak, perf, chip, `slow`, films | nothing here moves differently |
+
+## Found on the way
+- **Preview's "Read a QR code in it" had never worked** (a name that was not imported, then the last row of GdkPixbuf's data, which is shorter than ZXing wants), and the touch case said "ok": the tests' step `see WORDS` only scrolled to the words
+  and did not mind when they were not there. It minds now; the seven older cases that use it passed.
+- A page that is hidden inside another comes back with the next `show_all`: the emergency page takes its list out instead of hiding it.
 
 ## Only the phone can tell
 1. At the sign-in, with the home shut: call one of the people (somebody who knows). Is there sound both ways, does "End call" end it, and is the call in the log after the sign-in?
