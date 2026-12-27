@@ -73,7 +73,7 @@ What the browser is and why: [BROWSER.md](../BROWSER.md), brought up to date wit
 | [52055125290](https://github.com/iwankurnia/kite-os-phone/actions/runs/52055125290), [52055128229](https://github.com/iwankurnia/kite-os-phone/actions/runs/52055128229), [52056404860](https://github.com/iwankurnia/kite-os-phone/actions/runs/52056404860) | after main's media and shell came in: `phone` and pictures, phone apps, shell and motion | good |
 
 On the laptop `tools/local round`: lint, unit, 305 screens, touch, typing, together, lock, PIN, does and soak good. `first`, `turns` and `deaf` red there: they ask for the shell's newest plug-ins, and the laptop's are from the day before
-(`tools/local plugins`); on GitHub, with today's, they are good. Its last two parts (KiteOS's tests, the browser) were left out, GitHub had them.
+(`tools/local plugins`); on GitHub, with today's, they are good. What comes after soak (frame times, KiteOS's tests, the browser) was left out; GitHub had the last two.
 
 A tab's memory: 50 tabs open, few loaded, 714 MB (722 on main before); at most 984 while it goes through them.
 
