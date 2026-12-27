@@ -658,17 +658,12 @@ class Tab:
             how["related_view"] = related
         else:
             how["web_context"] = engine.private_context() if self.private else engine.context
-<<<<<<< HEAD
-        self.view = v = WebKit2.WebView(**how)
-        self.ime = ime.InputMethod(v, self.private)
-=======
         if engine.named:
             self.view = v = WebKit2.WebView(**how)
         else:
             with shut.named_for_pages():
                 self.view = v = WebKit2.WebView(**how)
-        self.ime = ime.InputMethod(v)
->>>>>>> origin/main
+        self.ime = ime.InputMethod(v, self.private)
         self.ime.on_open = lambda: self.on("typing")
         for signal, handler in (
                 ("load-changed", self._load_changed), ("load-failed", self._load_failed),
