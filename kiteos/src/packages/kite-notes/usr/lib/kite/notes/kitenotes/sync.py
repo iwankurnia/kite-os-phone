@@ -465,19 +465,23 @@ class Git:
                 except OSError:
                     pass
         if re.fullmatch("[0-9a-f]{40,64}", merging):
-            self._half_files(merging)
-            try:
-                with open(os.path.join(self.gitdir, "MERGE_HEAD"), encoding="ascii") as f:
-                    ours = f.read().split()[:1] == [merging]
-            except (OSError, ValueError):
-                ours = False
-            if ours and not self._settle_deletions(merging) and (
-                    self._unmerged() or self._git(["commit", "-q", "--no-verify", "--no-edit"], config=self._identity_config())[0] != 0):
-                self._abort_merge(merging)
+            with self.files:                    # the window may be open and writing already
+                self._end_merge(merging)
         try:
             os.unlink(path)
         except OSError:
             pass
+
+    def _end_merge(self, merging):
+        self._half_files(merging)
+        try:
+            with open(os.path.join(self.gitdir, "MERGE_HEAD"), encoding="ascii") as f:
+                ours = f.read().split()[:1] == [merging]
+        except (OSError, ValueError):
+            ours = False
+        if ours and not self._settle_deletions(merging) and (
+                self._unmerged() or self._git(["commit", "-q", "--no-verify", "--no-edit"], config=self._identity_config())[0] != 0):
+            self._abort_merge(merging)
 
     def _half_files(self, merging):
         """Git writes the files of a merge in their place, without waiting for the disk: one may be cut short or empty."""
