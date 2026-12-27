@@ -1,0 +1,6 @@
+#!/bin/sh
+# In the login stack (pam-configs/kite-keyring), after the password was right: makes the login keyring of somebody who has none
+# yet. kite-keyring-first.py says why. Every sudo comes by here, so the shell looks first whether it is the sign-in at all.
+[ "${PAM_SERVICE:-}" = greetd ] && [ "${PAM_TYPE:-}" = auth ] || exit 0
+/usr/bin/python3 -E "$0.py" || true
+exit 0

@@ -11,6 +11,12 @@ Found on the phone's machine, in programs that laptops share. Read in kite-os 20
   fails also with the program): `kitemedia/files/drives.py`, `nothing_open`. Small.
 - **Check:** a stick, Eject: no error; `findmnt` has nothing of it.
 
+## 1b. No login keyring on the first day
+- **What:** at the first sign-in of a new account `gnome-keyring-daemon` (48.0) writes `login.keyring` and opens it, but its Secret Service has no collection "login" until the
+  daemon is started again. What wants to keep a password (a browser, Git Credential Manager, GVfs with "Remember") is asked to make a new keyring, or waits for ever.
+- **Evidence:** `test_keyring_first.py`, `test_without_it_there_is_none`: a laptop's own gnome-keyring in a scratch folder; and the phone's machine (image run 52065915388).
+- **Change:** kite-shell: `kite-keyring-first`, run by PAM before the session opens. Small. It goes when that test fails.
+
 ## 2. No network printer is ever found
 - **What:** avahi is not started with the system but "when CUPS or the printer settings ask for it" (`0700-kite-peripherals.hook.chroot`: `systemctl disable avahi-daemon.service`).
   Disabling also removes `/etc/systemd/system/dbus-org.freedesktop.Avahi.service`, the name by which D-Bus starts it; CUPS and `lpstat` ask over D-Bus, not over avahi's socket.
