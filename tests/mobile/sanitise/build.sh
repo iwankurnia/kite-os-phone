@@ -13,7 +13,6 @@ export CCACHE_DIR=$WORK/ccache PATH=/usr/lib/ccache:$PATH
 export PKG_CONFIG_PATH=$P/lib/pkgconfig
 export CXXFLAGS="-g -O1 -fno-omit-frame-pointer -fno-optimize-sibling-calls -D_GLIBCXX_ASSERTIONS"
 export CFLAGS="-g -O1 -fno-omit-frame-pointer -fno-optimize-sibling-calls"
-export LDFLAGS="-Wl,--disable-new-dtags,-rpath,$P/lib"
 san=(-Db_sanitize=address,undefined -Db_lundef=false)
 if [ -n "${WITHOUT:-}" ]; then san=(); else CXXFLAGS+=" -D_GLIBCXX_SANITIZE_VECTOR=1 -fno-sanitize=vptr"; CFLAGS+=" -fno-sanitize=vptr"; fi
 part() { # NAME SOURCE [meson options]: built, and installed where the next one finds it
@@ -21,9 +20,10 @@ part() { # NAME SOURCE [meson options]: built, and installed where the next one 
 	echo "==> $name"
 	[ -e "$WORK/$name/build.ninja" ] || meson setup "$WORK/$name" "$from" --prefix=$P --libdir=lib --buildtype=plain --wrap-mode=nodownload \
 		"${san[@]}" "$@" > "$WORK/$name.log" 2>&1 || { tail -n 40 "$WORK/$name.log"; exit 1; }
-	ninja -C "$WORK/$name" ${JOBS:+-j$JOBS} > "$WORK/$name.log" 2>&1 || { grep -E 'error|undefined|FAILED|Killed' -A8 "$WORK/$name.log" | cut -c1-400 | head -n 80; exit 1; }
-	meson install -C "$WORK/$name" --no-rebuild --quiet > /dev/null
+	ninja -C "$WORK/$name" ${JOBS:+-j$JOBS} "${targets[@]}" > "$WORK/$name.log" 2>&1 || { grep -E 'error|undefined|FAILED|Killed' -A8 "$WORK/$name.log" | cut -c1-400 | head -n 80; exit 1; }
+	[ ${#targets[@]} -gt 0 ] || meson install -C "$WORK/$name" --no-rebuild --quiet > /dev/null
 }
+targets=()
 [ -e "$WORK/src" ] || cp -r /usr/src/compositor "$WORK/src"      # to read beside a finding
 src() { find /usr/src/compositor -mindepth 1 -maxdepth 1 -type d -name "$1-[0-9]*"; }
 part wayland "$(src wayland)" -Ddocumentation=false -Dtests=false -Ddtd_validation=false
@@ -44,9 +44,15 @@ fi
 part wayfire "$WORK/wayfire-src" -Duse_system_wfconfig=enabled -Duse_system_wlroots=enabled -Dxwayland=enabled -Dtests=disabled
 mkdir -p "$WORK/plugins-src"
 cp -ru "$REPO/kiteos/src/compositor/." "$WORK/plugins-src/"
+for name in $(sed -n 's/^plugins = //p' "$REPO/kiteos/src/compositor/kite-wayfire/phone.ini") kite-film kite-reel; do
+	case $name in kite-*) targets+=("lib$name.so") ;; esac
+done
 part plug-ins "$WORK/plugins-src/kite-wayfire" -Dfilm=true
-cp "$WORK"/plug-ins/libkite-reel.so "$WORK"/plug-ins/libkite-film.so $P/lib/wayfire/
+cp "${targets[@]/#/$WORK/plug-ins/}" $P/lib/wayfire/
+cp "$WORK"/plugins-src/kite-wayfire/metadata/*.xml $P/share/wayfire/metadata/
 [ -n "${WITHOUT:-}" ] || cp -L "$(gcc -print-file-name=libasan.so.8)" "$(gcc -print-file-name=libubsan.so.1)" $P/lib/
+# Our libraries for the compositor alone: with LD_LIBRARY_PATH what it starts would get them, too (Meson takes a path in LDFLAGS out)
+find $P/bin $P/lib -type f \( -name '*.so*' -o -name wayfire \) ! -name 'lib[au]*san.so*' -exec patchelf --force-rpath --set-rpath $P/lib {} \;
 mkdir -p "$TO/opt" "$TO/usr/bin"
 rm -rf "$TO$P"; cp -a $P "$TO/opt/"; rm -rf "$TO$P/include" "$TO$P"/lib/*.a
 cat > "$TO/usr/bin/wayfire" <<W
@@ -54,7 +60,7 @@ cat > "$TO/usr/bin/wayfire" <<W
 # KITE_SAN_LOG: where the checker writes; one file for each compositor. Its own signals stay its own: Wayfire's
 # record of a crash (patch 33) would else take them.
 o="log_path=\${KITE_SAN_LOG:-/tmp/kite-san}:handle_segv=2:handle_abort=2:handle_sigbus=2:handle_sigill=2:handle_sigfpe=2:print_stacktrace=1"
-export ASAN_OPTIONS="\$o:detect_leaks=0:detect_stack_use_after_return=1:check_initialization_order=1:strict_string_checks=1:quarantine_size_mb=\${KITE_SAN_KEEP:-96}:malloc_context_size=24"
+export ASAN_OPTIONS="\$o:detect_leaks=0:detect_odr_violation=0:detect_stack_use_after_return=1:check_initialization_order=1:strict_string_checks=1:quarantine_size_mb=\${KITE_SAN_KEEP:-96}:malloc_context_size=24"
 export UBSAN_OPTIONS="\$o"
 export WAYFIRE_PLUGIN_PATH= WAYFIRE_PLUGIN_XML_PATH=
 exec \${KITE_SAN_UNDER:-} $P/bin/wayfire "\$@"

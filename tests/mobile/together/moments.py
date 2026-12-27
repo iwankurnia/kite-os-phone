@@ -263,7 +263,10 @@ def first(phone, rnd):
         said.append("cover away")
     time.sleep(limit)
     phone.action("demo-password")
-    up = phone.until(lambda: s.call("kite-mobile/state").get("keyboard"), 20)
+    up = phone.until(lambda: s.call("kite-mobile/state").get("keyboard"), 3)
+    if not up:                                  # it had not heard yet
+        phone.action("demo-password")
+        up = phone.until(lambda: s.call("kite-mobile/state").get("keyboard"), 15)
     s.call("kite-cover/release", delay=0, fade=250)
     time.sleep(rnd.choice((0, .2, .8)))
     for _i in range(rnd.choice((1, 3, 6))):
@@ -333,7 +336,14 @@ def main():
         number += 1
         kind = what if what != "both" else ("first", "first", "apps")[number % 3]
         env = {"KITE_COVER": COVER} if rnd.random() < .7 else {}
-        phone = Phone(out, number, env)
+        try:
+            phone = Phone(out, number, env)
+        except RuntimeError as e:               # its log is still there
+            print("FAIL session %d: %s" % (number, e))
+            for path in sorted(glob.glob("/tmp/kite-*/log"), key=os.path.getmtime)[-1:]:
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    print("".join(f.readlines()[-40:]), flush=True)
+            return 1
         try:
             if kind == "first":
                 first(phone, rnd)

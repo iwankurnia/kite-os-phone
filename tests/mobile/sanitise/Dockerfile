@@ -8,3 +8,4 @@ RUN sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.s
  && mkdir -p /usr/src/compositor && cd /usr/src/compositor && chown _apt . \
  && apt-get source -q --only-source wayland wlroots wf-config wayfire=0.9.0-5 && rm -f ./*.tar.* ./*.dsc && ls \
  && rm -rf /var/lib/apt/lists/*
+RUN apt-get update -q && apt-get install -y -q --no-install-recommends patchelf && rm -rf /var/lib/apt/lists/*
