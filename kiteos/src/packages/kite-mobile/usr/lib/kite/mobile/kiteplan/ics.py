@@ -17,6 +17,7 @@ import re
 import uuid
 import zoneinfo
 
+import kitemobile  # noqa: F401  (says where the next one is)
 import kitedate
 
 UTC = dt.timezone.utc

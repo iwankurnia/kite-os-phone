@@ -31,3 +31,19 @@ def test_as_the_region_says_it(monkeypatch, region, order, day, weekday):
     when = datetime.datetime(2026, 12, 7, 9, 0)
     assert glance.date_text(when) == weekday
     assert ui.day(when.timestamp() * 1000, datetime.date(2026, 12, 24)) == day
+
+
+def test_kitedate_is_found_as_on_the_phone():
+    """A program of the phone knows its own folder alone; kitemobile puts kitedate's on the path. In the tests both are there."""
+    import os
+    import subprocess
+    import sys
+    mobile = ROOT / "kite-mobile/usr/lib/kite/mobile"
+    for path in sorted(mobile.rglob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        if "import kitedate" not in text or path.parts[-2] == "kitemobile":
+            continue
+        name = ".".join(path.relative_to(mobile).with_suffix("").parts)
+        done = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, %r); import importlib; importlib.import_module(%r)" % (str(mobile), name)],
+                              env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"}, capture_output=True, text=True)
+        assert "kitedate" not in done.stderr, name + done.stderr[-400:]

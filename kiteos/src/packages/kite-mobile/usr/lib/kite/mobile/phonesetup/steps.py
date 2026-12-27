@@ -9,9 +9,9 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
-import kitedate  # noqa: E402
 import kiteui  # noqa: E402
 import kitemobile as km  # noqa: E402
+import kitedate  # noqa: E402  (kitemobile says where it is)
 from kitesetup import helper, net, rules  # noqa: E402
 from phoneshell import look, pinpad  # noqa: E402
 

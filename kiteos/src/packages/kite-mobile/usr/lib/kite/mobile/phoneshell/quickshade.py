@@ -629,5 +629,9 @@ class BluetoothPage(ListPage):
         elif wanted["kind"] == "confirm":
             self.blue.answer(km.confirm(self.shade, wanted["title"], wanted["detail"] or None, ok=wanted["ok"]))
         else:
-            text = km.ask_text(self.shade, wanted["title"], wanted["detail"], ok=wanted["ok"], purpose="number")
-            self.blue.answer(text is not None, text or "")
+            detail = wanted["detail"]
+            while True:
+                text = km.ask_text(self.shade, wanted["title"], detail, ok=wanted["ok"], purpose="number")
+                if self.blue.answer(text is not None, text or ""):
+                    break                           # else no code at all: the device still waits for one
+                detail = "That is not a number. Type the digits the device shows."

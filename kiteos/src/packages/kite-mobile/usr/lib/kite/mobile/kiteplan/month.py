@@ -2,8 +2,8 @@
 beside it. It is drawn once for each month and then only moved. The arrow keys go from day to day."""
 import datetime as dt
 
-import kitedate
 import kitemobile as km
+import kitedate  # noqa: I001  (kitemobile says where it is)
 
 km.PhoneWindow                                              # loads GTK and the toolkit
 import cairo  # noqa: E402

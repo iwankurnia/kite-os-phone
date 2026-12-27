@@ -7,6 +7,7 @@ import os
 import subprocess
 import tempfile
 
+import kitemobile  # noqa: F401  (says where the next one is)
 import kitedate
 
 TEXT = """KiteOS recovery key of %s

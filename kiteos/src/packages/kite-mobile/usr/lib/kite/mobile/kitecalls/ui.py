@@ -9,8 +9,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
-import kitedate  # noqa: E402
 import kitemobile as km  # noqa: E402
+import kitedate  # noqa: E402  (kitemobile says where it is)
 
 km.PhoneWindow                                          # loads GTK and the toolkit
 import kiteui  # noqa: E402

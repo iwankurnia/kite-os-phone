@@ -8,8 +8,8 @@ import os
 import tempfile
 import urllib.parse
 
-import kitedate
 import kitemobile as km
+import kitedate  # noqa: I001  (kitemobile says where it is)
 
 km.PhoneWindow
 import kiteui  # noqa: E402

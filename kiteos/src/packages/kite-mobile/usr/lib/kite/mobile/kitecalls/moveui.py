@@ -6,6 +6,7 @@ import os
 import sqlite3
 import time
 
+import kitemobile  # noqa: F401  (says where the next one is)
 import kitedate
 from . import contactsui, oldphone, store, ui
 from .ui import GAP, GLib, Gtk, km

@@ -6,6 +6,7 @@ import os
 import sys
 import time
 
+import kitemobile  # noqa: F401  (says where the next one is)
 import kitedate
 from kiteapps import clockdata as cd
 
