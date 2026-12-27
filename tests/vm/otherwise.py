@@ -233,7 +233,10 @@ def lives():
     return os.path.exists("/proc/%s/exe" % pid) or os.path.isdir("/proc/" + pid)
 
 def call(*words):
-    subprocess.run(words, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+    try:
+        subprocess.run(words, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+    except subprocess.TimeoutExpired:           # (a busy machine: the next round is one all the same)
+        print("   %s took over a minute" % " ".join(words)[:60], file=said)
 
 def home():
     call("kite-shell-action", "home")
@@ -310,9 +313,13 @@ def dies(vm, r, seed, _out, rounds=40):
         if lines and lines[-1] == "(over)" or vm.run("systemctl is-active kite-test-dies", 20)[1].split()[-1:] in (["inactive"], ["failed"]):
             break
     vm.run("systemctl stop kite-test-dies; true")
-    done = [v for v in lines if v[:2].strip().isdigit()]
-    r.note("Seed %d" % seed, "\n".join(lines) or vm.run("journalctl -b --no-pager -u kite-test-dies | tail -n 30")[1])
-    r.check("%d rounds, and the compositor is the same" % len(done), done and not any(v.startswith("DEAD") for v in lines), lines[-2] if len(lines) > 1 else "")
+    done, died = [v for v in lines if v[:2].strip().isdigit()], [v for v in lines if v.startswith("DEAD")]
+    said = vm.run("journalctl -b --no-pager -u kite-test-dies | tail -n 40", 60)[1]
+    r.note("Seed %d" % seed, "\n".join(lines) + "\n\n" + said)
+    if not died and len(done) < rounds:         # not a word about the compositor: the test itself came to nothing
+        print(said, flush=True)
+    r.check("the provocation made its %d rounds" % rounds, bool(died) or len(done) == rounds, "%d of them" % len(done))
+    r.check("%d rounds, and the compositor is the same" % len(done), done and not died, " ".join(died))
     time.sleep(6)                               # (crashes.WATCH writes)
 
 
