@@ -14,7 +14,12 @@ repository. A point leaves the first table only when it is merged and tested; it
 | `wip/passwords-audit` | saved passwords by somebody who did not write them; `kite-rest.cpp` and what the background's second audit changed; the rescue mode, now that the home is encrypted | **merged**: `handover/passwords-audit.md` |
 | `wip/services` | what was only read, with real services: formatting and checking a card, VPN, hotspot, sending by Bluetooth, ModemManager's refusals, NetworkManager with modem and hotspot, X11 programs | |
 | `wip/media-rest` (after the laptops') | Notes paints its whole window in each frame of a scroll; typed words lost at a power cut; a screen recording that a power cut ends; edits of a PDF with a password; places in HEIC, WebP and PNG; a playlist called like a film | **merged**: `handover/media-rest.md` |
-| `wip/enhance` | what is worth having beyond faults: research, then the best three or four (`ENHANCE.md`) | |
+| `wip/enhance` | what is worth having beyond faults: research, then the best three or four (`ENHANCE.md`) | **merged**: `handover/enhance.md`; next: emergency information on the lock screen, texts from Android, QR codes |
+
+## Seen in the image's test, cause not found (27 December, 12:00)
+- Settings did not show its window within 45 s (runs 52006470530 and 52041238606, good when run again): twice is no chance.
+- "The new PIN signs in" waited too long for Home (52039633727).
+- Not built or filmed together on GitHub yet: kite-wayfire with patches 25 and 26. Main's full tests come after `wip/services`.
 
 ## Only the phone can tell
 Each hand-over has its list; `FIRST-DAY.md` puts them in order.
