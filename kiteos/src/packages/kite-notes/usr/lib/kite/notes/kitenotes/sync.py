@@ -443,14 +443,15 @@ class Git:
     def _after_a_cut(self):
         """Notes was ended in the middle of its git work: by the battery, by a phone whose memory was short, by "Force stop". Git's
         locks then stay for good, and a merge half done: nothing was ever saved to git or sent again, and nobody on a phone has a
-        terminal. What Notes itself had begun, and only that, is brought to its end."""
+        terminal. What Notes itself had begun, and only that, is brought to its end. -> why it has to wait, or None: whoever
+        went on would write over what is known of it, and the locks and the merge would stay for good after all."""
         path = os.path.join(self.gitdir, WORK)
         if not self.gitdir or self.working or not os.path.exists(path):
-            return
+            return None
         end = time.monotonic() + LOCK_WAIT
         while self._somebody_runs_git():        # one that outlived the window: it may still come to its end
             if time.monotonic() > end:
-                return
+                return "Waiting: another git program is busy in this folder"
             time.sleep(0.2)
         try:
             with open(path, encoding="ascii") as f:
@@ -471,6 +472,7 @@ class Git:
             os.unlink(path)
         except OSError:
             pass
+        return None
 
     def _end_merge(self, merging):
         self._half_files(merging)
@@ -482,6 +484,34 @@ class Git:
         if ours and not self._settle_deletions(merging) and (
                 self._unmerged() or self._git(["commit", "-q", "--no-verify", "--no-edit"], config=self._identity_config())[0] != 0):
             self._abort_merge(merging)
+            if os.path.exists(os.path.join(self.gitdir, "MERGE_HEAD")):
+                self._leave_merge()
+
+    def _leave_merge(self):
+        """As git's own --abort, which refuses once a file of the merge was written since (somebody has opened Notes and gone
+        on): everything saved would then wait for that merge for ever. What was written since stays as it is."""
+        def names(*args):
+            return set(filter(None, self._git([*args, "-z"])[1].split("\0")))
+        merged, since, unsettled = names("diff", "--cached", "--name-only", "HEAD"), names("ls-files", "-m"), set(self._unmerged())
+        if self._git(["reset", "-q"])[0] not in (0, 1):
+            return
+        for name in merged:
+            path = os.path.join(self.root, name)
+            if name in since and (name not in unsettled or _notes_kind(name) and self._whole(path)):
+                continue
+            if self._git(["checkout", "-q", "HEAD", "--", name])[0] != 0:       # one that the merge had brought
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
+
+    @staticmethod
+    def _whole(path):
+        try:
+            model.read_json(path)
+        except (OSError, ValueError):
+            return False
+        return True
 
     def _half_files(self, merging):
         """Git writes the files of a merge in their place, without waiting for the disk: one may be cut short or empty."""
@@ -493,8 +523,8 @@ class Git:
             path = os.path.join(self.root, name)
             if _notes_kind(name):
                 try:
-                    if isinstance(model.read_json(path), dict):
-                        continue                # whole: the merge's, or what was written since
+                    model.read_json(path)       # (whatever is in it: somebody's own file may be called like one of ours)
+                    continue                    # whole: the merge's, or what was written since
                 except FileNotFoundError:
                     continue                    # deleted
                 except ValueError:
@@ -580,8 +610,7 @@ class Git:
         Nothing changed is not an error."""
         if not self.root:
             return {"ok": True, "committed": False, "error": None}
-        self._after_a_cut()
-        waiting = self.busy()
+        waiting = self._after_a_cut() or self.busy()
         if waiting:
             return self._fail(waiting, committed=False)
         with self._at_work():
@@ -714,8 +743,7 @@ class Git:
         app can read those notebooks again."""
         if not self.root:
             return {"ok": True, "changed": [], "error": None}
-        self._after_a_cut()
-        waiting = self.busy()
+        waiting = self._after_a_cut() or self.busy()
         if waiting:
             return self._fail(waiting, changed=[])
         with self._at_work():
@@ -796,8 +824,7 @@ class Git:
         folder are never pushed."""
         if not self.root:
             return {"ok": True, "pushed": False, "changed": [], "error": None}
-        self._after_a_cut()
-        waiting = self.busy()
+        waiting = self._after_a_cut() or self.busy()
         if waiting:
             return self._fail(waiting, pushed=False, changed=[])
         with self._at_work():
