@@ -6,6 +6,9 @@ import sys
 sys.path.insert(0, os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile"))
 sys.path.insert(1, os.environ.get("KITE_APPS_DIR", "/usr/lib/kite/apps"))
 if sys.argv[1:2] in (["--remind"], ["--plan"]):
+    import pwd
+    if os.path.exists("/run/kite-crypt/locked/" + pwd.getpwuid(os.getuid()).pw_name):
+        sys.exit(0)                     # before the first sign-in: the calendar is in the home, which is shut
     from kiteplan import remind
     remind.remind() if sys.argv[1] == "--remind" else remind.plan()
     sys.exit(0)

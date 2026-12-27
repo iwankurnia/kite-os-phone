@@ -1,4 +1,4 @@
-# After a start of the phone: snoozes and timers that were running are set again
+# After a start of the phone: snoozes and timers that were running are set again, and the calendar's next reminder
 [Unit]
 Description=KiteOS Clock: timers from before the restart
 After=basic.target
@@ -7,7 +7,8 @@ ConditionUser=!@system
 
 [Service]
 Type=oneshot
-ExecStart=/usr/lib/kite/apps/kite-clock --restore
+ExecStart=-/usr/lib/kite/apps/kite-clock --restore
+ExecStart=-/usr/bin/kite-calendar --plan
 Slice=session.slice
 
 [Install]

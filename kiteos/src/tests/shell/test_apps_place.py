@@ -187,7 +187,7 @@ def test_strange_and_damaged_files_of_every_kind(tmp_path):
                         place.without(path, str(tmp_path / "copy"))
                     except ValueError:
                         pass
-    for path in (put(tmp_path / "x.txt", b"words"), put(tmp_path / "empty", b""), str(tmp_path / "none")):
+    for path in (put(tmp_path / "x.txt", b"words on GPSLatitude"), put(tmp_path / "empty", b""), str(tmp_path / "none")):
         assert not place.unsure(path) and not place.found(path)
 
 
@@ -197,3 +197,71 @@ def test_fill_bytes_before_a_part(tmp_path):
     assert place.found(path)
     now = open(place.without(path, str(tmp_path / "g.jpg")), "rb").read()
     assert struct.pack("<6I", 52, 1, 30, 1, 0, 1) not in now and len(now) == len(whole) + 5
+
+
+def no_place(tmp_path, name, data):
+    """No copy with a place in it: taken out, or told that it cannot be."""
+    path = put(tmp_path / name, data)
+    assert place.found(path) or place.unsure(path), name
+    try:
+        now = open(place.without(path, str(tmp_path / ("no-" + name))), "rb").read()
+    except ValueError:
+        assert place.unsure(path) and not (tmp_path / ("no-" + name)).exists(), name
+        return None
+    for left in (SPOT, b"52.5", b"Latitude"):
+        assert left not in now, (name, left)
+    return now
+
+
+def test_places_where_nobody_looked(tmp_path):
+    """Found by an audit: each of these left with its place, and nothing was said."""
+    film = box(b"ftyp", b"mp42") + box(b"moov", box(b"udta", box(b"\xa9xyz", b"\0\x12\x15\xc7+52.5200+013.4050/")))
+    picture = png(chunk(b"IDAT", b"picture"))
+    # behind the picture: Samsung's film in a HEIC, anything behind a PNG or a WebP
+    assert no_place(tmp_path, "a.heic", heic() + b"\0\0\0\2MotionPhoto_Data" + film)
+    assert b"picture" in no_place(tmp_path, "b.png", picture + film)
+    assert no_place(tmp_path, "c.webp", webp((b"VP8 ", b"picture ")) + exif())
+    # in a part of its own, under its own name
+    assert no_place(tmp_path, "d.png", png(chunk(b"tEXt", b"exif:GPSLatitude\x0052/1, 31/1"), chunk(b"IDAT", b"picture")))
+    json = b'{"@context": {}, "exif:GPSLatitude": "52,31.2N"}'
+    assert b"picture" in no_place(tmp_path, "e.jpg", b"\xff\xd8\xff\xeb" + struct.pack(">H", len(json) + 2) + json + b"\xff\xda\0\2picture\xff\xd9")
+    assert no_place(tmp_path, "f.png", png(chunk(b"caBX", json), chunk(b"IDAT", b"picture"))) is None
+    # a film's place written another way, and one that is said by the second
+    names = box(b"keys", b"\0" * 8 + box(b"mdta", b"com.apple.quicktime.location.ISO6709"))
+    value = box(b"ilst", box(b"\0\0\0\1", box(b"data", b"\0\0\0\1\0\0\0\0+52.5200+013.4050+034.000/")))
+    assert no_place(tmp_path, "g.mov", box(b"ftyp", b"qt  ") + box(b"moov", box(b"meta", names + value)))
+    odd = value.replace(b"+52.5200+013.4050+034.000/", b"+5231-01324/              ")
+    path = put(tmp_path / "h.mov", box(b"ftyp", b"qt  ") + box(b"moov", box(b"meta", names + odd)))
+    assert place.unsure(path)
+    # an XMP in letters of two bytes, and a kind of file that is not known here
+    wide = "<x:xmpmeta exif:GPSLatitude='52,31.2N'/>".encode("utf-16-le")
+    assert no_place(tmp_path, "i.webp", webp((b"VP8 ", b"picture "), (b"XMP ", wide)))
+    assert no_place(tmp_path, "j.gif", b"GIF89a XMP DataXMP<x exif:GPSLatitude='52,31.2N'/>") is None
+
+
+def test_parts_in_any_order(tmp_path):
+    """Pictures put together at random from everything that can say where, and some that cannot."""
+    film = box(b"ftyp", b"mp42") + box(b"moov", box(b"udta", box(b"\xa9xyz", b"\0\x12\x15\xc7+52.5200+013.4050/")))
+    words = b"<x:xmpmeta exif:GPSLatitude='52,31.2N'/>"
+
+    def part(mark, body):
+        return b"\xff" + bytes([mark]) + struct.pack(">H", len(body) + 2) + body
+    rnd = random.Random(11)
+    for turn in range(1500):
+        jpeg = [part(0xe1, b"Exif\0\0" + TIFF), part(0xe1, place.XMP + words), part(0xe1, place.XMP + words.decode().encode("utf-16-le")), part(0xeb, words), part(0xfe, b"a word"),
+                part(0xe0, b"JFIF\0"), b"\xff" * 3 + part(0xfe, b""), part(0xe1, place.XMP_MORE + b"0" * 40 + words), part(0xec, b"Exif\0\0" + TIFF), part(0xe2, words)]
+        pngs = [chunk(b"eXIf", TIFF), chunk(b"tEXt", b"exif:GPSLatitude\x0052/1"), chunk(b"iTXt", b"XML:com.adobe.xmp\0\0\0\0\0" + words), chunk(b"tIME", b"\0" * 7), chunk(b"zzZz", words),
+                chunk(b"zTXt", b"XML:com.adobe.xmp\0\0" + zlib.compress(words)), chunk(b"IDAT", b"more")]
+        webps = [(b"EXIF", TIFF), (b"XMP ", words), (b"ICCP", b"odd"), (b"ALPH", b"even"), (b"zzzz", words)]
+        behind = b"".join(rnd.sample([film, exif(), b"\0" * 9, words, b"junk", png(pngs[0])], rnd.randrange(3)))
+        some = lambda parts: rnd.sample(parts, rnd.randrange(len(parts)))       # noqa: E731
+        data = [b"\xff\xd8" + b"".join(some(jpeg)) + b"\xff\xda\0\2picture\xff\xd9", png(*some(pngs)), webp(*some(webps))][turn % 3] + behind
+        says = any(w in data for w in (SPOT, b"52.52", b"Latitude", b"L\0a\0t\0i\0t")) or any(zlib.compress(words) in data for _ in "1")
+        path, copy = put(tmp_path / "p", data), str(tmp_path / "copy")
+        assert not says or place.found(path) or place.unsure(path), data
+        try:
+            now = open(place.without(path, copy), "rb").read()
+        except ValueError:
+            continue
+        left = [w for w in (SPOT, b"52.52", b"Latitude", b"L\0a\0t\0i\0t", zlib.compress(words)) if w in now]
+        assert not left, (left, data, now)

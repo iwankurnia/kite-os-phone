@@ -7,12 +7,13 @@ page's type, inputmode, autocapitalize) go through unchanged, and so does the
 text around the cursor.
 """
 import time
+import weakref
 
 import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
-from gi.repository import Gdk, GLib, GObject, Gtk, WebKit2  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, GObject, Gtk, WebKit2  # noqa: E402
 
 TOUCH_COUNTS_MS = 900       # a page may set the focus a moment after the tap (menus, search buttons)
 
@@ -34,7 +35,8 @@ class InputMethod(WebKit2.InputMethodContext):
 
     def __init__(self, view, private=False):
         super().__init__()
-        self.private = private
+        self.private, self.watch = private, 0
+        self.page_of, self.secret = weakref.ref(view), None     # the page on which a password was asked for
         self.im = Gtk.IMMulticontext()
         self.wants = self.given = False         # a field has the focus; GTK knows
         self.touched, self.place = 0, None
@@ -88,13 +90,30 @@ class InputMethod(WebKit2.InputMethodContext):
         self.given = True
         self._kind()
         self.im.focus_in()
-        if self.private:                                # the keyboard learns nothing there
+        if self.unlearned():                            # the keyboard learns nothing there
             from kitemobile import oskclient
             oskclient.ask("Private")
+            if not self.watch:                          # one that crashed and is there again has not heard of it
+                self.watch = Gio.bus_watch_name(Gio.BusType.SESSION, "org.kiteos.Keyboard", Gio.BusNameWatcherFlags.NONE,
+                                                lambda *_: oskclient.ask("Private"), None)
         if self.on_open:
             self.on_open()
 
+    def _page(self):
+        view = self.page_of()
+        return ((view.get_uri() if view is not None else "") or "").partition("#")[0]
+
+    def unlearned(self):
+        """Private, or a page that has asked for a password: with "Show" its field is one for words like any other, and what a
+        person types there would be known to the keyboard."""
+        return self.private or self.secret is not None and self.secret == self._page()
+
     def _kind(self, *_):
+        if self.get_property("input-purpose") == WebKit2.InputPurpose.PASSWORD:
+            self.secret = self._page()
+        elif self.given and self.unlearned():           # it was one a moment ago
+            from kitemobile import oskclient
+            oskclient.ask("Private")
         hints = self.get_property("input-hints")
         flags = Gtk.InputHints.NONE
         for theirs, ours in HINTS:
@@ -111,6 +130,9 @@ class InputMethod(WebKit2.InputMethodContext):
 
     def do_notify_focus_out(self):
         self.wants = False
+        if self.watch:
+            Gio.bus_unwatch_name(self.watch)
+            self.watch = 0
         if self.given:
             self.given = False
             self.im.focus_out()

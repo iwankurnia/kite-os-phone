@@ -140,7 +140,7 @@ class TrashDir:
             except OSError:
                 continue
             if original is None:
-                original = os.path.join(self.topdir or "/", name)
+                original = os.path.join(self.topdir or os.path.expanduser("~"), name)     # its note was cut short
             original = self.place_for(original, name)
             out.append(Item(self, name, original, when))
         return out
@@ -307,11 +307,14 @@ def restore(item, conflict=None):
             if e.errno != errno.EXDEV:
                 raise
             # Restoring across drives (an odd set-up): copy, then remove.
-            job = engine.Job("copy", [item.path], None)
+            # Beside its place first: a name can only be given on the drive a thing is on.
+            job = engine.Job("copy", [item.path], os.path.dirname(target), ask_conflict=lambda _c: (engine.KEEP, False))
             res = job.run()
-            if not res.ok:
-                raise OSError(errno.EIO, "Could not restore", item.path)
-            engine.rename_noreplace(res.created[0], target)
+            if not res.ok or not res.created:
+                raise OSError(errno.EIO, "Could not restore", item.path) from None
+            if res.created[0] != target:
+                engine.rename_noreplace(res.created[0], target)
+            engine.write_out(os.path.dirname(target))       # before the only other one goes
             engine.remove_tree(item.path)
         break
     try:

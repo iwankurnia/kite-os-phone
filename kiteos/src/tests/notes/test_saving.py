@@ -28,7 +28,7 @@ def stroke(name, x, y, tool="pen", colour="#1d3a8a"):
 class Window:
     """The window's own saving, without a window."""
     for _name in ("_page_edited", "_schedule_save", "_save_due", "_write_aside", "_written", "_all_saved", "save_now",
-                  "_merge_disk_first"):
+                  "_merge_disk_first", "_news_first", "_files_changed", "_key_after_pull"):
         locals()[_name] = getattr(window.NotesWindow, _name)
     saved_items = window.NotesWindow.saved_items
 
@@ -38,6 +38,12 @@ class Window:
         self.saved_nb, self.thumb_stale, self.failed, self.commits = None, set(), [], []
 
     def _refresh_thumbs(self):
+        pass
+
+    def set_title(self, title):
+        self.title = title
+
+    def _fill_pages(self):
         pass
 
     def _committed(self, paths):
@@ -70,11 +76,11 @@ class Gate:
     def __init__(self):
         self.go, self.write, self.fail = threading.Event(), model.write_text, None
 
-    def __call__(self, path, text):
+    def __call__(self, path, text, seen=model.ANYTHING, *_guard):
         assert self.go.wait(5)
         if self.fail:
             raise self.fail
-        self.write(path, text)
+        self.write(path, text, seen)
 
 
 def with_gate(work):
@@ -174,6 +180,74 @@ def test_another_computers_strokes_are_merged_and_not_written_over(tmp):
     w._write_aside()
     w._written()
     assert sorted(on_disk(nb, pid)) == ["mine", "theirs"]
+
+
+def quiet_canvas():
+    nothing = lambda *_a: None                  # noqa: E731
+    return types.SimpleNamespace(page_changed=nothing, forget_history=nothing, finish_text=nothing, clear_selection=nothing, pages_changed=nothing)
+
+
+def test_a_pull_while_the_disk_is_waited_for(tmp):
+    """The other computer's strokes come in between the look at the file and the new one in its place."""
+    nb = notebook(tmp)
+    pid, w = nb.page_ids[0], Window(nb)
+    w.canvas, w.syncer, w.keys, w.thumbs = quiet_canvas(), None, {}, {}
+    w._schedule_save = lambda: None
+
+    def work(gate):
+        w.write(pid, stroke("mine", 500, 500))
+        w._write_aside()
+        other = model.open_notebook(nb.path)
+        other.page(pid)["items"] = [stroke("theirs", 500, 2000)]
+        text = other.page_text(pid)
+        gate.write(nb.page_path(pid), text)
+        gate.go.set()
+        w._written()
+        assert on_disk(nb, pid) == ["theirs"] and w.dirty == {pid} and not w.failed
+        w._write_aside()
+        w._written()
+        assert sorted(on_disk(nb, pid)) == ["mine", "theirs"] and not w.dirty
+    with_gate(work)
+
+
+def test_a_page_another_computer_added_stays(tmp):
+    """Each save writes the list of pages, too: one that came with a pull a moment before was gone from it."""
+    for at_once in (True, False):
+        nb = notebook(os.path.join(str(tmp), str(at_once)))
+        pid, w = nb.page_ids[0], Window(nb)
+        w.canvas, w.syncer, w.keys, w.thumbs = quiet_canvas(), None, {}, {}
+        w.write(pid, stroke("mine", 500, 500))
+        new = model.open_notebook(nb.path).add_page()
+        if at_once:
+            assert w.save_now()
+        else:
+            w._write_aside()
+            w._written()
+        assert model.open_notebook(nb.path).page_ids == [pid, new] and on_disk(nb, pid) == ["mine"]
+
+
+def test_a_password_put_on_by_another_computer_is_not_written_away(tmp):
+    """Without what notebook.json says about it nobody could ever open the pages again."""
+    from kitenotes import dialogs
+    nb = notebook(tmp)
+    pid, w = nb.page_ids[0], Window(nb)
+    w.canvas, w.syncer, w.keys, w.thumbs = quiet_canvas(), None, {}, {}
+    w.nb_title = types.SimpleNamespace(get_text=lambda: "Test")
+    w.write(pid, stroke("mine", 500, 500))
+    other = model.open_notebook(nb.path)
+    other.page(pid)["items"] = [stroke("theirs", 500, 2000)]
+    other.encrypt("secret words")
+    was, dialogs.ask_password = dialogs.ask_password, lambda *_a, **_b: "secret words"
+    try:
+        assert w.save_now()
+    finally:
+        dialogs.ask_password = was
+    again = model.open_notebook(nb.path)
+    assert again.encrypted
+    again.unlock("secret words")
+    assert sorted(i["id"] for i in again.page(pid)["items"]) == ["mine", "theirs"]
+    with open(nb.page_path(pid), encoding="utf-8") as f:
+        assert "points" not in f.read()
 
 
 def test_a_long_notebook_is_not_read_to_be_opened(tmp):

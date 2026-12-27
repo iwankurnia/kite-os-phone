@@ -5,8 +5,9 @@
     ~/.config/kite/calendar.json            what is shown beside them (holidays, joint leave, birthdays), the usual reminder
     /usr/share/kite/mobile/holidays/ID.json Indonesia's holidays, for the years a decree has named; a new KiteOS brings the next
 
-A file is written whole, beside the old one, and put in its place when it is on the disk. One that cannot be read is never
-written over: it is put aside under another name first, and the app says so."""
+A file is written whole, beside the old one, and put in its place when it is on the disk. One that is damaged is never
+written over: it is put aside under another name first, and the app says so. One that cannot be opened just now stays where it
+is, and nothing is saved over it."""
 import datetime as dt
 import json
 import os
@@ -17,6 +18,15 @@ from . import ics
 MINE = "mine.ics"
 USUAL = {"holidays": None, "leave": True, "birthdays": True, "reminder": 15}
 TOO_LARGE = 20 * 1024 * 1024
+TOO_MANY = 20000                                    # events of a stranger's file
+
+
+def read_file(path):
+    """ics.Calendar of the file at PATH. ValueError: it is none; OSError: it cannot be read now."""
+    if os.path.getsize(path) > TOO_LARGE:
+        raise ValueError("too large")
+    with open(path, "rb") as f:
+        return ics.Calendar.read(ics.decode(f.read(TOO_LARGE + 1)))
 
 
 def folder():
@@ -87,6 +97,7 @@ class Store:
     def __init__(self):
         self.calendars = {}                         # file name -> ics.Calendar
         self.broken = []                            # names of files that could not be read
+        self.closed = {}                            # those that could not be opened just now: name -> OSError
         self.stamps = {}
         self.settings = settings()
         self.holidays, self.born = {}, []
@@ -102,10 +113,10 @@ class Store:
             names = {n for n in os.listdir(folder()) if n.lower().endswith(".ics") and not n.startswith(".")}
         except OSError:
             pass
-        for name in set(self.calendars) - names:
-            del self.calendars[name]
+        for name in set(self.stamps) - names:
+            new = self.calendars.pop(name, None) is not None or new
             self.stamps.pop(name, None)
-            new = True
+        self.closed = {n: e for n, e in self.closed.items() if n in names}
         self.broken = [n for n in self.broken if n in names]
         for name in sorted(names):
             path = os.path.join(folder(), name)
@@ -114,13 +125,17 @@ class Store:
                 stamp = about.st_mtime_ns, about.st_size
                 if self.stamps.get(name) == stamp:
                     continue
+                self.calendars[name] = read_file(path)
                 self.stamps[name] = stamp
-                if about.st_size > TOO_LARGE:
-                    raise ValueError("too large")
-                with open(path, encoding="utf-8", errors="replace") as f:
-                    self.calendars[name] = ics.Calendar.read(f.read())
                 self.broken = [n for n in self.broken if n != name]
-            except (OSError, ValueError) as e:
+                self.closed.pop(name, None)
+            except OSError as e:                    # not today: tried again the next time, and what is known of it stays
+                print("kite-calendar: %s: %s" % (name, e), flush=True)
+                self.closed[name] = e
+                continue
+            except ValueError as e:
+                self.stamps[name] = stamp
+                self.closed.pop(name, None)
                 print("kite-calendar: %s: %s" % (name, e), flush=True)
                 self.calendars.pop(name, None)
                 if name not in self.broken:
@@ -131,18 +146,66 @@ class Store:
     def save(self, calendar):
         name = next((n for n, c in self.calendars.items() if c is calendar), MINE)
         path = os.path.join(folder(), name)
+        if name in self.closed:
+            raise self.closed[name]
         _write(path, calendar.text())
         about = os.stat(path)
         self.stamps[name] = about.st_mtime_ns, about.st_size
 
     def mine(self):
-        if MINE not in self.calendars:
+        if MINE not in self.calendars and MINE not in self.closed:
             path = os.path.join(folder(), MINE)
             if os.path.exists(path):                # it is there and cannot be read: it is kept
                 os.replace(path, "%s.damaged-%s" % (path[:-4], time.strftime("%Y%m%d-%H%M%S")))
                 self.broken = [n for n in self.broken if n != MINE]
             self.calendars[MINE] = ics.Calendar()
-        return self.calendars[MINE]
+        return self.calendars.setdefault(MINE, ics.Calendar())
+
+    def current(self, event):
+        """EVENT as it stands now: while somebody looked at it its file may have been read anew, by an Undo, a sync or an
+        invitation. None when it has gone."""
+        whole = event.calendar
+        if whole is not None and any(c is whole for c in self.calendars.values()) and any(e is event for e in whole.events):
+            return event
+        if event.uid:
+            day = event.part.get("RECURRENCE-ID")
+            return next((e for c in self.calendars.values() for e in c.events if e.uid == event.uid and
+                         (e.part.get("RECURRENCE-ID") or day) == day), None)
+        return next((e for c in self.calendars.values() for e in c.events if e.title == event.title and e.start == event.start), None)
+
+    def take(self, found):
+        """The events of FOUND, a file somebody sent, become ours, or go when they were called off. News of one day of a row
+        leave the row alone."""
+        gone = found.method == "CANCEL"
+        ours = {e.uid: e for c in reversed(self.calendars.values()) for e in reversed(c.events) if e.uid}
+        left = {}
+        for event in found.events:
+            old = ours.get(event.uid)
+            if event.part.get("RECURRENCE-ID") and old is not None and not old.part.get("RECURRENCE-ID"):
+                try:
+                    key = event.replaces()
+                except (ValueError, OverflowError):
+                    continue
+                before = old.others.pop(key, None)
+                if before is not None:
+                    left.setdefault(id(old.calendar), (old.calendar, []))[1].append(before.part)
+                if gone:
+                    old.leave_out(key)
+                else:
+                    old.others[key] = event
+                    old.calendar.bring(event)
+                continue
+            if old is not None:
+                parts = left.setdefault(id(old.calendar), (old.calendar, []))[1]
+                parts += [old.part, *(o.part for o in old.others.values())]
+            if not gone:
+                (old.calendar if old is not None else self.mine()).add(event)
+                if event.uid:
+                    ours[event.uid] = event
+            elif old is not None:
+                del ours[event.uid]
+        for calendar, parts in left.values():
+            calendar.without(parts)
 
     # -- days that stand in no file
     def _given(self):
@@ -212,7 +275,7 @@ class Store:
         """[ics.Moment] that touch the days FIRST to LAST (LAST with it), in order: whole days first."""
         begin = dt.datetime.combine(first, dt.time()).astimezone()
         end = dt.datetime.combine(last + dt.timedelta(days=1), dt.time()).astimezone()
-        out = [m for c in self.calendars.values() for e in c.events for m in e.between(begin, end)]
+        out = [m for c in self.calendars.values() for e in c.events for m in moments(e, begin, end)]
         return sorted(out + self.given(first, last), key=ics.order)
 
     def days(self, first, last):
@@ -236,11 +299,11 @@ class Store:
                 text = " ".join((event.title, event.place, event.note)).casefold()
                 if not all(w in text for w in words):
                     continue
-                ahead = event.between(now, now + dt.timedelta(days=800))
+                ahead = moments(event, now, now + dt.timedelta(days=800))
                 if ahead:
                     out.append((0, (ics.order(ahead[0])), ahead[0]))
                 else:
-                    last = event.between(event_day(event.start) - dt.timedelta(days=1), now)
+                    last = moments(event, event_day(event.start) - dt.timedelta(days=1), now)
                     if last:
                         out.append((1, (-ics.order(last[-1])[0].toordinal(),), last[-1]))
         out.sort(key=lambda entry: entry[:2])
@@ -252,6 +315,16 @@ class Store:
             if event is not None:
                 return event
         return None
+
+
+def moments(event, begin, end):
+    """Event.between, but one event that breaks it does not take the calendar with it: no reminder would come any more, and the
+    app would not open."""
+    try:
+        return event.between(begin, end)
+    except (ValueError, OverflowError, ArithmeticError, TypeError) as e:
+        print("kite-calendar: an event that cannot be worked out: %s" % e, flush=True)
+        return []
 
 
 def event_day(value):

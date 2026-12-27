@@ -128,7 +128,7 @@ really set kitelife has Clock make them anew: it hears of it from the kernel, as
 
 **Mobile data stays, too.** NetworkManager takes every network down before each sleep and builds it anew after it (`nm-manager.c`, `do_sleep_wake`; Wake-on-LAN only moves that to after the sleep), without a setting against it: no
 message could have woken the phone, and each check-in would begin with a new connection. `kite-modem`'s policy for the system bus (`60-kite-modem-sleep.conf`) keeps the word of logind from it, and its lock, for which
-logind would wait 5 s each time. Wi-Fi is let go and taken up again as before, by a hook of systemd's (`system-sleep/kite-wifi`), unless wake on WLAN is set: left to the kernel, a sleep that comes while the phone
+logind would wait 5 s each time. Wi-Fi is let go and taken up again as before, by a hook of systemd's (`system-sleep/kite-wifi`; what a broken-off sleep has left let go is taken up after the next one, and a network its owner has left stays left), unless wake on WLAN is set: left to the kernel, a sleep that comes while the phone
 joins a network would look like a wrong password to NetworkManager. To have it all as it was, take both files away.
 
 **The modem is not forgotten.** ModemManager by itself takes every modem out when the computer sleeps, and looks for it anew when it wakes: a call would have

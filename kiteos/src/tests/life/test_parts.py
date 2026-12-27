@@ -288,7 +288,7 @@ class Phone(unittest.TestCase):
         self.assertTrue(device.set_alarm(None, now=1000))                       # ours is over, theirs is not
         self.assertEqual(device.read("/class/rtc/rtc0/wakealarm"), "+30")
         self.assertFalse(os.path.exists(os.path.join(wakes, str(os.getuid()))))
-        for gone in ("999999999 1030", "half", ""):
+        for gone in ("999999999 1030", "half", "", "%d 990" % os.getpid()):     # the last one is over: it would wake us at once, each time
             put(other, gone)
             self.assertTrue(device.set_alarm(1060, now=1000))
             self.assertEqual(device.read("/class/rtc/rtc0/wakealarm"), "+60")

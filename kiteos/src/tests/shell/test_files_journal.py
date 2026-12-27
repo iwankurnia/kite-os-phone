@@ -343,3 +343,19 @@ def test_a_time_out_of_this_world(place):
         f.write(re.sub(r'"started": \d+', '"started": 1e999', text))
     good = note(place)
     assert [e.path for e in journal.interrupted()] == [good]
+
+
+def test_a_note_that_cannot_be_read_just_now_is_not_thrown_away(place, monkeypatch):
+    note(place)
+    assert len(journal.interrupted()) == 1
+    import builtins
+    real = builtins.open
+
+    def no(path, *more, **named):
+        if str(path).endswith(".json"):
+            raise OSError(24, "Too many open files")
+        return real(path, *more, **named)
+    with monkeypatch.context() as m:
+        m.setattr(builtins, "open", no)
+        assert journal.interrupted() == []
+    assert len(journal.interrupted()) == 1
