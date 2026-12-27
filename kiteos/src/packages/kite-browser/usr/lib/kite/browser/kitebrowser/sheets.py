@@ -308,12 +308,14 @@ def password(browse, tab, request):
 
 
 def _place_of_box(tab, request):
-    """The box of HTTP itself belongs to the server that is being asked. A saved password only over a good connection."""
-    uri = tab.view.get_uri() or ""
+    """Whose box this is, as saved passwords know it: host and port, over https with a good certificate. A page can have a part
+    from another port of its host, which is another server: that one gets nothing."""
+    uri, host = tab.view.get_uri() or "", (request.get_host() or "").lower()
+    asks = address.place_of("https://%s:%d/" % ("[%s]" % host.strip("[]") if ":" in host else host, request.get_port() or 443))
     if not uri.startswith("https:") or request.is_for_proxy() or request.get_scheme() not in (WebKit2.AuthenticationScheme.HTTP_BASIC, WebKit2.AuthenticationScheme.HTTP_DIGEST) \
-            or address.host_of(uri) in tab.engine.passed or (request.get_host() or "").lower() != address.host_of(uri):
+            or address.host_of(uri) in tab.engine.passed or not asks or asks != address.place_of(uri):
         return None
-    return address.place_of(uri)
+    return asks
 
 
 def _saved_for_box(browse, place, box, sheet, name, secret):

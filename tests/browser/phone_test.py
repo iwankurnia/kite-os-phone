@@ -55,6 +55,13 @@ def main():
     engine_test.page = answer
     engine_test.SITES.append(TUBE)
     engine_test.servers()
+    import ssl
+    import threading
+    other = engine_test.Server(("127.0.0.1", 8443), engine_test.Handler)        # another server on the same host
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain("/tmp/ca/a.crt", "/tmp/ca/a.key")
+    other.tls, other.socket = True, context.wrap_socket(other.socket, server_side=True, do_handshake_on_connect=False)
+    threading.Thread(target=other.serve_forever, daemon=True).start()
     os.makedirs(PRINTED, exist_ok=True)
     if not sys.argv[2:] or "print" in sys.argv[2]:
         with open(out + "/cups.log", "w", encoding="utf-8") as log:
@@ -384,6 +391,29 @@ def inside():
         a.keeper.vault._change(lambda c: c.update(logins=[], never=[]))
         a.keeper.vault.add("news.test", "anna", "Kite-over-the-sea-7", "")
         a.keeper.vault.add("shop.test", "else", "x", "")
+
+        def box():
+            """What the box of HTTP says and offers, put away again."""
+            shown = until(lambda: any(w.startswith("Sign in to") for w in words()), 8)
+            spend(0.6)
+            said = words()
+            if shown:
+                tap("Cancel")
+                spend(0.8)
+            return said
+        go("https://news.test/")
+        js("let f=document.createElement('iframe');f.src='https://news.test:8443/members';document.body.append(f);''")
+        said = box()
+        check("another port is another server, also inside the page of the first", "Sign in to news.test:8443" in said and "anna" not in said, said)
+        browse.go("https://news.test:8443/members")
+        said = box()
+        check("and by itself", "Sign in to news.test:8443" in said and "anna" not in said, said)
+        a.keeper.vault.add("news.test:8443", "ben", "x", "")
+        go("https://news.test/")
+        browse.go("https://news.test:8443/members?2")
+        said = box()
+        check("it gets what is saved for it", "ben" in said and "anna" not in said, said)
+        go("https://news.test/")
         browse.go("https://news.test/members")
         until(lambda: any(w.startswith("Sign in to") for w in words()), 8)
         spend(0.5)
