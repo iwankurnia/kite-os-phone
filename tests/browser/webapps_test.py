@@ -24,8 +24,10 @@ def main():
     engine_test.servers()
     open(NOTES, "w").close()
     os.chmod(NOTES, 0o666)
+    with open("/tmp/meminfo", "w", encoding="ascii") as f:     # as much as the phone has
+        f.write("MemTotal: 3700000 kB\nMemAvailable: 2000000 kB\n")
     screen = wayfire.Wayfire(sys.argv[1] + "/wayfire.log")
-    env = wayfire.env(WAYLAND_DISPLAY=screen.display, PYTHONUNBUFFERED="1", KITE_PHONE="1", GIO_USE_VFS="local", GSETTINGS_BACKEND="memory",
+    env = wayfire.env(WAYLAND_DISPLAY=screen.display, PYTHONUNBUFFERED="1", KITE_PHONE="1", GIO_USE_VFS="local", GSETTINGS_BACKEND="memory", KITE_MEMINFO="/tmp/meminfo", MEMORY_PRESSURE_WATCH="/dev/null",
                       G_MESSAGES_PREFIXED="", GIO_USE_NETWORK_MONITOR="base")
     done = subprocess.run(wayfire.USER + ["dbus-run-session", "--", sys.executable, os.path.abspath(__file__), "--inside", *sys.argv[1:]],
                           env=env, timeout=1500, check=False)
@@ -305,6 +307,7 @@ def inside(out, parts):
             watcher.join()
             print("     %-28s %-12s icons %d, share %s: %s after %.0f s, %.1f s of processor, %d MB at most, title %r"
                   % (url[8:], found.name, len(icons), bool(found.share), result, took, cost()[1] - before[1], most[0], ""), flush=True)
+            start()
             subprocess.run(["kite-browser", "--app=" + ident], stdout=log, stderr=log, timeout=90, check=False)
             time.sleep(12)
             print("     in its window: %d MB" % cost()[0], flush=True)

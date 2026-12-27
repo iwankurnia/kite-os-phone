@@ -220,7 +220,7 @@ class Page(background.Page):
         if left <= 0:
             self._ask(self._over)
         else:
-            self.timer = GLib.timeout_add(int(max(0.2, min(left, 5 if self.tab.loading else left)) * 1000), self._go_on)
+            self.timer = GLib.timeout_add(int(max(0.2, min(left, 4)) * 1000), self._go_on)
         return False
 
     def too_large(self):
