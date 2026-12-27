@@ -492,6 +492,9 @@ class _Base(Gtk.Box):
         return False if self.covered else Gtk.Box.do_focus(self, direction)
 
 
+SEEN_LATEST = 3000                      # ms
+
+
 class Frame:
     """What makes the Gtk.Window WINDOW a phone's: `window.kite_phone`. Apart
     from the window's own class, so that a laptop app's window can have it
@@ -524,6 +527,8 @@ class Frame:
         self.motion.on_back = self.back
         self.motion.on_insets = self._set_insets
         self._size = None
+        self.seen, self.waiting, self.watching = False, [], 0       # painted since it is there; what waits for that
+        window.connect("map", self._mapped)
         window.connect("size-allocate", self._sized)
         window.connect("set-focus", self._focus_moved)
         tell_field(window, self.motion, self.drops)
@@ -553,6 +558,39 @@ class Frame:
         return self.stack
 
     # -- looks
+    def when_seen(self, call):
+        """CALL() once the window's first picture is on its way to the screen: only then can another window belong to it.
+        (GTK names a window's parent when it is made, and never again; without one the compositor takes a sheet for a
+        page.) A window that nobody shows is not waited for longer than SEEN_LATEST."""
+        if self.seen:
+            call()
+            return
+        self.waiting.append(call)
+        GLib.timeout_add(SEEN_LATEST, self._no_picture, call)
+
+    def _no_picture(self, call):
+        if call in self.waiting:
+            self.waiting.remove(call)
+            call()
+        return False
+
+    def _mapped(self, *_):
+        self.seen = False
+        if not self.watching:
+            self.watching = self.window.connect_after("draw", self._drawn)
+
+    def _drawn(self, *_):
+        self.window.disconnect(self.watching)   # nothing to do for the pictures after it
+        self.seen, self.watching = True, 0
+        GLib.idle_add(self._go_on)
+        return False
+
+    def _go_on(self):
+        waiting, self.waiting = self.waiting, []
+        for call in waiting:
+            call()
+        return False
+
     def _large(self):
         ctx = self.window.get_style_context()
         (ctx.add_class if metrics.text_scale() > metrics.CUT_SCALE + 0.01 else ctx.remove_class)("km-large")
