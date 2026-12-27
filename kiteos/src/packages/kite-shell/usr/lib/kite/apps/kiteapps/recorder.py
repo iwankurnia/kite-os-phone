@@ -29,7 +29,7 @@ gi.require_version("Gst", "1.0")
 gi.require_version("GstController", "1.0")
 from gi.repository import GLib, Gst, GstController  # noqa: E402
 
-from . import recorderdata as rd  # noqa: E402
+from . import common, recorderdata as rd  # noqa: E402
 
 FADE_MS = 15
 LEAD_MS = 30
@@ -57,6 +57,7 @@ class Engine:
         self.fade.add_control_binding(GstController.DirectControlBinding.new_absolute(self.fade, "volume", self.control))
         self.control.set(0, 1.0)
         # the gate's state, used from GStreamer's streaming thread
+        self.safe = lambda: None        # ends what writes the file out while it grows
         self.drop_from = None           # ns: buffers from here are left out (a pause)
         self.resume_at = None           # ns: ... until here (the resume)
         self.shift = 0                  # ns the stream is moved up by (the pauses so far)
@@ -101,6 +102,7 @@ class Engine:
             self._fail("The microphone could not be opened.")
             return False
         self.state = rd.RECORDING
+        self.safe = common.safe_meanwhile(lambda: self.path if self.state == rd.RECORDING else None)
         return True
 
     def pause(self):
@@ -172,6 +174,8 @@ class Engine:
         return self.next_out / Gst.SECOND
 
     def close(self):
+        self.safe()
+        self.safe = lambda: None
         if self.pipeline is not None:
             self.pipeline.set_state(Gst.State.NULL)
             bus = self.pipeline.get_bus()
@@ -185,6 +189,7 @@ class Engine:
         if t == Gst.MessageType.EOS:
             self.close()
             self.state = rd.IDLE
+            common.written_out(self.path)
             rd.clear_note()
             if self.on_done:
                 self.on_done(self.path)

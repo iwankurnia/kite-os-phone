@@ -21,13 +21,19 @@ The recorder is Debian's wf-recorder 0.5 (wlr-screencopy). Battery first:
   watch, and the tray buttons are D-Bus objects that wait for a click.
 
 Pausing: wf-recorder 0.5 cannot pause. A recording is therefore one or
-more pieces, piece-001.mp4, piece-002.mp4 ..., in a hidden folder beside the
+more pieces, piece-001.mkv, piece-002.mkv ..., in a hidden folder beside the
 video it becomes (".Screen recording <date>.parts" in ~/Videos/Screen
 recordings: the same disk, not RAM). Pause ends the piece (SIGINT, which
 makes wf-recorder finish its file); Resume starts the same command again
-into the next piece; Stop ends the last one. Then one piece is renamed into
-place, several are joined without re-encoding by GStreamer (splitmuxsrc,
-h264parse, aacparse, mp4mux): join_now(), run off the main loop.
+into the next piece; Stop ends the last one. Then the pieces become one MP4
+without re-encoding, by GStreamer (splitmuxsrc, h264parse, aacparse, mp4mux):
+join_now(), run off the main loop.
+
+The pieces are Matroska: an MP4 says at its very end where everything in it
+is, so one that a power cut or a kill ends cannot be played. Of a Matroska
+file only the last five seconds go. The way into an MP4 reads and writes it
+once more, a second for 100 MB; without room for that, one piece stays what it
+is. What was cut off is made a video when Screenshot is opened next (rescue()).
 
     recorder_command(path, geometry, va_device, audio, fps)   the argv
     guarded(argv)          the argv run under setpriv --pdeathsig INT, so
@@ -64,7 +70,9 @@ X264_COLOURS = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
 FALLBACK_SECONDS = 5            # a VA-API run that fails sooner is tried again in software
 STOP_TERM_SECONDS = 10          # after SIGINT: SIGTERM if it has not ended by then
 STOP_KILL_SECONDS = 5           # then SIGKILL after this many more
-PIECE_GLOB = "piece-*.mp4"
+PIECE_EXT = ".mkv"
+PIECE_GLOB = "piece-*" + PIECE_EXT
+ROOM = 20 * 1000 * 1000         # bytes that stay free when the pieces become one
 JOINED = "joined.mp4"           # the join is written here first, then renamed into place
 
 # kernel driver of the render node -> VA-API drivers that encode H.264 on it
@@ -103,9 +111,31 @@ def kept_dir(target):
 
 
 def piece_name(parts, n):
-    """piece-001.mp4 ...: the names sort in recording order (the join reads
+    """piece-001.mkv ...: the names sort in recording order (the join reads
     them by PIECE_GLOB)."""
-    return os.path.join(parts, "piece-%03d.mp4" % n)
+    return os.path.join(parts, "piece-%03d%s" % (n, PIECE_EXT))
+
+
+def piece_plays(path):
+    """Is there anything in PATH to be played? A Matroska file that has begun
+    its first cluster; an MP4 (the pieces of before) only when it is whole."""
+    if not path.endswith(PIECE_EXT):
+        return mp4_complete(path)
+    try:
+        with open(path, "rb") as f:
+            head = f.read(65536)
+    except OSError:
+        return False
+    return head.startswith(b"\x1a\x45\xdf\xa3") and b"\x1f\x43\xb6\x75" in head
+
+
+def piece_sounds(path):
+    """Has a Matroska piece sound?"""
+    try:
+        with open(path, "rb") as f:
+            return b"A_AAC" in f.read(65536)
+    except OSError:
+        return False
 
 
 def mp4_complete(path):
@@ -409,7 +439,7 @@ class Session:
         ran = self.clock() - self.started
         self.proc, self.piece = None, None
         try:
-            written = exists(path) and size(path) > 0 and mp4_complete(path)
+            written = exists(path) and size(path) > 0 and piece_plays(path)
         except (OSError, TypeError):
             written = False
         if written:
@@ -461,10 +491,11 @@ class Session:
         self.state = IDLE
         return Outcome("failed", None, self.error or "No video was written.", seconds)
 
-    def joined(self, ok, message=""):
-        """The join (or rename) is over. Saved: the pieces go. Failed: they
-        are kept, in a visible folder, and the message says where."""
-        target, seconds, note = self.target, self.done, self.error
+    def joined(self, ok, message="", target=None):
+        """The join is over. Saved (TARGET: under another name than was
+        planned): the pieces go. Failed: they are kept, in a visible folder,
+        and the message says where."""
+        target, seconds, note = target or self.target, self.done, self.error
         self.state = IDLE
         self.pieces = []
         if ok:
@@ -494,8 +525,8 @@ class Session:
         where = None
         if len(files) == 1 and state != SAVING:
             try:
-                os.replace(files[0], self.target)
-                where = self.target
+                where = plain_name(self.target, files[0])
+                os.replace(files[0], where)
             except OSError:
                 where = self._keep()
             else:
@@ -563,9 +594,11 @@ def in_use(paths, proc="/proc"):
 def rescue(folder):
     """Recordings whose app was ended in the middle (no memory left, a crash):
     wf-recorder finished its piece by itself, but in a hidden folder that
-    nobody looks into. One piece becomes the video, several a folder that can
-    be seen; what no player can open goes, as when a recording ends (ended()).
-    One that still runs is left alone. Returns what was found again."""
+    nobody looks into; or the power went, and the last piece ends in the
+    middle. They become the video as at Stop, or, where that does not work, a
+    folder that can be seen; what no player can open goes, as when a recording
+    ends (ended()). One that still runs is left alone. Returns what was found
+    again. Blocking."""
     out = []
     try:
         folder = os.path.realpath(folder)       # as /proc names what is open
@@ -583,15 +616,14 @@ def rescue(folder):
             if time.time() - newest < 60 or in_use(pieces):
                 continue
             for path in list(pieces):
-                if os.path.basename(path) == JOINED or not mp4_complete(path):
+                if os.path.basename(path) == JOINED or not piece_plays(path):
                     os.unlink(path)
                     pieces.remove(path)
             if not pieces:
                 os.rmdir(parts)
-            elif len(pieces) == 1 and not os.path.exists(target):
-                os.rename(pieces[0], target)
-                os.rmdir(parts)
-                out.append(target)
+            elif not os.path.exists(target) and (made := join_now(pieces, target, any(map(piece_sounds, pieces))))[0]:
+                shutil.rmtree(parts, ignore_errors=True)
+                out.append(made[2])
             elif not os.path.exists(kept_dir(target)):
                 os.rename(parts, kept_dir(target))
                 out.append(kept_dir(target))
@@ -629,21 +661,39 @@ def join_timeout(pieces):
     return 60 + total // 10_000_000
 
 
+def plain_name(target, piece):
+    """What a single PIECE is called when it stays as it was recorded."""
+    return os.path.splitext(target)[0] + os.path.splitext(piece)[1]
+
+
 def join_now(pieces, target, audio):
     """Make TARGET from PIECES (all in one folder, named by piece_name):
-    one is renamed, several joined by GStreamer into JOINED beside them and
-    then renamed into place. (ok, message). Blocking: run it off the main
-    loop."""
+    GStreamer writes JOINED beside them, and when that is on the disk it gets
+    its name. (ok, message, path): a single piece that cannot be made an MP4,
+    for want of room most likely, is the video as it is. Blocking: run it off
+    the main loop."""
     if not pieces:
-        return False, "there is nothing to join"
-    if len(pieces) == 1:
-        try:
-            os.replace(pieces[0], target)
-        except OSError as e:
-            return False, e.strerror or str(e)
-        return True, ""
+        return False, "there is nothing to join", None
     parts = os.path.dirname(pieces[0])
-    out = os.path.join(parts, JOINED)
+    ok, message = False, ""
+    if len(pieces) > 1 or pieces[0].endswith(PIECE_EXT):
+        try:
+            room = shutil.disk_usage(parts).free - sum(os.path.getsize(p) for p in pieces) - ROOM
+        except OSError as e:
+            return False, e.strerror or str(e), None
+        ok, message = _join(parts, os.path.join(parts, JOINED), target, audio, join_timeout(pieces)) if room > 0 else \
+            (False, "there is not enough room to make one video of them")
+    if ok or len(pieces) > 1:
+        return ok, message, target if ok else None
+    try:
+        name = plain_name(target, pieces[0])
+        os.replace(pieces[0], name)
+    except OSError as e:
+        return False, e.strerror or str(e), None
+    return True, "", name
+
+
+def _join(parts, out, target, audio, timeout):
     try:
         import gi
         gi.require_version("Gst", "1.0")
@@ -656,7 +706,7 @@ def join_now(pieces, target, audio):
         return False, getattr(e, "message", None) or str(e)
     try:
         pipeline.set_state(Gst.State.PLAYING)
-        msg = pipeline.get_bus().timed_pop_filtered(join_timeout(pieces) * Gst.SECOND,
+        msg = pipeline.get_bus().timed_pop_filtered(timeout * Gst.SECOND,
                                                     Gst.MessageType.EOS | Gst.MessageType.ERROR)
     finally:
         pipeline.set_state(Gst.State.NULL)
@@ -668,6 +718,8 @@ def join_now(pieces, target, audio):
     try:
         if os.path.getsize(out) <= 0:
             return False, "the joined video is empty"
+        with open(out, "rb") as f:              # the pieces go afterwards
+            os.fsync(f.fileno())
         os.replace(out, target)
     except OSError as e:
         return False, e.strerror or str(e)
