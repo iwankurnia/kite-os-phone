@@ -282,7 +282,7 @@ for the list of tabs. **Left over:** a password in a page's text, such as a mail
 
 ### What it does not handle
 - Sign-ins without a password: passkeys and security keys (WebKitGTK has none), one-time codes (neither kept nor made), links by mail.
-- http sites and devices of the house. (The box of HTTP itself offers what is saved for the very host, over https; a tap fills the box, and "Sign in" sends it.)
+- http sites and devices of the house. (The box of HTTP itself offers what is saved for the very host and port, over https; a tap fills the box, and "Sign in" sends it.)
 - A name and a password in fields a site has made of something else than `<input>`; fields in closed shadow trees, drawn on a canvas, or split into one box for each sign; three or more things asked at once (a bank's branch, account and PIN: the name nearest to the password is taken).
 - A name that is asked for in the page and the password in a frame of another site.
 - Pages that write themselves anew when they have loaded (`document.open`), an old habit: our part of the page is gone with it.
@@ -305,6 +305,7 @@ Passwords come with the "hidden, sensitive" hints. **Not there:** `enterkeyhint`
 
 ## Video and drawing
 GStreamer decodes; when the phone's decoder is switched on (`VIDEO.md`) `v4l2h264dec` is there for it, untried. Drawing goes to the graphics chip; `KITE_BROWSER_SOFTWARE=1` draws without.
+**What sites hear of us** is a phone with Linux, not "X11": with that word YouTube, Facebook and others sent the pages for a computer (asked on 27 December 2026). "Desktop site" in the menu asks for those.
 **No video calls:** Debian builds WebKitGTK without WebRTC.
 
 The list of codecs is made with the package (`DEBIAN/postinst`, and again when a plug-in is updated), so that a film in the first seconds of a new phone does not wait for it either; the browser makes one of its own when the chip has a decoder,
@@ -312,7 +313,7 @@ which was not there when the image was built.
 
 ## Printing, files, sharing
 - **Print** (menu, or a page's own button; `printing.py`): WebKit makes the pages as a PDF in the sign-in's memory folder, the sheet shows them, one at a time. Printers are those Settings has, and those that say on the Wi-Fi that they are there (five
-  seconds); the one used last is chosen the next time. Or a PDF in Downloads. GTK's own dialogue is a laptop's and would stand still until CUPS answers. What was printed stays with CUPS for a day, for root's eyes.
+  seconds); the one used last is chosen the next time. Or "Save as PDF", into Downloads. GTK's own dialogue is a laptop's and would stand still until CUPS answers. What was printed stays with CUPS for a day, for root's eyes.
 - **A page wants a photo:** Camera, the photos on the phone (by month, to look at) or files. Camera then has a window of its own that asks "Use this photo?" (`kite-camera --for`); what it takes lies in the folder of things that are only there to be handed on, not among
   one's photos, and goes after a day. `capture` is not told by WebKit; `page.js` does, and the sheet says so.
 - **Downloads** are listed again after a restart (`browser.db`; 200, half a year, not the private ones, and of what has come only the site it is from). One the end of the browser has cut off says so, its beginnings are gone, and a tap tries again: from the

@@ -26,10 +26,15 @@ What the browser is and why: [BROWSER.md](../BROWSER.md), brought up to date wit
 | medium (read, not seen) | An app opened from Downloads lived in the browser's scope: paused and ended with it | a scope of its own |
 | medium | PipeWire's own rules cannot keep a sandboxed client from recording: its Pulse server believes what the client says of itself | our program between; `desktop-lessons/browser.md` |
 | medium, only while it was built | a page's own Print button brought the page's process down when its pages were asked for inside the signal; a page's sound was no longer known as the browser's, so that KiteOS would have paused it | asked for a moment later; the true process number is told |
+| **high** | A web app's window never had a name of its own: `gdk_wayland_window_set_application_id` does nothing before a window is shown (GTK 3.24, `is_realized_toplevel`), and it was called on "realize". For Task view, Start and "to the front" a web app was the browser | called after "map"; `app_test.py`, `test_web_chat` |
+| medium | A notification that came during Do not disturb, or a quiet one, was "expired" for its sender at once. GApplication forgets it then, so a tap an hour later opened the app but not the conversation or the page (every app with `Gio.Notification`: Messages, web apps) | on a phone its sender hears the end only when it is read, cleared or taken back (`kiteshell/notify.py` `keep_alive`, only where `kitelife` is); `test_notify_reply.py` |
+| medium | The box of HTTP compared the host only: a part of a page from another port of the same host was offered the password of the usual port | host and port, as saved passwords know it (`sheets._place_of_box`); "sign-in box" |
+| medium | "X11" in our name for sites: YouTube, Facebook and others sent the pages for a computer | "Linux; aarch64" without it; asked with curl, all three then send the pages for a phone |
 | low | `probe/film.py`, `hiding.py`, `flash.py` had measured nothing since the saved passwords came (their servers failed at each request) | mended |
 
 ## In others' areas, small
 - **Shell** (`smooth`): action `share-text`, `ShareSheet(words=)`, `kite-share --text`. `kitemedia.share.text` looked for exactly that and uses it from now on, for Text Editor too.
+- **Notifications** (`kiteshell/notify.py`, KiteOS's own file): `keep_alive` and `takes_answer`, only where apps are paused (a phone).
 - **Calls** (`calls-rest`): `kite-messages "sms:?body=..."` without a number asks to whom, with the words; it did nothing.
 - **Camera**: `--for`, for the phone only.
 - **Kernel** (`kernel-rest`): `CONFIG_SECURITY`, `CONFIG_SECURITY_LANDLOCK`, `CONFIG_LSM="landlock"`.
