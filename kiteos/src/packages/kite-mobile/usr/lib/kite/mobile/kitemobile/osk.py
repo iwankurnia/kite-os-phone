@@ -87,6 +87,7 @@ class Keyboard:
         self.gone = 0
         self.soon = 0
         self.entered = 0.0
+        self.private = -9.0                             # when an app last said that its field is in a private tab
         self.deaf = False
         self.action = ""
         self.connection = None
@@ -140,7 +141,8 @@ class Keyboard:
         self.keys.set_pictures(typist.pictures(), typist.used_pictures(), typist.keep_used_pictures)
         if words is not None:
             words.names = typist.names()
-            words.field(self.keys.purpose, self.keys.hints)
+            words.kept_out = self.private
+            words.field(self.keys.purpose, self.keys.hints, since=self.entered)
         self.keys._changed()
         return False
 
@@ -154,7 +156,7 @@ class Keyboard:
         if chosen != self.said:
             self.said = chosen
             words.choose_settings(chosen)
-            words.field(self.keys.purpose, self.keys.hints)
+            words.field(self.keys.purpose, self.keys.hints, since=self.entered)
         words.names = self.typist.names(words.names)
 
     # -- up, down
@@ -204,13 +206,21 @@ class Keyboard:
             self.put_away()
 
     # -- fields
+    def left(self):
+        """The compositor has given the focus to another field; what for comes in a moment."""
+        self.since = time.monotonic()
+        if self.keys.words is not None:
+            self.keys.words.left()
+
+    since = None
+
     def field(self, purpose, hints, fresh=True):
         self._stay()
         tell("field: purpose %d, hints %x, %s; %.2f s after a tap", purpose, hints, "new" if fresh else "same",
              time.monotonic() - self.wish.tapped)
         if fresh:
             self.action = ""
-        self.keys.set_field(purpose, hints, self.action, fresh)
+        self.keys.set_field(purpose, hints, self.action, fresh, self.since)
         self.entered = time.monotonic()
         up = self.wish.enter(self.entered)
         if self.soon:
@@ -254,15 +264,22 @@ class Keyboard:
         tell("tap, %d ms ago", (now - when) * 1000)
         if not layer:                                   # a tap on the bars tells nothing about the app
             self.set_deaf(x11)
+            self._cursor_moved(when)
         self.wish.tap(now)
         if self.wish.field and when - self.entered < TAP_LASTS:     # the field was quicker than the news of the tap
             self.show_or_hide(self.wish.enter(now))
+
+    def _cursor_moved(self, when):
+        if self.keys.words is not None:
+            self.keys.words.tapped(when)
+            self.keys._think()
 
     def field_tapped(self):
         """The tap was on the field that has the focus already, or has got it late: news of that may still be on
         its way to us, and then finds a fresh tap."""
         tell("tap on the field")
         now = time.monotonic()
+        self._cursor_moved(now)
         self.wish.tap(now)
         if self.wish.field and not self.gone:
             self.show_or_hide(self.wish.enter(now))
@@ -279,6 +296,7 @@ class Keyboard:
                     self.keys.set_field()               # nobody says what the field is for
                 self.show_or_hide(self.wish.ask(not self.up))
             elif method == "Private":
+                self.private = time.monotonic()
                 if self.keys.words is not None:
                     self.keys.words.private()
             elif method == "Action":
@@ -314,6 +332,7 @@ def make_client(oskwl, board):
             self.drop_context()
             self.ctx = ctx
             self.purpose = self.hint = 0
+            board.left()                                # at once: a finger's key goes before what waits its turn
             self.ctx_listener = oskwl._CtxListener(
                 oskwl._STR_UU(self._surrounding), oskwl._NONE(lambda *_a: None), oskwl._UU(self.on_content_type),
                 oskwl._UU(lambda *_a: None), oskwl._U(self._state), oskwl._STR(lambda *_a: None))
@@ -341,6 +360,10 @@ def make_client(oskwl, board):
         def _state(self, data, ctx, serial):
             self.on_commit_state(data, ctx, serial)
 
+    def sure():
+        if board.keys.words is not None:
+            board.keys.words.unsure = False
+
     def ask_again(ctx, times):
         """It was busy drawing: the right keys as soon as it says them, unless the field did meanwhile."""
         if client.ctx != ctx or client.purpose or client.hint:
@@ -348,7 +371,8 @@ def make_client(oskwl, board):
         found = of_field()
         if found is None and times > 1:
             GLib.timeout_add(500, ask_again, ctx, times - 1)
-        elif found and any(found):
+        elif found:
+            sure()
             client.purpose, client.hint = found
             board.keys.set_field(*found, board.action, False)
         return False
@@ -359,12 +383,15 @@ def make_client(oskwl, board):
         """What came with the focus, together: the focus, then what the field is for."""
         first, fresh[0] = fresh[0], False
         if client.ctx:
+            known = True
             if first and not client.purpose and not client.hint:
-                found = of_field()
-                if found:
-                    client.purpose, client.hint = found
-                else:
+                known = of_field()
+                if known:
+                    client.purpose, client.hint = known
+                else:                                   # letters only until somebody says that it is no password
                     GLib.timeout_add(500, ask_again, client.ctx, 6)
+            if known:
+                sure()
             board.field(client.purpose, client.hint, first)
         return False
 
@@ -375,7 +402,13 @@ def make_client(oskwl, board):
 
     def content(_hint, _purpose):
         if not fresh[0]:
-            GLib.idle_add(lambda: client.ctx and board.keys.set_field(client.purpose, client.hint, board.action, False) and False)
+            GLib.idle_add(changed)
+
+    def changed():
+        if client.ctx:
+            sure()
+            board.keys.set_field(client.purpose, client.hint, board.action, False)
+        return False
     client = Client(activated, lambda: GLib.idle_add(lambda: board.no_field() and False))
     client.on_content = content
     client.on_physical_key = lambda: GLib.idle_add(lambda: board.show_or_hide(board.wish.real_keys()) and False)

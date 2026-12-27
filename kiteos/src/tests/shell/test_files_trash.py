@@ -324,3 +324,22 @@ def test_a_small_stick_may_be_filled_with_what_fits():
     assert archive._spare(10 ** 12) == archive.SPARE
     assert archive._spare(150 * 10 ** 6) == 7_500_000
     assert archive._spare(0) == 0               # a network folder that does not say: never stopped
+
+
+@pytest.mark.skipif(not os.access("/dev/shm", os.W_OK) or os.stat("/dev/shm").st_dev == os.stat("/tmp").st_dev, reason="one drive only")
+def test_put_back_to_another_drive(home, tmp_path):
+    """Its folder is on another drive by now. It stayed in the trash, with a second copy beside it."""
+    import tempfile
+    other = tempfile.mkdtemp(dir="/dev/shm")
+    try:
+        path = tmp_path / "letter.txt"
+        path.write_text("words")
+        item = trash.trash(str(path))
+        item.original = os.path.join(other, "letter.txt")
+        with open(item.original, "w") as f:
+            f.write("another")
+        assert trash.restore(item) == os.path.join(other, "letter (2).txt")
+        assert open(os.path.join(other, "letter (2).txt")).read() == "words" and open(item.original).read() == "another"
+        assert not os.path.exists(item.path) and not os.path.exists(item.info) and os.listdir(item.trash.files) == []
+    finally:
+        shutil.rmtree(other)

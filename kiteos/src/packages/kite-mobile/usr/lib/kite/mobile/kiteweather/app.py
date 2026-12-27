@@ -182,7 +182,7 @@ class PlacePage(km.Page):
             self.refreshed()
             return
         weather = self.of.known(place)
-        if not whole and weather is not None and time.time() - weather.fetched < data.FRESH:
+        if not whole and weather is not None and -600 < time.time() - weather.fetched < data.FRESH:
             return
 
         def done(trouble):

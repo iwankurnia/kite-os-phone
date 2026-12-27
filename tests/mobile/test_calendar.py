@@ -239,10 +239,10 @@ def test_the_timer_stands_at_the_next_reminder(place, clock):
     assert "OnCalendar=2027-02-01 01:50:00 UTC" in unit.read_text() and "WakeSystem=true" in unit.read_text()
     assert run.said[-1] == "restart kite-clock-calendar.timer"
     said = []
-    remind.remind(store, at("2027-02-01T08:50").timestamp(), lambda m, _now: said.append(m.event.title), run)
+    remind.remind(store, at("2027-02-01T08:50").timestamp(), lambda m, _now, **_first: said.append(m.event.title), run)
     assert said == ["Standup"] and "2027-02-01 11:00:00 UTC" in unit.read_text()
     # off for the night: one word for what is not over, none for what is
-    remind.remind(store, at("2027-02-02T09:30").timestamp(), lambda m, _now: said.append(m.event.title), run)
+    remind.remind(store, at("2027-02-02T09:30").timestamp(), lambda m, _now, **_first: said.append(m.event.title), run)
     assert said == ["Standup", "Trip", "Standup"] and "2027-02-03 01:50:00 UTC" in unit.read_text()
     store.mine().remove(store.mine().events[0])
     remind.plan(store, at("2027-02-04T09:30").timestamp(), run)          # nothing left: the line on Home is known for two weeks, and no longer
@@ -322,3 +322,192 @@ def test_a_morning_that_comes_again_stays_on_its_day():
     calendar = ics.Calendar()
     calendar.add(event)
     assert days(calendar, d("2027-01-01"), d("2027-01-13")) == [d("2027-01-04"), d("2027-01-06"), d("2027-01-11")]
+
+
+# ------------------------------------- what an independent audit found (27 December 2026) --
+def vevent(*lines, uid="a"):
+    return "\r\n".join(["BEGIN:VCALENDAR", "VERSION:2.0", "BEGIN:VEVENT", "UID:" + uid, *lines, "END:VEVENT", "END:VCALENDAR", ""])
+
+
+HOSTILE = [
+    ["DTSTART:00010101T000000Z"], ["DTSTART:99991231T235959Z"], ["DTSTART;TZID=Asia/Jakarta:99991231T235959", "RRULE:FREQ=DAILY"],
+    ["DTSTART:20270101T010000Z", "DURATION:P99999999999W"], ["DTSTART:20270101T010000Z", "DURATION:P400000W"],
+    ["DTSTART:20270101T010000Z", "RRULE:FREQ=DAILY;INTERVAL=" + "9" * 40], ["DTSTART:20270101T010000Z", "RRULE:FREQ=DAILY;COUNT=-3"],
+    ["DTSTART:20270101T010000Z", "RRULE:FREQ=MONTHLY;BYDAY=99MO;BYSETPOS=0,-400"], ["DTSTART:20270101T010000Z", "RRULE:FREQ=YEARLY;BYMONTH=13,0;BYMONTHDAY=99"],
+    ["DTSTART:20270101T010000Z", "RDATE;VALUE=DATE:20270105,20270106"], ["DTSTART;VALUE=DATE:20270101", "RDATE:20270105T010000Z", "EXDATE:20270101T000000Z"],
+    ["DTSTART:20270101T010000Z", "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-P99999999999W", "END:VALARM"],
+    ["DTSTART:20270101T010000Z", "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-P99999W", "END:VALARM"],
+    ["DTSTART;TZID=../../etc/passwd:20270101T010000"], ["DTSTART;TZID=:20270101T010000"], ["DTSTART:20270101T010000Z", "SUMMARY:" + "x" * 300000],
+    ["DTSTART:20270101T010000Z", "RRULE:FREQ=DAILY;UNTIL=99990101"], ["DTSTART:10000101", "DTEND:89991231"],
+    ["DTSTART:20270101T010000Z", "RRULE:FREQ=WEEKLY;BYDAY=XX,;WKST=;INTERVAL=0"], ["DTSTART:20270230"], ["DTSTART:20270101T256199"],
+]
+
+
+def test_no_file_of_a_stranger_stops_the_calendar(place, clock):
+    """Each of these alone, and all of them in one file: the app opens, and the reminder of the event beside them comes."""
+    from kiteplan import remind
+    from kiteplan.store import Store
+    folder = place / "XDG_DATA_HOME" / "kite" / "calendar"
+    store, run = Store(), Systemctl()
+    put(store, "Standup", "2027-02-01T09:00", reminders=[10])
+    for lines in [*HOSTILE, None]:
+        text = vevent(*lines) if lines else "".join(vevent(*x, uid=str(i)) for i, x in enumerate(HOSTILE))
+        (folder / "theirs.ics").write_text(text, newline="")
+        began = time.monotonic()
+        store = Store()
+        for month in range(1, 13):
+            store.days(dt.date(2027, month, 1), dt.date(2027, month, 28))
+        store.search("x")
+        now = at("2027-02-01T08:00").timestamp()
+        assert remind.plan(store, now, run)
+        unit = (place / "XDG_CONFIG_HOME" / "systemd" / "user" / "kite-clock-calendar.timer").read_text()
+        assert "OnCalendar=2027-02-01 01:50:00 UTC" in unit, lines
+        assert time.monotonic() - began < 2, lines
+
+
+def test_a_thousand_days_that_never_come(place):
+    calendar = ics.Calendar.read("".join(vevent("DTSTART:20270101T010000Z", "RRULE:FREQ=YEARLY;BYDAY=60MO", uid=str(i)) for i in range(1000)))
+    began = time.monotonic()
+    days(calendar, d("2027-01-01"), d("2027-01-31"))
+    assert time.monotonic() - began < 2
+
+
+def test_an_alarm_for_each_minute_is_not_kept_up_with():
+    alarms = [line for i in range(1440) for line in ("BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-PT%dM" % i, "END:VALARM")]
+    event = ics.Calendar.read(vevent("DTSTART:20270101T010000Z", "RRULE:FREQ=DAILY", *alarms)).events[0]
+    assert event.reminders() == list(range(ics.ALARMS))
+
+
+def test_a_file_with_a_zone_of_its_own():
+    zone = ["BEGIN:VTIMEZONE", "TZID:Customized Time Zone", "BEGIN:STANDARD", "DTSTART:16010101T030000", "TZOFFSETFROM:+0200", "TZOFFSETTO:+0100",
+            "RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=10", "END:STANDARD", "BEGIN:DAYLIGHT", "DTSTART:16010101T020000", "TZOFFSETFROM:+0100",
+            "TZOFFSETTO:+0200", "RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=3", "END:DAYLIGHT", "END:VTIMEZONE"]
+    text = vevent("DTSTART;TZID=Customized Time Zone:20270115T100000", "DURATION:PT1H", "RRULE:FREQ=MONTHLY").replace("BEGIN:VEVENT", "\r\n".join([*zone, "BEGIN:VEVENT"]))
+    calendar = ics.Calendar.read(text)
+    hours = {m.start.month: m.start.astimezone(dt.timezone.utc).hour for m in calendar.events[0].between(at("2027-01-01T00:00"), at("2028-01-01T00:00"))}
+    assert hours == {1: 9, 2: 9, 3: 9, 4: 8, 5: 8, 6: 8, 7: 8, 8: 8, 9: 8, 10: 8, 11: 9, 12: 9}
+    ours = ics.Calendar()
+    ours.add(calendar.events[0])
+    again = ics.Calendar.read(ours.text())
+    assert again.events[0].start == calendar.events[0].start and "BEGIN:VTIMEZONE" in ics.alone(again.events[0])
+
+
+def test_letters_that_are_no_line_ends_and_older_letters():
+    text = vevent("DTSTART:20270101T010000Z", "SUMMARY:one\u2028two\x0bthree\x85four")
+    assert ics.Calendar.read(text).text() == text
+    assert ics.Calendar.read(ics.decode("BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART:20270101\nSUMMARY:Café\nEND:VEVENT\nEND:VCALENDAR".encode("cp1252"))).events[0].title == "Café"
+
+
+def row_and_store():
+    from kiteplan.store import Store
+    store = Store()
+    store.take(ics.Calendar.read(vevent("DTSTART;TZID=Asia/Jakarta:20270104T090000", "DURATION:PT1H", "RRULE:FREQ=WEEKLY", "SUMMARY:Team")))
+    store.save(store.mine())
+    return store
+
+
+def test_news_of_one_day_leaves_the_row_alone(place):
+    """Outlook and Google send the one day that was moved, or called off. The whole row went for it."""
+    store = row_and_store()
+    january = d("2027-01-01"), d("2027-01-31")
+    store.take(ics.Calendar.read(vevent("RECURRENCE-ID;TZID=Asia/Jakarta:20270111T090000", "DTSTART;TZID=Asia/Jakarta:20270112T100000", "DURATION:PT1H", "SUMMARY:Moved")))
+    assert [(m.start.day, m.event.title) for m in store.mine().events[0].between(at("2027-01-01T00:00"), at("2027-02-01T00:00"))] == \
+        [(4, "Team"), (12, "Moved"), (18, "Team"), (25, "Team")]
+    store.take(ics.Calendar.read(vevent("RECURRENCE-ID;TZID=Asia/Jakarta:20270118T090000", "DTSTART;TZID=Asia/Jakarta:20270118T090000").replace(
+        "VERSION:2.0", "VERSION:2.0\r\nMETHOD:CANCEL")))
+    store.save(store.mine())
+    again = type(store)()
+    assert days(again.mine(), *january) == [d("2027-01-04"), d("2027-01-12"), d("2027-01-25")]
+    store.take(ics.Calendar.read(vevent("DTSTART;TZID=Asia/Jakarta:20270104T090000").replace("VERSION:2.0", "VERSION:2.0\r\nMETHOD:CANCEL")))
+    assert not store.mine().events and "VEVENT" not in store.mine().text()
+
+
+def test_many_events_are_taken_quickly(place):
+    from kiteplan.store import Store
+    many = "".join(vevent("DTSTART:20270101T010000Z", "SUMMARY:%d" % i, uid=str(i)) for i in range(3000))
+    store = Store()
+    began = time.monotonic()
+    store.take(ics.Calendar.read(many))
+    store.take(ics.Calendar.read(many))
+    assert len(store.mine().events) == 3000 and time.monotonic() - began < 6
+
+
+def test_an_event_that_was_read_anew_while_somebody_looked_at_it(place):
+    store = row_and_store()
+    held = store.mine().events[0]
+    other = type(store)()
+    put(other, "From a sync", "2027-01-05T09:00")
+    assert store.reread() and store.current(held) is not held and store.current(held).uid == "a"
+    store.mine().remove(store.current(held))
+    assert store.current(held) is None
+
+
+def test_a_file_that_cannot_be_opened_just_now_is_not_an_empty_one(place, monkeypatch):
+    from kiteplan import store as s
+    row_and_store()
+    folder = place / "XDG_DATA_HOME" / "kite" / "calendar"
+    before = (folder / "mine.ics").read_text()
+
+    def none(path):
+        raise OSError(24, "Too many open files")
+    with monkeypatch.context() as m:
+        m.setattr(s, "read_file", none)
+        store = s.Store()
+        with pytest.raises(OSError):
+            put(store, "New", "2027-02-03T09:00")
+    assert (folder / "mine.ics").read_text() == before and not list(folder.glob("*.damaged-*"))
+    store.stamps.clear()
+    store.reread()
+    assert [e.title for e in store.mine().events] == ["Team"]
+
+
+def test_a_row_of_single_days_can_be_ended(place):
+    calendar = ics.Calendar.read(vevent("DTSTART:20270101T010000Z", "RDATE:20270102T010000Z,20270103T010000Z,20270104T010000Z"))
+    calendar.events[0].end_before(dt.datetime(2027, 1, 3, 1, tzinfo=dt.timezone.utc))
+    assert days(ics.Calendar.read(calendar.text()), d("2027-01-01"), d("2027-01-31")) == [d("2027-01-01"), d("2027-01-02")]
+
+
+def test_a_clock_that_went_ahead_takes_no_reminder_with_it(place, clock):
+    """Said until 2030 by a wrong clock: once it is right again, nothing was said for three years."""
+    from kiteplan import remind
+    from kiteplan.store import Store
+    store, run, said = Store(), Systemctl(), []
+    put(store, "Standup", "2027-02-01T09:00", reminders=[10])
+    remind._say_until(at("2030-01-01T00:00").timestamp())
+    remind.plan(store, at("2027-02-01T08:00").timestamp(), run)
+    remind.remind(store, at("2027-02-01T08:50").timestamp(), lambda m, _now, **_first: said.append(m.event.title), run)
+    assert said == ["Standup"]
+
+
+def test_a_reminder_nobody_showed_is_tried_again(place, clock):
+    from kiteplan import remind
+    from kiteplan.store import Store
+    store, run, said = Store(), Systemctl(), []
+    put(store, "Standup", "2027-02-01T09:00", reminders=[10])
+    now = at("2027-02-01T08:50").timestamp()
+    remind.plan(store, now - 600, run)
+
+    def broken(*_a, **_b):
+        raise RuntimeError("the shell is not there")
+    assert remind.remind(store, now, broken, run) == []
+    unit = place / "XDG_CONFIG_HOME" / "systemd" / "user" / "kite-clock-calendar.timer"
+    assert "2027-02-01 01:52:" in unit.read_text()
+    remind.remind(store, now + 121, lambda m, _now, **_first: said.append(m.event.title), run)
+    assert said == ["Standup"]
+
+
+def test_a_reminder_that_passes_while_the_timer_is_set(place, clock, monkeypatch):
+    """A time that is over by then never rings for systemd, and with it all that come after."""
+    from kiteplan import remind
+    from kiteplan.store import Store
+    store, run = Store(), Systemctl()
+    put(store, "Standup", "2027-02-01T09:00", reminders=[10])
+    now = at("2027-02-01T08:49:59").timestamp()
+    remind.plan(store, now, run)
+    unit = place / "XDG_CONFIG_HOME" / "systemd" / "user" / "kite-clock-calendar.timer"
+    assert "01:50:02 UTC" in unit.read_text()
+
+
+def test_the_timer_is_set_at_each_start():
+    unit = open(os.path.join(HERE, "..", "..", "kiteos", "src", "packages", "kite-mobile", "usr", "lib", "systemd", "user", "kite-clock-restore.service")).read()
+    assert "kite-calendar --plan" in unit

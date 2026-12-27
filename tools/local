@@ -9,7 +9,7 @@
 #   tools/local plugins               our compositor plug-ins from this checkout (three minutes)
 #   tools/local unit [FOLDER...]      pytest, tests/mobile and tests/media unless told otherwise (seconds)
 #   tools/local screens OUT [NAME...] pictures of the screens whose names contain NAME (five seconds each); all without a name
-#   tools/local run OUT --touch|--typing|--perf|--does|--soak|--chip|--lock|--apps|--together|--film|--slow|--power [...]
+#   tools/local run OUT --touch|--typing|--perf|--does|--soak|--chip|--lock|--apps|--together|--film|--slow|--power|--rest [...]
 #                                     (--together: the shell with the gestures plug-in, the real lock, sign-in and first start;
 #                                     --film: every frame of the real lock screen coming and going;
 #                                     --fluid [GROUP...] [dark 1.3 1.6 saver reduced]: every movement on film, what each frame cost,
@@ -17,7 +17,7 @@
 #                                     --slow: a tap, a swipe and the search, twenty times each, on a phone that is slow for a moment;
 #                                     --first: the first movements after a start beside the second; --turns [wrong]: the screen turned;
 #                                     --starts [TIMES]: Settings asked for at every moment around the pause of its process, three phones
-#                                     side by side; --deaf: listeners on Wayfire's socket that do not read; --lock-busy [quick]: the lock while
+#                                     side by side; --deaf: listeners on Wayfire's socket that do not read; --lock-busy [quick|broken]: the lock while
 #                                     the compositor stands still)
 #                                     SLOWER=80 before it: all programs together get 80 % of one processor, nearer to a phone
 #   tools/local pin                   PINs with a real account and real PAM

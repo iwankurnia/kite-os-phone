@@ -188,6 +188,13 @@ for policy in without with; do
 			"$S/kite-wifi-sleep" post suspend
 			[ $turn = 2 ] || until_true 60 "Wi-Fi is back" up Home      # the second sleep comes in the middle of it
 		done
+		# a network its owner has left is not joined again by the next sleep, some minutes later
+		nmcli device disconnect wlan1 || fail "Wi-Fi does not let go of a network"
+		"$S/kite-wifi-sleep" pre suspend
+		"$S/kite-wifi-sleep" post suspend
+		sleep 12
+		down Home || fail "the network its owner has left is back after a sleep"
+		nmcli --wait 60 device connect wlan1 || fail "and cannot be joined by hand"
 		grep -i "asking for new key\|no secrets" /run/nm.log && fail "it asks for the password"
 		until_true 30 "and can be switched off" nmcli --wait 20 connection down Mobile
 	fi

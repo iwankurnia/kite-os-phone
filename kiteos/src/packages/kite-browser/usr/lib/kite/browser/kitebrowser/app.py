@@ -77,6 +77,11 @@ class App(km.Application):
         self.filters.update()
         engine.media_register()
         self.engine.camera_asks()               # (the first start, and after a crash in the moment of an answer)
+        try:
+            from kitemedia import leftovers
+            leftovers.throw_away()              # what was taken or copied for a page
+        except ImportError:
+            pass
         return False
 
     def _filters_changed(self):

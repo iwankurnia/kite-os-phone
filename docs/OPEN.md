@@ -15,6 +15,9 @@ repository. A point leaves the first table only when it is merged and tested; it
 | `wip/services` | what was only read, with real services: formatting and checking a card, VPN, hotspot, sending by Bluetooth, ModemManager's refusals, NetworkManager with modem and hotspot, X11 programs | |
 | `wip/media-rest` (after the laptops') | Notes paints its whole window in each frame of a scroll; typed words lost at a power cut; a screen recording that a power cut ends; edits of a PDF with a password; places in HEIC, WebP and PNG; a playlist called like a film | **merged**: `handover/media-rest.md` |
 | `wip/enhance` | what is worth having beyond faults: research, then the best three or four (`ENHANCE.md`) | **merged**: `handover/enhance.md`; next: emergency information on the lock screen, texts from Android, QR codes |
+| `wip/audit-new` | an independent audit of all that was merged on 27 December | **merged**: `handover/audit-new.md` |
+| `wip/slow` | Settings and Home late in the image's test; the red ones of main | |
+| `wip/enhance-2` | emergency information, moving over from Android, QR codes | |
 
 ## Seen in the image's test, cause not found (27 December, 12:00)
 - ~~Settings did not show its window~~: KiteOS's own fault, mended (`wip/slow`): the process that the small apps share was paused in the middle of opening one.

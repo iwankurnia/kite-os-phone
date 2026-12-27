@@ -431,11 +431,19 @@ def files(browse, request, capture=False):
     many, kinds = request.get_select_multiple(), [k.lower() for k in request.get_mime_types() or []]
     done = []
 
-    def answer(paths):
+    def hand_over(paths):
         if not done:
             done.append(True)
             app.on_errand(False)
             request.select_files(paths) if paths else request.cancel()
+
+    def answer(paths):
+        """A page is told no more than another app: of a photo that says where it was taken, only what the person wants."""
+        try:
+            from kitemedia import share
+        except ImportError:
+            return hand_over(paths)
+        return share.ask_place(window, paths, hand_over, lambda: hand_over([])) if paths else hand_over([])
 
     def from_files():
         pick_file(window, "Choose files" if many else "Choose a file", answer, multiple=many,

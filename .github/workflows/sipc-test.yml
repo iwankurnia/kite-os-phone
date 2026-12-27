@@ -50,7 +50,7 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends network-manager wpasupplicant hostapd python3-pytest bc bison flex libelf-dev libssl-dev xz-utils \
             modemmanager dbus polkitd udev iputils-ping iproute2 shellcheck python3-gi
           shellcheck modem/test/*.sh
-          sudo python3 -B -m pytest -q -p no:cacheprovider modem/test/test_sleep_policy.py
+          sudo python3 -B -m pytest -q -p no:cacheprovider modem/test/test_sleep_policy.py modem/test/test_wifi_sleep.py
       - uses: actions/cache@v4
         with:
           path: work/dl
