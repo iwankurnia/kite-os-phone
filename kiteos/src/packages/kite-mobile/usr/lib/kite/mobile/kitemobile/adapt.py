@@ -789,6 +789,11 @@ def _roomy(dialog):
     if parent is not None and not dialog.get_realized() and dialog.get_titlebar() is None:
         # a sheet of the kit's says itself how high it is, also later (sheet._OwnWindow)
         dialog.set_decorated(False)
+        if not dialog.get_app_paintable():
+            def ground(widget, cr):             # GTK itself takes a window without a frame for one with square corners
+                Gtk.render_background(widget.get_style_context(), cr, 0, 0, widget.get_allocated_width(), widget.get_allocated_height())
+            dialog.set_app_paintable(True)
+            dialog.connect("draw", ground)
         visual = dialog.get_screen().get_rgba_visual()
         if visual is not None:
             dialog.set_visual(visual)
