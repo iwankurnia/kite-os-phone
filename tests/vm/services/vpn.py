@@ -39,7 +39,11 @@ def switched(phone, name, server):
     phone.settings("vpn")
     phone.tap(name, 2)
     said = phone.see("%s, connected" % name, "connected", limit=60)
-    phone.check("%s: on" % name, phone.until("%s | grep '^%s:' | grep -q ':activated' && ping -c 1 -W 5 %s" % (ACTIVE, name, server), "the server's end of it", 60), said + " " + phone.out(ACTIVE))
+    ok = phone.until("%s | grep '^%s:' | grep -q ':activated' && ping -c 1 -W 5 %s" % (ACTIVE, name, server), "the server's end of it", 60)
+    if not ok:
+        phone.r.note("%s did not come up" % name, phone.out("nmcli con show %s | grep -E '^vpn'; journalctl -b --no-pager -o cat -u NetworkManager -t nm-openvpn -t openvpn -t nm-openvpn-service | grep -v 'supplicant\\|set-hw' "
+                                                            "| tail -n 25; journalctl -b --no-pager -o cat -u kite-test-openvpn | tail -n 25; ls -la /var/lib/openvpn /dev/net/tun; id nm-openvpn" % name))
+    phone.check("%s: on" % name, ok, said + " " + phone.out(ACTIVE))
     phone.shot("vpn-on-" + name)
     way = phone.out(WAY)
     phone.check("%s: everything goes through it, and still arrives" % name, "192.168.77.1" not in way and "wlan0" not in way and
@@ -66,7 +70,7 @@ def wireguard(phone):
     phone.settings("vpn")
     phone.r.note("WireGuard's server has gone: the page", " | ".join(phone.words()))
     phone.run("ip netns exec router ip link set wg0 up")
-    phone.check("Boathouse: the server comes back, and it goes on by itself", phone.until("ping -c 1 -W 5 10.99.0.1", "the server again", 60))
+    phone.check("Boathouse: the server comes back, and it goes on by itself", phone.until(ACTIVE + " | grep -q '^Boathouse:' && ping -c 1 -W 5 10.99.0.1", "the server again", 60))
     off_again(phone, "Boathouse")
 
 
@@ -83,7 +87,7 @@ def openvpn(phone):
         phone.check("Lighthouse: fallen, the phone says so, and the old way works again", "Lighthouse" in words and "connected" not in words.split("Lighthouse", 1)[1][:40].lower() and
                     "wlan0" in phone.out(WAY), words)
         phone.tap("Lighthouse", 2)
-    phone.check("Lighthouse: the server comes back, and it works again", phone.until("ping -c 1 -W 5 10.98.0.1", "the server again", 120), phone.out(ACTIVE))
+    phone.check("Lighthouse: the server comes back, and it works again", phone.until(ACTIVE + " | grep '^Lighthouse:' | grep -q ':activated' && ping -c 1 -W 5 10.98.0.1", "the server again", 120), phone.out(ACTIVE))
     off_again(phone, "Lighthouse")
 
 
