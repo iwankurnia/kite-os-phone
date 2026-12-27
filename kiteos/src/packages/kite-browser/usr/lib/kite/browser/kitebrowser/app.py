@@ -16,7 +16,7 @@ gi.require_version("WebKit2", "4.1")
 import kitemobile as km  # noqa: E402
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
-from . import CACHE, SHARE, address, downloads, engine, filters, keeper, memory, pages, passpages, store, ui, webapps  # noqa: E402
+from . import CACHE, SHARE, address, downloads, engine, filters, keeper, memory, pages, passpages, shut, store, ui, webapps  # noqa: E402
 
 APP_ID = "org.kiteos.Browser"
 SAVE_AFTER = 5
@@ -51,6 +51,8 @@ class App(km.Application):
         self.downloads.load(self.store)
         self.filters = filters.Filters(os.path.join(cache, "filters"), self.store)
         self.engine = engine.Engine(self.store, os.path.join(data, "sites"), cache, self.filters)
+        if self.get_dbus_connection() is not None:
+            shut.listen(self.get_dbus_connection(), self.engine.may_film)
         self.engine.on_download = self._download
         self.keeper = keeper.Keeper(self, data)
         self.filters.on_change = self._filters_changed
@@ -74,8 +76,7 @@ class App(km.Application):
         self.store.tidy()
         self.filters.update()
         engine.media_register()
-        if not any(t.films for t in self.engine.tabs):
-            self.engine.camera_back()           # (after a crash with a camera in use)
+        self.engine.camera_asks()               # (the first start, and after a crash in the moment of an answer)
         return False
 
     def _filters_changed(self):

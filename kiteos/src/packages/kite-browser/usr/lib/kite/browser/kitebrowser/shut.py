@@ -6,9 +6,9 @@ over its process never came near them without a question; one that has now does 
              listens there, hands on what is played, and refuses to record but to a process named here: the one of a page
              somebody has said yes to, for as long as it listens.
     Cameras  the part inside each page's process shuts away every video device but the film decoder (kite-web.c, Landlock).
-             A camera comes through the portal, which remembers one answer for each app. The browser itself needs it to look
-             for cameras, before it can ask anybody; so its pages go by another name there (PAGES), and that one's answer is
-             given here for as long as a page films, after our own question, and taken back.
+             A camera comes through the portal, and WebKit's part in the page's process asks there before it asks us. Pages
+             go by a name of their own at the portal (PAGES); it is told to ask each time, and the shell hands its question to
+             us (listen): we know which page it is, and ask with the site's name.
 """
 import contextlib
 import fcntl
@@ -175,26 +175,57 @@ def named_for_pages():
             app.set_default()
 
 
-def camera(yes, done=None):
-    """The portal's own memory of who may film: "yes" for pages while one does so with somebody's consent, "no" at all other
-    times. Its question would be the second for the same thing, and its "yes" would count for every page, for good.
-    (Where there is no portal there is no camera for pages either.)"""
+ASKED = """<node><interface name="org.kiteos.Browser1"><method name="MayFilm"><arg type="o" direction="in"/><arg type="b" direction="out"/>
+</method></interface></node>"""
+
+
+def listen(bus, may_film):
+    """The shell asks here when the portal wants to know whether PAGES may have the camera (phoneshell/ask.py): only we know
+    which page it is and whether anybody is looking at it. MAY_FILM(process of the asker's door to the bus, answer)."""
+    def called(_bus, _sender, _path, _interface, _method, params, invocation):
+        may_film(_asker(bus, params.unpack()[0]), lambda yes: invocation.return_value(GLib.Variant("(b)", (yes,))))
+    return bus.register_object("/org/kiteos/Browser/Pages", Gio.DBusNodeInfo.new_for_xml(ASKED).interfaces[0], called, None, None)
+
+
+def _asker(bus, handle):
+    """Who has sent the request HANDLE: the portal puts the name on the bus into it (.../request/1_42/token)."""
+    try:
+        return bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetConnectionUnixProcessID",
+                             GLib.Variant("(s)", (":" + handle.split("/")[-2].replace("_", "."),)), None, 0, 1000, None).unpack()[0]
+    except (GLib.Error, IndexError, TypeError):
+        return 0
+
+
+def speaks_for(door, page):
+    """Is DOOR (a process of xdg-dbus-proxy) the one through which the process PAGE reaches the bus? Each page has its own. DOOR
+    listens on a socket whose file WebKit has put into PAGE's sandbox."""
+    try:
+        own = {os.readlink("/proc/%d/fd/%s" % (door, n)).removeprefix("socket:[").removesuffix("]") for n in os.listdir("/proc/%d/fd" % door)}
+        with open("/proc/%d/net/unix" % door, encoding="utf-8", errors="replace") as f:
+            files = {os.path.basename(line.split()[7]) for line in f if len(line.split()) > 7 and line.split()[6] in own}
+        with open("/proc/%d/mountinfo" % page, encoding="utf-8", errors="replace") as f:
+            there = {os.path.basename(line.split()[3]) for line in f}
+    except OSError:
+        return False
+    return any(name.startswith("bus-proxy-") for name in files & there)
+
+
+def ask_again(done=None):
+    """The portal keeps the first answer it gets for PAGES as theirs for good. It has to ask each time."""
     def answered(bus, result):
         try:
             bus.call_finish(result)
         except GLib.Error:
-            pass
+            return
         if done:
             done()
     try:
         bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         bus.call("org.freedesktop.impl.portal.PermissionStore", "/org/freedesktop/impl/portal/PermissionStore",
                  "org.freedesktop.impl.portal.PermissionStore", "SetPermission",
-                 GLib.Variant("(sbssas)", ("devices", True, "camera", PAGES, ["yes" if yes else "no"])), None,
-                 Gio.DBusCallFlags.NONE, 3000, None, answered)
+                 GLib.Variant("(sbssas)", ("devices", True, "camera", PAGES, ["ask"])), None, Gio.DBusCallFlags.NONE, 3000, None, answered)
     except GLib.Error:
-        if done:
-            done()
+        pass
 
 
-__all__ = ["Sound", "camera", "decoders"]
+__all__ = ["Sound", "ask_again", "decoders", "listen", "speaks_for"]

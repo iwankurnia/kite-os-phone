@@ -10,9 +10,11 @@ import shutil
 import subprocess
 import sys
 import time
+import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
+PACKAGES = REPO + "/kiteos/src/packages"
 LIB = REPO + "/kiteos/src/packages/kite-browser/usr/lib/kite/browser"
 SHARE = REPO + "/kiteos/src/packages/kite-browser/usr/share/kite/browser"
 MINE = "/tmp/lib"                               # the browser's own parts, and the intruder beside them
@@ -51,6 +53,7 @@ def main():
         os.chmod("/dev/" + name, 0o666)
     screen = wayfire.Wayfire(out + "/wayfire.log")
     env = wayfire.env(WAYLAND_DISPLAY=screen.display, KITE_BROWSER_LIB=MINE, KITE_BROWSER_SHARE=SHARE, PYTHONUNBUFFERED="1", RESULT=out, XDG_CURRENT_DESKTOP="KiteOS")
+    shutil.copy(PACKAGES + "/kite-mobile/usr/share/xdg-desktop-portal/portals/kite-phone.portal", "/usr/share/xdg-desktop-portal/portals/")
     # The portal offers a camera only where somebody can ask for it (the interface "Access"): KiteOS's own list says who
     subprocess.run(wayfire.USER + ["install", "-D", "-t", "/home/kite/.config/xdg-desktop-portal", REPO + "/kiteos/src/packages/kite-shell/usr/share/xdg-desktop-portal/kiteos-portals.conf"], check=True)
     sys.exit(subprocess.run(["timeout", "-k", "5", "400"] + wayfire.USER + ["dbus-run-session", "--", sys.executable, os.path.abspath(__file__), "--inside"],
@@ -72,6 +75,14 @@ def inside():
     GLib.set_prgname("org.kiteos.Browser")
     app = Gtk.Application(application_id="org.kiteos.Browser", flags=Gio.ApplicationFlags.NON_UNIQUE)
     app.register(None)
+    # The phone's shell, as far as the portal asks it
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    os.environ.update(KITE_SHELL_LIB=PACKAGES + "/kite-shell/usr/lib/kite/shell", KITE_UI_DIR=PACKAGES + "/kite-shell/usr/lib/kite/ui",
+                      KITE_MOBILE_SHARE=PACKAGES + "/kite-mobile/usr/share/kite/mobile")
+    sys.path.append(PACKAGES + "/kite-mobile/usr/lib/kite/mobile")
+    from phoneshell import ask
+    ask.Access(types.SimpleNamespace(locked=False), bus)
+    Gio.bus_own_name_on_connection(bus, "org.kiteos.Browser", Gio.BusNameOwnerFlags.NONE, None, None)
     from kitebrowser import engine as eng, shut, store
     from gi.repository import WebKit2
     shut.decoders = lambda folder="/dev": ["video8"]
@@ -90,6 +101,8 @@ def inside():
     home = "/tmp/apart"
     remembered = store.Store(home + "/data")
     e = eng.Engine(remembered, home + "/data", home + "/cache")
+    shut.listen(bus, e.may_film)
+    e.camera_asks()
     window, stack = Gtk.Window(), Gtk.Stack()
     window.add(stack)
     window.show_all()
@@ -160,9 +173,7 @@ def inside():
     os.kill(int(e.sound.child.get_identifier()), 9)
     until(lambda: False, 2.5)
     check("sound comes back after a crash of what stands between", tried(page).get("play") == "yes", answers)
-    # a camera: PipeWire's, by the portal, which keeps one answer for the whole browser
-    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-
+    # a camera: PipeWire's, by the portal, which asks the shell, which asks us. WebKit goes there before it asks anybody
     def portal_says():
         try:
             found = bus.call_sync("org.freedesktop.impl.portal.PermissionStore", "/org/freedesktop/impl/portal/PermissionStore",
@@ -173,33 +184,45 @@ def inside():
     subprocess.Popen(["gst-launch-1.0", "-q", "videotestsrc", "is-live=true", "!", "video/x-raw,format=YUY2,width=640,height=480,framerate=30/1", "!", "pipewiresink", "mode=provide",
                       "stream-properties=props,media.class=Video/Source,media.role=Camera,node.name=testcam,node.description=Test"], stdout=log, stderr=log)
     until(lambda: False, 3)
-    # the browser itself has been let look for cameras, as the shell's card does it the first time ("" is its name here: no scope)
-    bus.call_sync("org.freedesktop.impl.portal.PermissionStore", "/org/freedesktop/impl/portal/PermissionStore", "org.freedesktop.impl.portal.PermissionStore",
-                  "SetPermission", GLib.Variant("(sbssas)", ("devices", True, "camera", "", ["yes"])), None, 0, 3000, None)
     from kitebrowser import memory
     with open("/proc/%d/root/.flatpak-info" % memory.processes()[page.process], encoding="utf-8") as f:
         said = f.read()
     check("pages have a name of their own for the portals", "name=%s\n" % shut.PAGES in said, said)
     check("and the browser has kept its", GLib.get_prgname() == "org.kiteos.Browser" and Gio.Application.get_default() is app, GLib.get_prgname())
-    events.clear()
-    films = new("https://shop.test/")
 
-    js(films, WANTS.replace("audio:true", "video:true").replace("getAudioTracks", "getVideoTracks").replace("hears", "sees"))
-    until(lambda: [v for v in events if v[0] == "permission"], 10)
-    asked = [v for v in events if v[0] == "permission"]
-    check("a page asks for the camera", asked and asked[0][1] == "camera", events[-3:], films.title)
-    if not asked:
+    def wishes(tab, touched, answer=None):
+        """The page wants the camera; what was asked, and what came of it. ANSWER: what a person says."""
+        events.clear()
+        if touched:
+            tab.ime.touched = GLib.get_monotonic_time() // 1000
+        js(tab, "document.title='-';''")
+        js(tab, WANTS.replace("audio:true", "video:true").replace("getAudioTracks", "getVideoTracks").replace("hears", "sees"))
+        until(lambda: tab.title.startswith(("sees", "no")) or any(v[0] == "permission" for v in events), 15)
+        questions = [v for v in events if v[0] == "permission"]
+        if questions and answer is not None:
+            questions[0][2](answer)
+            until(lambda: tab.title.startswith(("sees", "no")), 15)
+        return [v[1] for v in events if v[0] == "permission"], tab.title
+    films = new("https://shop.test/")
+    got = wishes(films, False)
+    check("a page that nobody has touched hears of no camera, and nobody is asked", got[0] == [] and got[1].startswith("no"), got)
+    got = wishes(films, True, True)
+    check("one that was touched is asked about, once, and sees with a yes", got == (["camera"], "sees live"), got)
+    if got[1] != "sees live":
         subprocess.run("gdbus call --session -d org.freedesktop.portal.Desktop -o /org/freedesktop/portal/desktop -m org.freedesktop.DBus.Properties.Get org.freedesktop.portal.Camera IsCameraPresent;"
                        "pw-dump | grep -E 'media.role|media.class|testcam'; ps -eo args | grep [p]ortal", shell=True, check=False)
-    if asked:
-        asked[0][2](True)
-        until(lambda: films.title.startswith(("sees", "no")), 15)
-        check("with a yes it sees", films.title == "sees live", films.title)
-        check("while a page films the portal says yes for pages", portal_says() == ["yes"], portal_says(), films.title)
-        films.go("https://shop.test/later")
-        until(lambda: not films.films and not films.loading)
-        until(lambda: portal_says() == ["no"], 3)
-    check("and no when it has gone", portal_says() == ["no"], portal_says())
+    until(lambda: portal_says() == ["ask"], 5)
+    check("the portal goes on asking", portal_says() == ["ask"], portal_says())
+    stack.set_visible_child(page.view)
+    got = wishes(page, True, False)
+    check("another page is asked about by itself, and a no is one", got[0] == ["camera"] and got[1].startswith("no"), got)
+    stack.set_visible_child(films.view)
+    got = wishes(films, False)
+    check("the first may still", got == ([], "sees live"), got)
+    films.go("https://shop.test/later")
+    until(lambda: films.there.endswith("/later") and not films.loading)
+    got = wishes(films, False)
+    check("not when it has gone on", got[0] == [] and got[1].startswith("no"), got)
     films.close()
     page.close()
 

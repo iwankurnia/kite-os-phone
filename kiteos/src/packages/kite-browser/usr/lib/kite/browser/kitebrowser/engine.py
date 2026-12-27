@@ -327,9 +327,22 @@ class Engine:
                     s.set_feature_enabled(feature, on)
         return s
 
-    def camera_back(self):
-        if self.store.get("camera given", False):
-            shut.camera(False, lambda: self.store.set("camera given", False))
+    def may_film(self, door, answer):
+        """A page's process asks the portal for a camera (shut.listen)."""
+        running = memory.processes()
+        tab = next((t for t in self.tabs if t.visible and running.get(t.process) and shut.speaks_for(door, running[t.process])), None)
+
+        def answered(yes):
+            answer(yes)
+            self.store.set("camera answered", True)
+            GLib.timeout_add(1000, lambda: self.camera_asks() and False)       # (once the portal has written it down)
+        if tab is None:
+            return answered(False)
+        return tab.may_film(answered)
+
+    def camera_asks(self):
+        if self.store.get("camera answered", True):                 # (the very first start, too)
+            shut.ask_again(lambda: self.store.set("camera answered", False))
 
     # --- memory ---------------------------------------------------------------------
     def facts(self):
@@ -562,7 +575,8 @@ class Tab:
         self.opener = None                                  # the tab that opened it: Back goes there, and it may close itself
         self.signin = signin.SignIn(self)
         self.lately = []                                    # the last addresses it was on its way to
-        self.listens = self.films = None                    # its process while somebody has let this page have the microphone; the camera
+        self.listens, self.films = None, False              # its process while somebody has let this page have the microphone; may it film?
+        self.here_since = 0
         self.telltale = set()                               # addresses with a password in them: its history is not written down
         engine.tabs.append(self)
 
@@ -979,6 +993,7 @@ class Tab:
         elif event == WebKit2.LoadEvent.COMMITTED:
             self.url = self.typed = self.there = uri
             self._shut()
+            self.here_since = GLib.get_monotonic_time() // 1000
             self.blocked, self.blocked_count, self.dialogs, self.saved, self.told, self.refused = [], 0, 0, 0, 0, 0
             self.typing_in.clear()
             known, _certificate, errors = view.get_tls_info()
@@ -1274,10 +1289,23 @@ class Tab:
         if what == "devices":                   # names of cameras: given with the camera, not by themselves
             (request.allow if self.answer_for("camera") or self.answer_for("microphone") else request.deny)()
             return True
+        if what.startswith("camera") and self.films:                # (asked already, may_film)
+            if what == "camera":
+                request.allow()
+                return True
+            what = "microphone"
         known = self.answer_for(what)
         if known is not None:
             self._open(what, request.allow) if known else request.deny()
             return True
+        answer = self._answer(what, lambda yes: self._open(what, request.allow) if yes else request.deny())
+        if what == "other site's data":         # here the one that asks is a frame, not the page
+            return self.on("permission", what, answer, address.shown_host(request.get_requesting_domain() or "")) or True
+        self.on("permission", what, answer)
+        return True
+
+    def _answer(self, what, then):
+        """What a question about WHAT ends with: THEN(bool), and it is written down when that was wished."""
         host = self.there
 
         def answer(allowed, always=False):
@@ -1286,20 +1314,32 @@ class Tab:
             if always and not self.private:
                 for part in what.split(" and ") if what.startswith("camera") else [what]:
                     self.engine.store.set_site(address.place_of(host), part, bool(allowed))
-            self._open(what, request.allow) if allowed else request.deny()
-        if what == "other site's data":         # here the one that asks is a frame, not the page
-            return self.on("permission", what, answer, address.shown_host(request.get_requesting_domain() or "")) or True
-        self.on("permission", what, answer)
-        return True
+            then(bool(allowed))
+        return answer
+
+    def may_film(self, answer):
+        """The portal wants to know whether this page may have the camera, before WebKit has asked us; WebKit does so also
+        when a script only wants to know what devices there are. So nobody is asked before they have touched the page."""
+        known = self.films or self.answer_for("camera")
+        if not self.visible or not (self.there.startswith("https:") or address.is_local(address.host_of(self.there))):
+            known = False
+        elif known is None and self.ime.touched < self.here_since:
+            known = False
+
+        def then(yes):
+            self.films = yes
+            answer(yes)
+        if known is None:
+            self.on("permission", "camera", self._answer("camera", then))
+        else:
+            then(known)
 
     def _open(self, what, then):
         """Somebody has said yes: the way to the microphone or camera is opened for this page (shut.py), for as long as it
         is there. WebKit asks once for each page, not once for each use."""
         steps, pid = [then], memory.processes().get(self.process)
         if "camera" in what:
-            self.films = pid or True
-            self.engine.store.set("camera given", True)         # (were the browser to end now, the next start takes it back)
-            steps.append(lambda: shut.camera(True, steps.pop()))
+            self.films = True
         if "microphone" in what and pid:
             self.listens = pid
             steps.append(lambda: self.engine.sound.allow(pid, steps.pop()))
@@ -1307,11 +1347,9 @@ class Tab:
 
     def _shut(self):
         """The page that was let near them has gone. (Tabs of one site can share a process.)"""
-        (listens, self.listens), (films, self.films) = (self.listens, None), (self.films, None)
+        (listens, self.listens), self.films = (self.listens, None), False
         if listens and not any(t.listens == listens for t in self.engine.tabs):
             self.engine.sound.refuse(listens)
-        if films and not any(t.films for t in self.engine.tabs):
-            self.engine.camera_back()
 
     def answer_for(self, what):
         if self.private or not self.engine.store:
