@@ -20,6 +20,7 @@
  */
 #define _GNU_SOURCE
 #include <dirent.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/landlock.h>
@@ -170,6 +171,38 @@ static void document_loaded(WebKitWebPage *page, gpointer data)
     say_where(page);
 }
 
+/* Somebody has said yes to a camera, and WebKit is about to ask GStreamer's part for PipeWire with the way the portal gives.
+ * WebKit's search for microphones and cameras has started that part before, without a way: it found none out of the sandbox,
+ * said that all is well (gstpipewiredeviceprovider.c, "failed: return TRUE"), and counts as started since. A part that is
+ * started is not started again, so no camera was ever found in a process that had looked for anything before. It is stopped
+ * here. (GStreamer is in the process with WebKit; by name, so that this file needs nothing of it when it is built.) */
+static void ready_for_camera(void)
+{
+    gboolean (*is_there)(void) = (gboolean (*)(void)) dlsym(RTLD_DEFAULT, "gst_is_initialized");
+    gpointer (*by_name)(const char *) = (gpointer (*)(const char *)) dlsym(RTLD_DEFAULT, "gst_device_provider_factory_get_by_name");
+    gboolean (*is_started)(gpointer) = (gboolean (*)(gpointer)) dlsym(RTLD_DEFAULT, "gst_device_provider_is_started");
+    void (*stop)(gpointer) = (void (*)(gpointer)) dlsym(RTLD_DEFAULT, "gst_device_provider_stop");
+    if (!is_there || !by_name || !is_started || !stop || !is_there())
+        return;
+    gpointer provider = by_name("pipewiredeviceprovider");
+    if (!provider)
+        return;
+    for (int n = 0; n < 16 && is_started(provider); n++)
+        stop(provider);
+    g_object_unref(provider);
+}
+
+static gboolean told(WebKitWebPage *page, WebKitUserMessage *message, gpointer data)
+{
+    (void) page;
+    (void) data;
+    if (!g_str_equal(webkit_user_message_get_name(message), "camera"))
+        return FALSE;
+    ready_for_camera();
+    webkit_user_message_send_reply(message, webkit_user_message_new("camera", NULL));
+    return TRUE;
+}
+
 static void page_created(WebKitWebExtension *extension, WebKitWebPage *page, gpointer data)
 {
     Page *self = g_new0(Page, 1);
@@ -181,6 +214,7 @@ static void page_created(WebKitWebExtension *extension, WebKitWebPage *page, gpo
     g_signal_connect(page, "console-message-sent", G_CALLBACK(console_message), self);
     g_signal_connect(page, "send-request", G_CALLBACK(send_request), NULL);
     g_signal_connect(page, "document-loaded", G_CALLBACK(document_loaded), NULL);
+    g_signal_connect(page, "user-message-received", G_CALLBACK(told), NULL);
     if (!process_name) {     /* not the page's number: a page keeps that when it moves to another process */
         process_name = 1 + g_random_int();
         g_snprintf(name, sizeof name, "tab-%" G_GUINT64_FORMAT, process_name);

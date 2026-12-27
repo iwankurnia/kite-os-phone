@@ -335,7 +335,7 @@ class Engine:
         def answered(yes):
             self.store.set("camera answered", True)
             if yes:                             # (PipeWire's own guard goes by the same note, for as long as the camera runs)
-                return shut.portal_keeps("yes", lambda _good: answer(True))
+                return shut.portal_keeps("yes", lambda _good: tab.ready_for_camera(lambda: answer(True)))
             answer(False)
             GLib.timeout_add(1000, lambda: self.camera_asks() and False)       # (it writes a first no down)
             return None
@@ -1320,6 +1320,17 @@ class Tab:
                     self.engine.store.set_site(address.place_of(host), part, bool(allowed))
             then(bool(allowed))
         return answer
+
+    def ready_for_camera(self, then):
+        """The part inside the page's process puts right what would hide the camera (kite-web.c); THEN, or a second later at most."""
+        waiting = [then]
+
+        def ready(*_):
+            if waiting:
+                waiting.pop()()
+            return False
+        self.view.send_message_to_page(WebKit2.UserMessage.new("camera", None), None, ready)
+        GLib.timeout_add(1000, ready)
 
     def may_film(self, answer):
         """The portal wants to know whether this page may have the camera, before WebKit has asked us; WebKit does so also
