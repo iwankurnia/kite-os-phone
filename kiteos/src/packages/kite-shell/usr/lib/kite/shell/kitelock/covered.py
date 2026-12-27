@@ -13,7 +13,8 @@ So the screen counts as covered once the compositor has said "locked" AND
 every lock window has had a frame presented (GTK's frame timings carry the
 presentation time the compositor reports). A screen that is switched off
 presents nothing, so after LIMIT seconds from "locked" it counts as covered
-all the same: sleep is never held up for longer than that.
+all the same: sleep is never held up for longer than that, unless the compositor
+itself does not answer (Patience).
 
 No GTK here, so the rules can be tested without a screen; kite-lock feeds it
 the events and runs the LIMIT timer.
@@ -76,6 +77,37 @@ class Covered:
             self.done = True
             self.waiting.clear()
             self.on_covered(how)
+
+
+class Patience:
+    """After LIMIT without a frame: is the screen off, or has the compositor no time? One that does not even answer is
+    waited for, MOST seconds in all, and then has AFTER to draw the frame it owes."""
+    MOST, AGAIN, AFTER = 20.0, 0.3, 1.5
+
+    def __init__(self, locked_at):
+        self.end = locked_at + self.MOST
+        self.busy_at = None
+
+    def wait(self, now, busy):
+        """Seconds until the next look, or 0: the screen counts as covered. BUSY() asks the compositor."""
+        if now < self.end and busy():
+            self.busy_at = now
+            return self.AGAIN
+        if self.busy_at is not None and now < min(self.busy_at + self.AFTER, self.end):
+            return self.AGAIN
+        return 0
+
+
+def compositor_busy():
+    """It is there and does not answer within a quarter of a second. (Not Wayfire: no.)"""
+    from kiteshell import wf
+    try:
+        wf.call("kite-cover/state", timeout=0.25)
+    except wf.Busy:
+        return True
+    except wf.Error:
+        pass
+    return False
 
 
 def presented_since(timings_of, start, end):

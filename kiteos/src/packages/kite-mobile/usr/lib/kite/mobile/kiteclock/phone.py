@@ -746,7 +746,7 @@ def screens():
                 self.store.worker.run(lambda: cd.sync_units([dict(a) for a in self.store.data["alarms"]]), lambda r: None)
             self.set_tabs([("alarm", "Alarms"), ("world", "World clock"), ("timer", "Timer"), ("stopwatch", "Stopwatch")],
                           {"alarm": lambda: AlarmsPage(self), "world": lambda: WorldPage(self), "timer": lambda: TimersPage(self),
-                           "stopwatch": lambda: StopwatchPage(self)}, on_change=self.tab)
+                           "stopwatch": lambda: StopwatchPage(self)}, on_change=self.tab, ahead=True)
             self.tab("alarm")
 
         def again(self, *_):

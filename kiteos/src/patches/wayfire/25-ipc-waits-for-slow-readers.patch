@@ -1,0 +1,180 @@
+Description: A client of the IPC socket that is slow to read loses nothing
+ Answers and events were written without waiting: with the socket full the
+ rest of a message was dropped, and whatever came next was read in the middle
+ of it. A program that was busy for a second then heard nothing right any more
+ (the phone's shell, seen in the audit of 2026-12-25). Now what the socket does
+ not take waits in the compositor and is written when there is room again. A
+ client that never reads is cut off when 4 MB wait for it; it hears of that as
+ the end of its connection. And 32 may wait at the door instead of 3 while the
+ compositor is busy: the next were refused.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-27
+
+--- a/plugins/ipc/ipc.cpp
++++ b/plugins/ipc/ipc.cpp
+@@ -37,7 +37,9 @@
+         return;
+     }
+ 
+-    listen(fd, 3);
++    // Clients wait their turn while the compositor is busy, instead of being
++    // refused.
++    listen(fd, 32);
+     source = wl_event_loop_add_fd(wl_display_get_event_loop(wf::get_core().display),
+         fd, WL_EVENT_READABLE, wl_loop_handle_ipc_fd_connection, &accept_new_client);
+ }
+@@ -146,6 +148,8 @@
+ 
+ static constexpr int MAX_MESSAGE_LEN = (1 << 20);
+ static constexpr int HEADER_LEN = 4;
++// So much may wait for a client that does not read. More, and it never will.
++static constexpr size_t MAX_UNREAD = 4 * MAX_MESSAGE_LEN;
+ 
+ wf::ipc::client_t::client_t(server_t *ipc, int fd)
+ {
+@@ -204,6 +208,16 @@
+         return;
+     }
+ 
++    if (event_mask & WL_EVENT_WRITABLE)
++    {
++        write_on();
++    }
++
++    if (cut || !(event_mask & WL_EVENT_READABLE))
++    {
++        return;
++    }
++
+     int available = 0;
+     if (ioctl(this->fd, FIONREAD, &available) != 0)
+     {
+@@ -212,7 +226,7 @@
+         return;
+     }
+ 
+-    while (available > 0)
++    while ((available > 0) && !cut)
+     {
+         if (current_buffer_valid < HEADER_LEN)
+         {
+@@ -278,38 +292,89 @@
+     close(this->fd);
+ }
+ 
+-static bool write_exact(int fd, char *buf, ssize_t n)
++/** The event loop hears of the hang-up and takes the client away. Not here:
++ *  whoever sends may be going through a list of clients just now. */
++void wf::ipc::client_t::cut_off()
++{
++    cut = true;
++    unread.clear();
++    unread.shrink_to_fit();
++    written = 0;
++    wl_event_source_fd_update(source, WL_EVENT_READABLE);
++    shutdown(fd, SHUT_RDWR);
++}
++
++/** As much as the socket takes now, the rest when it has room again. */
++void wf::ipc::client_t::write_on()
+ {
+-    while (n > 0)
++    while (!cut && (written < unread.size()))
+     {
+-        ssize_t w = write(fd, buf, n);
+-        if (w <= 0)
++        const ssize_t w = send(fd, unread.data() + written, unread.size() - written, MSG_NOSIGNAL);
++        if (w > 0)
+         {
+-            return false;
++            written += w;
++        } else if ((w < 0) && (errno == EINTR))
++        {
++            continue;
++        } else if ((w < 0) && ((errno == EAGAIN) || (errno == EWOULDBLOCK)))
++        {
++            break;
++        } else
++        {
++            cut_off();
+         }
++    }
+ 
+-        n   -= w;
+-        buf += w;
++    if (cut)
++    {
++        return;
++    }
++
++    if (written == unread.size())
++    {
++        unread.clear();
++        written = 0;
++        if (unread.capacity() > (1 << 16))
++        {
++            unread.shrink_to_fit();
++        }
++    } else if (written > (1 << 16))
++    {
++        unread.erase(0, written);
++        written = 0;
+     }
+ 
+-    return true;
++    wl_event_source_fd_update(source, WL_EVENT_READABLE | (unread.empty() ? 0 : WL_EVENT_WRITABLE));
+ }
+ 
+ void wf::ipc::client_t::send_json(nlohmann::json json)
+ {
++    if (cut)
++    {
++        return;
++    }
++
+     std::string serialized = json.dump(-1, ' ', false, nlohmann::detail::error_handler_t::ignore);
+     if (serialized.length() > MAX_MESSAGE_LEN)
+     {
+         LOGE("Error sending json to client: message too long!");
+-        shutdown(fd, SHUT_RDWR);
++        cut_off();
+         return;
+     }
+ 
+-    uint32_t len = serialized.length();
+-    if (write_exact(fd, (char*)&len, 4))
++    // Whole messages only: half of one, and the client takes the rest of all
++    // it is ever told for something else.
++    if (unread.size() - written + HEADER_LEN + serialized.length() > MAX_UNREAD)
+     {
+-        write_exact(fd, serialized.data(), len);
++        LOGW("IPC client ", this, " does not read what it is told: cut off");
++        cut_off();
++        return;
+     }
++
++    const uint32_t len = serialized.length();
++    unread.append(reinterpret_cast<const char*>(&len), HEADER_LEN);
++    unread.append(serialized);
++    write_on();
+ }
+ 
+ namespace wf
+--- a/plugins/ipc/ipc.hpp
++++ b/plugins/ipc/ipc.hpp
+@@ -27,6 +27,14 @@
+     wl_event_source *source;
+     server_t *ipc;
+ 
++    // What the client has not read yet, and how much of it the socket has
++    // taken. Written on when the socket has room again.
++    std::string unread;
++    size_t written = 0;
++    bool cut = false;
++    void write_on();
++    void cut_off();
++
+     int current_buffer_valid = 0;
+     std::vector<char> buffer;
+     int read_up_to(int n, int *available);

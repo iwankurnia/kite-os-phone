@@ -41,3 +41,18 @@ def test_between_two_px_the_right_part_of_the_page(value):
         assert top + high <= HIGH + strips.MORE                 # the picture is this much longer than its part
         assert end is None or at == end                         # no seam
         end = at + high
+
+
+@pytest.mark.parametrize("x", (0.0, 1 / 3, 100 + 2 / 3, 359.0, -1 / 3, -100.0, -259 - 2 / 3, -359.0))
+def test_a_picture_beside_another_stands_on_the_screens_own_pixels(x):
+    """Home's pages: the picture has a clear px more at each side, so that a part of one can be cut from it."""
+    place, left, wide = strips.beside(x, 360)
+    assert place == int(place) and wide == int(wide)            # surfaces stand on whole px
+    assert place >= 0 and place + wide <= 360                   # and never beyond the window: its box stays what it was
+    assert place - (left - 1) == pytest.approx(x)               # the page is where it belongs
+    assert left >= 0 and left + wide <= 362                     # inside its own picture
+    assert place + wide >= min(360, 360 + x)                    # all of what is in sight
+
+
+def test_a_picture_out_of_sight():
+    assert strips.beside(360.0, 360) is None and strips.beside(-360.0, 360) is None and strips.beside(-500.0, 360) is None

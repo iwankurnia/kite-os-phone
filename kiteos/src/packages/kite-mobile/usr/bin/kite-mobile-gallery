@@ -27,7 +27,7 @@ class Gallery(km.PhoneWindow):
     # -- the widgets, on three tabs
     def tabs(self, active):
         self.set_tabs([("rows", "Rows"), ("controls", "Controls"), ("fields", "Fields")],
-                      {"rows": self.rows, "controls": self.controls, "fields": self.fields}, active)
+                      {"rows": self.rows, "controls": self.controls, "fields": self.fields}, active, ahead=True)
         self.set_fab("list-add-symbolic", "Add", lambda: self.snack("Added", undo=nothing))
 
     def show_rows(self):
@@ -162,6 +162,10 @@ class Gallery(km.PhoneWindow):
             ("edit-rename-symbolic", "Rename", self.show_ask), ("folder-move-symbolic", "Move", nothing, "off"), None,
             ("edit-delete-symbolic", "Delete", lambda: self.snack("Weekend plans.md deleted", undo=nothing), "danger")
         ]).open())
+
+    def show_sheet_first(self):
+        """A question that is there before its window is (Contacts, started with a file)."""
+        km.Sheet(self, "Add 3 contacts?", km.Card(km.Row("Laras"), km.Row("Surya")), text="It comes over the window all the same.").open()
 
     def show_choose(self):
         self.later(lambda: km.choose(self, "Sort by", [

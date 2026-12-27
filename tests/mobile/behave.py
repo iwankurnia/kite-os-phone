@@ -217,6 +217,30 @@ def pages(session):
     s.app.end()
 
 
+def tabs(session):
+    """The page beside the one in front is made while nobody does anything, not by the first tap on its tab; and only while the
+    app is in front."""
+    if not session.motion:
+        return
+    app = session.app("kite-mobile-gallery rows")
+    app.quiet(0)
+    session.call("kite-mobile/home")                    # away again at once
+    time.sleep(3)
+    check("an app that is not in front makes nothing ahead", app.ask("tabs")["made"] == ["rows"], app.ask("tabs"))
+    session.call("kite-mobile/open", task=session.call("kite-mobile/state")["tasks"][0]["task"])
+    time.sleep(3.5)
+    told = app.ask("tabs")
+    check("in front, it has made the page beside", told["made"] == ["rows", "controls"] and told["laid"] == ["rows", "controls"], told)
+    check("... which nobody has seen yet", told["mapped"] == ["rows"] and told["seen"] == ["rows"], told)
+    session.tap(*app.find("Controls"))
+    time.sleep(3.5)
+    told = app.ask("tabs")
+    check("a tap shows it, and the next one is made", told["mapped"] == ["controls"] and told["made"] == ["rows", "controls", "fields"], told)
+    used = app.ask("stats")["rss"] if "rss" in app.ask("stats") else 0
+    print("     memory: %s" % (used or app.ask("stats")))
+    app.end()
+
+
 def swipes(session):
     s = Screen(session, "swipe")
     x, y = s.place("Dad")[0], s.place("Dad")[1] + 20
@@ -453,7 +477,7 @@ def main():
     often = [(word.split("*")[0], int(word.split("*")[1])) for word in sys.argv[2:] if "*" in word]
     make_look(("light", SILK))
     for part, motion in [(globals()[name], "plain" not in sys.argv[2:]) for name, times in often for _ in range(times)] or \
-            [(p, m) for m in (True, False) for p in (lists, pictures, early, sheets, pages, swipes, drags, two_apps, presses)]:
+            [(p, m) for m in (True, False) for p in (lists, pictures, early, sheets, pages, tabs, swipes, drags, two_apps, presses)]:
         print("-- %s, %s" % (part.__name__, "with the phone's plug-ins" if motion else "without them"), flush=True)
         session = Session(motion=motion)
         try:

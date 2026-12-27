@@ -12,6 +12,7 @@ A page change is drawn once; the compositor moves it (motion.py).
 """
 import sys
 
+import cairo
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -31,6 +32,7 @@ PILL = metrics.OFTEN            # the tab pill, as high as a main button
 PILL_GAP = metrics.SMALL        # between the pill and the gesture bar
 FADE = 16                       # over so many px what scrolls goes out under the title row
 GLOW = 72                       # ... and over so many the Mica under the page
+AHEAD_AFTER, AHEAD_NEXT = 1200, 400     # ms: until the tab beside is made, with nobody doing anything, and until the next
 LOW = 260                       # a window less high than this has room for the field and for nothing else
 
 
@@ -427,6 +429,12 @@ class PageStack(Gtk.Stack):
         self.frame.pages_changed()
         return True
 
+    def lay_ready(self, page):
+        """PAGE, of a tab nobody has been to, in the stack and out of sight: styled, measured and laid out."""
+        self._take(page, True)
+        page.get_preferred_size()
+        page.size_allocate(self.get_allocation())
+
     def replace_all(self, page):
         """PAGE alone, at depth 0 (another tab): nothing moves. The page of the
         tab before is kept by whoever holds it; what was open over it goes for good."""
@@ -447,16 +455,27 @@ class PageStack(Gtk.Stack):
         return page
 
 
+def _drops(window):
+    """GTK's own drops under the text cursor: children of WINDOW that it shows and hides as it likes."""
+    found = []
+    window.forall(lambda w: found.append(w) if isinstance(w, Gtk.EventBox) and w.get_mapped() and
+                  "cursor-handle" in w.get_path().to_string() else None)
+    return found
+
+
+def blind_drop(window):
+    """The drop is there and nobody sees or touches it. GTK shows it again with every letter: hidden each time, it had the whole
+    window painted twice for each of them (a child that comes or goes: GTK repaints all of its parent)."""
+    for drop in _drops(window):
+        drop.set_opacity(0.0)
+        drop.input_shape_combine_region(cairo.Region())
+    return False
+
+
 def no_drop(window):
     """Takes away the drop under a text cursor that was touched. GTK leaves it where it was when the page moves under it (a
     conversation whose keyboard goes), and there it takes the touches."""
-    drops = []
-
-    def look(widget):
-        if isinstance(widget, Gtk.EventBox) and widget.get_mapped() and "cursor-handle" in widget.get_path().to_string():
-            drops.append(widget)
-    window.forall(look)
-    for drop in drops:
+    for drop in _drops(window):
         drop.hide()
     return False
 
@@ -471,7 +490,7 @@ def tell_field(window, motion, drops=True):
         spot = widget.translate_coordinates(window, 0, 0) if isinstance(widget, (Gtk.Entry, Gtk.TextView)) and \
             widget.get_mapped() and widget.get_editable() else None
         if spot is not None and not drops:
-            GLib.idle_add(no_drop, window)
+            GLib.idle_add(blind_drop, window)
         if spot is None:
             motion.field(0, 0, 0, 0)
         elif isinstance(widget, Gtk.TextView):
@@ -505,6 +524,9 @@ class _Base(Gtk.Box):
         return False if self.covered else Gtk.Box.do_focus(self, direction)
 
 
+SEEN_LATEST = 3000                      # ms
+
+
 class Frame:
     """What makes the Gtk.Window WINDOW a phone's: `window.kite_phone`. Apart
     from the window's own class, so that a laptop app's window can have it
@@ -531,12 +553,16 @@ class Frame:
         self.sheets = []                        # open ones, the topmost last (sheet.py)
         self.tabs = self.fab = self.snackbar = self.stack = None
         self.tab_pages, self.tab_makers, self.on_tab = {}, {}, None
+        self.tabs_seen, self.ahead = set(), False       # tabs somebody has been to; whether the ones beside are made ahead
+        self._ahead_due = self._ahead_waits = 0
         self.steps = []                         # (can, go) of parts that have a Back of their own
         self.on_fit = []                        # called when there is more or less room
         self.motion = Motion(window)
         self.motion.on_back = self.back
         self.motion.on_insets = self._set_insets
         self._size = None
+        self.seen, self.waiting, self.watching = False, [], 0       # painted since it is there; what waits for that
+        window.connect("map", self._mapped)
         window.connect("size-allocate", self._sized)
         window.connect("set-focus", self._focus_moved)
         tell_field(window, self.motion, self.drops)
@@ -554,6 +580,10 @@ class Frame:
 
     def _gone(self, *_):
         import kitetheme
+        self.ahead = False
+        if self._ahead_due:
+            GLib.source_remove(self._ahead_due)
+            self._ahead_due = 0
         follower = kitetheme.follower()
         if follower is not None and self._mode_changed in follower.callbacks:
             follower.callbacks.remove(self._mode_changed)
@@ -566,6 +596,39 @@ class Frame:
         return self.stack
 
     # -- looks
+    def when_seen(self, call):
+        """CALL() once the window's first picture is on its way to the screen: only then can another window belong to it.
+        (GTK names a window's parent when it is made, and never again; without one the compositor takes a sheet for a
+        page.) A window that nobody shows is not waited for longer than SEEN_LATEST."""
+        if self.seen:
+            call()
+            return
+        self.waiting.append(call)
+        GLib.timeout_add(SEEN_LATEST, self._no_picture, call)
+
+    def _no_picture(self, call):
+        if call in self.waiting:
+            self.waiting.remove(call)
+            call()
+        return False
+
+    def _mapped(self, *_):
+        self.seen = False
+        if not self.watching:
+            self.watching = self.window.connect_after("draw", self._drawn)
+
+    def _drawn(self, *_):
+        self.window.disconnect(self.watching)   # nothing to do for the pictures after it
+        self.seen, self.watching = True, 0
+        GLib.idle_add(self._go_on)
+        return False
+
+    def _go_on(self):
+        waiting, self.waiting = self.waiting, []
+        for call in waiting:
+            call()
+        return False
+
     def _large(self):
         ctx = self.window.get_style_context()
         (ctx.add_class if metrics.text_scale() > metrics.CUT_SCALE + 0.01 else ctx.remove_class)("km-large")
@@ -731,7 +794,8 @@ class Frame:
         return False
 
     # -- tabs, the round button
-    def set_tabs(self, items, pages=None, active=None, on_change=None):
+    def set_tabs(self, items, pages=None, active=None, on_change=None, ahead=False):
+        self.ahead = ahead
         if self.tabs is not None:
             self.tabs.destroy()
             self.tabs = None
@@ -764,15 +828,57 @@ class Frame:
             return
         if self.tabs.get_active_id() != item_id:
             self.tabs.set_active_id(item_id)
-        page = self.tab_pages.get(item_id)
-        if page is None and item_id in self.tab_makers:
-            maker = self.tab_makers[item_id]
-            page = self.tab_pages[item_id] = maker() if callable(maker) else maker
+        page = self._tab_page(item_id)
+        if page is not None and item_id not in self.tabs_seen:
+            self.tabs_seen.add(item_id)
             GLib.idle_add(lambda: page.on_shown and page.on_shown() and False, priority=GLib.PRIORITY_HIGH_IDLE)    # before it is drawn
         if page is not None:
             self.stack.replace_all(page)
         if self.on_tab:
             self.on_tab(item_id)
+        if self.ahead:
+            self._later(AHEAD_AFTER)
+
+    def _tab_page(self, item_id):
+        if item_id not in self.tab_pages and item_id in self.tab_makers:
+            maker = self.tab_makers[item_id]
+            self.tab_pages[item_id] = maker() if callable(maker) else maker
+        return self.tab_pages.get(item_id)
+
+    # The first visit to a tab made its page, a tenth of a second on this phone's processor before anything answered. The
+    # ones beside the page in front are made while the app is in front and nobody does anything; a paused or hidden app
+    # makes none. One timer until they are there, then nothing.
+    def _later(self, ms):
+        if self._ahead_due:
+            GLib.source_remove(self._ahead_due)
+        self._ahead_due = GLib.timeout_add(ms, self._look_ahead)
+
+    def _look_ahead(self):
+        self._ahead_due = 0
+        ids, here = list(self.tabs.buttons) if self.tabs is not None else [], None
+        if ids:
+            here = ids.index(self.tabs.get_active_id())
+        beside = [i for i in ids[max(0, here - 1):here + 2] if i not in self.tab_pages and i in self.tab_makers] if ids else []
+        if not beside or self.stack is None or self.window.get_window() is None:
+            return False
+        if not self.window.is_active():                 # again when somebody comes back to it
+            if not self._ahead_waits:
+                self._ahead_waits = self.window.connect("notify::is-active", self._in_front_again)
+            return False
+        if getattr(self.window, "kite_gliding", False) or self.keyboard_up or self._deeper() or \
+                kiteui.kitetouch._WATCH["target"] is not None:      # a page moves, somebody types, a finger is down
+            self._later(AHEAD_AFTER)
+            return False
+        page = self._tab_page(beside[0])
+        self.stack.lay_ready(page)
+        self._later(AHEAD_NEXT)
+        return False
+
+    def _in_front_again(self, window, _what):
+        if window.is_active():
+            window.disconnect(self._ahead_waits)
+            self._ahead_waits = 0
+            self._later(AHEAD_AFTER)
 
     def _tab_again(self):
         page = self.stack.top_page() if self.stack is not None else None
@@ -903,12 +1009,14 @@ class PhoneWindow(Gtk.ApplicationWindow):
         """To Home, still running (what Back does at the first page)."""
         self.kite_phone.leave()
 
-    def set_tabs(self, items, pages=None, active=None, on_change=None):
+    def set_tabs(self, items, pages=None, active=None, on_change=None, ahead=False):
         """The app's places: ITEMS as for TabPill (up to five), PAGES
         {id: a Page or a function that makes it}. A page is made when its tab
         is first opened and kept, with its place in the list; a tap on the
-        chosen tab goes to its top."""
-        return self.kite_phone.set_tabs(items, pages, active, on_change)
+        chosen tab goes to its top. AHEAD: the pages beside the one in front are
+        made already while nobody does anything, for pages that begin
+        nothing by being made (no timer, no camera, no question)."""
+        return self.kite_phone.set_tabs(items, pages, active, on_change, ahead)
 
     def show_tab(self, item_id):
         self.kite_phone.show_tab(item_id)

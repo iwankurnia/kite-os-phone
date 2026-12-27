@@ -177,7 +177,7 @@ place on the page and form text, never passwords. Coming back, the picture stand
   - **The portal**, by which a page gets the camera, remembers one answer for each app, for good, and WebKit's part in the page's own process asks it before anybody has asked us (`UserMediaPermissionRequestManagerProxyGLib.cpp`: devices are looked for
     there). So pages go by a name of their own at the portal (`org.kiteos.Browser.Pages`), which it has to ask about each time; the shell hands that question to the browser (`phoneshell/ask.py`, `org.kiteos.Browser1`), and the browser finds out which page it
     is by the page's own door to the bus, and asks "news.test wants to use the camera". One question, not two. Whoever has not touched the page yet is not asked, and the page hears of no camera: scripts that only want to know what a device has look for
-    cameras as well. A page out of sight gets none. A yes lasts until the page goes, and
+    cameras as well. A page out of sight gets none. (WebKit's own search for devices spoils the way of the portal for the rest of the process; the part inside the process takes GStreamer's PipeWire out of it, `kite-web.c`.) A yes lasts until the page goes, and
     stands with the portal as long, because PipeWire's session manager goes by the same note: while one page films, another that has taken over its process could film as well.
 - **What such a page still gets:** the graphics chip; the film decoder; a window of its own on the screen. Of the compositor's protocols only those an app in a sandbox may have (kite-wayfire knows it by `/.flatpak-info`): no pictures of the screen, no
   keyboard, no clipboard in the background.

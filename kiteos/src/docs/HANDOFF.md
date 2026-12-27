@@ -5585,7 +5585,7 @@ auditors who had built nothing of it). Only what the next session needs is here.
 
 ## Everything on the next list, a black boot menu, and an audit (2026-12-26, for KiteOS 2026.12.21)
 
-kite-shell 2.1.90, kite-system 1.5.25, kite-storage 1.3.21, kite-notes 1.1.7, kite-machines 1.1.2, kite-phone 1.3.28 (the last three need kite-shell 2.1.90). The compositor is that of 2026.12.20.
+**Released, Latest** (tag on c92c32da; run 51961925484, VM test 110 of 110; before it the whole build with an encrypted install, run 51954042599). kite-shell 2.1.90, kite-system 1.5.25, kite-storage 1.3.21, kite-notes 1.1.7, kite-machines 1.1.2, kite-phone 1.3.28 (the last three need kite-shell 2.1.90). The compositor is that of 2026.12.20.
 
 Owner: "Do all, audit and release", to the list of the function check and the black boot menu. The list with done / left out: **docs/NEXT-2026-12-26.md**; what was found when every function was used: **docs/lessons/functions.md**;
 the auditors' reports: the ends of **docs/lessons/audit-safety.md** and **docs/lessons/audit-use.md**. Only what the next session needs is here.

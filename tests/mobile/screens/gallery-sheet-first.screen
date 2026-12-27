@@ -1,0 +1,5 @@
+# GTK can only say whose a sheet is once its window is there: without that it came as a page, over the whole screen
+run = kite-mobile-gallery sheet-first
+settle = 500
+variants = light text160
+says = Add 3 contacts?
