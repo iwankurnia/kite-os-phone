@@ -29,6 +29,10 @@ import inside  # noqa: E402
 import starts  # noqa: E402
 
 SMALL = ["kite-calc", "kite-calendar", "kite-clock", "kite-settings", "kite-files", "kite-contacts"]
+# KITE_TEST_DRM=/dev/dri/cardN: a real screen as the kernel has them (vkms, GitHub), whose frames come when it is ready and which
+# may show a window's own picture, instead of one that is only a buffer
+DRM = {"WLR_BACKENDS": "drm", "WLR_DRM_DEVICES": os.environ.get("KITE_TEST_DRM", ""), "LIBSEAT_BACKEND": "builtin", "SEATD_VTBOUND": "0"}
+SCREEN = "[output:Virtual-1]\nmode = 1080x2220\nscale = 3\ncustom_mode = 149.0 1080 1100 1110 1150 2220 2224 2228 2240 +hsync +vsync\n"
 COVER = "/usr/share/kite/cover/none"            # no such picture: one colour, which is a cover too
 
 
@@ -182,7 +186,7 @@ def apps(phone, rnd, end):
             phone.end_host()
             said.append("fresh host")
         phone.hosted()
-        first = rnd.choice(("kite-apps", "kite-apps", "deaf", "menu") + tuple(SMALL))
+        first = rnd.choice(("kite-apps", "kite-apps", "deaf", "deaf", "deaf", "menu") + tuple(SMALL))
         if first in ("kite-apps", "deaf", "menu"):
             child = s.start(["kite-app-centre"] if first == "kite-apps" else [sys.executable, menu, "window", first], KITE_APPHOST="0")
             phone.group(first, child.pid)
@@ -206,7 +210,10 @@ def apps(phone, rnd, end):
         then = rnd.choice(["kite-calc"] * 4 + SMALL)
         if rnd.random() < .4:                   # as a tap on Start's or Home's icon
             s.call("kite-mobile/launch", app_id=then, title=then, icon={"x": 20, "y": 500, "width": 56, "height": 56})
-        s.start([then])
+        if rnd.random() < .6:                   # as the shell and the image's test do it: with a token of the compositor's
+            s.start([sys.executable, "-c", starts.OPEN.replace("kite-settings", then)])
+        else:
+            s.start([then])
         said.append("%s %s, %.1f s, %s, %.1f s, %s" % (first, "there" if there else "NOT", stay, what, pause, then))
         for _i in range(rnd.choice((0, 0, 1, 2))):
             time.sleep(rnd.uniform(0, 1.2))
@@ -368,6 +375,7 @@ def window(kind):
 
 
 def main():
+    real = bool(os.environ.get("KITE_TEST_DRM"))
     out = sys.argv[1]
     what = sys.argv[2] if len(sys.argv) > 2 else "both"
     seconds = float(sys.argv[3]) if len(sys.argv) > 3 else 240
@@ -377,9 +385,9 @@ def main():
     while time.monotonic() < end and len(dead) < 5:
         number += 1
         kind = what if what != "both" else ("first", "first", "apps")[number % 3]
-        env = {"KITE_COVER": COVER} if rnd.random() < .7 else {}
+        env = dict({"KITE_COVER": COVER} if rnd.random() < .7 else {}, **(DRM if real else {}))
         try:
-            phone = Phone(out, number, env)
+            phone = Phone(out, number, env, SCREEN if real else "")
         except RuntimeError as e:               # its log is still there
             print("FAIL session %d: %s" % (number, e))
             for path in sorted(glob.glob("/tmp/kite-*/log"), key=os.path.getmtime)[-1:]:
