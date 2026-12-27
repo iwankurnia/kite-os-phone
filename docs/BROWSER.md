@@ -171,13 +171,15 @@ place on the page and form text, never passwords. Coming back, the picture stand
   ordinary page never got near them without a question; one that had taken over its process did. Since 27 December 2026 it does not (`tests/browser/apart_test.py` runs an intruder in the page's own process and lets it try):
   - **Sound:** a page gets a socket of ours in place of the server's. `kite-browser-sound` stands behind it, knows from the kernel which process has connected, and hands on what is needed to play. To record (the microphone, or what other apps play) is refused
     unless somebody has said yes to the page in that very process, and only until the page has gone; lists of other programs, their streams and volumes are refused, too. A rule in PipeWire or WirePlumber would not hold: its Pulse server
-    takes what a client says of itself over what it has found out (`message.c`, `read_props`), so a page could call itself what it likes. It costs a copy of what is played, no timer, and less than a megabyte.
+    takes what a client says of itself over what it has found out (`message.c`, `read_props`), so a page could call itself what it likes. It costs a copy of what is played, no timer, and 1.3 MB.
   - **Cameras and chips:** the part inside the process gives up the right to open them before the first page is in it (Landlock, which no process can take back). The chip's film decoder is a "video device" as well: the browser asks each what it is and
     lets that one stay. On the phone this needs `CONFIG_SECURITY_LANDLOCK` (`kernel/config/base.config`); with a kernel that has none it says so in the log and is as before.
   - **The portal**, by which a page gets the camera, remembers one answer for each app, for good. The browser itself needs one to look for cameras before it can ask anybody anything: KiteOS asks for it once, as for every app. Its pages go by a name of
     their own there (`org.kiteos.Browser.Pages`), which is told "yes" while a page films with consent, and "no" at all other times. While one page films, another that has taken over its process could.
 - **What such a page still gets:** the graphics chip; the film decoder; a window of its own on the screen. Of the compositor's protocols only those an app in a sandbox may have (kite-wayfire knows it by `/.flatpak-info`): no pictures of the screen, no
   keyboard, no clipboard in the background.
+- **Which sites may send notifications** every process for pages is told when it begins, all of them: WebKit keeps one ready before anybody knows for which site, and a page that is not told finds its permission gone. A page that has taken over
+  its process could read those names; WebKit has no way to tell each its own.
 - **Each site has a process of its own, checked, not assumed.** WebKitGTK does this only when it is asked to in this API. `tests/browser/engine_test.py` walks one tab between sites (typed, link, redirect of the page and of
   the server, back, forward, let go and brought back, restored from the last start, a shared process) and writes down for every process which sites it has shown in its life: never more than one.
 - **The price against Chromium, in plain words.** If a page finds a hole in the engine and takes over its process, it can reach everything in that process. In Chromium that is one site. Here it is also
