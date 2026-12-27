@@ -53,11 +53,13 @@ Branch `wip/kernel-rest`, 27 December 2026. Nothing here has run on a phone. Pat
 
 After a second merge of main (KiteOS 2026.12.22, 8ae56064): Phone screens 52046926778, Shell screens 52046929800 and KiteOS tests 52046932597, green at the first try. No image was made after it.
 
-Neither merge changed nothing in the kernel, so its runs count for the merged branch, too. ae39e97b is one change after the image's run: the time in the words of night light's tile.
+Neither merge changed anything in the kernel, so its runs count for the merged branch, too. ae39e97b is one change after the image's run: the time in the words of night light's tile.
 
-Two things that were red once and are not explained:
-- **Settings did not open within 45 seconds** in the first image test (52006470530, before the merge): Home stood there, no exception in any log. In the next one it opened. Not brought about again.
+After 0513 was reworked (09e5979d): Kernel 52049536776, with `tests/drivers/acpm.c`, and Kernel boot 52049572855, green.
+
+Two things that were red once:
+- **Settings did not open within 45 seconds** in the first image test (52006470530, before the merge), not explained: Home stood there, no exception in any log. In the next one it opened. Not brought about again.
 - **"A file somebody sent is taken in"** (Contacts, `does_calls.py`): the sheet was gone and nobody was added. Red here once in two tries of the run, and once on `wip/laptops-21` (52010388107); green when run again and three times on the laptop.
-  Probably the finger met the sheet while it still moved; not proved.
+  Explained and mended in main: a sheet opened before its window's first picture.
 
 `tools/local round` was not run (no place on the laptop); `drivers`, `unit`, `lint`, `kiteos shell` and the cases of `--does` with a light or a tile were.
