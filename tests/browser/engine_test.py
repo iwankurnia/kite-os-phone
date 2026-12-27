@@ -361,7 +361,7 @@ def inside():
     check("in a process of its own, and in no history", app.process and app.process != first.process and not remembered.history("own?", 5), app.process, first.process)
     ads = len(requests(engine_ad := "securepubads.g.doubleclick.net"))
     app.go("https://news.test/own")
-    loaded(app)
+    until(lambda: requests("news.test", "/own") and app.blocked_count > 0, 10)
     check("Shields hold there, too", len(requests(engine_ad)) == ads and app.blocked_count > 0, app.blocked_count)
     app._answer("place", lambda _yes: None)(True, always=True)
     check("what somebody answers it is its own", mine.store.site("news.test", "place") is True and remembered.site("news.test", "place") is None)
