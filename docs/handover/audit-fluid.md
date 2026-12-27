@@ -75,7 +75,7 @@ audit's own faults (a field that was led under the keyboard). **Without a test:*
 
 ## Left, and why
 - An app that comes by itself (a call over another app) grows from 92 % and shows the app below around it for a quarter of a second.
-- **Notes** paints its whole window in each frame of a scroll: 14 ms of processor time on the laptop (41 before), so perhaps 25 frames a second on the phone. The pages would have to
+- **Notes: mended, [media-rest.md](media-rest.md).** It painted its whole window in each frame of a scroll: 14 ms of processor time on the laptop (41 before), so perhaps 25 frames a second on the phone. The pages would have to
   become pictures under the window as Photos' are (`kitemedia/under.py`, `Sprite`), with ink, lasso and typing over them: a day's work and a risk for what somebody writes.
 - **The lock screen's page in the hand** is painted by GTK, 10 ms a frame here: no program can hand the compositor pictures to move over a lock. If it stutters on the phone, `RISE` smaller, or
   no fade (`phonelock/screen.py`, `_draw_ground`).

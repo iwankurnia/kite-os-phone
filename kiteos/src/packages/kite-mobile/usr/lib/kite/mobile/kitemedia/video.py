@@ -71,17 +71,50 @@ def videos_below(folders, cancel=None, limit=5000):
     return sorted(out, key=lambda i: -i.mtime)
 
 
+LENGTH = "tEXt::Thumb::Movie::Length"       # the shared cache's own name for it, whole seconds
+lengths = {}                    # path -> seconds, as its picture was looked at
+
+
+def length_of(path):
+    """Seconds, or 0: from the file's head, nothing is decoded."""
+    gi.require_version("GstPbutils", "1.0")
+    from gi.repository import GstPbutils
+    try:
+        return GstPbutils.Discoverer.new(2 * Gst.SECOND).discover_uri(names.path_to_uri(path)).get_duration() // Gst.SECOND
+    except GLib.Error:
+        return 0
+
+
+def keep(pix, path, uri, kept):
+    """PIX for the shared cache, with what the freedesktop.org standard has beside it."""
+    try:
+        os.makedirs(os.path.dirname(kept), mode=0o700, exist_ok=True)
+        width, height = pix.get_width(), pix.get_height()
+        small = pix.scale_simple(128, max(1, 128 * height // width), GdkPixbuf.InterpType.BILINEAR) if width > 128 else pix
+        small.savev(kept + ".kite-new", "png", ["tEXt::Thumb::URI", "tEXt::Thumb::MTime", LENGTH],
+                    [uri, str(int(os.stat(path).st_mtime)), str(lengths.get(path, 0))])
+        os.replace(kept + ".kite-new", kept)
+    except (GLib.Error, OSError):
+        pass
+
+
 def still(path, side):
     """A picture out of a video for the list: the shared cache's, else one from
-    a tenth of the way in, kept there for Files and Camera too."""
+    a tenth of the way in, kept there for Files and Camera too. And its length."""
     from kiteapps import cameradata
     uri = names.path_to_uri(path)
     kept = cameradata.thumbnail_path(uri)
     try:
         pix = GdkPixbuf.Pixbuf.new_from_file(kept)
         if pix.get_option("tEXt::Thumb::MTime") in (None, str(int(os.stat(path).st_mtime))):
+            told = pix.get_option(LENGTH) or ""
+            if told.isdecimal():
+                lengths[path] = int(told)
+            elif not common.is_a_list(path):    # Camera's, or another program's
+                lengths[path] = length_of(path)
+                keep(pix, path, uri, kept)
             return pix
-    except GLib.Error:
+    except (GLib.Error, OSError):
         pass
     if common.is_a_list(path):
         return None
@@ -93,6 +126,7 @@ def still(path, side):
         if pipe.get_state(4 * Gst.SECOND)[0] not in (Gst.StateChangeReturn.SUCCESS, Gst.StateChangeReturn.NO_PREROLL):
             return None
         ok, length = pipe.query_duration(Gst.Format.TIME)
+        lengths[path] = length // Gst.SECOND if ok and length > 0 else 0
         if ok and length > 0:
             pipe.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT, length // 10)
             pipe.get_state(4 * Gst.SECOND)
@@ -114,13 +148,7 @@ def still(path, side):
         pipe.set_state(Gst.State.NULL)
     pix = GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(raw), GdkPixbuf.Colorspace.RGB, False, 8, width, height,
                                           len(raw) // height)
-    try:
-        os.makedirs(os.path.dirname(kept), mode=0o700, exist_ok=True)
-        small = pix.scale_simple(128, max(1, 128 * height // width), GdkPixbuf.InterpType.BILINEAR) if width > 128 else pix
-        small.savev(kept + ".kite-new", "png", ["tEXt::Thumb::URI", "tEXt::Thumb::MTime"], [uri, str(int(os.stat(path).st_mtime))])
-        os.replace(kept + ".kite-new", kept)
-    except (GLib.Error, OSError):
-        pass
+    keep(pix, path, uri, kept)
     return pix
 
 
@@ -156,8 +184,10 @@ class VideosPage(FootPage):
         kiteui.run_async(lambda: videos_below(folders), done)
 
     def describe(self, item):
-        at = self.player.store.position(item.path)
-        second = "Goes on at %s" % self.videodata.format_time(at) if at else data.second_line(item)
+        at, long = self.player.store.position(item.path), lengths.get(item.path)
+        words = [self.videodata.format_time(long)] if long else []
+        words.append("goes on at %s" % self.videodata.format_time(at) if at else data.second_line(item))
+        second = " · ".join(words) if long else words[0][:1].upper() + words[0][1:]
         picture = self.pics.get((item.path, item.mtime), lambda: still(item.path, 240), lambda _k: self.longs.update(item),
                                 lambda _k: item in self.longs.near)
         return Look(names.without_extension(item.name), second, picture, full=True,
@@ -355,6 +385,12 @@ def window(Base, videodata):                    # noqa: N803 - a class
                 light(self, self.sink_kind == "own", "kk-see-through")
 
         def open_path(self, path, **how):
+            if common.is_a_list(path) and not self.get_mapped():        # a question needs the window it is asked in
+                def there(*_):
+                    self.disconnect(once)
+                    GLib.timeout_add(300, lambda: self.open_path(path, **how) and False)
+                once = self.connect_after("map", there)
+                return
             if self.fetches(path):
                 return
             self._enter()

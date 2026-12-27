@@ -77,6 +77,10 @@ CASES = (
     # -- Notes
     ("a notebook is made", "notes-new", ["tap Name", "type Kite log", "tap Create", "wait 900"], [r'"title": ?"Kite log"'],
      "cat Documents/Notes/*/notebook.json"),
+    ("typed words are on the disk while one types on", "notes-text", ["type Hold the line", "wait 1700"], [r'"text": ?"[^"]*Hold the line'],
+     "cat Documents/Notes/*/pages/*.json"),
+    ("a line that is written is on the disk", "notes-write", ["wait 1700"], [r"\b8 \S+/pages/"],
+     "grep -o '\"type\":\"stroke\"' Documents/Notes/*/pages/*.json | sort | uniq -c"),
     ("a notebook is shared as a PDF", "notes-more", ["tap Share as a PDF"], [r"kite-share \S*/share/\S.*\.pdf"]),
     ("a notebook is encrypted", "notes-more",
      ["tap Encrypt with a password", "wait 500", "tap Password (at least 8 characters)", "type maple harbour", "tap The same password again", "type maple harbour", "tap Encrypt", "wait 2500"],

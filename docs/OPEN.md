@@ -13,7 +13,7 @@ repository. A point leaves the first table only when it is merged and tested; it
 | `wip/calls-rest` | a ringtone of one's own; countdowns that a set clock moves; two people's alarms and one clock chip; numbers in right-to-left text; an emergency number's note | |
 | `wip/passwords-audit` | saved passwords by somebody who did not write them; `kite-rest.cpp` and what the background's second audit changed; the rescue mode, now that the home is encrypted | mended, ready to be merged: `handover/passwords-audit.md` |
 | `wip/services` | what was only read, with real services: formatting and checking a card, VPN, hotspot, sending by Bluetooth, ModemManager's refusals, NetworkManager with modem and hotspot, X11 programs | |
-| `wip/media-rest` (after the laptops') | Notes paints its whole window in each frame of a scroll; typed words lost at a power cut; a screen recording that a power cut ends; edits of a PDF with a password; places in HEIC, WebP and PNG; a playlist called like a film | |
+| `wip/media-rest` (after the laptops') | Notes paints its whole window in each frame of a scroll; typed words lost at a power cut; a screen recording that a power cut ends; edits of a PDF with a password; places in HEIC, WebP and PNG; a playlist called like a film | mended, ready to be merged: `handover/media-rest.md` |
 
 ## Only the phone can tell
 Each hand-over has its list; `FIRST-DAY.md` puts them in order.

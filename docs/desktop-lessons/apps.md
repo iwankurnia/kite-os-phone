@@ -108,7 +108,15 @@ Not mended, only seen: Text Editor's `match_style` (Find's matches in a tint of 
 `GtkSource.Style` made from Python reads back `background-set` False and colours nothing, so the scheme's own yellow is shown. It
 can be read in both looks; the tint would need a style in the scheme's file.
 
-Also worth it for laptops: Share could offer to leave out where a photo was taken (`kitemedia/place.py`, no GTK, no new package).
+Also worth it for laptops: Share could offer to leave out where a photo was taken (`kiteapps/place.py`, no GTK, no new package).
+
+## 27 December 2026, in our copy of the laptops' code (handover/media-rest.md)
+Changed in shared files, so a merge brings them, or they can be taken over one by one:
+- **Notes, `kitenotes/canvas.py`:** a change draws its own part of the page again (rubbing out on a full page: all of it for each step until now); a line written zoomed far in has a layer of its
+  own again (each step drew the whole line). `window.py`: another thread waits for the disk; who writes on and on is saved every three seconds (never, until a pause, before). `model.py`: a long notebook is opened
+  without reading it.
+- **`kiteapps/place.py`:** HEIC, AVIF, PNG, WebP, TIFF and RAW. **`common.is_a_list`:** Music went to the internet for a file that is a list of addresses when it looked through a folder.
+- **`screenrec.py`:** Matroska pieces, so a power cut costs seconds; `common.safe_meanwhile` for Camera and Sound Recorder too. **`recorder.py`:** a pause lets go of the microphone.
 
 ## Smaller
 
