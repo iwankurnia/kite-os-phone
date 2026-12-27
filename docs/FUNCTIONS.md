@@ -11,7 +11,7 @@ nothing.** The list is made from the code and the pictures, not from the documen
 | Home, Start, shades, tiles, cards, Task view, lock, sign-in, first start, keyboard, browser | [functions/shell.md](functions/shell.md) | 110 | 41 |
 
 A row says how it was tried and where its effect was looked for: a file, a service, a D-Bus call, a process, the next start. "read" means that somebody followed the code to the line that has the
-effect and that no test does it; about one row in five has only that. A row with only the phone's word is on [FIRST-DAY.md](FIRST-DAY.md).
+effect and that no test does it; about one row in five has only that. A row with only the phone's word is on [FIRST-DAY.md](FIRST-DAY.md). "**used**" (since 27 December 2026) means that the real service runs behind the page in a test machine and its effect was looked at where it happens: a guest on the hotspot, a file on the card, a server's log ([handover/services.md](handover/services.md)).
 
 ## How to try it again
 ```bash
