@@ -89,7 +89,8 @@ def windows(program, views):
     tree = program.ask("tree")
     mine = [v for v in views if v.get("pid") == program.pid and v.get("mapped")]
     for window in tree["windows"]:
-        for view in mine:
+        # a sheet may have the title of the app it lies over ("Notes"): the one of the same height is meant
+        for view in sorted(mine, key=lambda v: abs(v["geometry"]["height"] - window.get("height", 0))):
             if window["title"] in (view["title"], view.get("app-id")) and view["geometry"]["width"] == window["width"]:
                 window["at"] = [view["geometry"]["x"], view["geometry"]["y"]]
                 break

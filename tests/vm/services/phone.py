@@ -17,7 +17,7 @@ class Phone:
     def __init__(self, vm, r, account, pin):
         self.vm, self.r, self.account, self.pin = vm, r, account, pin
         self.home = "/home/" + account
-        self.shots, self.short = 0, ""
+        self.shots, self.short, self.touched = 0, "", "nothing"
 
     # -- behind the screen
     def run(self, command, timeout=60):
@@ -75,6 +75,7 @@ class Phone:
             if not isinstance(again, list) or again[:2] == [x, y]:
                 break
             x, y = again[:2]
+        self.touched = "%s at %d, %d" % (words, x, y)
         self.vm.touch(x, y, rest * SLOW, hold)
 
     def tile(self, name, rest=2.0):
@@ -243,6 +244,7 @@ class Phone:
         good = self.r.check(what, bool(good), str(detail)[-700:])
         if not good:
             self.shot("not-" + "".join(c if c.isalnum() else "-" for c in what)[:40])
+            print("     touched last: " + self.touched, flush=True)
             print("     on the screen: " + " | ".join(self.words())[:900], flush=True)
             print("     said meanwhile:\n" + self.out("journalctl -b --no-pager -q -o short-monotonic --since -2min | grep -vE 'kite-test-shell|became a monitor|Monitoring conn|audit' "
                                                       "| tail -n 22 | cut -c1-260; tail -n 4 %s/.cache/kite/shell.log" % self.home)[-4500:], flush=True)

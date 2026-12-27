@@ -56,3 +56,7 @@ Found on the phone's machine, in programs that laptops share. Read in kite-os 20
 
 ## A SIM card's PIN is asked for as "Sign in to ... asks for a password"
 - **What:** laptops with a modem: NetworkManager asks for `gsm.pin`; the card did not know that one. **Change:** `kiteshell/secrets.py` `request`: "SIM card locked".
+
+## The first printer cannot be chosen while CUPS has no queue
+- **What:** `lpoptions -d NAME` for a printer that is only in the network answers 0 and writes no `~/.cups/lpoptions`: `cupsSetDests2` (CUPS 2.4) gives up when the server knows no printer at all.
+- **Evidence:** the source; image run 52084889281. **Change:** `set_default` looks whether it was kept and writes the line itself. Small; `test_printers_network.py`.

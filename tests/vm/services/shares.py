@@ -133,7 +133,7 @@ def printers(phone):
     phone.shot("printer-tapped")
     chosen = phone.see("printed to first", limit=30)
     if not chosen:
-        phone.r.note("The printer was not chosen", "%s\n%s" % (phone.ask("said"), phone.out(
+        phone.r.note("The printer was not chosen", "%s; %s\n%s\n%s" % (phone.touched, phone.ask("find", "Hall printer"), phone.ask("said"), phone.out(phone.user("kite-wf views") + "; "
             "find / -xdev -name lpoptions 2>/dev/null; pgrep -af 'lpoptions|lpstat'; tail -n 5 /var/log/cups/error_log; "
             "journalctl -b --no-pager -o cat _UID=$(id -u %s) | grep -viE activ | tail -n 25" % phone.account)))
     phone.check("a tap makes it the one that is printed to first", chosen, "%s " % phone.ask("said") + " | ".join(phone.words())[:200] + phone.out(
