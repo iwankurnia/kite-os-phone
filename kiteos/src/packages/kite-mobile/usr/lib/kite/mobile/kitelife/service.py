@@ -128,6 +128,7 @@ class App:
         self.left = clock
         self.left_cpu = None            # (when, processor seconds used) as it went off the screen
         self.grace = 0.0
+        self.called = None              # (when it was let run for a call, when that was last looked at, processor seconds used until then)
         self.paused = False
         self.since = clock              # it was paused then
         self.moved = self.moving = clock        # when a transfer was last seen, and since when without a break
@@ -597,6 +598,7 @@ class Life:
                 app.sample = None
                 if app.shown:
                     self.thaw(app, 0)
+                    app.called = None
                     app.grace = 0.0             # that was for a call: seen since, its time begins as it goes
                     self.set_reasons(app, {})
                 else:
@@ -774,8 +776,23 @@ class Life:
             if value - now <= SAMPLE + 0.1 and app.sample is None:
                 app.sample = (now, activity.moved(app.cg.pids()))
             self.later(app, value - now if app.sample else value - now - SAMPLE)
-        else:
+        elif not self.still_answers(app):
             self.inspect(app)
+
+    def still_answers(self, app):
+        """It was let run for a call, and works on it: a window that somebody asked for is built, say, on a phone that has much
+        to do. Paused in the middle of that it would never come."""
+        if app.called is None:
+            return False
+        since, looked, used = app.called
+        now, cpu = self.clock(), app.cg.cpu_seconds()
+        if now - since >= policy.ANSWER or cpu - used < (now - looked) * policy.BUSY:
+            app.called = None
+            return False
+        app.called, app.sample = (since, now, cpu), None
+        app.grace = now + policy.GRACE / 2
+        self.later(app, policy.GRACE / 2)
+        return True
 
     def inspect(self, app):
         """Its time is up: is it still doing something?"""
@@ -1149,6 +1166,8 @@ class Life:
     def thaw_pid(self, pid):
         app = self.app_of_pid(pid, new=False)
         if app is not None and not app.shown:
+            if app.paused:
+                app.called = (self.clock(), self.clock(), app.cg.cpu_seconds())
             self.thaw(app)
 
     # ------------------------------------------------------------ clock --

@@ -35,18 +35,10 @@ def from_start(phone, name):
     phone.tap(name, 5)
 
 
-def launch(phone, desktop):
-    """As Start does it."""
-    phone.run("cat > /run/kite-test/open.py <<'E'\nimport sys\nfrom gi.repository import Gio\nsys.path.insert(0, '/usr/lib/kite/shell')\nfrom kiteshell import appscope\n"
-              "info = Gio.DesktopAppInfo.new(sys.argv[1])\ninfo.launch([], appscope.launch_context(info))\nE")
-    phone.run(phone.user("setsid -w python3 /run/kite-test/open.py %s.desktop" % desktop), 40)
-
-
 def x11(phone):
     phone.run("printf '[Desktop Entry]\\nType=Application\\nName=Old Clock\\nExec=xclock -update 1\\nIcon=clock\\n' > /usr/share/applications/oldclock.desktop; "
               "printf '[Desktop Entry]\\nType=Application\\nName=Old Terminal\\nExec=xterm -e sh -c \"while :; do date +%%s > /tmp/xterm-alive; sleep 1; done\"\\nIcon=utilities-terminal\\n' > /usr/share/applications/oldterm.desktop")
-    phone.go_home()
-    launch(phone, "oldclock")
+    from_start(phone, "Old Clock")
     ok = phone.until(phone.user("kite-wf call kite-mobile/state") + " | grep -q '\"base\": *\"app\"'", "the X11 program", 60)
     time.sleep(3 * SLOW)
     phone.shot("x11")
@@ -60,7 +52,7 @@ def x11(phone):
     phone.check("out of sight it is paused like any other, and does nothing", ok and before == phone.out("cut -d' ' -f14,15 /proc/%s/stat" % pid) and
                 "frozen 1" in phone.out("cat /sys/fs/cgroup$(cut -d: -f3 /proc/%s/cgroup)/cgroup.events" % pid), app(phone, "oldclock"))
     phone.check("Xwayland, which they share, is not", phone.ok("pgrep Xwayland && ! grep -q 'frozen 1' /sys/fs/cgroup$(cut -d: -f3 /proc/$(pgrep -n Xwayland)/cgroup)/cgroup.events"))
-    launch(phone, "oldterm")
+    from_start(phone, "Old Terminal")
     time.sleep(6 * SLOW)
     phone.check("another one starts while the first is paused", app(phone, "oldterm").get("state") == "open", app(phone, "oldterm"))
     phone.shot("x11-second")
@@ -89,7 +81,7 @@ def a_link_for_a_paused_browser(phone):
     if not phone.ok("nmcli -t -f NAME,TYPE,STATE con show --active | grep -q :802-11-wireless:activated"):
         phone.run("nmcli --wait 60 dev wifi connect Harbour password mapleharbour", 90)
     seen = "journalctl -b --no-pager -u kite-test-www | grep -q 'GET /%s.html'"
-    launch(phone, "org.kiteos.Browser")
+    from_start(phone, "Browser")
     time.sleep(10 * SLOW)
     phone.run(phone.user("setsid -f xdg-open %sone.html >/dev/null 2>&1" % www), 30)
     phone.check("a link opens in the browser", phone.until(seen % "one", "page one", 60), phone.out("journalctl -b --no-pager -u kite-test-www | tail -n 4"))
@@ -132,7 +124,8 @@ def the_battery(phone):
     time.sleep(20)
     phone.run("p=/sys/module/test_power/parameters; echo on > $p/ac_online; echo charging > $p/battery_status; echo 80 > $p/battery_capacity")
     phone.check("on the charger Battery saver ends", phone.until("! grep -q saving /run/kite/power", "the end of it", 60),
-                phone.out("journalctl -b --no-pager -u kite-power -o short-monotonic | tail -n 8 | cut -c1-160; cat /run/kite/power /sys/class/power_supply/*/status; upower -d | grep -E 'state|percentage|on-battery'"))
+                phone.out("cut -d' ' -f1 /proc/uptime; tail -n 1 /run/kite/power-* 2>/dev/null; grep . /sys/class/power_supply/*/online /sys/class/power_supply/*/type; "
+                          "journalctl -b --no-pager -u kite-power -o short-monotonic | grep 'mode' | tail -n 4 | cut -c1-90; cat /run/kite/power /sys/class/power_supply/*/status; upower -d | grep -E 'state|percentage|on-battery'"))
     phone.check("and the card goes", phone.gone("% left", 30), " | ".join(phone.words())[:400] + phone.out("upower -d | grep -E 'state|percentage'"))
     phone.run(phone.user("kite-shell-action close-popups"), 20)
 

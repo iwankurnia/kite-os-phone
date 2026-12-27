@@ -344,6 +344,33 @@ class Service(unittest.TestCase):
         self.life.do_ThawSender(None, None, ":1.7")
         self.assertFalse(self.app("two").paused)
 
+    def test_busy_with_what_it_was_called_for(self):
+        """Files is asked for while it is paused, and takes twenty seconds to build its window on a busy phone."""
+        self.show("one", "two")
+        two, now, used = self.app("two"), [self.life.clock() + 100], [5.0]
+        self.life.clock = lambda: now[0]
+        looked = []
+        self.life.inspect = lambda app: looked.append(app.name)
+        two.cg.cpu_seconds = lambda: used[0]
+
+        def rounds(busy):
+            """Seconds until it is up for a pause again."""
+            began = now[0]
+            looked.clear()
+            while not looked:
+                now[0] += 1
+                used[0] += 0.8 if busy(now[0] - began) else 0.01
+                self.life.review(two)
+            return now[0] - began
+        for busy, least, most in ((lambda _s: False, 9, 11), (lambda s: s < 20, 20, 27), (lambda _s: True, 55, 66)):
+            self.pause("two")
+            self.life.pids_on_bus[":1.7"] = 11
+            self.life.do_ThawSender(None, None, ":1.7")
+            took = rounds(busy)
+            self.assertTrue(least <= took <= most, took)
+            self.assertIsNone(two.called)
+        self.life.drop_timers(two)
+
     def test_paused_for_hours(self):
         self.pause("one", "two")
         for app in self.life.apps.values():

@@ -157,10 +157,11 @@ SINKS = "pactl list short sinks | grep bluez"
 def headphones(phone):
     phone.settings("bluetooth")
     near(phone, HEADPHONES)
+    if phone.here("Pair", 10):                  # (BlueZ's emulated air does not hand on that they have neither display nor keys)
+        phone.tap("Pair", 3)
     ok = phone.until("bluetoothctl devices Connected | grep -q Pier", "connected", 60)
-    asked = phone.here("Pair", 1)
     phone.shot("bt-headphones")
-    phone.check("headphones pair without a question, and connect", ok and not asked, log(phone, "headphones") + phone.out("bluetoothctl devices Connected"))
+    phone.check("headphones pair and connect", ok, log(phone, "headphones") + phone.out("bluetoothctl devices Connected"))
     phone.check("sound can go to them", phone.until(phone.user(SINKS), "their output", 60), phone.out(phone.user("pactl list short sinks; pactl get-default-sink")) +
                 log(phone, "headphones") + phone.out("journalctl -b --no-pager | grep -iE 'wireplumber|pipewire|a2dp|avdtp' | tail -n 10"))
     phone.check("and goes there by itself", phone.until(phone.user("pactl get-default-sink") + " | grep -q bluez", "the output in use", 20), phone.out(phone.user("pactl get-default-sink")))
@@ -226,6 +227,8 @@ def from_the_shade(phone):
     phone.tap("Search again", 3)
     phone.tap(HEADPHONES, 5, 40)
     phone.shot("bt-shade")
+    if phone.here("Pair", 10):                  # headphones that have a display, too
+        phone.tap("Pair", 3)
     ok = phone.until("bluetoothctl devices Connected | grep -q Pier", "connected", 60)
     phone.check("headphones chosen in the shade are paired and connected", ok, " | ".join(phone.words())[:300] + phone.out("bluetoothctl devices Paired"))
     phone.check("and come back by themselves later: they are trusted", device(phone, "Pier", "Trusted") == "yes", device(phone, "Pier", "Trusted"))

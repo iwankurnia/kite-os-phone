@@ -156,7 +156,7 @@ class Phone:
         if self.here("Cancel"):
             self.tap("Cancel", 2)
         self.go_home()
-        self.run(self.user("pkill -f 'kite-apphost|kite-(settings|files|store|firewall)( |$)'; true"), 20)
+        self.run(self.user("pkill -KILL -f 'kite-apphost|kite-(settings|files|store|firewall)( |$)'; true"), 20)   # (a paused one hears nothing milder)
         time.sleep(2 * SLOW)
 
     def go_home(self):

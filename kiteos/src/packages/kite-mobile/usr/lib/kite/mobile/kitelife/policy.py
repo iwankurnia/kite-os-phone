@@ -10,6 +10,8 @@ import re
 
 LEAVE = 10              # an app off the screen this long is paused
 GRACE = 10              # one let run again for a call or a reply gets this long
+ANSWER = 60             # and this long at the most while it is busy with that: Files may be read from the storage first
+BUSY = 0.5              # of a processor: busy
 SLEEP_AFTER = 5         # the screen has been off this long
 SETTLE = 2              # after the last thing that kept the phone awake ended
 ALARM_LEAD = 10         # the clock chip wakes the phone so long before an alarm: storage, sound and screen are there in time
