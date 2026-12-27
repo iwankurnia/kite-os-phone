@@ -179,6 +179,11 @@ class Phone:
         self.run(self.user("pkill -KILL -f 'kite-apphost|kite-(settings|files|store|firewall)( |$)'; true"), 20)   # (a paused one hears nothing milder)
         time.sleep(2 * SLOW)
 
+    def remember_compositor(self):
+        """The one of this sign-in, which leaves a core when it dies (alive)."""
+        self.compositor = self.out("pgrep -u %s -x wayfire" % self.account).split("\n")[0] or "0"
+        self.run("sysctl -q -w kernel.core_pattern=/var/tmp/core.%%e fs.suid_dumpable=2; prlimit --core=unlimited --pid %s" % self.compositor)
+
     def unlock(self):
         """After a sleep: light, a swipe up, the PIN; until the lock screen has gone."""
         locked = "pgrep -u %s -f kite-lock" % self.account

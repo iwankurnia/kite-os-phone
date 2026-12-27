@@ -39,6 +39,7 @@ def another_pin(phone):
     phone.check("the new PIN signs in", phone.vm.wait("pgrep -u %s -f kite-mobile-shell$" % phone.account, "Home", 120))
     phone.pin = new
     time.sleep(20 * SLOW)
+    phone.remember_compositor()
     keyring.check(phone.vm, phone.r, phone.account, "after a sign-in with the new PIN")
     text = phone.out(phone.user('timeout 40 python3 -c "%s"' % LOOK), 60)
     phone.check("and what was kept can be read", text == "maple", text)

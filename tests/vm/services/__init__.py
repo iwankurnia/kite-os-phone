@@ -9,7 +9,7 @@ import os
 import subprocess
 import time
 
-from .phone import Phone, SLOW, each
+from .phone import Phone, SLOW, alive, each
 
 ACCOUNT, PIN = "robin", "730518"
 GROUPS = ("wifi", "vpn", "hotspot", "bluetooth", "cards", "mobile", "shares", "rest", "keys")
@@ -26,14 +26,8 @@ def ready(vm, r):
     vm.run("systemctl stop greetd; pkill -u _kitesetup; sleep 2; systemctl reset-failed; systemctl start greetd", 60)
     vm.wait("pgrep -f shell/kite-greeter$", "the login page", 120)
     time.sleep(12 * SLOW)
-    home = "pgrep -u %s -f kite-mobile-shell$" % ACCOUNT
-    for _again in range(2):
-        vm.touch(180, 60)
-        vm.pin(PIN, (84, 180, 276), (319, 407, 495, 583))
-        if vm.wait(home, "Home", 120):
-            break
     phone = Phone(vm, r, ACCOUNT, PIN)
-    vm.wait(phone.user("kite-wf call kite-cover/state") + " | grep -q '\"active\": *false'", "the sign-in's picture gone", 90)
+    signed_in(vm, phone)
     end = time.time() + 60 * SLOW
     while time.time() < end and phone.state().get("base") != "home":
         time.sleep(2)
@@ -42,10 +36,23 @@ def ready(vm, r):
            "from gi.repository import Gio, GLib; b = Gio.bus_get_sync(Gio.BusType.SESSION, None); b.call_sync('org.kiteos.Power1', '/org/kiteos/Power1', "
            "'org.kiteos.Power1', 'KeepScreenOn', GLib.Variant('(ss)', ('kite-settings', 'A test')), None, 0, -1, None); GLib.MainLoop().run()\"" % (ACCOUNT, ACCOUNT))
     r.check("somebody signs in, and the test can ask the shell what it shows", isinstance(phone.ask("words"), list), str(phone.ask("words"))[:300])
-    phone.compositor = phone.out("pgrep -u %s -x wayfire" % ACCOUNT).split("\n")[0] or "0"
-    vm.run("sysctl -q -w kernel.core_pattern=/var/tmp/core.%%e fs.suid_dumpable=2; prlimit --core=unlimited --pid %s" % phone.compositor)
     phone.shot("home")
     return phone
+
+
+def signed_in(vm, phone):
+    """From the login page to Home, with the PIN."""
+    home = "pgrep -u %s -f kite-mobile-shell$" % phone.account
+    for _again in range(2):
+        vm.touch(180, 60)
+        vm.pin(phone.pin, (84, 180, 276), (319, 407, 495, 583))
+        if vm.wait(home, "Home", 120):
+            break
+    else:
+        return False
+    vm.wait(phone.user("kite-wf call kite-cover/state") + " | grep -q '\"active\": *false'", "the sign-in's picture gone", 90)
+    phone.remember_compositor()
+    return True
 
 
 def run(vm_class, folder, out, r, which=""):
