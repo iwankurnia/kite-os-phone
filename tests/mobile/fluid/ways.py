@@ -30,7 +30,8 @@ FAKE = {"KITE_SYS": "fake/sys", "KITE_BACKLIGHT_DIR": "fake/sys/class/backlight"
 # but the programs' drawing decides; "back": it ends where it began. Late frames are printed and not judged: other programs run here.
 LIMITS = {
     "start-up": {"sent": 3.5}, "start-fling": {"sent": 7}, "start-fling-back": {"sent": 5}, "start-back": {"sent": .5},
-    "start-half-and-down": {"back": .1}, "start-search": {"sent": 6}, "search-type": {"sent": 10}, "home-page-half": {"back": .1},
+    "start-half-and-down": {"back": .1}, "start-search": {"sent": 6}, "search-type": {"sent": 10}, "home-page": {"sent": 3}, "home-page-back": {"sent": 2.2},
+    "home-page-half": {"back": .1, "sent": 2.2},
     "home-folder": {"sent": 2.2}, "home-folder-back": {"sent": .5}, "home-menu": {"sent": 3.2}, "home-menu-close": {"sent": .5},
     "shade": {"sent": 2}, "shade-fling": {"sent": 10}, "shade-half": {"back": .1}, "quick-page": {"sent": 1.8},
     "app-home": {"sent": 3.2}, "app-home-slow": {"sent": 3.5}, "switch": {"sent": 3.6}, "switch-half": {"back": .1}, "tasks": {"sent": 3.2},

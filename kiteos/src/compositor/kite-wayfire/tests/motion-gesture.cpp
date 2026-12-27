@@ -145,6 +145,10 @@ int main()
     CHECK(tasks_arm(200, 0, {0, -100}, W, H) && !tasks_arm(200, 0, {0, -400}, W, H) &&
         !tasks_arm(150, 0, {0, 0}, W, H));
 
+    // Which app beside the one in front goes on: at its first word, but not on the way Home.
+    CHECK((heads_aside(6, 0) == -1) && (heads_aside(-7, 3) == 1) && (heads_aside(5, 0) == 0));
+    CHECK((heads_aside(9, 200) == 0) && (heads_aside(7, 5) == 0) && (heads_aside(-13, 12) == 1));
+
     // Sheets, shades, Start.
     CHECK(sheet_opens(160, 0, H, false) && !sheet_opens(140, 0, H, false));
     CHECK(sheet_opens(90, 1200, H, false));

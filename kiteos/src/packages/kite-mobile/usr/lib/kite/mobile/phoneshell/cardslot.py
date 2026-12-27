@@ -17,7 +17,7 @@ class CardSlot(drives.Drives):
         else:
             super().consider(volume, quiet)
 
-    def unlocked(self):
+    def phone_unlocked(self):               # (`unlocked` is Drives' own, called by the bus)
         """Only those: a card that was ejected and is still in the slot stays closed."""
         waiting, self.waiting = self.waiting, ()
         there = self.monitor.get_volumes()
