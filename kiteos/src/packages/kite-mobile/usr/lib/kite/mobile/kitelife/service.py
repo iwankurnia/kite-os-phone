@@ -1572,8 +1572,10 @@ class Life:
     def do_RequestBackground(self, _sender, _call, name, choice):
         if choice not in (policy.CHECKIN, policy.ALWAYS):
             raise ValueError("policy is checkin or always")
-        name = policy.owner(name)
-        ask = name not in self.asked and name not in self.policies
+        way = self.sleeper.webs.way(name)
+        if way is None:
+            name = policy.owner(name)
+        ask = name not in self.asked and (name not in self.policies if way is None else way == policy.PAUSED)
         if ask:
             self.asked.add(name)
             self.save_conf()

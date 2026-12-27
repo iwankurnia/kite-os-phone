@@ -153,6 +153,8 @@ class Page(background.Page):
         self.show({"id": number, "title": title, "body": note.get_body(), "tag": note.get_tag(),
                    "url": url + ("" if "#" in url else "#") + "kite-note-%d" % number})
         self.keep()
+        if self.app["background"] == records.OFF:
+            self.behind.offer(self.app["id"])
 
     def pressed(self, url):
         """A message was tapped (its address came back by the launcher). -> where to go, or None: the page itself has heard."""
@@ -354,6 +356,7 @@ class Behind:
 
     def __init__(self, app):
         self.app, self.pages, self.queue, self.current = app, {}, [], None
+        self.offered = set()
         self.held, self.leaving, self.changing = False, 0, 0
         self.monitor = Gio.File.new_for_path(records.config_dir())
         import os
@@ -492,6 +495,13 @@ class Behind:
             page.stop()
             self.end(ident)
         self.connect()
+
+    def offer(self, ident):
+        """An app's first message: the shell asks once whether it may look for more when it is closed (kitelife keeps the once)."""
+        if ident not in self.offered and self.app.get_dbus_connection() is not None:
+            self.offered.add(ident)
+            self.app.get_dbus_connection().call("org.kiteos.Life1", "/org/kiteos/Life1", "org.kiteos.Life1", "RequestBackground",
+                                                GLib.Variant("(ss)", (webapps.outside(ident), "checkin")), None, Gio.DBusCallFlags.NO_AUTO_START, 5000, None, None)
 
     def end(self, ident):
         """No page of it any more, nor its files open."""

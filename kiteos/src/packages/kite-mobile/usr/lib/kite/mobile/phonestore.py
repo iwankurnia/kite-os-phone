@@ -437,7 +437,9 @@ class Store(km.PhoneWindow):
         for cat, title, text, icon in self.data.CATEGORY_GROUPS:
             self.kinds.add_row(km.Row(title, text, icon=icon, icon_size=km.APP,
                                       on_activate=lambda c=cat, t=title: self.open_category(c, t)))
-        self.front = body(self.shelf_words, self.shelf, self.kinds_words, self.kinds, self.extras_words, self.extras)
+        webs = km.Card(km.Row("Web apps", "WhatsApp, Telegram, Instagram and any other site, as an app", icon="kite-webapps", icon_size=km.APP,
+                              on_activate=lambda: GLib.spawn_async(["/usr/bin/kite-browser", "--webapps"])))
+        self.front = body(webs, self.shelf_words, self.shelf, self.kinds_words, self.kinds, self.extras_words, self.extras)
         self.found, self.others = km.Card(), km.Card()
         self.others_words, self.found_words = km.Section("May be too wide for a phone"), note("")
         self.hits = body(self.found, self.others_words, self.others, self.found_words)

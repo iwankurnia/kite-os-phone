@@ -7,7 +7,7 @@ import threading
 import time
 
 import kitemobile as km
-from gi.repository import GLib, Gtk
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 from kitemobile.metrics import MARGIN, PICTURE, TILE
 
 from . import address, engine, webapps
@@ -26,8 +26,21 @@ WAYS = ((records.OFF, "Off", "Its messages come only while it is open."),
 EVERY = {15: "15 minutes", 30: "30 minutes", 60: "An hour", 180: "3 hours"}
 
 
+def picture(source, size):
+    """An app's icon: a name of the theme's, or a file of ours (a PNG that pictures.py has made)."""
+    if not os.path.isabs(source or ""):
+        return km.AppIcon(source or "kite-webapps", size)
+    try:
+        pixels = GdkPixbuf.Pixbuf.new_from_file_at_size(source, size * 3, size * 3)
+    except GLib.Error:
+        return km.AppIcon("kite-webapps", size)
+    image = Gtk.Image.new_from_surface(Gdk.cairo_surface_create_from_pixbuf(pixels, 3, None))
+    image.set_size_request(size, size)
+    return image
+
+
 def icon_of(app, size=PICTURE):
-    return km.AppIcon(records.icon_of(app), size)
+    return picture(records.icon_of(app), size)
 
 
 def tick(on):
@@ -162,10 +175,10 @@ class Add(km.Page):
         for kind, source in choices:
             if kind == "letter":
                 source = pictures.letter(found.name, os.path.join(self.folder, "letter.png"), found.colour)
-            picture = km.AppIcon(source, TILE)
-            picture.set_margin_top(4)
-            picture.set_margin_bottom(4)
-            row.add(picture)
+            shown = picture(source, TILE)
+            shown.set_margin_top(4)
+            shown.set_margin_bottom(4)
+            row.add(shown)
         row.select_child(row.get_child_at_index(0))
         row.connect("child-activated", lambda _b, child: setattr(self, "icon", choices[child.get_index()]))
         own = km.Row("A picture of your own", icon="image-x-generic-symbolic", on_activate=self.own_picture)
