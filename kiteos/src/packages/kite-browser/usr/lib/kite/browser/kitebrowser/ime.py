@@ -39,6 +39,7 @@ class InputMethod(WebKit2.InputMethodContext):
         self.page_of, self.secret = weakref.ref(view), None     # the page on which a password was asked for
         self.im = Gtk.IMMulticontext()
         self.wants = self.given = False         # a field has the focus; GTK knows
+        self.names = False                      # the field is for the name of an account, says the part beside the page
         self.touched, self.place = 0, None
         self.wrote = 0.0                        # when a person last wrote something here (time.monotonic): a page can put words into a field, too
         self.on_open = None                     # called when the keyboard is asked for
@@ -119,8 +120,18 @@ class InputMethod(WebKit2.InputMethodContext):
         for theirs, ours in HINTS:
             if hints & theirs:
                 flags |= ours
-        self.im.set_property("input-purpose", PURPOSE.get(self.get_property("input-purpose"), Gtk.InputPurpose.FREE_FORM))
+        purpose = PURPOSE.get(self.get_property("input-purpose"), Gtk.InputPurpose.FREE_FORM)
+        if self.names and purpose == Gtk.InputPurpose.FREE_FORM:
+            purpose = Gtk.InputPurpose.EMAIL            # "@" and "." at hand, no capital, and nothing in it is a slip or a word to learn
+        self.im.set_property("input-purpose", purpose)
         self.im.set_property("input-hints", flags)
+
+    def name_field(self, yes=True):
+        """The field with the focus takes the name of an account (signin.py), or no more. WebKit calls it plain text, and says
+        nothing when the focus goes from one field of a page to the next."""
+        if (self.wants or not yes) and self.names != yes:
+            self.names = yes
+            self._kind()
 
     # -- what WebKit asks of an input method
     def do_notify_focus_in(self):
@@ -129,7 +140,7 @@ class InputMethod(WebKit2.InputMethodContext):
             self._give()
 
     def do_notify_focus_out(self):
-        self.wants = False
+        self.wants = self.names = False
         if self.watch:
             Gio.bus_unwatch_name(self.watch)
             self.watch = 0

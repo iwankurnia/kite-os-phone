@@ -21,9 +21,11 @@ USER, ENV = wayfire.USER, wayfire.env()
 PURPOSE = 'normal alpha digits number phone url email name password date time datetime terminal'.split()
 TOP = 36            # over the page: GTK's title bar, or the phone's status bar
 FIELDS = {'text': 38, 'email': 88, 'tel': 138, 'url': 188, 'number': 238, 'search': 288, 'pin': 338, 'password': 388, 'area': 438,
-          'edit': 488, 'frame': 545}
+          'edit': 488, 'frame': 545, 'account': 583}
 WANT = {'text': 'normal', 'email': 'email', 'tel': 'phone', 'url': 'url', 'number': 'number', 'search': 'normal', 'pin': 'digits',
-        'password': 'password', 'area': 'normal', 'edit': 'normal', 'frame': 'normal'}
+        'password': 'password', 'area': 'normal', 'edit': 'normal', 'frame': 'normal',
+        # the name of an account is plain text to WebKit; the browser knows better: "@" at hand, nothing put right, nothing learned
+        'account': 'email' if ENGINE == 'kite' else 'normal'}
 
 
 def main():

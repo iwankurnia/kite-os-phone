@@ -120,6 +120,7 @@
   // --- a finger goes into a field ---
   let asked = null;                                // { field, number }: what the browser may still answer
   let number = 0;
+  let named = false;                               // the keyboard has heard that this field is for a name; it hears of the end, too
   const wanted = (field) => {
     if (!input(field) || field.readOnly || field.disabled || !(text(field) || kite.secret(field)) || !visible(field)) return null;
     const found = read(field);
@@ -151,6 +152,7 @@
   const ask = (field) => {
     const what = wanted(field);
     if (!what) return gone();
+    if (what.for === "login") named = true;
     const mine = ++number, action = goals(field.form);
     asked = { field, number: mine };
     open.add(mine);
@@ -170,7 +172,7 @@
     const e = target(event);
     if (input(e)) soon(e); else gone();
   }, { capture: true, passive: true });
-  addEventListener("focusout", (event) => { if (event.isTrusted) gone(); }, { capture: true, passive: true });
+  addEventListener("focusout", (event) => { if (event.isTrusted) { gone(); if (named) { named = false; tell("plain"); } } }, { capture: true, passive: true });
   // a second tap into the field that has the focus: asked again when the first was answered or put away
   addEventListener("click", (event) => {
     const e = target(event);

@@ -1158,7 +1158,8 @@ class Screen(Gtk.Overlay):
         self.ground.queue_draw()
 
     def show_emergency(self):
-        self._cover(emergency.view(lambda: self.show_stage("card", animate=False), own=self.login))
+        self._cover(emergency.view(lambda: self.show_stage("card", animate=False), own=self.login, person=self.person_name,
+                                   cover=self._cover if self.login else None))
 
     # -- the recovery key, after a restart (kitecrypt)
     shut = None

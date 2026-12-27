@@ -1,6 +1,6 @@
 """Contacts: everybody, groups, and looking after them (import, export, duplicates).
 
-    kite-contacts [--uid UID] [--add NUMBER] [FILE.vcf]
+    kite-contacts [--uid UID] [--add NUMBER] [--emergency-info | --old-phone [FILE.xml]] [FILE.vcf]
 
 The pages are used by Phone and Messages as well."""
 import os
@@ -27,6 +27,10 @@ class ContactsApp(ui.Window):
             open_person(self, uid)
         elif number:
             add_number(self, number)
+        elif "--emergency-info" in arguments:
+            show_help_info(self)
+        elif "--old-phone" in arguments:
+            show_old_phone(self, next((a for a in arguments if a.lower().endswith(".xml")), None))
         elif ui.option(arguments, "--tab"):
             self.show_tab(ui.option(arguments, "--tab"))
         for word in arguments:
@@ -254,9 +258,14 @@ class ManagePage(km.Page):
                      on_activate=self.export)
         out.set_sensitive(bool(count))
         self.add(km.Card(km.Row("Bring contacts over", "From a .vcf file: every phone can write one", icon="document-import-symbolic",
-                                on_activate=lambda: choose_file(self.of)), out, merge),
+                                on_activate=lambda: choose_file(self.of)),
+                         km.Row("Move from an Android phone", "Contacts, texts, calls and photos, step by step", icon="phone-symbolic",
+                                on_activate=lambda: show_old_phone(self.of)), out, merge),
                  km.Section("SIM card"),
                  km.Card(km.Row("Copy from the SIM card", "The card stays as it is", icon="auth-sim-symbolic", on_activate=self.from_card)),
+                 km.Section("If something happens to you"),
+                 km.Card(km.Row("Emergency information", "What a helper sees without your PIN: blood group, allergies, whom to call",
+                                icon="user-identity-symbolic", on_activate=lambda: show_help_info(self.of))),
                  km.Label("Contacts stay on this phone. Nothing is sent anywhere.", use="second", lines=2))
 
     def from_card(self):
@@ -291,6 +300,19 @@ class ManagePage(km.Page):
                 book.close()
         ui.kiteui.run_async(work, lambda _r: self.of.snack("Saved in Documents: %s" % os.path.basename(path)),
                             lambda e: ui.tell(self.of, "Not saved", "There may be no room left on the phone."))
+
+
+def show_old_phone(window, path=None):
+    from . import moveui
+    moveui.show(window)
+    if path:                                    # nothing of it is added before somebody says so
+        GLib.idle_add(lambda: moveui.Taking(window, path) and False)
+
+
+def show_help_info(window):
+    from . import helpui
+    if not isinstance(window.stack.top_page(), helpui.WritePage):
+        window.push(helpui.WritePage(window))
 
 
 def ask_file(window, title, kind, patterns=(), mime=None):
@@ -586,13 +608,18 @@ class PersonPage(km.Page):
             self.phone.people_changed()
             self.of.pop()
             self.of.snack("%s deleted" % person.shown(), undo=lambda: (people.put_back([person.uid]), self.phone.people_changed()))
-        actions = [("document-edit-symbolic", "Edit", self.edit), ("document-send-symbolic", "Save as a .vcf file", self.export)] if person else [
+        actions = [("document-edit-symbolic", "Edit", self.edit), ("document-send-symbolic", "Save as a .vcf file", self.export),
+                   ("qr-code-symbolic", "Show as a QR code", self.as_code)] if person else [
             ("edit-copy-symbolic", "Copy the number", lambda: ui.copy(self.of, self.phone.pretty(self.number), "Number copied"))]
         if phones:
             actions.append(("action-unavailable-symbolic", "Unblock" if blocked else "Block", bar))
         if person:
             actions += [None, ("edit-delete-symbolic", "Delete", gone, "danger")]
         km.ActionSheet(self.of, person.shown() if person else self.phone.pretty(self.number), actions).open()
+
+    def as_code(self):
+        from kiteqr import draw, words
+        draw.show(self.of, self.person.shown(), words.person_words(self.person), "For another phone's camera: name, numbers and mail, no note.")
 
     def export(self):
         folder = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOCUMENTS) or os.path.expanduser("~")

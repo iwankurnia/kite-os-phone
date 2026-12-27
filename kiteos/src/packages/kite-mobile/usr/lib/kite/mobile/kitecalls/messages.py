@@ -5,6 +5,7 @@ import re
 import urllib.parse
 
 from . import texts, ui
+from .contactsui import show_old_phone
 from .ui import GAP, GLib, Gdk, Gtk, HAIR, MARGIN, PICTURE, SMALL, VAST, add_class, km
 
 PAGE = 40
@@ -230,6 +231,7 @@ class ThreadsPage(km.Page):
         km.ActionSheet(self.of, "Messages", [
             ("mail-mark-read-symbolic", "Mark all as read", all_read, None if self.phone.Unseen.get("texts") else "off"),
             ("action-unavailable-symbolic", "All texts" if self.blocked else "From blocked numbers", self.other),
+            ("document-import-symbolic", "Bring texts from an old phone", lambda: show_old_phone(self.of)),
             ("preferences-system-symbolic", "Settings for calls and texts", lambda: ui.start(["kite-calls", "--settings"]))],
             text="Pictures and groups (MMS) are not possible yet: only texts.").open()
 

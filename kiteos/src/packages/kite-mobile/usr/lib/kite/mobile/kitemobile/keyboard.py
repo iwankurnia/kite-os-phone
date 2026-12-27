@@ -96,6 +96,7 @@ class Keys(Gtk.DrawingArea):
         self.pictures, self.group, self.sheet, self.used = {}, "", 0, []
         self.keep_used = None                   # told of a picture that was typed
         self.low = False                        # the screen lies on its side
+        self.column = K.SIDE                    # how wide what stands at the keys' right is then
         self.set_size_request(-1, K.height())
         self.connect("realize", lambda *_: self.turned())
         self.connect("size-allocate", lambda *_: self.turned())
@@ -120,7 +121,7 @@ class Keys(Gtk.DrawingArea):
             self.low = low
             self._changed()
             if self.words is not None:
-                self.words.field(self.purpose, self.hints, False, self.action == "Search" or low)
+                self.words.field(self.purpose, self.hints, False, self.action == "Search")
             GLib.idle_add(self._as_high)
 
     def _as_high(self):
@@ -148,8 +149,9 @@ class Keys(Gtk.DrawingArea):
             self.page = K.first_page(purpose)
             self._changed()
         if self.words is not None:
-            # no strip on a screen that lies on its side: nothing is put right that nobody could see coming
-            self.words.field(purpose, hints, fresh, action == "Search" or self.low, since)
+            self.words.field(purpose, hints, fresh, action == "Search", since)
+            if self.low and self.column != self._side():        # the column at the keys' right has words now, or none any more
+                self._changed()
             self._think()
 
     def set_before(self, text, behind="", marked=False):
@@ -169,6 +171,11 @@ class Keys(Gtk.DrawingArea):
         self.queue_draw()
 
     # -- the words over the keys
+    def _side(self):
+        """How wide the column at the right is, on a screen that lies on its side. It stays so for the whole field: no key moves
+        because a word is offered, nor while nobody has said yet what the field is for."""
+        return K.WORDS_SIDE if self.words is not None and (self.words.on or self.words.unsure) else K.SIDE
+
     def _think(self):
         """After the letter is out: what the strip offers."""
         if self.words is not None and not self.thinking:
@@ -176,10 +183,10 @@ class Keys(Gtk.DrawingArea):
 
     def _thought(self):
         self.thinking = 0
-        offers = [] if self.low or self.page == K.EMOJI else self.words.offers()
+        offers = [] if self.page == K.EMOJI else self.words.offers()
         if offers != self.offers and not any(f.word for f in self.fingers.values()):    # not under a finger
             self.offers = offers
-            self.queue_draw_area(0, 0, max(self.wide, 1), K.STRIP)
+            self._redraw_strip()
         return False
 
     def _moves(self):
@@ -276,7 +283,8 @@ class Keys(Gtk.DrawingArea):
         rows = self._picture_rows() if self.page == K.EMOJI else K.layout(self.page, self.purpose, self.letters)
         if not self.pictures:                       # no pictures here (the lock screen, a first start): the space bar has their place
             rows = K.without_pictures(rows)
-        self.board = K.places(rows, width, self.low)
+        self.column = self._side()                  # as the keys lie now, for all that is asked about them
+        self.board = K.places(rows, width, self.low, self.column)
         self.picture = None
         if self.words is not None:
             self.words.keys_at({k.text: (x + w / 2.0, y + h / 2.0) for line in self.board for k, x, y, w, h in line
@@ -284,8 +292,12 @@ class Keys(Gtk.DrawingArea):
 
     def _tool_boxes(self):
         """(name, icon, words, box) of all in the strip; a word's name is "offer 0" and so on, and it has no icon."""
-        tools = list(zip(TOOLS, K.tool_places(len(TOOLS), self.wide, self.low)))
+        tools = list(zip(TOOLS, K.tool_places(len(TOOLS), self.wide, self.low, self.column)))
         if self.page == K.EMOJI and not self.low:
+            tools = tools[-1:]
+        elif self.offers and self.low:                      # one under the other in the order of the strip
+            for i, (_tool, box) in enumerate(tools[:min(len(self.offers), len(tools) - 1)]):
+                yield "offer %d" % i, None, self.offers[i][0], box
             tools = tools[-1:]
         elif self.offers:
             paste = not self.words.word                     # between two words something may be pasted
@@ -312,6 +324,11 @@ class Keys(Gtk.DrawingArea):
         font.set_weight(weight)
         return font
 
+    def _ground(self, box):
+        """What lies under a word: as high as a key beside it, in the strip with some room round it."""
+        x, y, w, h = box
+        return box if self.low else (x + 4, y + 6, w - 8, h - 8)
+
     def _paint_strip(self, cr):
         ink = self._colour("theme_fg_color", (0, 0, 0, 0.87), (1, 1, 1, 1))
         line = None
@@ -322,15 +339,16 @@ class Keys(Gtk.DrawingArea):
             x, y, w, h = box
             kind = self.offers[int(name[6:])][1]
             if kind == "sure":                      # what the space will put there lies on a key's ground
-                glass.outline(cr, x + 4, y + 6, w - 8, h - 8, metrics.ROUND_INNER, metrics.ROUND_INNER)
+                glass.outline(cr, *self._ground(box), metrics.ROUND_INNER, metrics.ROUND_INNER)
                 cr.set_source_rgba(*((1, 1, 1, 0.14) if self._dark() else self._colour("kite_surface", (1, 1, 1, 1), (0.17, 0.17, 0.17, 1))))
                 cr.fill()
-            elif line == "word":
+            elif line == "word" and not self.low:
                 cr.rectangle(round(x), y + 16, 1, h - 28)
                 cr.set_source_rgba(*ink[:3], 0.18)
                 cr.fill()
             line = kind if kind == "word" else None
-            self._words(cr, self._said(words, kind), (x, y + 2, w, h), 16, ink, Pango.Weight.MEDIUM if kind == "sure" else Pango.Weight.NORMAL)
+            size = min(16, 16 * (w - 24) / max(1.0, self._wide(words, kind)))       # a long one in the column is written smaller
+            self._words(cr, self._said(words, kind), (x, y + (0 if self.low else 2), w, h), size, ink, Pango.Weight.MEDIUM if kind == "sure" else Pango.Weight.NORMAL)
         if self.page == K.EMOJI and not self.low:
             many = K.emoji_pages(self.used if self.group == K.RECENT else self.pictures.get(self.group, []))
             if self.group == K.RECENT and not self.used:
@@ -440,7 +458,7 @@ class Keys(Gtk.DrawingArea):
                 if box is None:                 # the strip has changed meanwhile
                     continue
                 if finger.word:
-                    glass.outline(cr, box[0] + 4, box[1] + 6, box[2] - 8, box[3] - 8, metrics.ROUND_INNER, metrics.ROUND_INNER)
+                    glass.outline(cr, *self._ground(box), metrics.ROUND_INNER, metrics.ROUND_INNER)
                     cr.set_source_rgba(*self._colour("theme_fg_color", (0, 0, 0, 1), (1, 1, 1, 1))[:3], 0.12)
                     cr.fill()
                     continue
@@ -504,7 +522,13 @@ class Keys(Gtk.DrawingArea):
             _key, _x, y, _w, h = self.board[finger.spot[0]][finger.spot[1]]
             self.queue_draw_area(0, max(0, int(y) - metrics.TARGET - 6), self.wide, int(h) + metrics.TARGET + 10)
         else:
-            self.queue_draw_area(self.wide - K.SIDE if self.low else 0, 0, self.wide, K.height(self.low) if self.low else K.STRIP)
+            self._redraw_strip()
+
+    def _redraw_strip(self):
+        if self.low:
+            self.queue_draw_area(max(0, self.wide - self.column), 0, max(self.wide, 1), K.height(True))
+        else:
+            self.queue_draw_area(0, 0, max(self.wide, 1), K.STRIP)
 
     # -- fingers
     def _touch(self, _widget, event):

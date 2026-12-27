@@ -1,0 +1,8 @@
+run = kite-calls
+setup = python3 /repo/kiteos/src/tests/calls/scene.py
+step = tap Rina, Mobile
+step = wait 400
+step = tap More
+step = wait 400
+step = tap Show as a QR code
+step = wait 600

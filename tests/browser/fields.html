@@ -4,6 +4,7 @@
 <input id=url type=url style="top:170px"><input id=number type=number style="top:220px"><input id=search type=search enterkeyhint=search style="top:270px">
 <input id=pin inputmode=numeric style="top:320px"><input id=password type=password style="top:370px"><textarea id=area style="top:420px"></textarea>
 <div class=e id=edit contenteditable style="top:470px"></div><iframe id=frame srcdoc="<input style='width:250px;height:30px' oninput='parent.say(&quot;input frame &quot;+value)'>" style="top:520px"></iframe>
+<form action="/in" method=post><input id=account name=login autocomplete=username style="top:565px"><input type=password name=secret style="top:603px"></form>
 <input id=scripted style="top:640px"><input id=bottom style="top:1500px">
 <script>
 function say(w){fetch("/field?"+encodeURIComponent(w))}

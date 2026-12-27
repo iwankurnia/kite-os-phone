@@ -280,7 +280,9 @@ class System(World):
         return path
 
     def _state(self, path, state, reason=0):
+        was = self._states().get(path, 0)
         self.things[path].set(MM + ".Call", State=state, StateReason=reason)
+        self.bus.emit_signal(None, path, MM + ".Call", "StateChanged", GLib.Variant("(iiu)", (was, state, reason)))     # as ModemManager says it, too
 
     def _states(self):
         return {p: self.things[p].properties[MM + ".Call"]["State"] for p in self.calls}

@@ -100,7 +100,8 @@ The home is shut, so a **waiting home** lies over it: a small folder in memory (
 
 ## What stays in the clear
 The system and which apps are installed; the name, picture and wallpaper of the sign-in screen; how many digits the PIN has; **Wi-Fi passwords** (`/etc/NetworkManager`), VPN and paired
-Bluetooth devices; a face or finger that was added; the system's log (KiteOS's programs write nobody's number and no text into it, but times, networks and app names; what other
+Bluetooth devices; a face or finger that was added; **emergency information, if somebody writes it and shows it** (`/var/lib/kite/help/UID`, for its owner and the sign-in's account: whoever has the phone reads
+it on the screen anyway; the page where it is written says so); the system's log (KiteOS's programs write nobody's number and no text into it, but times, networks and app names; what other
 apps write is up to them; there are no memory dumps of programs that crash); the SIM's IMSI in the modem's data, Wi-Fi addresses; queued print jobs; **texts between a
 restart and the sign-in** (`/var/lib/kite-modem/sms`; later ones pass through it within a second and are overwritten); the alarm times above; memory cards and sticks. In the home: sizes, dates and number of files.
 Swap is compressed memory only and never reaches the storage.

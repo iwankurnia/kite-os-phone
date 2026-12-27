@@ -363,6 +363,50 @@ class Store:
     def unread(self):
         return self._one("SELECT coalesce(sum(unread), 0) FROM threads")[0]
 
+    # -- from an old phone (oldphone.py)
+    def bring(self, texts_, calls, told=lambda done: True, batch=400):
+        """Many at once, in small steps: a call that comes meanwhile has to be written, too. What is here already stays
+        as it is, by its number, time and words; one that was deleted comes back. TOLD(how many are done) -> False:
+        stop here. -> (ids of the new texts, ids of the new calls)"""
+        new_texts, new_calls, threads, done = [], [], {}, 0
+        for at in range(0, len(texts_), batch):
+            with self:
+                touched = set()
+                for one in texts_[at:at + batch]:
+                    thread = threads.get(one.number) or threads.setdefault(one.number, self.thread(one.number))
+                    old = self._one("SELECT id, deleted FROM texts WHERE thread = ? AND time = ? AND out = ? AND text = ? "
+                                    "ORDER BY deleted IS NOT NULL", thread, one.time, one.out, one.text)
+                    if old is None:
+                        new_texts.append(self.db.execute("INSERT INTO texts(thread, out, text, time, sent, state, read) VALUES (?, ?, ?, ?, ?, ?, 1)",
+                                                         (thread, one.out, one.text, one.time, one.time, one.state)).lastrowid)
+                        touched.add(thread)
+                    elif old["deleted"] is not None:
+                        self.db.execute("UPDATE texts SET deleted = NULL WHERE id = ?", (old["id"],))
+                        new_texts.append(old["id"])
+                        touched.add(thread)
+                for thread in touched:
+                    self._refresh(thread)
+            done += len(texts_[at:at + batch])
+            if not told(done):
+                return new_texts, new_calls
+        for at in range(0, len(calls), batch):
+            with self:
+                for one in calls[at:at + batch]:
+                    key = self.key(one.number)
+                    old = self._one("SELECT id, deleted FROM calls WHERE key = ? AND start = ? AND incoming = ? ORDER BY deleted IS NOT NULL",
+                                    key, one.start, one.incoming)
+                    if old is None:
+                        new_calls.append(self.db.execute(
+                            "INSERT INTO calls(key, number, incoming, start, answered, ended, result, seen) VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
+                            (key, one.number, one.incoming, one.start, one.answered, one.ended, one.result)).lastrowid)
+                    elif old["deleted"] is not None:
+                        self.db.execute("UPDATE calls SET deleted = NULL WHERE id = ?", (old["id"],))
+                        new_calls.append(old["id"])
+            done += len(calls[at:at + batch])
+            if not told(done):
+                break
+        return new_texts, new_calls
+
     def delete_texts(self, ids, now=None):
         """Undo: put_back(ids)."""
         self._mark(ids, now_ms() if now is None else now)
