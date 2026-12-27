@@ -43,9 +43,18 @@ Branch `wip/kernel-rest`, 27 December 2026. Nothing here has run on a phone. Pat
 | Kernel, with `tests/drivers` | 52004243483 (9927a573) | green; boot image 17.6 MB, with a second kernel 25.9 of 33.5 |
 | Kernel boot | 52004725554 | green |
 | Sensor hub | 52004729213 | green |
-| KiteOS tests | 52004904410 | green |
-| Shell screens | 52006465065 (e67c00a5) | green |
-| Phone screens | 52006459777 (e67c00a5) | see the end of this page |
-| Image | 52006470530 (e67c00a5) | see the end of this page |
+| Kernel boot, once more | 52015073176 | green |
+| Shell screens | 52006465065 (e67c00a5, before the merge of 27 December) | green |
+| KiteOS tests, after the merge | 52036788103 (ae39e97b) | green |
+| Phone screens, after the merge | 52036784849 (ae39e97b) | green at the second try, see below |
+| Updates, Modem link | 52034866068, 52034866013 (e125dce0) | green |
+| Image with the test in QEMU | 52034866254 (e125dce0) | green |
 
-The laptop had no place for an hour, twice, so `tools/local round` was not run: GitHub's workflows above did the same work. `tools/local drivers` did run here.
+The merge changed nothing in the kernel, so its runs count for the merged branch, too. ae39e97b is one change after the image's run: the time in the words of night light's tile.
+
+Two things that were red once and are not explained:
+- **Settings did not open within 45 seconds** in the first image test (52006470530, before the merge): Home stood there, no exception in any log. In the next one it opened. Not brought about again.
+- **"A file somebody sent is taken in"** (Contacts, `does_calls.py`): the sheet was gone and nobody was added. Red here once in two tries of the run, and once on `wip/laptops-21` (52010388107); green when run again and three times on the laptop.
+  Probably the finger met the sheet while it still moved; not proved.
+
+`tools/local round` was not run (no place on the laptop); `drivers`, `unit`, `lint`, `kiteos shell` and the cases of `--does` with a light or a tile were.
