@@ -38,7 +38,8 @@ looked at where it happens: a guest on the hotspot, a file on the card, a server
 | "Rename this computer", and other questions of the laptop's, in a phone's words | `phonesettings/desktop.py` | does "the phone's name" (red without) |
 | The word over a page's foot left its shadow behind when it went | `kitemobile/widgets.py` | does "goes with its shadow" (red without) |
 | An app that drew its old size once more, late, stayed as short as the keyboard had made it, with Home under it | `kite-motion-phone.hpp` | film `typing` (red without: run 52042263127) |
-| An app that is open and is asked for by a notification or a command stayed behind Home when the compositor took more than two seconds to answer | `kitemobile/window.py` | open() in every group |
+| An app that is open and is asked for stayed behind Home when the compositor took more than two seconds to answer | `slow`'s way (`kitemobile/window.py`), merged; this track's longer wait is gone | open() in every group |
+| A VPN could not be removed after Settings had rested for a while: "Object is no longer in the client cache" | `kitesettings/pages/vpn.py` `known` | `test_system.py`; vpn |
 | A VPN beside a Wi-Fi that leads nowhere did not count as mobile data, so apps that wait for Wi-Fi went out by the modem | `kitefirewall/network.py`, the dispatcher | `test_system.py`; mobile |
 | Cards set up before 27 December had no `nosuid,nodev` | `kite-storage/DEBIAN/postinst` | cards |
 | Nobody but root could `ping`, and the kernel's settings that Debian means were missing (`linux-sysctl-defaults`) | `image/packages.list` | mobile |

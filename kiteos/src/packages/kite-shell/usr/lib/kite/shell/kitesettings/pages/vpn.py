@@ -267,7 +267,7 @@ class Page(BasePage):
         self.say("")
         if on:
             self.busy[conn.get_uuid()] = True
-            self.client.activate_connection_async(conn, None, None, None, self.on_activated,
+            self.client.activate_connection_async(self.known(conn), None, None, None, self.on_activated,
                                                   (conn.get_uuid(), conn.get_id()))
         else:
             self.trying.pop(conn.get_uuid(), None)
@@ -301,7 +301,19 @@ class Page(BasePage):
                               "Its settings and keys are removed from this computer.", ok="Remove",
                               destructive=True):
             return
-        conn.delete_async(None, self.on_deleted, None)
+        self.remove(conn)
+
+    def remove(self, conn):
+        if self.client is None and self.on_screen:          # the page has just woken, and its client is on the way
+            GLib.timeout_add(300, self.remove, conn)
+        else:
+            self.known(conn).delete_async(None, self.on_deleted, None)
+        return False
+
+    def known(self, conn):
+        """CONN as NetworkManager's client of now has it: the row may be of the one before, which went when the page rested
+        ("Object is no longer in the client cache")."""
+        return (self.client.get_connection_by_uuid(conn.get_uuid()) if self.client is not None else None) or conn
 
     def on_deleted(self, conn, result, _data):
         try:

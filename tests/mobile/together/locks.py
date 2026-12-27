@@ -193,7 +193,10 @@ def sign_in(out, check):
     def shot(name):
         s.picture(os.path.join(out, "sign-in-%s.png" % name))
     try:
-        time.sleep(6)
+        end = time.monotonic() + 40             # (six seconds were too few for a laptop with other work, once)
+        while not greetd.asked and page.poll() is None and time.monotonic() < end:
+            time.sleep(.1)
+        time.sleep(2)
         check("the sign-in stands", page.poll() is None and greetd.asked[:1] == ["kite"], "%s %s" % (page.poll(), greetd.asked))
         shot("1-pin")
         type_pin(s, "111111")

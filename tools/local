@@ -205,6 +205,7 @@ case $what in
 		step typing run "$out/typing" --typing
 		step together run "$out/together" --together
 		for what in first turns deaf starts; do step $what run "$out/$what" --$what; done
+		step again run "$out/again" --starts 18 again
 		step lockbusy run "$out/lock-busy" --lock-busy quick
 		step pin pin
 		step does run "$out/does" --does

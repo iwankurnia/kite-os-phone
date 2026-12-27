@@ -82,6 +82,23 @@ def test_app_centre_offers_what_can_move():
     assert phonestore.can_move("xterm:\ntides:\n       6 MiB  /opt/tides\nchess:\n") == {"tides"}
 
 
+def test_a_vpn_is_removed_by_the_client_of_now(monkeypatch):
+    """The page had rested while its row stayed: "could not be removed: Object is no longer in the client cache"."""
+    import types
+    pytest.importorskip("gi")
+    monkeypatch.syspath_prepend(os.path.join(SRC, "kite-shell/usr/lib/kite/shell"))
+    vpn = importlib.import_module("kitesettings.pages.vpn")
+    gone, now = types.SimpleNamespace(get_uuid=lambda: "7"), object()
+    page = types.SimpleNamespace(client=types.SimpleNamespace(get_connection_by_uuid={"7": now}.get))
+    assert vpn.Page.known(page, gone) is now
+    page.client = None
+    assert vpn.Page.known(page, gone) is gone
+    later = []                                  # the page woke this moment: no client yet, so a little later
+    monkeypatch.setattr(vpn.GLib, "timeout_add", lambda _ms, call, conn: later.append(conn))
+    page.on_screen, page.remove = True, None
+    assert vpn.Page.remove(page, gone) is False and later == [gone]
+
+
 def test_a_page_that_was_left_rests_before_settings_is_paused(monkeypatch):
     """Paused ten seconds after it left the screen, Settings never came to take "others can find this phone" back."""
     monkeypatch.syspath_prepend(os.path.join(SRC, "kite-shell/usr/lib/kite/shell"))
