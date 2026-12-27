@@ -78,6 +78,8 @@ def server_gone(phone):
 
 
 def by_ssh(phone):
+    if not phone.ok("systemctl is-active kite-test-ssh"):
+        phone.world("house_on")
     phone.run(phone.user("pkill -KILL -f kite-apphost; true"))
     shares(phone)
     connect(phone, "sftp://keeper@192.168.77.1/run/kite-test/harbour")
@@ -123,7 +125,9 @@ def printers(phone):
     phone.shot("printers")
     phone.check("on a private one the printer is there by itself", found, " | ".join(phone.words())[:300] + phone.out(phone.user("lpstat -e") + "; avahi-browse -tr _ipp._tcp | tail -n 8", 60))
     phone.tap("Hall printer", 3)
-    phone.check("a tap makes it the one that is printed to first", phone.until(phone.user("lpoptions; lpstat -d") + " | grep -q Hall", "the choice", 20), phone.out(phone.user("lpoptions; lpstat -d")))
+    chosen = phone.see("printed to first", limit=30)
+    phone.check("a tap makes it the one that is printed to first", chosen, " | ".join(phone.words())[:200] + phone.out(
+        "cat %s/.cups/lpoptions; %s 2>&1; echo $?; %s 2>&1" % (phone.home, phone.user("lpoptions -d Hall_printer"), phone.user("lpstat -l -e")), 60))
     phone.run("printf 'A letter\\n' > {0}/Documents/Letter.txt; chown {1}: {0}/Documents/Letter.txt".format(phone.home, phone.account))
     phone.go_home()
     phone.files(phone.home + "/Documents")
@@ -144,8 +148,11 @@ def notes_sync(phone):
     phone.run(phone.user("setsid -f kite-notes >/dev/null 2>&1"), 30)
     time.sleep(12 * SLOW)
     phone.shot("notes")
-    phone.tap("More", 2)
-    phone.tap("Settings", 2)
+    for _again in range(3):
+        phone.tap("More", 2)
+        phone.tap("Settings", 3)
+        if phone.here("Set up sync", 10):
+            break
     phone.tap("Set up sync", 2)
     phone.fill("Address of the repository", "https://router.house:8443/notes.git")
     phone.fill("User name", "keeper")

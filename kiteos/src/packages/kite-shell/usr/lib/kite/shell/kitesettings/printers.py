@@ -91,7 +91,7 @@ def on_network(have=()):
 
 
 def set_default(name):
-    return util.run(["lpoptions", "-d", name], timeout=10)[0] == 0
+    return util.run(["lpoptions", "-d", name], timeout=25)          # (it looks for the printers in the network first)[0] == 0
 
 
 def manager():

@@ -102,6 +102,7 @@ switched=$(grep -rl 'kite-dt-switch\|kite_dt_switch' "$R/etc" "$R/usr/lib/module
 [ "$(readlink "$R/etc/systemd/system/kite-hibernate-firstboot.service")" = /dev/null ] || fault "hibernation is not masked"
 [ -L "$R/etc/systemd/system/sysinit.target.wants/kite-phone-firmware.service" ] || fault "kite-phone-firmware.service is not enabled"
 [ -e "$R/usr/lib/systemd/system/dbus-org.freedesktop.Avahi.service" ] || fault "nobody can start avahi: no printers"
+grep -q '^hosts:.*mdns' "$R/etc/nsswitch.conf" || fault "names in .local are not found: no printers"
 for f in "$R"/etc/pam.d/*; do
 	while read -r word file; do
 		if [ "$word" = @include ] && [ ! -f "$R/etc/pam.d/$file" ]; then fault "${f#"$R"} includes $file, which is not there"; fi

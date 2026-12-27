@@ -282,7 +282,7 @@ house() {
 	in_router ip addr add fd77::1/64 dev home nodad
 	printf '192.168.77.1 printer.house\nfd77::1 printer.house\n' >> /etc/hosts
 	mkdir -p "$W/paper" "$W/avahi/services"; chmod 777 "$W/paper"
-	later printer -p NetworkNamespacePath=/run/netns/router ippeveprinter -r off -p 8631 -n printer.house -d "$W/paper" -k \
+	later printer -p Restart=always -p RestartSec=2 -p StartLimitIntervalSec=0 -p NetworkNamespacePath=/run/netns/router ippeveprinter -r off -p 8631 -n printer.house -d "$W/paper" -k \
 		-f application/pdf,image/jpeg,image/pwg-raster 'Hall printer'
 	printf '[server]\nuse-ipv6=no\nenable-dbus=no\nallow-interfaces=home\nhost-name=router\ndomain-name=local\n[publish]\n' > "$W/avahi/avahi-daemon.conf"
 	cat > "$W/avahi/services/printer.service" <<-'X'

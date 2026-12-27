@@ -22,7 +22,10 @@ Found on the phone's machine, in programs that laptops share. Read in kite-os 20
   Disabling also removes `/etc/systemd/system/dbus-org.freedesktop.Avahi.service`, the name by which D-Bus starts it; CUPS and `lpstat` ask over D-Bus, not over avahi's socket.
 - **Evidence:** the phone's machine, image run 52061558318: "Activation via systemd failed for unit 'dbus-org.freedesktop.Avahi.service': not found", no printer. An installed KiteOS
   laptop has the service disabled and no such name either.
-- **Change:** kite-system ships the name as a link to `avahi-daemon.service`. One link; test in `test-system.sh`. The phone also lets it end after a quarter of an hour.
+- **And then it cannot be reached:** such a printer is called `something.local`, which only `libnss-mdns` can look up (avahi says so in the journal: "No NSS support for mDNS
+  detected"; CUPS: "Unable to connect to router.local: Temporary failure in name resolution"). `avahi-daemon` only recommends it, and a KiteOS laptop has none (`/etc/nsswitch.conf`: `hosts: files dns`).
+- **Change:** kite-system makes the name as a link to `avahi-daemon.service` (postinst), and depends on `libnss-mdns`. Small; test in `test-system.sh`. The phone also lets avahi end after a
+  quarter of an hour.
 - **Check:** `systemctl is-active avahi-daemon` (inactive), `lpstat -e` with a printer in the Wi-Fi made private: it is listed.
 
 ## 2b. Battery saver may outlast the charger

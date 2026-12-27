@@ -98,3 +98,5 @@ openssh-client
 cups
 cups-filters
 avahi-daemon
+# names that end in .local, as every printer in the network has: without it CUPS finds one and cannot reach it
+libnss-mdns
