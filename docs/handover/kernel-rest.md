@@ -50,7 +50,9 @@ Branch `wip/kernel-rest`, 27 December 2026. Nothing here has run on a phone. Pat
 | Updates, Modem link | 52034866068, 52034866013 (e125dce0) | green |
 | Image with the test in QEMU | 52034866254 (e125dce0) | green |
 
-The merge changed nothing in the kernel, so its runs count for the merged branch, too. ae39e97b is one change after the image's run: the time in the words of night light's tile.
+After a second merge of main (KiteOS 2026.12.22, 8ae56064): Phone screens 52046926778, Shell screens 52046929800 and KiteOS tests 52046932597, green at the first try. No image was made after it.
+
+Neither merge changed nothing in the kernel, so its runs count for the merged branch, too. ae39e97b is one change after the image's run: the time in the words of night light's tile.
 
 Two things that were red once and are not explained:
 - **Settings did not open within 45 seconds** in the first image test (52006470530, before the merge): Home stood there, no exception in any log. In the next one it opened. Not brought about again.
