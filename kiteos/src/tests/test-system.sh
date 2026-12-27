@@ -233,6 +233,16 @@ else
     echo "  (skipped: kite-country.patch against linux-source-6.12, not installed here)"
 fi
 
+echo "== the new start-up picture into the start-up image"
+SP="$T/start-picture"; mkdir -p "$SP/bin" "$SP/boot"; head -c 100000 /dev/zero > "$SP/boot/initrd.img-6"
+printf '#!/bin/sh\necho made >> "%s/said"; [ ! -e "%s/broken" ]\n' "$SP" "$SP" > "$SP/bin/update-initramfs"; chmod 755 "$SP/bin/update-initramfs"
+picture() { PATH="$SP/bin:$PATH" KITE_NEW_PICTURE=$SP/ask KITE_BOOT_DIR=$1 KITE_PICTURE_WAIT=2 "$REPO/packages/kite-system/usr/lib/kite/kite-start-picture" >"$SP/out" 2>&1; }
+picture "$SP/boot"; check "nothing without being asked" test ! -e "$SP/said"
+: > "$SP/ask"; picture "$SP/boot"; check "made once" bash -c "[ \$(grep -c made '$SP/said') = 1 ] && [ ! -e '$SP/ask' ]"
+: > "$SP/ask"; : > "$SP/broken"; picture "$SP/boot"; code=$?
+check "one that cannot be made is no failure, and is not tried at every start" bash -c "[ $code = 0 ] && [ ! -e '$SP/ask' ] && grep -q 'the old one stays' '$SP/out'"
+rm -f "$SP/said"; : > "$SP/ask"; picture "$SP/none"; check "no image there: left alone" bash -c "[ ! -e '$SP/said' ] && [ ! -e '$SP/ask' ]"
+
 echo "== boot splash builder"
 if [ -f /usr/share/plymouth/themes/spinner/spinner.plymouth ]; then
     "$REPO/packages/kite-system/usr/lib/kite/kite-plymouth-theme" /usr/share/plymouth/themes/spinner "$T/kite" \
@@ -242,6 +252,8 @@ if [ -f /usr/share/plymouth/themes/spinner/spinner.plymouth ]; then
     check "KiteOS logo in place" cmp -s "$T/kite/watermark.png" "$REPO/packages/kite-system/usr/share/kite/plymouth/watermark.png"
     check "animation frames copied (not linked)" bash -c "[ -f '$T/kite/throbber-0001.png' ] && [ ! -L '$T/kite/throbber-0001.png' ]"
     check "no duplicate keys" test "$(grep -c '^WatermarkVerticalAlignment=' "$T/kite/kite.plymouth")" = 1
+    check "black, KiteOS's own ring, and the passphrase's box under the name" bash -c \
+        "grep -qx 'BackgroundStartColor=0x000000' '$T/kite/kite.plymouth' && grep -qx 'BackgroundEndColor=0x000000' '$T/kite/kite.plymouth' && [ \$(ls '$T/kite' | grep -c '^throbber-') = 60 ] && [ \$(grep -c '^DialogVerticalAlignment=' '$T/kite/kite.plymouth') = 1 ] && grep -qx 'DialogVerticalAlignment=.64' '$T/kite/kite.plymouth'"
 else
     echo "  skip (plymouth-themes not installed here)"
 fi
@@ -301,7 +313,7 @@ check "default apps: folders in Files, text in Text Editor, pictures in Image Vi
 check "every default app named exists (KiteOS's own, or Brave, ONLYOFFICE)" bash -c \
     "sed -n 's/^[^#[][^=]*=//p' '$M' | tr ';' '\n' | sort -u | while read -r d; do [ -z \"\$d\" ] && continue; ls '$REPO'/packages/*/usr/share/applications/\"\$d\" >/dev/null 2>&1 || case \$d in brave-browser.desktop|onlyoffice-desktopeditors.desktop) ;; *) echo \"\$d\"; exit 1 ;; esac; done"
 check "keyring for apps (VS Code, Brave), unlocked by the login password (greetd's PAM)" dep libpam-gnome-keyring
-check "kite-shell needs the kite-system that knows Balanced, the charge limit, the new desktop and the kite-update that picks its release by major (earlyoom spares it)" grep -q 'kite-system (>= 1.5.22)' "$SC"
+check "kite-shell needs the kite-system that knows Balanced, the charge limit, the new desktop and the kite-update that picks its release by major (earlyoom spares it)" grep -q 'kite-system (>= 1.5.26)' "$SC"
 
 echo "== kite-login-theme (login screen background)"
 LT=$REPO/packages/kite-shell/usr/bin/kite-login-theme; G=$T/greeter/login.conf; GS=$T/greeter/store; LG=$T/greeter/legacy.conf
@@ -360,7 +372,7 @@ check "no flag files: arguments only" test "$out" = x
 echo "== kite-power (saving power on battery) and TLP settings"
 KP=$REPO/packages/kite-system/usr/sbin/kite-power
 PW=$T/power; mkdir -p "$PW/run" "$PW/bin"
-kp_py() { KITE_DEVICE="$PW/device" KITE_SYS="$PW/sys" KITE_RUN="$PW/run" KITE_ETC="$PW/etc" KITE_VAR="$PW/var" KITE_TLP_BOOST="$PW/61-kite-boost.conf" PATH="$PW/bin:$PATH" python3 - "$KP" <<KPEOF
+kp_py() { KITE_DEVICE="$PW/device" KITE_SYS="$PW/sys" KITE_PROC="$PW/proc" KITE_RUN="$PW/run" KITE_ETC="$PW/etc" KITE_VAR="$PW/var" KITE_TLP_BOOST="$PW/61-kite-boost.conf" PATH="$PW/bin:$PATH" python3 - "$KP" <<KPEOF
 import importlib.machinery, importlib.util, os, sys
 loader = importlib.machinery.SourceFileLoader("kp", sys.argv[1])
 spec = importlib.util.spec_from_loader("kp", loader); kp = importlib.util.module_from_spec(spec); loader.exec_module(kp)
@@ -557,6 +569,26 @@ check "time in the deepest idle state noted where the firmware counts it; the re
     "$SLEEP_FAKE"'r = os.environ["KITE_SYS"] + "/devices/system/cpu/cpuidle/low_power_idle_system_residency_us"; put(r, "1000000\n"); battery(3000000); kp.sleep_pre("suspend"); note = json.loads(get(kp.SLEEP_PRE)); note["t"] -= 1000; put(kp.SLEEP_PRE, json.dumps(note)); put(r, "901000000\n"); kp.sleep_post("suspend"); assert kp.sleeps()[-1]["deep_pct"] == 90, kp.sleeps()[-1]
 [slept(900, 2990000) for _ in range(35)]; assert len(kp.sleeps()) == kp.SLEEP_KEEP == 30
 kp.sleep_post("suspend"); assert len(kp.sleeps()) == 30'
+check "what woke the laptop: lid, power button, timer, a USB mouse and the network told apart; the charger that reports after every sleep only when alone" kp_py \
+    "$SLEEP_FAKE"'S = os.environ["KITE_SYS"]; os.environ["SYSTEMD_SLEEP_ACTION"] = "suspend"
+SOURCES = {"PNP0C0D:00": 3, "PNP0C0C:00": 0, "rtc_cmos": 7, "3-7.1": 1, "0000:00:14.3": 0, "AC": 5}
+def counts(**new):
+    for i, (name, n) in enumerate(SOURCES.items()):
+        put(S + "/class/wakeup/wakeup%d/name" % i, name + "\n"); put(S + "/class/wakeup/wakeup%d/event_count" % i, "%d\n" % (n + new.get("n%d" % i, 0)))
+put(S + "/bus/usb/devices/3-7.1/product", "USB Optical Mouse\n"); put(S + "/bus/pci/devices/0000:00:14.3/class", "0x028000\n")
+def woken(**new):
+    counts(); battery(3000000); kp.sleep_pre("suspend"); counts(**new); kp.sleep_post("suspend"); return kp.sleeps()[-1].get("woken_by")
+assert [woken(n0=1, n5=2), woken(n1=1, n5=1), woken(n2=1), woken(n3=2, n5=1), woken(n4=1), woken(n5=1), woken()] == \
+    ["the lid", "the power button", "a timer", "USB Optical Mouse (USB)", "the network", "the charger", None], [kp.sleep_words(e) for e in kp.sleeps()]
+os.environ["KITE_PROC"] = S; kp.PROC = S
+put(S + "/power/pm_wakeup_irq", "1\n"); put(S + "/interrupts", "            CPU0       CPU1\n   1:        12          3  IR-IO-APIC    1-edge      i8042\n")
+assert woken(n5=1) == "the keyboard or touchpad" and woken(n0=1) == "the lid"
+assert kp.sleep_words(kp.sleeps()[-1]).endswith(", woken by the lid") and "woken by the lid" in kp.sleep_report()[-1]'
+check "the lockup detector is off in Battery saver and Balanced and comes back; one switched off by somebody else stays off" kp_py \
+    'W = kp.WATCHDOG = os.environ["KITE_SYS"] + "/soft_watchdog"; put(W, "1\n")
+kp.tune_watchdog("saving"); assert get(W) == "0", get(W)
+kp.tune_watchdog("balanced"); kp.tune_watchdog("ac"); assert get(W) == "1" and not os.path.exists(kp.WATCHDOG_MARK)
+put(W, "0\n"); kp.tune_watchdog("saving"); kp.tune_watchdog("full"); assert get(W) == "0"'
 check "systemd's sleep hook hands both ends of a sleep to kite-power, and never fails a sleep" bash -c \
     "h='$REPO/packages/kite-system/usr/lib/systemd/system-sleep/kite-sleep-record'; grep -q 'pre|post) /usr/sbin/kite-power sleep \"\$1\" \"\${2:-suspend}\" || true' \"\$h\" && [ \"\$(tail -n 1 \"\$h\")\" = 'exit 0' ]"
 check "the sleep record is the hook's to write: not through the polkit action" kp_py \
@@ -750,6 +782,7 @@ ku.DEB = ku.deb_names("amd64")	# the made-up releases are for laptops, whatever 
 import tempfile; ku.RELEASE_FILE = tempfile.mkdtemp() + "/release"     # never the real /var/lib/kite/release
 _t = tempfile.mkdtemp(); ku.ADDED_DIR = _t + "/extras"; ku.APT_SOURCES = _t + "/sources.list.d"; ku.APT_PREFERENCES = _t + "/preferences.d"
 ku.CACHE = _t + "/cache"; ku.LEFTOVER_ROOT = _t + "/root"     # never the real cache or /
+ku.LOCK = _t + "/lock"; ku.DPKG_NOTES = _t + "/updates"; ku.KEYS = _t + "/keys"; ku.RETRY = (0, 0)
 ku.OS_RELEASE = _t + "/os-release"; open(ku.OS_RELEASE, "w").write("VERSION_CODENAME=trixie\n")
 ku.installed_packages = lambda: set()           # never the real dpkg database
 from itertools import zip_longest
@@ -1075,6 +1108,26 @@ assert rc == 0 and "still being built" in out.getvalue() and "up to date" not in
 check "dropped connection on the checksum list: one plain line, exit 1" ku_py "$ku_drop"'run(".sha256")'
 check "dropped connection on a package: one plain line, exit 1" ku_py "$ku_drop"'run(".deb")'
 
+check "a wrong clock is said to be one, not a bad certificate" ku_py '
+import ssl, time, urllib.error
+for code, words in ((9, True), (10, True), (20, False)):
+    e = ssl.SSLCertVerificationError("certificate verify failed"); e.verify_code = code
+    said = ku.unreachable(urllib.error.URLError(e))
+    assert ("clock says %s" % time.strftime("%-d %B %Y") in said) == words and said.startswith("Could not reach"), said'
+check "a download that breaks off is tried again twice; what GitHub refuses is not" ku_py '
+import urllib.error
+tries = []
+def get(url, binary=False):
+    if url == "sums": return "a" * 64 + "  kite-x_1_all.deb"
+    tries.append(url)
+    raise urllib.error.HTTPError(url, 404, "Not Found", {}, None) if url == "gone" else ku.http.client.IncompleteRead(b"half")
+for url, n in (("cut", 3), ("gone", 1)):
+    tries[:] = []
+    try: ku.Downloads(get).deb({"tag_name": "v1", "assets": [{"name": "kite-packages.sha256", "browser_download_url": "sums"}]}, {"name": "kite-x_1_all.deb", "browser_download_url": url}); assert 0
+    except ku.Failure as e: assert "Could not reach" in str(e)
+    assert len(tries) == n, tries'
+check "no public key in the package: signatures are not asked for (docs/SIGNED-RELEASES.md)" bash -c "! ls '$REPO'/packages/kite-system/usr/share/kite/keys/releases/*.pem 2>/dev/null || grep -q 'kite-packages.sha256.sig' '$REPO/.github/workflows/build-iso.yml'"
+
 echo "== kite-update --repair / --previous and recovery"
 mkdir -p "$T/ku"
 ku_rec='
@@ -1142,6 +1195,14 @@ check "recover: never lets apt-get -f install remove packages (says which, stops
 ku.run = fake_run({"apt-get -s": (0, "Remv kite-shell [2.0.15]\nInst libfoo")})
 rc, out, err = out_err(ku.recover)
 assert rc is False and "kite-shell" in err and not any(c[:3] == ["apt-get", "-f", "install"] for c in calls), (calls, err)'
+check "recover: dpkg was cut off and only its own notes say so (apt refuses to work then): finished too" ku_py "$ku_rec"'
+os.makedirs(ku.DPKG_NOTES); open(ku.DPKG_NOTES + "/0001", "w").close()
+def run(cmd, capture=False):
+    calls.append(cmd)
+    if "--configure" in cmd: os.unlink(ku.DPKG_NOTES + "/0001")
+    return ku.subprocess.CompletedProcess(cmd, 0, stdout="")
+ku.run = run
+assert out_err(ku.recover)[0] is True and any("--configure" in c for c in calls), calls'
 check "recover: dpkg that cannot finish is a failure" ku_py "$ku_rec"'
 ku.run = fake_run({"dpkg --audit": (0, "half-installed"), "dpkg --force-confdef": (1, "")})
 assert out_err(ku.recover)[0] is False'
@@ -1376,11 +1437,15 @@ check "SysRq 502: Debian's 438 plus the signal group (Alt+SysRq+F, full REISUB)"
 check "a kernel panic restarts after 10 s, set by sysctl (not on the kernel command line)" bash -c "grep -qx 'kernel.panic = 10' '$SY' && ! grep -q 'panic=' '$REPO/packages/kite-system/etc/default/grub.d/kite.cfg'"
 check "an account may have more file watchers than Debian's 128" grep -qx "fs.inotify.max_user_instances = 512" "$SY"
 check "the KiteOS sysctl file sorts after systemd's 50-default.conf (which sets 438)" test "$(printf '%s\n' 50-default.conf 60-kite.conf | sort | tail -n1)" = 60-kite.conf
+check "an account may have more file watchers than Debian's 128" grep -qx 'fs.inotify.max_user_instances = 512' "$SY"
 check "postinst applies the sysctl file on an installed system" grep -q 'sysctl -q -p /usr/lib/sysctl.d/60-kite.conf' "$REPO/packages/kite-system/DEBIAN/postinst"
 GC=$REPO/packages/kite-system/etc/default/grub.d/kite.cfg
 check "GRUB: hidden 1 s menu normally, 5 s menu after a failed boot (valid shell)" bash -c \
     "( . '$GC'; [ \"\$GRUB_TIMEOUT\" = 1 ] && [ \"\$GRUB_TIMEOUT_STYLE\" = hidden ] && [ \"\$GRUB_RECORDFAIL_TIMEOUT\" = 5 ] )"
 GF=$REPO/packages/kite-system/etc/grub.d/01_kite_failed_boot
+GB=$REPO/packages/kite-system/etc/grub.d/06_kite_black
+check "GRUB's menu is black, unless somebody has a picture, a theme or colours of their own" bash -c \
+    "[ -x '$GB' ] && '$GB' | grep -qx 'set menu_color_normal=light-gray/black' && [ -z \"\$(GRUB_THEME=/x '$GB')\$(GRUB_BACKGROUND=/x '$GB')\$(GRUB_COLOR_NORMAL=red/blue '$GB')\" ]"
 check "GRUB failed-boot script is executable, POSIX sh, sorts after 00_header" bash -c "[ -x '$GF' ] && sh -n '$GF' && [ \"\$(printf '%s\n' 00_header 01_kite_failed_boot 10_linux | sort | sed -n 2p)\" = 01_kite_failed_boot ]"
 mkdir -p "$T/grub"
 fake_probe() { printf '#!/bin/sh\ncase "$1" in --target=abstraction) printf "%%s\\n" "%s" ;; --target=fs) echo %s ;; esac\nexit %s\n' "$1" "$2" "${3:-0}" > "$T/grub/probe"; chmod 755 "$T/grub/probe"; }
@@ -1505,6 +1570,22 @@ for a in "--seconds 0" "--seconds abc" "--seconds=-3" "--seconds" "--bogus"; do
     check "rejects '$a' with usage and status 2" bash -c "bash '$RR' $a >/dev/null 2>'$T/rr.err'; [ \$? = 2 ] && grep -q 'kite-resource-report \\[--seconds N\\]' '$T/rr.err'"
 done
 check "--help prints only the comment block" bash -c "bash '$RR' --help | grep -q 'sudo kite-resource-report' && ! bash '$RR' --help | grep -q 'set -'"
+cat > "$T/irq" <<'IRQ'
+           CPU0       CPU1
+  9:         14          0  IR-IO-APIC    9-fasteoi   acpi
+145:        100          7  IR-PCI-MSIX-0000:01:00.0    1-edge      nvme0q1
+146:          0         50  IR-PCI-MSIX-0000:01:00.0    2-edge      nvme0q2
+169:          0        600  IR-PCI-MSI-0000:00:02.0    0-edge      i915
+LOC:       1000       2000   Local timer interrupts
+ERR:          0
+IRQ
+mkdir -p "$T/irqbin"
+printf '#!/bin/sh\nsed -i "s/ 600 / 1200/; s/ 100 / 120/; s/1000 /1300 /" "%s"\n' "$T/irq" > "$T/irqbin/sleep"; chmod +x "$T/irqbin/sleep"
+out=$(PATH="$T/irqbin:$PATH" KITE_INTERRUPTS=$T/irq bash "$RR" --seconds 2 2>/dev/null | sed -n '/^Wake-ups/,/^$/p' || true)
+check "wake-ups: what each device did in between, a second, busiest first, the queues of a disk together" bash -c \
+    "[ \"\$(printf '%s' \"\$1\" | sed 1d | tr -s ' ')\" = ' i915 300.0
+ Local timer interrupts 150.0
+ nvme0 10.0' ] || { printf '%s\n' \"\$1\"; exit 1; }" _ "$out"
 check "no rofi or light-locker left (KiteOS 1.3 has neither)" bash -c "! grep -qE 'rofi|light-locker' '$RR'"
 
 echo "== maintainer scripts (kite-system, kite-chromebook)"
@@ -1525,6 +1606,33 @@ sed -e "s#/etc/#$T/mnt/etc/#g" -e "s#/usr/share/plymouth/#$T/mnt/plymouth/#g" -e
 check "kite-system purge without a resume drop-in skips update-grub" bash -c "! grep -q update-grub '$T/mnt/calls'"
 touch "$T/mnt/etc/default/grub.d/kite-resume.cfg"; mnt "$T/mnt/system-postrm" purge
 check "kite-system purge drops the resume drop-in and runs update-grub" bash -c "[ ! -e '$T/mnt/etc/default/grub.d/kite-resume.cfg' ] && grep -qx 'update-grub ' '$T/mnt/calls'"
+
+# The boot line with fewer wake-ups (kite-idle.cfg), on computers that are installed already
+IC=$REPO/packages/kite-system/etc/default/grub.d/kite-idle.cfg
+check "kite-idle.cfg adds its words to the boot line behind the others; KITE_FEWER_WAKEUPS=no in an earlier file leaves them out" bash -c \
+    "a=\$(GRUB_CMDLINE_LINUX_DEFAULT='quiet splash'; . '$IC'; echo \"\$GRUB_CMDLINE_LINUX_DEFAULT\"); b=\$(KITE_FEWER_WAKEUPS=no; GRUB_CMDLINE_LINUX_DEFAULT=quiet; . '$IC'; echo \"\$GRUB_CMDLINE_LINUX_DEFAULT\"); [ \"\$a\" = 'quiet splash rcu_nocbs=all workqueue.power_efficient=1' ] && [ \"\$b\" = quiet ]"
+G=$T/grubonce; mkdir -p "$G/etc/default/grub.d" "$G/etc/grub.d" "$G/boot/grub" "$G/bin"
+: > "$G/etc/default/grub"; cp "$REPO/packages/kite-system/etc/default/grub.d/"*.cfg "$G/etc/default/grub.d/"; touch "$G/etc/grub.d/01_kite_failed_boot"; chmod +x "$G/etc/grub.d/01_kite_failed_boot"
+{ sed -n '/^black_menu_fits() {/,/^}/p; /^idle_words_fit() {/,/^}/p; /^update_grub_once() {/,/^}/p' "$SP/postinst" | sed "s#/etc/#$G/etc/#g; s#/boot/#$G/boot/#g"; echo "update_grub_once"; } > "$G/once"
+# (as grub-mkconfig does: the mark, and a boot line from the same files)
+cat > "$G/bin/update-grub" <<GRUB
+#!/bin/sh
+echo x >> "$G/calls"
+for f in "$G"/etc/default/grub "$G"/etc/default/grub.d/*.cfg; do . "\$f"; done
+printf '# kite-failed-boot 1\n\tlinux\t/vmlinuz root=x ro %s\n\tlinux\t/vmlinuz root=x ro single\n' "\$GRUB_CMDLINE_LINUX_DEFAULT" > "$G/boot/grub/grub.cfg"
+GRUB
+printf '#!/bin/sh\nexit 1\n' > "$G/bin/ischroot"; chmod +x "$G/bin/"*
+once() { : > "$G/calls"; PATH="$G/bin:$PATH" sh -e "$G/once" && wc -l < "$G/calls" | tr -d ' '; }
+printf '# kite-failed-boot 1\n\tlinux\t/vmlinuz root=x ro quiet splash\n' > "$G/boot/grub/grub.cfg"
+check "an installed computer gets the new boot line once: update-grub runs, and not again at the next update" bash -c "[ '$(once)' = 1 ] && [ '$(once)' = 0 ] && grep -q 'linux.* rcu_nocbs=all workqueue.power_efficient=1' '$G/boot/grub/grub.cfg'"
+echo KITE_FEWER_WAKEUPS=no > "$G/etc/default/grub.d/00-local.cfg"
+check "the way back: the line in 00-local.cfg takes them out, and an update never brings them again" bash -c "[ '$(once)' = 1 ] && [ '$(once)' = 0 ] && ! grep -q rcu_nocbs '$G/boot/grub/grub.cfg'"
+touch "$T/mnt/etc/default/grub.d/kite-idle.cfg"; mkdir -p "$T/mnt/boot/grub"; echo ' linux /vmlinuz quiet rcu_nocbs=all' > "$T/mnt/boot/grub/grub.cfg"
+: > "$T/mnt/calls"; mnt "$T/mnt/system-postrm" upgrade 1.5.99
+check "an update to a later kite-system leaves the boot line alone" bash -c "[ -e '$T/mnt/etc/default/grub.d/kite-idle.cfg' ] && ! grep -q update-grub '$T/mnt/calls'"
+mnt "$T/mnt/system-postrm" upgrade 1.5.23
+check "going back to one from before it takes the words out" bash -c "[ ! -e '$T/mnt/etc/default/grub.d/kite-idle.cfg' ] && grep -q update-grub '$T/mnt/calls'"
+rm -f "$T/mnt/boot/grub/grub.cfg"
 CP=$REPO/packages/kite-chromebook/DEBIAN
 check "kite-chromebook prerm no longer waits for a purge dpkg never sends" bash -c "! grep -v '^#' '$CP/prerm' | grep -q purge"
 sed -e "s#/etc/#$T/mnt/etc/#g" -e "s#/var/lib/kite/#$T/mnt/var/lib/kite/#g" "$CP/postrm" > "$T/mnt/cb-postrm"
@@ -1532,6 +1640,61 @@ touch "$T/mnt/var/lib/kite/chromebook/ucm-files.list"; mnt "$T/mnt/cb-postrm" pu
 check "kite-chromebook purge keeps UCM backups still to restore" test -e "$T/mnt/var/lib/kite/chromebook/ucm-files.list"
 rm "$T/mnt/var/lib/kite/chromebook/ucm-files.list"; mnt "$T/mnt/cb-postrm" purge
 check "kite-chromebook purge removes its state folder" test ! -e "$T/mnt/var/lib/kite/chromebook"
+
+LM=$REPO/packages/kite-system
+check "Brave's Memory Saver is at its most eager on 4 GB or less, and only there: a link to a file that is made at such a start" bash -c \
+    "grep -q '^ConditionMemory=<4608M' '$LM/usr/lib/systemd/system/kite-low-memory.service' && grep -q ' /run/kite/brave-memory.json\$' '$LM/usr/lib/systemd/system/kite-low-memory.service' && grep -q 'ln -sfn /run/kite/brave-memory.json /etc/brave/policies/managed/kite-memory.json' '$LM/DEBIAN/postinst' && [ \"\$(tr -d ' \n' < '$LM/usr/share/kite/brave/low-memory.json')\" = '{\"MemorySaverModeSavings\":2}' ] && ! grep -q MemorySaverModeSavings '$REPO/packages/kite-shell/etc/brave/policies/managed/kite.json'"
+MR=$REPO/packages/kite-system/usr/lib/udev/rules.d/90-kite-modem.rules
+check "ModemManager comes with KiteOS and is started by a modem, not by the start" bash -c \
+    "grep -q '^ modemmanager, ' '$REPO/packages/kite-system/DEBIAN/control' && [ \"\$(grep -c 'systemctl --no-block start ModemManager.service' '$MR')\" = 2 ]"
+M=$T/modem; mkdir -p "$M/bin" "$M/dev"
+printf '#!/bin/sh\necho "$*" >> "%s/calls"\n' "$M" > "$M/bin/systemctl"; chmod +x "$M/bin/systemctl"
+{ echo "MODEM_MARK=$M/kite/modem-by-hardware"; sed -n '/^modem_by_hardware() {/,/^}/p' "$SP/postinst" | sed "s#/dev/#$M/dev/#g; s#/run/systemd/system#$M#; s#/usr/share/kite/device#$M/device#"; echo modem_by_hardware; } > "$M/once"
+modem() { : > "$M/calls"; PATH="$M/bin:$PATH" sh -e "$M/once" && tr '\n' ';' < "$M/calls"; }
+check "taken out of the start once, and stopped where there is no modem" test "$(modem)" = "disable ModemManager.service;--no-block stop ModemManager.service;"
+check "who enables it by hand keeps it" test "$(modem)" = ""
+rm -rf "$M/kite"; touch "$M/dev/cdc-wdm0"
+check "with a modem it goes on running" test "$(modem)" = "disable ModemManager.service;"
+rm -rf "$M/kite"; mkdir "$M/device"; echo handset > "$M/device/chassis"
+check "a phone keeps it in the start, whichever package is set up last" test "$(modem)" = ""
+
+UF=$REPO/packages/kite-system/usr/lib/systemd/system
+check "an update that was cut off is finished before the sign-in: the picture stays, and only the sign-in waits" bash -c \
+    "grep -q '^Before=greetd.service' '$UF/kite-update-finish.service' && ! grep -q '^Before=.*\(multi-user\|plymouth\)' '$UF/kite-update-finish.service' && grep -q '^ExecStartPre=-/bin/sh /usr/lib/kite/kite-finish-picture begin' '$UF/kite-update-finish.service' && grep -q '^ExecStart=/usr/bin/kite-update --finish' '$UF/kite-update-finish.service' && grep -q '^ExecStopPost=-/bin/sh /run/kite/finish-picture end' '$UF/kite-update-finish.service' && grep -qx 'ConditionPathExists=!/run/kite/finishing-update' '$UF/plymouth-quit.service.d/60-kite-update.conf' && grep -qx 'ConditionPathExists=!/run/kite/finishing-update' '$UF/plymouth-quit-wait.service.d/60-kite-update.conf'"
+
+echo "== kite-small-start (a start-up image with this computer's drivers only: a choice, off)"
+SS=$REPO/packages/kite-system/usr/sbin/kite-small-start
+Z=$T/small; mkdir -p "$Z/bin" "$Z/boot/grub" "$Z/conf/conf.d" "$Z/dmi"; echo Test > "$Z/dmi/product_name"
+echo '# kite-failed-boot 1: mark this boot' > "$Z/boot/grub/grub.cfg"; head -c 90000 /dev/zero > "$Z/boot/initrd.img-6.1"; echo quiet > "$Z/cmdline"
+printf '#!/bin/sh\necho 0\n' > "$Z/bin/id"; printf '#!/bin/sh\nexit ${ON_BATTERY:-0}\n' > "$Z/bin/systemd-ac-power"
+printf '#!/bin/sh\necho x >> "%s/grub-calls"\n' "$Z" > "$Z/bin/update-grub"; printf '#!/bin/sh\nprintf "Avail\\n99999999\\n"\n' > "$Z/bin/df"
+cat > "$Z/bin/mkinitramfs" <<'MK'
+#!/bin/sh
+grep -qx MODULES=dep "$2/conf.d/zz-kite-small" && head -c 30000 /dev/zero > "$4"
+MK
+chmod +x "$Z/bin/"*
+small() { env PATH="$Z/bin:$PATH" KITE_BOOT="$Z/boot" KITE_SMALL_CHOICE="$Z/etc/small-start" KITE_SMALL_STATE="$Z/state" KITE_INITRAMFS_CONF="$Z/conf" \
+    KITE_CMDLINE="$Z/cmdline" KITE_DMI="$Z/dmi" KITE_KERNEL="${K:-6.1}" sh "$SS" "$@"; }
+IMG=$Z/boot/kite-small-6.1.img
+small after-start
+check "off: a start makes nothing, and GRUB gets no entry" bash -c "[ ! -e '$IMG' ] && [ -z \"\$(KITE_SMALL_CHOICE='$Z/etc/small-start' sh '$REPO/packages/kite-system/etc/grub.d/00_kite_small')\" ]"
+small on >/dev/null; ON_BATTERY=1 small after-start >/dev/null
+check "on: nothing before the next start on mains power" bash -c "[ -e '$Z/etc/small-start' ] && [ ! -e '$IMG' ] && [ -s '$Z/grub-calls' ]"
+small after-start >/dev/null
+check "after a start that succeeded: made with MODULES=dep, the computer's own settings untouched" bash -c "[ -s '$IMG' ] && [ ! -e '$Z/conf/conf.d/zz-kite-small' ] && [ ! -e '$IMG.new' ]"
+echo 'quiet kite.small' > "$Z/cmdline"; small after-start
+check "started from it: kept" bash -c "[ -s '$IMG' ] && [ ! -e '$Z/state/failed' ]"
+echo quiet > "$Z/cmdline"; small after-start >/dev/null
+check "GRUB went back to the large one: the small one failed, is gone, and is not made again for this kernel" bash -c "[ ! -e '$IMG' ] && grep -qx 6.1 '$Z/state/failed'"
+small after-start; [ ! -e "$IMG" ] || touch "$Z/again"
+K=6.2; head -c 90000 /dev/zero > "$Z/boot/initrd.img-6.2"; small after-start >/dev/null; K=
+check "  but for the next kernel it is" bash -c "[ ! -e '$Z/again' ] && [ -s '$Z/boot/kite-small-6.2.img' ]"
+echo Other > "$Z/dmi/product_name"; small after-start >/dev/null
+check "the disk in another computer: made anew there" bash -c "[ -s '$IMG' ] && [ ! -e '$Z/state/failed' ]"
+echo '# kite-failed-boot 1: grubenv is not writable by GRUB here' > "$Z/boot/grub/grub.cfg"
+check "refused where the boot loader cannot note a failed start (an encrypted disk)" bash -c "[ 1 = \"\$(env PATH='$Z/bin':\$PATH KITE_BOOT='$Z/boot' KITE_SMALL_CHOICE='$Z/etc/x' KITE_SMALL_STATE='$Z/state' sh '$SS' on >/dev/null 2>&1; echo \$?)\" ]"
+small off >/dev/null
+check "off again: nothing is left" bash -c "[ -z \"\$(ls '$Z/boot' | grep small)\" ] && [ ! -e '$Z/state' ] && [ ! -e '$Z/etc/small-start' ]"
 
 echo "== kite-app-centre (App Centre helpers; no GTK or display needed)"
 AC=$REPO/packages/kite-storage/usr/bin/kite-app-centre

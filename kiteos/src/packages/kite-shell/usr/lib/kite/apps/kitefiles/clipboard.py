@@ -97,8 +97,7 @@ class Clipboard:
             clip.request_text(got_text)
 
         def got_text(_c, text):
-            # plain words come from anywhere, a web page too: such a list is copied, never moved
-            op, paths = names.parse_clipboard(text or "")
-            callback("copy" if paths else op, paths)
+            op, paths = names.parse_clipboard(text or "", plain=True)
+            callback(op, paths)
 
         clip.request_contents(Gdk.Atom.intern(names.GNOME_TARGET, False), got_gnome)

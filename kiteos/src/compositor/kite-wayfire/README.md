@@ -7,6 +7,34 @@ on Debian 13, as build.sh's container does). The package Depends on
 Wayfire ABI it was built for, so a Wayfire update past 0.9 needs a rebuild
 (and a look at the API).
 
+## The phone's lessons (0.5.43, 2026-12-26)
+
+- `kite-touchpad`: a short tap is no right click because the compositor was busy: the lift that is already there is heard before a still finger counts as held (docs/lessons/shell.md, shell 8).
+
+What the phone project (kite-os-phone) learnt about the compositor, brought here: `docs/lessons/compositor.md`.
+
+- **A press of the power button lights a dark screen here and now** (`kite-power-key`, `light()`), whoever darkened it and whatever else
+  is wrong: Wayfire's idle plug-in heard no input while a program kept the screen awake (kite-wayfire's patch 17 mends that too).
+  `kite-power-key/screen-on` does the same on request.
+- **Copies to the graphics chip do not pile up** (`kite-damage`): while a window has the screen to itself, or the screen is dark,
+  Wayfire draws no frame, and Intel's driver kept every copy of what drew behind it. 400 pictures of a maximised window drawn in the
+  dark: 818 MB before, 190 now (tests/film, `copies_wait`). The lock screen is copied in parts too, not whole for every blink.
+
+- **Movements go by whole refreshes** (`kite-beat.hpp`, `kite-frame-clock.hpp`; kite-animate and kite-overview): a frame stands for a
+  whole number of refreshes after the one before, not for the moment its painting happened to begin.
+- **Late frames are counted**: `kite-wf call kite-overview/frames` and `kite-animate/frames` (`'{"clear": true}'` starts anew) say
+  for each of the last 64 movements how many frames it had, how many refreshes were missed and the longest wait. A
+  listener on the screen's own news while something moves; nothing otherwise. The first use of it: the first Task view of a session
+  showed 5 of its 15 frames (a shader compiled, fonts and the apps' index read in the middle of the movement). That is done once now,
+  4 s after the desktop has come up: 12 to 14 frames, 0 or 1 late, on the same computer with an empty shader cache.
+- **Task view shows a window from its own memory** when it is one surface drawn pixel for pixel for this screen (KiteOS's apps at
+  100 %): no copy, no drawing of it again. `kite-overview/state` says for each window whether it is `copied`. Eight maximised windows
+  on 1366 x 768: 13 MB while Task view is open instead of 64. A window that closes is copied before it goes (`keep()`).
+- **The previews over the taskbar leave out the app's own name** (`kite-window-title.hpp`), and an app's id with a `/` in it is no icon.
+- **Films** (`tests/film`): Wayfire runs headless with an account's settings and these plug-ins, a client in plain colours does what a
+  scene says, time goes on by one refresh for each frame, and every frame is checked by number. `.github/workflows/films.yml`; by hand
+  `docker build -t kite-films tests/film`, then `container.sh OUT [SCENE ...]` in it (see the workflow).
+
 ## Task view like GNOME's overview (0.5.40, owner 2026-12-22)
 
 Owner: "please do research how gnome task viewer look and behave, please implement the same to our task viewer". What GNOME
@@ -287,7 +315,9 @@ cost while no preview is shown.
   past the drag threshold (4 mm, at least 16 px, as `ui/kitetouch.py`
   `drag_px()`) the app drags; lifted without that, the app's touch is
   cancelled before Wayfire hands the lift on and the right click goes out at
-  the finger (`longpress_t`, `tests/touchpad-gesture.cpp`). A touch another
+  the finger (`longpress_t`, `tests/touchpad-gesture.cpp`). The lift's own
+  time decides, not the timer alone: on a busy computer the timer ran out
+  before a short tap's lift was read, and a menu opened. A touch another
   plug-in has taken (`kite-touch-mark.hpp` `taken()`, Task view) is left
   alone.
 - Task view (`kite-overview`, `kite-taskview-touch.hpp`,

@@ -17,6 +17,7 @@ can load this file anywhere.
 """
 import fnmatch
 import glob
+import hashlib
 import json
 import os
 import pwd
@@ -62,6 +63,7 @@ WM_CLASS = "kite-apps"           # taskbar pins and the .desktop file group by t
 ICON = "kite-apps"               # the KiteOS icon theme's; ICON_FALLBACK where it is missing
 ICON_FALLBACK = "system-software-install"
 KS = "/usr/sbin/kite-storage"
+KS_REFRESH = "/usr/lib/kite/storage/refresh"         # no password for whoever sits here
 KITE_UPDATE = "/usr/bin/kite-update"
 CONF = os.environ.get("KITE_STORAGE_CONF", "/etc/kite/storage.conf")
 APPS_DIR = "/usr/share/applications"
@@ -73,6 +75,10 @@ CATALOGUE_LIMIT = 40             # results from the AppStream catalogue (ranked,
 SHOT_LIMIT = 3                   # screenshots fetched for an app page
 SHOT_WIDTH = 624                 # the catalogue's thumbnail nearest to this is used
 GIB = 1024 ** 3
+# apt's and flatpak's words are read here (what is installed, how far it is),
+# so they run in English; pkexec and sudo hand LC_ALL on to root's side too.
+# LANG stays the person's: kite-storage and kite-update fetch the lists of
+# apps by it, with the descriptions in that language.
 C_ENV = dict(os.environ, LC_ALL="C.UTF-8")
 # Flatpak and Flathub (owner, 2026-12-20: on every machine, Debian first)
 FLATPAK = os.environ.get("KITE_FLATPAK", "flatpak")
@@ -1057,6 +1063,10 @@ def friendly_update_error(message):
     """kite-update's last line -> a sentence for people; the raw line stays
     available as a tooltip."""
     m = message or ""
+    clock = re.search(r"this computer's clock says ([^,]+),", m)
+    if clock:
+        return ("This computer's clock says %s, and no secure connection can be made with a wrong date. "
+                "Set the date and time, then try again." % clock.group(1))
     if re.search(r"CERTIFICATE|SSL|certificate", m):
         return ("Could not make a secure connection to GitHub to check for KiteOS updates. "
                 "Check that the date and time are right; the network may also be blocking it.")
@@ -1222,9 +1232,13 @@ def external_partitions(lsblk_json, root_disk, live_disk="", sd_disks=()):
 
 def file_sum(path):
     """The SHA-256 of a file, as `sha256sum` writes it."""
-    import hashlib
     with open(path, "rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def fetch_lists():
+    """The app lists anew (Check for updates); True when all of them came."""
+    return run(["pkexec", KS_REFRESH], timeout=600)[0] == 0
 
 
 def install_steps(pkg, user, app_ext, data_ext, extra=()):
@@ -1730,6 +1744,7 @@ def refresh_flathub_catalogue(force=False):
 CSS = b"""
 .kite-card.kite-ac-hover.kite-ac-hover { background-color: alpha(@theme_fg_color, 0.1); }
 .kite-ac-row.kite-ac-hover.kite-ac-hover { background-color: alpha(@theme_fg_color, 0.07); }
+.kite-ac-row.kite-ac-focus.kite-ac-focus { box-shadow: inset 0 0 0 2px @theme_selected_bg_color; border-radius: 6px; }
 .kite-ac-cat-title { font-size: 26pt; font-weight: 700; }
 
 @define-color kite_violet #7c4dff;
@@ -1783,7 +1798,7 @@ list.kite-ac-nav > row:selected { background-image: none; box-shadow: none; bord
 /* Home: featured cards and tiles (Microsoft Store); 8 px cards (the panel step) */
 .kite-card.kite-ac-feature { padding: 18px 18px 16px 18px; background-color: mix(@theme_base_color, @theme_selected_bg_color, 0.06); }
 .kite-card.kite-ac-tile { padding: 14px; min-height: 140px; }
-.kite-card.kite-ac-subject { padding: 14px 16px; }
+.kite-card.kite-ac-subject { padding: 14px 16px; color: @theme_fg_color; }
 .kite-ac-tile-name { font-weight: 600; }
 .kite-ac-feature .kite-ac-tile-name { font-size: 13pt; }
 .kite-ac-shelf { font-size: 12pt; font-weight: bold; margin-top: 6px; }
@@ -1827,9 +1842,11 @@ def label(text="", markup=None, dim=False, wrap=False, xalign=0.0, ellipsize=Fal
         w.set_text(text)
     if wrap:
         w.set_line_wrap(True)
+        w.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)      # a long name never widens the window
     if ellipsize:
-        from gi.repository import Pango
         w.set_ellipsize(Pango.EllipsizeMode.END)
+        if kiteui:
+            kiteui.tooltip_when_cut(w)
     if dim:
         w.get_style_context().add_class("dim-label")
     if cls:
@@ -1893,12 +1910,40 @@ if Gtk is not None:
             least, natural = Gtk.EventBox.do_get_preferred_width(self)
             return least, (natural if self.cap is None else max(least, min(natural, self.cap)))
 
+        def do_focus(self, direction):
+            """Tab stops at a focusable box itself, then at the buttons in it
+            (GTK's own way skips what is in a container that takes the focus)."""
+            if not self.get_can_focus():
+                return Gtk.EventBox.do_focus(self, direction)
+            back = direction in (Gtk.DirectionType.TAB_BACKWARD, Gtk.DirectionType.UP)
+            here, inside = self.has_focus(), self.get_focus_child() is not None
+            if not back and not here and not inside:
+                self.grab_focus()
+                return True
+            if (not back or not here) and self.get_child().child_focus(direction):
+                return True
+            if back and not here:
+                self.grab_focus()
+                return True
+            return False
 
-def clickable(widget, callback, *args, cap=None):
+
+def grid_of_cards(least, most):
+    """Cards side by side, LEAST to MOST in a line. The arrows go from card to
+    card, Enter opens one's page (a click does that itself, see clickable)."""
+    grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, activate_on_single_click=False,
+                       min_children_per_line=least, max_children_per_line=most, column_spacing=12, row_spacing=12)
+    grid.get_style_context().add_class("kite-ac-grid")
+    grid.connect("child-activated", lambda _g, child: getattr(child.get_child(), "open_it", lambda: None)())
+    return grid
+
+
+def clickable(widget, callback, *args, cap=None, stop=None):
     """`widget` in an event box: a click on it that a button inside does not
     take (the Install button keeps its own) calls callback(*args). A plain box
     has no window of its own, so it never gets the click; the event box does.
-    CAP: at most this natural width."""
+    CAP: at most this natural width. STOP: also a stop for Tab, with this
+    name; Enter and Space open it (a grid's cards have the grid for that)."""
     eb = CappedEventBox()
     eb.cap = cap
     eb.set_visible_window(False)
@@ -1907,6 +1952,24 @@ def clickable(widget, callback, *args, cap=None):
     gesture.set_button(1)
     gesture.connect("released", lambda g, n, x, y: callback(*args))
     eb._click = gesture                 # the gesture lives as long as the widget
+    eb.open_it = lambda: callback(*args)
+    if stop:
+        eb.set_can_focus(True)
+        eb.get_accessible().set_name(stop)
+
+        def key(_w, ev):
+            if eb.has_focus() and ev.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_space):
+                callback(*args)
+                return True
+            return False
+
+        def ring(w, _ev, on):
+            (widget.get_style_context().add_class if on and w.get_toplevel().get_focus_visible() else
+             widget.get_style_context().remove_class)("kite-ac-focus")
+            return False
+        eb.connect("key-press-event", key)
+        eb.connect("focus-in-event", ring, True)
+        eb.connect("focus-out-event", ring, False)
     eb.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
 
     def hover(_w, ev, on):
@@ -2082,6 +2145,11 @@ def row_body(c, icon, text, *trail, end=None):
     return c
 
 
+def let_go(scroller):
+    """What a closed dialog's scroller holds leaves the memory with it (kiteui.let_go)."""
+    getattr(kiteui, "let_go", lambda s: s)(scroller)
+
+
 def page_box():
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
     for side in ("top", "bottom"):
@@ -2127,6 +2195,7 @@ class AppCentre:
         self.updates_loaded = False
         self.last_search = ""
         self.self_path = os.path.realpath(__file__)
+        self.building = {}               # what is being built step by step (in_steps)
         self.catalogue_busy = False      # Flathub's catalogue is being fetched
 
         if kiteui:
@@ -2193,7 +2262,8 @@ class AppCentre:
             t.set_margin_bottom(8)
             side.pack_start(t, False, False, 0)
         # The pages: one rounded row each (as in Settings).
-        nav = Gtk.ListBox(selection_mode=Gtk.SelectionMode.BROWSE)
+        nav = getattr(kiteui, "SideList", Gtk.ListBox)()        # (one stop for Tab; an older kite-shell has none)
+        nav.set_selection_mode(Gtk.SelectionMode.BROWSE)
         nav.set_margin_top(10)
         for c in ("kite-ac-nav",) + (("kite-sidebar",) if kiteui else ()):
             nav.get_style_context().add_class(c)
@@ -2251,6 +2321,7 @@ class AppCentre:
         self.cat_search = search_field("Search in this category", 26)
         self.cat_search.set_no_show_all(True)
         self.cat_search.connect("search-changed", lambda _e: self.render_category())
+        self.cat_search.connect("stop-search", lambda e: e.set_text(""))
         row = side_margins(reflow(lead, self.cat_search))
         row.set_margin_top(24)
         row.set_margin_bottom(8)
@@ -2261,20 +2332,14 @@ class AppCentre:
         box.set_margin_top(4)
         self.cat_note = label("Looking at what the catalogue has…", dim=True, wrap=True)
         box.pack_start(self.cat_note, False, False, 0)
-        self.cat_grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
-                                    min_children_per_line=2, max_children_per_line=4,
-                                    column_spacing=12, row_spacing=12)
-        self.cat_grid.get_style_context().add_class("kite-ac-grid")
+        self.cat_grid = grid_of_cards(2, 4)
         box.pack_start(self.cat_grid, False, False, 0)
         self.cat_view.add_named(scroller, "grid")
         scroller, box = page_box()
         box.set_margin_top(4)
         self.cat_status = label("", dim=True, wrap=True)
         box.pack_start(self.cat_status, False, False, 0)
-        self.cat_list = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
-                                    min_children_per_line=2, max_children_per_line=4,
-                                    column_spacing=12, row_spacing=12)
-        self.cat_list.get_style_context().add_class("kite-ac-grid")
+        self.cat_list = grid_of_cards(2, 4)
         box.pack_start(self.cat_list, False, False, 0)
         self.cat_more = Gtk.Box(spacing=12)
         self.cat_more.set_no_show_all(True)
@@ -2320,6 +2385,7 @@ class AppCentre:
             inner.pack_start(label(plural(n, "app"), dim=True), False, False, 2)
             b.add(inner)
             b.connect("clicked", lambda _b, c=cid: self.open_category(c))
+            b.open_it = b.clicked               # Enter on the grid's own stop
             self.cat_grid.add(b)
         self.cat_grid.show_all()
         self.win.queue_resize()
@@ -2384,9 +2450,15 @@ class AppCentre:
         clear(self.cat_more)
         self.cat_status.set_text(("%s for “%s”." % (plural(len(rows), "app"), term)) if term else
                                  "%s, A to Z." % plural(len(rows), "app"))
-        for r in shown:
-            self.cat_list.add(self.shop_card(dict(r, installed=r["pkg"] in self.cat_installed)))
-        self.cat_list.show_all()
+
+        def cards():
+            for i, r in enumerate(shown):
+                one = self.shop_card(dict(r, installed=r["pkg"] in self.cat_installed))
+                self.cat_list.add(one)
+                one.get_parent().show_all()
+                if i % 12 == 11:
+                    yield
+        self.in_steps("category", cards())
         if len(rows) > len(shown):
             self.cat_more.pack_start(label("%d more." % (len(rows) - len(shown)), dim=True), False, False, 0)
             self.cat_more.pack_start(button("Show all", self.open_category, cid, True), False, False, 0)
@@ -2401,6 +2473,7 @@ class AppCentre:
         scroller, box = page_box()
         row, self.inst_search = header("Installed", "Search installed apps")
         self.inst_search.connect("search-changed", lambda _e: self.filter_installed())
+        self.inst_search.connect("stop-search", lambda e: e.set_text(""))
         box.pack_start(row, False, False, 0)
         self.inst_summary = label("Looking for installed apps…", dim=True, wrap=True)
         box.pack_start(self.inst_summary, False, False, 0)
@@ -2418,13 +2491,14 @@ class AppCentre:
         the page into a list of results (and clearing it brings Home back).
         The title and search stay put; Home and the results each scroll."""
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        row, self.disc_search = header("Home", "Search for apps, for example “video editor”")
+        row, self.disc_search = header("Home", "Search for apps")
         side_margins(row)
         row.set_margin_top(24)
         row.set_margin_bottom(8)
         self.disc_search.set_max_width_chars(30)
         self.disc_search.connect("activate", lambda _e: self.search())
         self.disc_search.connect("search-changed", self.on_search_changed)
+        self.disc_search.connect("stop-search", lambda e: e.set_text(""))      # Escape
         self.search_timer = None
         outer.pack_start(row, False, False, 0)
         self.disc_view = Gtk.Stack()           # no cross-fade: results replace Home at once
@@ -2435,10 +2509,7 @@ class AppCentre:
         self.home_note = label("Looking at what can be installed…", dim=True, wrap=True)
         self.home.pack_start(self.home_note, False, False, 0)
         # side by side while there is room, one under the other when narrow
-        self.featured = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
-                                    min_children_per_line=1, max_children_per_line=len(FEATURED),
-                                    column_spacing=12, row_spacing=12)
-        self.featured.get_style_context().add_class("kite-ac-grid")
+        self.featured = grid_of_cards(1, len(FEATURED))
         self.home.pack_start(self.featured, False, False, 0)
         # KiteOS's own optional parts, before Debian's apps
         self.home.pack_start(label("KiteOS extras", cls="kite-ac-shelf"), False, False, 4)
@@ -2504,47 +2575,51 @@ class AppCentre:
         for row in feat:
             self.featured.add(self.shop_card(row, big=True))
         self.featured.set_visible(bool(feat))
-        shown = len(feat)
-        for title, apps in CATEGORIES:
-            rows = [shop_row(e, cat, inst) for e in apps if cand.get(e[1])]
+        shelves = [(title, [shop_row(e, cat, inst) for e in apps if cand.get(e[1])]) for title, apps in CATEGORIES]
+        # Flathub's shelf: what Debian cannot carry (Spotify, Zoom...)
+        shelves.append(("Popular on Flathub", [dict(r, installed=r["pkg"] in inst) for r in data.get("flathub") or []]))
+        self.home_note.set_text("Featured apps. Search above for anything else in Debian and Flathub."
+                                if feat or any(rows for _title, rows in shelves) else
+                                "Nothing can be installed right now: the computer is offline or the "
+                                "app lists have not been downloaded yet (Updates > Check for updates).")
+        self.featured.show_all()
+        self.win.queue_resize()                 # see show_disc
+        self.in_steps("home", self.build_shelves(shelves))
+        return False
+
+    def build_shelves(self, shelves):
+        """Home's shelves, one a step."""
+        for title, rows in shelves:
             if not rows:
                 continue
-            shown += len(rows)
-            self.shelves.pack_start(label(title, cls="kite-ac-shelf"), False, False, 4)
-            grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
-                               min_children_per_line=2, max_children_per_line=4,
-                               column_spacing=12, row_spacing=12)
-            grid.get_style_context().add_class("kite-ac-grid")
+            shelf = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+            shelf.pack_start(label(title, cls="kite-ac-shelf"), False, False, 4)
+            grid = grid_of_cards(2, 4)
             for row in rows:
                 grid.add(self.shop_card(row))
-            self.shelves.pack_start(grid, False, False, 0)
-        # Flathub's shelf: what Debian cannot carry (Spotify, Zoom...)
-        fh = [dict(r, installed=r["pkg"] in inst) for r in data.get("flathub") or []]
-        if fh:
-            shown += len(fh)
-            self.shelves.pack_start(label("Popular on Flathub", cls="kite-ac-shelf"), False, False, 4)
-            grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
-                               min_children_per_line=2, max_children_per_line=4,
-                               column_spacing=12, row_spacing=12)
-            grid.get_style_context().add_class("kite-ac-grid")
-            for row in fh:
-                grid.add(self.shop_card(row))
-            self.shelves.pack_start(grid, False, False, 0)
-        elif flathub_configured() and catalogue_stamp() is None:
+            shelf.pack_start(grid, False, False, 0)
+            shelf.show_all()
+            self.shelves.pack_start(shelf, False, False, 0)
+            yield
+        if not shelves[-1][1] and flathub_configured() and catalogue_stamp() is None:
             self.shelves.pack_start(label("Popular on Flathub", cls="kite-ac-shelf"), False, False, 4)
             self.shelves.pack_start(label("Getting Flathub's list of apps…" if self.catalogue_busy else
                                           "Flathub's list of apps is not here yet: it is fetched when "
                                           "App Centre opens and the computer is online (not on a metered "
                                           "connection; Updates > Check for updates fetches it there).",
                                           dim=True, wrap=True), False, False, 0)
-        self.home_note.set_text("Featured apps. Search above for anything else in Debian and Flathub."
-                                if shown else
-                                "Nothing can be installed right now: the computer is offline or the "
-                                "app lists have not been downloaded yet (Updates > Check for updates).")
-        self.featured.show_all()
-        self.win.queue_resize()                 # see show_disc
-        self.shelves.show_all()
-        return False
+            self.shelves.show_all()
+
+    def in_steps(self, what, steps):
+        """Build many cards without holding the window up: a step (up to a
+        yield) now, the others each when nothing else waits. A newer build of
+        WHAT ends the one before."""
+        self.building[what] = steps
+
+        def step():
+            return self.building.get(what) is steps and next(steps, True) is None
+        if step():
+            GLib.idle_add(step)
 
     def show_extras(self):
         """A row per optional KiteOS part: what it is, and Install, or Open
@@ -2557,8 +2632,7 @@ class AppCentre:
             text.pack_start(label(summary, wrap=True, cls="kite-ac-row-sub"), False, False, 0)
             if have and opener:
                 buttons = (button("Remove", self.remove_extra, pkg, name),
-                           button("Open", lambda argv=opener: subprocess.Popen(argv, start_new_session=True),
-                                  cls="suggested-action"))
+                           button("Open", self.open_extra, name, opener, cls="suggested-action"))
             elif have:
                 buttons = (button("Remove", self.remove_extra, pkg, name),)
             else:
@@ -2567,6 +2641,12 @@ class AppCentre:
             self.extras_list.pack_start(c, False, False, 0)
             c.show_all()
         mark_last(self.extras_list)          # (shows the list: it hides itself while empty)
+
+    def open_extra(self, name, argv):
+        try:
+            subprocess.Popen(argv, start_new_session=True)
+        except OSError as e:
+            self.message("%s could not be started." % name, str(e))
 
     def add_extra(self, pkg, name):
         if not self.idle_check():
@@ -2673,6 +2753,8 @@ class AppCentre:
         text.set_selectable(True)
         inner.pack_start(text, False, False, 0)
         scroll.add(inner)
+        let_go(scroll)
+        let_go(shots_scroll)
         box.pack_start(scroll, True, True, 0)
         d.add_button("Close", Gtk.ResponseType.CLOSE)
         main = d.add_button("Install", 1)
@@ -2780,7 +2862,7 @@ class AppCentre:
         if row.get("source") == "flathub":
             self.install_flatpak(row, sizes)
         else:
-            self.install(row["pkg"])
+            self.install(row["pkg"], row.get("title") or row["pkg"])
 
     def open_row(self, row):
         if row.get("source") == "flathub":
@@ -2956,8 +3038,8 @@ class AppCentre:
         box.pack_start(label("Apps and system", cls="kite-ac-shelf"), False, False, 6)
         self.up_sys_list = list_card()
         box.pack_start(self.up_sys_list, False, False, 0)
-        box.pack_start(label("The list is from the last download of the app lists; "
-                             "“Update all” downloads fresh ones first.",
+        box.pack_start(label("App lists are downloaded once a day. “Check for updates” and "
+                             "“Update all” download fresh ones first.",
                              dim=True, wrap=True), False, False, 4)
         # Flathub's apps (only where there are some): flatpak asks Flathub
         self.up_fp_head = label("Flathub apps", cls="kite-ac-shelf")
@@ -2978,7 +3060,7 @@ class AppCentre:
         row = Gtk.Box(spacing=10)
         self.prog_spin = Gtk.Spinner()
         self.prog_icon = Gtk.Image()
-        self.prog_label = label("", ellipsize=True)
+        self.prog_label = label("", wrap=True)
         self.prog_close = button("Close", self.hide_progress)
         row.pack_start(self.prog_spin, False, False, 0)
         row.pack_start(self.prog_icon, False, False, 0)
@@ -3103,22 +3185,35 @@ class AppCentre:
 
     def refresh_updates(self, asked=False):
         """The Updates page's lists. ASKED: the Check for updates button,
-        which also fetches Flathub's catalogue now; otherwise only when it is
-        due (older than a day) and the connection is not metered."""
+        which also fetches the app lists and Flathub's catalogue now;
+        otherwise the lists are as apt's daily run left them, and the
+        catalogue is fetched only when it is due (older than a day) and the
+        connection is not metered."""
         self.updates_loaded = True
+        self.checking = {"kiteos", "system"}
         self.up_kite_text.set_text("Checking for updates…")
         self.up_kite_check.set_sensitive(False)
         self.up_kite_text.set_tooltip_text(None)
         self.up_kite_list.set_text("")
         self.up_kite_btn.set_visible(False)
         self.up_kite_list.set_visible(False)
-        self.up_sys_text.set_text("Looking for updates…")
         self.bg(collect_kiteos_updates, self.show_kiteos_updates)
-        self.bg(collect_system_updates, self.show_system_updates)
+        if asked and not self.busy and os.path.exists(KS_REFRESH):      # (a task that runs has apt's lists locked)
+            self.up_sys_text.set_text("Fetching the newest app lists…")
+            self.up_all.set_sensitive(False)        # it would find apt's lists locked
+            self.bg(fetch_lists, lambda came: (self.bg(collect_system_updates, self.show_system_updates,
+                                                       came is not True), False)[1])
+        else:
+            self.up_sys_text.set_text("Looking for updates…")
+            self.bg(collect_system_updates, self.show_system_updates)
         self.bg(lambda: (installed_flatpak_rows(), collect_flatpak_updates()), self.show_flatpak_updates)
         if not self.catalogue_busy and (asked or catalogue_due(catalogue_stamp(), time.time())):
             self.catalogue_busy = True
             self.bg(lambda: refresh_flathub_catalogue(force=asked), self.catalogue_refreshed)
+
+    def checked(self, part):
+        self.checking.discard(part)
+        self.up_kite_check.set_sensitive(not self.checking)
 
     def catalogue_refreshed(self, fetched):
         """Flathub's catalogue is new: Home, Categories and a search show it."""
@@ -3138,6 +3233,7 @@ class AppCentre:
         return False
 
     def on_page(self, *_a):
+        self.win.queue_resize()                 # see show_disc: the first sight of a page showed the one before
         if self.stack.get_visible_child_name() == "discover":
             self.load_home()
         if self.stack.get_visible_child_name() == "categories":
@@ -3392,12 +3488,14 @@ class AppCentre:
         else:
             self.up_kite_text.set_text(friendly_update_error(r["message"]))
             self.up_kite_text.set_tooltip_text(r["message"] or None)
-        self.up_kite_check.set_sensitive(True)
+        self.checked("kiteos")
         return False
 
-    def show_system_updates(self, rows):
+    def show_system_updates(self, rows, old_lists=False):
         """A row per update, as the Store's Downloads page: icon, name, the
-        version change and its own Update button; Update all at the top."""
+        version change and its own Update button; Update all at the top.
+        OLD_LISTS: the newest app lists were asked for and did not come."""
+        self.checked("system")
         clear(self.up_sys_list)
         self.up_all.set_sensitive(False)
         if isinstance(rows, Exception):
@@ -3405,6 +3503,10 @@ class AppCentre:
             return False
         self.up_sys_text.set_text(("%s available" % plural(len(rows), "update")) if rows
                                   else "No updates waiting")
+        if old_lists:
+            self.up_sys_text.set_text(self.up_sys_text.get_text() + ", by the app lists already here. The newest ones "
+                                      "could not all be fetched: check that you are online, "
+                                      "or try again in a few minutes if another update is running.")
         self.up_counts["apt"] = len(rows)
         self.up_all.set_sensitive(any(self.up_counts.values()))
         apps = {a["pkg"]: a for a in (self.overview or {}).get("apps") or []}
@@ -3436,7 +3538,8 @@ class AppCentre:
         for w in (self.up_fp_head, self.up_fp_text):      # (an error means there are apps)
             w.set_visible(bool(apps) or err is not None)
         if err is not None:
-            self.up_fp_text.set_text("Could not ask Flathub for updates: %s" % err)
+            self.up_fp_text.set_text("Could not ask Flathub for updates. Check that you are online.")
+            self.up_fp_text.set_tooltip_text(str(err))
             self.up_counts["flatpak"] = 0
             self.up_all.set_sensitive(any(self.up_counts.values()))
             return False
@@ -3444,6 +3547,7 @@ class AppCentre:
             self.up_counts["flatpak"] = 0
             self.up_all.set_sensitive(any(self.up_counts.values()))
             return False
+        self.up_fp_text.set_tooltip_text(None)
         names = {a["pkg"]: a for a in apps}
         app_rows = [r for r in rows if not r["runtime"]]
         runtimes = [r for r in rows if r["runtime"]]
@@ -3490,7 +3594,8 @@ class AppCentre:
         clear(self.disc_list)
 
         self.bg(lambda: (collect_all_packages if all_packages else collect_search)(term),
-                self.show_results)
+                lambda found: self.show_results(found) if (term, all_packages) == (self.last_search, self.search_all)
+                else False)                         # (another search since: this answer is not its)
 
     def show_results(self, found, show_all=False):
         if isinstance(found, Exception):
@@ -3538,9 +3643,9 @@ class AppCentre:
         c = row_body(list_row(), app_image(r.get("icon") or r["name"], 32, "applications-other"), text,
                      badge("Installed", "installed") if r["installed"]          # read, not clicked
                      else button("Install", self.install_row, r))
-        return clickable(c, self.open_page, r)
+        return clickable(c, self.open_page, r, stop="%s, %s" % (r.get("title") or r["name"], r["summary"]))
 
-    def install(self, pkg):
+    def install(self, pkg, name):
         if not self.idle_check():
             return
         state = external_state(parse_shell_conf(read_text(CONF)))
@@ -3549,18 +3654,18 @@ class AppCentre:
                                          "to the external disk and linked back.")
             if where is None:
                 return
+        elif state == "none":                # there is no other place: nothing to ask
+            where = (False, False)
         else:
-            why = ("No external disk is set up" if state == "none"
-                   else "The external disk is not connected")
-            r = self.ask("%s, so <b>%s</b> will be installed on the internal disk.\n"
-                         "You can move it later." % (why, esc(pkg)),
+            r = self.ask("The external disk is not connected, so <b>%s</b> will be installed on the internal disk.\n"
+                         "You can move it later." % esc(name),
                          [("Cancel", 1, None), ("Install", 0, "suggested-action")])
             if r != 0:
                 return
             where = (False, False)
-        self.run_task("Installing %s…" % pkg, install_steps(pkg, self.user, *where),
-                      "%s is installed." % pkg,
-                      "Installing %s failed. See the details for why." % pkg,
+        self.run_task("Installing %s…" % name, install_steps(pkg, self.user, *where),
+                      "%s is installed." % name,
+                      "Installing %s failed. See the details for why." % name,
                       after=self.after_install)
 
     def after_install(self, ok):
@@ -3728,13 +3833,15 @@ class AppCentre:
     def setup_disk(self):
         if not self.idle_check():
             return
-        parts = find_partitions()
-        if not parts:
+        self.bg(find_partitions, self.setup_partition)
+
+    def setup_partition(self, parts):
+        if isinstance(parts, Exception) or not parts:
             self.message("No external USB or SD-card partition found.",
                          "Plug the disk in and try again.")
             return
         part = self.choose_partition(parts)
-        if not part:
+        if not part or not self.idle_check():
             return
         dev = esc(part["name"])
         if part["fstype"] in LINUX_FS:
@@ -3852,7 +3959,7 @@ class AppCentre:
                 rc = self.stream(["pkexec"] + argv, progress=progress)
                 if rc == 127 or (rc == 126 and ping):
                     # No polkit agent (or it went away): sudo with our password box.
-                    env = dict(os.environ, SUDO_ASKPASS=self.self_path, KITE_ASKPASS="1")
+                    env = dict(C_ENV, SUDO_ASKPASS=self.self_path, KITE_ASKPASS="1")
                     self.log("No polkit agent answered; asking for the password with sudo.\n")
                     rc = self.stream(["sudo", "-A", "-E"] + argv, env, progress=progress)
             if rc != 0:
@@ -3860,7 +3967,7 @@ class AppCentre:
         GLib.idle_add(self.progress_finish, rc == 0, done_text if rc == 0 else fail_text, after,
                       rc == 126 and not ping)
 
-    def stream(self, argv, env=None, progress=None):
+    def stream(self, argv, env=C_ENV, progress=None):
         self.log("$ %s\n" % " ".join(shlex.quote(a) for a in argv))
         try:
             p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,

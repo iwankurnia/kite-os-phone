@@ -15,11 +15,22 @@ cd "$REPO"
 if [ "${KITE_IN_CONTAINER:-0}" != 1 ] && [ "${KITE_NATIVE:-0}" != 1 ]; then
     engine=$(command -v docker || command -v podman || true)
     [ -n "$engine" ] || { echo "Install Docker or Podman, or run on Debian 13 with KITE_NATIVE=1" >&2; exit 1; }
+    # Either registry says "toomanyrequests" now and then (it ended two releases'
+    # builds): take turns, with a pause that grows.
+    image=${KITE_BASE_IMAGE:-}
+    for wait in 0 20 60 120; do
+        [ -z "$image" ] || break
+        sleep "$wait"
+        for i in public.ecr.aws/docker/library/debian:trixie docker.io/library/debian:trixie; do
+            if "$engine" pull -q "$i"; then image=$i; break; fi
+        done
+    done
+    [ -n "$image" ] || { echo "The Debian image could not be fetched" >&2; exit 1; }
     exec "$engine" run --rm --privileged \
         -v "$REPO:/kiteos" -w /kiteos \
         -e KITE_IN_CONTAINER=1 -e KITE_VERSION -e KITE_MIRROR -e KITE_SECURITY_MIRROR -e KITE_BRAVE_MIRROR -e KITE_ONLYOFFICE_MIRROR -e KITE_VSCODE_MIRROR -e KITE_TRUST_NEW_KEYS \
         -e KITE_FLAVOUR -e KITE_VMTEST_PUBKEY \
-        "${KITE_BASE_IMAGE:-public.ecr.aws/docker/library/debian:trixie}" ./build.sh "$@"
+        "$image" ./build.sh "$@"
 fi
 
 [ "$(id -u)" -eq 0 ] || { echo "run as root" >&2; exit 1; }

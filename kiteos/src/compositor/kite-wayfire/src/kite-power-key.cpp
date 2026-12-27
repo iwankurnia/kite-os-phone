@@ -32,6 +32,9 @@
 // but it listens to none while a program keeps the screen awake: a video that
 // began in the dark left a screen that no button lit.)
 //
+// Any other key that lights a dark screen does only that (2026-12-26), but for
+// those that are used without looking: volume, play, brightness.
+//
 // While a watcher is connected the power key goes to the watchers only
 // (IGNOREd for Wayfire's bindings and the apps). Without one it is left as it
 // was, so the shell's older key binding and logind work as before.
@@ -58,6 +61,7 @@
 #include <wayfire/nonstd/wlroots-full.hpp>
 #include <wayfire/output-layout.hpp>
 #include <wayfire/plugin.hpp>
+#include <wayfire/seat.hpp>
 #include <wayfire/plugins/common/shared-core-data.hpp>
 #include <wayfire/plugins/ipc/ipc-method-repository.hpp>
 #include <wayfire/signal-definitions.hpp>
@@ -117,6 +121,7 @@ class kite_power_key_t : public wf::plugin_interface_t
     wf::shared_data::ref_ptr_t<wf::ipc::method_repository_t> ipc;
     std::set<wf::ipc::client_interface_t*> watchers;
     power_key_state_t state;
+    std::set<uint32_t> swallowed;          // keys that lit the screen and are not let go yet
     std::set<wlr_input_device*> touch_off; // switched off by this plug-in
 
     static source_t source_of(wf::output_image_source_t s)
@@ -252,7 +257,12 @@ class kite_power_key_t : public wf::plugin_interface_t
     wf::signal::connection_t<wf::input_event_signal<wlr_keyboard_key_event>> on_key =
         [this] (wf::input_event_signal<wlr_keyboard_key_event> *ev)
     {
-        if (ev->event && (ev->event->keycode == KEY_VOLUMEUP) && !both_held().empty())
+        if (!ev->event)
+        {
+            return;
+        }
+
+        if ((ev->event->keycode == KEY_VOLUMEUP) && !both_held().empty())
         {
             volume_down = ev->event->state == WL_KEYBOARD_KEY_STATE_PRESSED;
             count_both();
@@ -262,8 +272,9 @@ class kite_power_key_t : public wf::plugin_interface_t
             }
         }
 
-        if (!ev->event || (ev->event->keycode != KEY_POWER))
+        if (ev->event->keycode != KEY_POWER)
         {
+            only_light(ev);
             return;
         }
 
@@ -324,6 +335,30 @@ class kite_power_key_t : public wf::plugin_interface_t
 
           default:
             break;
+        }
+    }
+
+    // ------------------------------------------------ the key that lights --
+
+    // The key that lights a dark screen does nothing else: on the lock page it was typed into the password,
+    // in an app into the text. Not the keys that are used without looking (volume, play, brightness).
+    void only_light(wf::input_event_signal<wlr_keyboard_key_event> *ev)
+    {
+        const auto key = ev->event->keycode;
+        if (ev->event->state == WL_KEYBOARD_KEY_STATE_PRESSED)
+        {
+            if (!dark() || works_in_the_dark(key))     // (not while another screen shows something)
+            {
+                return;
+            }
+
+            light();
+            wf::get_core().seat->notify_activity(); // somebody is there: the idle times begin again
+            swallowed.insert(key);
+            ev->mode = wf::input_event_processing_mode_t::IGNORE;
+        } else if (swallowed.erase(key))
+        {
+            ev->mode = wf::input_event_processing_mode_t::IGNORE;
         }
     }
 

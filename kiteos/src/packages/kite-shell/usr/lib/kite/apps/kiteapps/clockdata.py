@@ -18,8 +18,9 @@ No time zone is written: systemd keeps a calendar timer in local time and
 works it out again when the time zone changes, as Windows' alarms follow
 the clock. AccuracySec=1s (systemd's own default would let an alarm come up
 to a minute late). Persistent=true: an alarm that passed while the computer
-was off comes up once at the next sign-in. Like Windows, an alarm does not
-wake a sleeping laptop (no WakeSystem=). What comes late (after sleep, or
+was off comes up once at the next sign-in. An alarm wakes a sleeping computer
+only when it was told to (its switch: WakeSystem=, the computer's own clock;
+the account's systemd has the right to since version 254). What comes late (after sleep, or
 at that sign-in) never rings: ring_or_missed() rings only up to LATE_S
 after the time, and later turns it into a quiet "Missed alarm"
 notification. Before a timer is (re)started its persistent stamp is
@@ -87,17 +88,7 @@ DEFAULT_TIMERS = ((60, "1 min"), (180, "3 min"), (300, "5 min"), (600, "10 min")
 
 
 def on_phone():
-    """kitemobile.active(), where the phone's package is installed."""
-    folder = os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile")
-    if not os.path.isdir(folder):
-        return False
-    if folder not in sys.path:
-        sys.path.append(folder)
-    try:
-        import kitemobile
-        return kitemobile.active()
-    except ImportError:
-        return False
+    return common.on_phone()
 
 
 # ---------------------------------------------------------------- places --
@@ -143,9 +134,9 @@ def new_id():
     return uuid.uuid4().hex[:10]
 
 
-def new_alarm(hour=7, minute=0, name="Alarm", days=(), sound=DEFAULT_SOUND, snooze=DEFAULT_SNOOZE, on=True):
+def new_alarm(hour=7, minute=0, name="Alarm", days=(), sound=DEFAULT_SOUND, snooze=DEFAULT_SNOOZE, on=True, wake=False):
     return {"id": new_id(), "hour": int(hour), "minute": int(minute), "name": name, "days": sorted(set(days)),
-            "sound": sound, "snooze": int(snooze), "on": bool(on)}
+            "sound": sound, "snooze": int(snooze), "on": bool(on), "wake": bool(wake)}
 
 
 def new_timer(seconds, name=""):
@@ -155,10 +146,11 @@ def new_timer(seconds, name=""):
 
 
 def spare_path():
-    """Where a phone keeps the settings while its storage is full: in memory, until it is
-    switched off. An alarm and a timer must go on without room."""
+    """Where the settings are kept while the disk is full: in memory, until
+    signing out (a phone: until it is switched off). Alarms and timers go on
+    without room."""
     folder = os.environ.get("XDG_RUNTIME_DIR")
-    return os.path.join(folder, "kite", "clock.json") if folder and on_phone() else None
+    return os.path.join(folder, "kite", "clock.json") if folder else None
 
 
 def readable(path=None):
@@ -201,21 +193,17 @@ def load(path=None):
 
 
 def save(data, path=None):
+    """Write the settings. Without room (OSError, raised after it) they are
+    kept in memory: what is read next is still what was said last."""
     spare = spare_path() if path is None or path == settings_path() else None
     try:
-        common.save_json(path or settings_path(), data)
+        common.save_json(path or settings_path(), data, sync=on_phone())     # (its battery may be empty the next moment)
     except OSError:
         if spare is not None:
             common.save_json(spare, data)
         raise
     if spare is not None:
         _remove(spare)
-        for name in (settings_path(), os.path.dirname(settings_path())):    # the battery may be empty the next moment
-            fd = os.open(name, os.O_RDONLY)
-            try:
-                os.fsync(fd)
-            finally:
-                os.close(fd)
 
 
 def _list(value):
@@ -247,7 +235,8 @@ def clean_alarm(a):
         ident = new_id()
     out = {"id": ident, "hour": min(23, max(0, int(a.get("hour") or 0))),            # ValueError: left out
            "minute": min(59, max(0, int(a.get("minute") or 0))), "name": str(a.get("name") or "Alarm"),
-           "days": days, "sound": sound, "snooze": snooze, "on": bool(a.get("on"))}
+           "days": days, "sound": sound, "snooze": snooze, "on": bool(a.get("on")),
+           "wake": a.get("wake") is True}
     out.update({k: a[k] for k in ("silent", "vibrate", "quiet") if isinstance(a.get(k), bool)})        # a phone's
     if a.get("kind") == "bedtime":
         out["kind"] = "bedtime"
@@ -307,18 +296,18 @@ def on_calendar(alarm):
 
 
 def skipped(alarm, now, tz, days=400):
-    """The dates on which ALARM's time does not exist, because summer time begins, as
-    OnCalendar= values an hour later: systemd leaves such a day out altogether."""
-    out, wanted = [], set(alarm.get("days") or [])
-    noon = now.astimezone(tz).replace(hour=12, minute=0, second=0, microsecond=0)
-    before = None
+    """The dates on which ALARM's time does not exist, because summer time
+    begins, as OnCalendar= values an hour later: systemd leaves such a day out
+    altogether, and Clock promises the hour after."""
+    out, wanted, before = [], set(alarm.get("days") or []), None
+    today = now.astimezone(tz).date()
     for ahead in range(-1, days):
-        day = noon.date() + datetime.timedelta(days=ahead)
-        offset = datetime.datetime(day.year, day.month, day.day, 12, tzinfo=tz).utcoffset()
+        day = today + datetime.timedelta(days=ahead)
+        offset = datetime.datetime(day.year, day.month, day.day, 23, 59, tzinfo=tz).utcoffset()
         if before is not None and offset > before and (not wanted or day.weekday() in wanted):
             when = local_instant(day, alarm["hour"], alarm["minute"], tz)
             if (when.hour, when.minute) != (alarm["hour"], alarm["minute"]):
-                out.append("%04d-%02d-%02d %02d:%02d:00" % (when.year, when.month, when.day, when.hour, when.minute))
+                out.append(when.strftime("%Y-%m-%d %H:%M:00"))
         before = offset
     return out
 
@@ -433,8 +422,9 @@ def timer_text(alarm):
             "[Timer]\nOnCalendar=%s\n%sAccuracySec=1s\nPersistent=true\n%sUnit=%s.service\n\n"
             "[Install]\nWantedBy=timers.target\n"
             % (_unit_name(alarm), clock_text(alarm["hour"], alarm["minute"]), on_calendar(alarm),
-               "".join("OnCalendar=%s\n" % d for d in skipped(alarm, datetime.datetime.now(datetime.timezone.utc), local_zone()))
-               if on_phone() else "", WAKE if on_phone() else "", unit_base(alarm["id"])))
+               "".join("OnCalendar=%s\n" % day for day in
+                       skipped(alarm, datetime.datetime.now(datetime.timezone.utc), local_zone())),
+               WAKE if on_phone() or alarm.get("wake") else "", unit_base(alarm["id"])))
 
 
 def unit_word(text):

@@ -209,3 +209,44 @@ def test_virtual_bass_widening_and_leveller_in_the_graph():
 def test_the_filter_is_never_the_default_output():
     text = ks.config(ks.parse_profile("highpass = 120"), SPEAKER_UCM, True, "general")
     assert "priority.session = 0" in text and "priority.driver = 0" in text
+
+
+# ---------------------------------------- an amplifier without its firmware --
+def test_bare_amplifier(tmp_path):
+    note, sys_dir = str(tmp_path / "amplifiers"), str(tmp_path / "sys")
+    assert ks.bare_amplifier(note, sys_dir) is False                    # nearly every laptop: no such amplifier
+    driver = tmp_path / "sys/bus/i2c/drivers/cs35l41-hda"
+    driver.mkdir(parents=True)
+    assert ks.bare_amplifier(note, sys_dir) is False                    # the driver is there, the device is not
+    (driver / "i2c-CSC3551:00-cs35l41-hda.0").mkdir()
+    assert ks.bare_amplifier(note, sys_dir) is None                     # not looked at yet: wait for the note
+    for text, want in (('{"amplifiers": ["x"], "bare": []}', False), ('{"bare": ["cs35l41-hda: Unable to"]}', True)):
+        (tmp_path / "amplifiers").write_text(text)
+        assert ks.bare_amplifier(note, sys_dir) is want
+
+
+def test_careful_has_no_lift_and_no_gain():
+    name, prof = ks.choose_profile("some|laptop|x", PROFILES)
+    out = ks.careful(ks.combine(prof, ks.mode_text("movie", os.path.join(PKG, "usr/share/kite/audio/modes"))))
+    assert (out["highpass"], out["limit"], out["makeup"], out["vbass"], out["widen"]) == (120, -1, 0, 0, 1)
+    assert out["peaks"] == out["shelves"] == [] and out["compress"] is None and ks.eq_boost(out) == 0
+    text = ks.config(out, "x", True, name)
+    assert "fast_lookahead_limiter" in text and "sc4_1882" not in text and "Makeup" not in text
+
+
+def test_a_speaker_with_a_bare_amplifier_gets_the_careful_sound(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    answers = [None, True]                                              # the note comes a second later
+    monkeypatch.setattr(ks, "bare_amplifier", lambda: answers.pop(0) if len(answers) > 1 else answers[0])
+    monkeypatch.setattr(ks, "is_portable", lambda: True)
+    monkeypatch.setattr(ks, "pactl_json", lambda *a: [])
+    monkeypatch.setattr(ks, "find_speaker", lambda sinks: ("spk", False, True))
+    monkeypatch.setattr(ks.time, "sleep", lambda s: None)
+    monkeypatch.setattr(ks, "have_plugin", lambda *a: True)
+    ran = []
+    monkeypatch.setattr(ks.os, "execvp", lambda *a: ran.append(a))
+    monkeypatch.setattr(ks, "watch", lambda *a: 0)
+    ks.run()
+    text = (tmp_path / "kite" / "speaker.conf").read_text()
+    assert ran and "careful" in text and "sc4_1882" not in text and "bq_peaking" not in text

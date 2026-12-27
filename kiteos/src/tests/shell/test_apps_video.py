@@ -4,6 +4,8 @@ import configparser
 import os
 import sys
 
+import pytest
+
 ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
 SHELL = os.path.join(ROOT, "packages", "kite-shell")
 sys.path.insert(0, os.path.join(SHELL, "usr", "lib", "kite", "apps"))
@@ -115,8 +117,13 @@ def test_gl_only_on_a_real_gpu(tmp_path):
     assert videodata.gpu_drawing(virtual, {}) is False
     assert videodata.gpu_drawing(str(tmp_path / "none"), {}) is False
     assert videodata.gpu_drawing(intel, {"LIBGL_ALWAYS_SOFTWARE": "1"}) is False
-    assert videodata.gpu_drawing(virtual, {"KITE_VIDEO_SINK": "gl"}) is True
-    assert videodata.gpu_drawing(intel, {"KITE_VIDEO_SINK": "cairo"}) is False
+    # under the window with a real one; a switch for one start, and one for good, that beats the guess
+    assert videodata.picture_kind({}, intel, {}) == "under" and videodata.picture_kind({}, virtual, {}) == "cairo"
+    assert videodata.picture_kind({}, virtual, {"KITE_VIDEO_SINK": "gl"}) == "gl"
+    assert videodata.picture_kind({"picture": "gl"}, intel, {}) == "gl"
+    assert videodata.picture_kind({"picture": "gl"}, intel, {"KITE_VIDEO_SINK": "cairo"}) == "cairo"
+    assert videodata.picture_kind({"picture": 7}, intel, {"KITE_VIDEO_SINK": "x"}) == "under"
+    assert [videodata.next_kind(k) for k in videodata.PICTURE] == ["gl", "cairo", None]
 
 
 # ----------------------------------------------------------------- MPRIS --
@@ -198,3 +205,38 @@ def test_control_card_width():
     assert not videodata.controls_narrow(videodata.controls_width(960))
     css = read(SHELL, "usr", "share", "kite", "apps", "video.css")
     assert "margin: 0 %dpx %dpx %dpx" % ((videodata.CONTROLS_MARGIN,) * 3) in css
+
+
+def test_subtitle_files_are_in_the_order_of_their_numbers():
+    names = ["Film.part 10.srt", "Film.part 2.srt", "Film.part 1.srt", "Film.srt"]
+    found = [os.path.basename(p) for p in videodata.find_subtitles("/v/Film.mkv", names)]
+    assert found == ["Film.srt", "Film.part 1.srt", "Film.part 2.srt", "Film.part 10.srt"]
+
+
+def test_the_line_that_is_on_after_a_jump(tmp_path):
+    """A subtitle in an .mkv is sent only when its start is passed: kiteapps/subline.py finds the one a jump lands in."""
+    gi = pytest.importorskip("gi")
+    try:
+        gi.require_version("Gst", "1.0")
+        from gi.repository import Gst
+    except (ValueError, ImportError):
+        pytest.skip("no GStreamer")
+    Gst.init(None)
+    if not all(Gst.ElementFactory.find(n) for n in ("matroskamux", "matroskademux", "subparse", "jpegenc", "videotestsrc")):
+        pytest.skip("GStreamer has not all that is needed to make a film")
+    from kiteapps import subline
+    (tmp_path / "a.srt").write_text("1\n00:00:02,000 --> 00:00:12,000\nlong one\n\n2\n00:00:14,000 --> 00:00:15,000\nshort\n\n")
+    film = str(tmp_path / "a film.mkv")
+    make = Gst.parse_launch("videotestsrc num-buffers=200 ! video/x-raw,width=64,height=48,framerate=10/1 ! jpegenc ! queue ! "
+                            "matroskamux name=m ! filesink name=out filesrc name=in ! subparse ! queue ! m.")
+    make.get_by_name("out").set_property("location", film)
+    make.get_by_name("in").set_property("location", str(tmp_path / "a.srt"))
+    make.set_state(Gst.State.PLAYING)
+    message = make.get_bus().timed_pop_filtered(30 * Gst.SECOND, Gst.MessageType.EOS | Gst.MessageType.ERROR)
+    make.set_state(Gst.State.NULL)
+    assert message is not None and message.type == Gst.MessageType.EOS
+    assert subline.line_at(film, 0, 8) == ("long one", 12 * Gst.SECOND)
+    assert subline.line_at(film, 0, 14.5) == ("short", 15 * Gst.SECOND)
+    assert subline.line_at(film, 0, 13) is None and subline.line_at(film, 0, 1) is None
+    assert subline.line_at(film, 1, 8) is None                                     # no such track
+    assert subline.line_at(str(tmp_path / "gone.mkv"), 0, 8) is None

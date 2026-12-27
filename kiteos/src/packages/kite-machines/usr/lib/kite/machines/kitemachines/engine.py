@@ -15,6 +15,7 @@ request: nothing runs while idle).
         "switched-off"; e.can_start is True when start(name) may help;
         e.fuse is True when use_fuse_storage() would fix it)
     start(name)            start the engine's socket (podman.socket), in a thread
+    restart()              the same anew (its running containers go on)
     use_fuse_storage()     Podman's storage through fuse-overlayfs (home on overlayfs)
     socket_for(name)       where that engine's socket is (may not exist)
 
@@ -30,11 +31,17 @@ Client (all calls block: run them off the main loop):
         kill/pause/unpause(id), remove(id, force, volumes), rename(id, name),
         create(body, name) -> id
     client.images(), image(name), remove_image(name, force), tag_image(...),
-        search(term, limit)
+        search(term, limit), history(name), save_image(names, path),
+        load_image(path), commit(id, repo, tag)
+    client.changes(id), top(id), update(id, memory, cpus, restart), export(id, path)
+    client.exec_run(id, argv) -> (exit code, output, errors): a command in a running container
+    client.archive_get(id, path, take) / archive_put(id, folder, tar)   files in and out (tar)
+    client.recent_events(hours)
     client.volumes(), volume(name), create_volume(name), remove_volume(name, force)
     client.prune_containers(), prune_images(all=False), prune_volumes(),
         prune_build_cache()  each -> {"freed": bytes, "count": how many went}
-    client.networks()
+    client.networks(), network(name), create_network(...), remove_network(name),
+        connect_network(name, id), disconnect_network(name, id)
     client.exec_argv(id)   the argv of an interactive shell in the container
                            (podman exec -it / docker exec -it, bash or sh)
     client.cli_env()       os.environ for the engine's CLI and compose
@@ -47,12 +54,15 @@ without calling on_end with an error):
 
     client.events(on_event, on_end=None, filters=None)     dicts, one per event
     client.stats(id, on_stats, on_end=None)                dicts, about 1 a second
+    client.stats_all(on_stats, on_end=None, interval=2)    {container id: numbers} of every running
+                                                            container, once per interval
     client.logs(id, on_data, on_end=None, follow=True, tail=5000,
                 timestamps=False, since=None)               raw bytes (multiplexed
                                                             unless the container has a
                                                             TTY: containers.LogDemux)
     client.pull(ref, on_progress, on_end=None)             dicts (containers.PullProgress)
     client.pull_sync(ref, on_progress=None)               the same, waiting (in a thread)
+    client.push_sync(ref, on_progress=None)               to its registry
 
 on_end(error) gets None when the engine ended the stream, or the exception.
 
@@ -104,6 +114,40 @@ class Unavailable(Exception):
         self.reason = reason
         self.can_start = can_start
         self.fuse = False                  # use_fuse_storage() would help
+
+
+class Stopped(Exception):
+    """Somebody pressed Cancel. str(e) says what is left of the work."""
+
+
+class Stopper(list):
+    """What a long piece of work is told by its Cancel button: the work puts the streams it waits on
+    in it (Cancel closes them), and asks check() between its steps."""
+
+    def __init__(self, on_hold=None):
+        super().__init__()
+        self.stopped = False
+        self.on_hold = on_hold                  # told when a step begins that cannot be stopped any more
+
+    def append(self, stream):
+        super().append(stream)
+        if self.stopped:
+            stream.close()
+
+    def stop(self):
+        self.stopped = True
+        for stream in list(self):
+            stream.close()
+
+    def check(self, words="Stopped"):
+        if self.stopped:
+            raise Stopped(words)
+
+    def hold(self):
+        """From here on it goes on to its end: half done would be worse. (Cancel pressed before counts.)"""
+        self.check()
+        if self.on_hold is not None:
+            self.on_hold()
 
 
 class EngineError(Exception):
@@ -158,8 +202,20 @@ def start(name="podman"):
     except (OSError, subprocess.SubprocessError) as e:
         return str(e)
     if out.returncode != 0:
-        return (out.stdout or "").strip() or "systemctl failed."
+        return ((out.stdout or "").strip().splitlines() or ["systemctl failed."])[-1]     # (what it did before that is no reason)
     return None
+
+
+def restart():
+    """Podman's API service and its socket anew (containers run on: each has a process of its own).
+    None, or the words of what went wrong."""
+    if os.environ.get("KITE_MACHINES_NO_ENGINES") != "1" and shutil.which("systemctl"):
+        try:
+            subprocess.run(["systemctl", "--user", "stop", "podman.service", "podman.socket"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+        except (OSError, subprocess.SubprocessError) as e:
+            return str(e)
+    return start("podman")
 
 
 def podman_failure():
@@ -284,7 +340,8 @@ def _os_words(e):
 def _message(data, status):
     try:
         obj = json.loads(data.decode("utf-8", "replace"))
-        text = obj.get("message") or obj.get("cause") or ""
+        text = (obj.get("message") or obj.get("error") or (obj.get("errorDetail") or {}).get("message")
+                or obj.get("cause") or "")
     except (ValueError, AttributeError):
         text = data.decode("utf-8", "replace").strip()[:400]
     if not text:
@@ -297,7 +354,7 @@ def _query(query):
     if not query:
         return ""
     pairs = []
-    for key, value in query.items():
+    for key, value in query.items() if isinstance(query, dict) else query:
         if value is None:
             continue
         if isinstance(value, bool):
@@ -321,7 +378,8 @@ class _UnixConnection(http.client.HTTPConnection):
         except OSError:
             sock.close()
             raise
-        self.sock = sock
+        # http.client lets go of its own when an answer has no length (an exec's): this one still stops it
+        self.sock = self.wire = sock
 
 
 # ---------------------------------------------------------------- streams --
@@ -364,8 +422,9 @@ class Stream:
     """One streamed answer. Read it with chunks() on a thread; close() from
     anywhere ends it."""
 
-    def __init__(self, client, method, path, query=None, body=None):
+    def __init__(self, client, method, path, query=None, body=None, headers=None):
         self.client = client
+        self.headers = headers or {}
         self.method = method
         self.url = path + _query(query)
         self.body = body
@@ -381,7 +440,7 @@ class Stream:
             if self.closed:
                 raise EngineError("Closed.")
             self.conn = conn
-        headers = {}
+        headers = dict(self.headers)
         payload = None
         if self.body is not None:
             payload = json.dumps(self.body).encode()
@@ -398,8 +457,7 @@ class Stream:
         if response.status >= 400:
             data = response.read()
             raise EngineError(_message(data, response.status), response.status)
-        if conn.sock is not None:
-            conn.sock.settimeout(None)            # a stream may be quiet for hours
+        conn.wire.settimeout(None)                # a stream may be quiet for hours
         self.response = response
         return self
 
@@ -425,7 +483,7 @@ class Stream:
             self.closed = True
             conn = self.conn
         if conn is not None:
-            sock = conn.sock
+            sock = getattr(conn, "wire", None)
             if sock is not None:
                 try:
                     sock.shutdown(socket.SHUT_RDWR)
@@ -460,13 +518,13 @@ class Client:
         return NAMES.get(self.name, self.name)
 
     # ---- plain calls ----
-    def request(self, method, path, query=None, body=None, timeout=None, expect_json=True):
+    def request(self, method, path, query=None, body=None, timeout=None, expect_json=True, kind=None):
         conn = _UnixConnection(self.socket_path, timeout or self.timeout)
         headers = {}
         payload = None
         if body is not None:
             payload = body if isinstance(body, bytes) else json.dumps(body).encode()
-            headers["Content-Type"] = "application/json"
+            headers["Content-Type"] = kind or "application/json"
         elif method in ("POST", "PUT"):
             payload = b""
         try:
@@ -534,11 +592,11 @@ class Client:
         return summarise_df(self.get("/system/df", timeout=120) or {})
 
     # ---- containers ----
-    def containers(self, all=True):            # noqa: A002 (the API's word)
+    def containers(self, all=True, helpers=False):            # noqa: A002 (the API's word)
         """GET /containers/json. With Podman, the compat list leaves the host
         port out of compose containers' Ports ("80/tcp" for "8080:80"), so
         their Ports (and PodName, StartedAt, ExitedAt, ExitCode) come from
-        the libpod list too."""
+        the libpod list too. HELPERS: the app's own (files.Helper) instead."""
         rows = self.get("/containers/json", {"all": all}) or []
         if self.name == "podman" and rows:
             try:
@@ -546,7 +604,8 @@ class Client:
             except EngineError:
                 native = []
             merge_libpod_ports(rows, native)
-        return rows
+        from . import containers
+        return [r for r in rows if helpers == (containers.HELPER_LABEL in (r.get("Labels") or {}))]
 
     def container(self, ident):
         return self.get("/containers/%s/json" % _q(ident)) or {}
@@ -587,6 +646,128 @@ class Client:
         answer = self.post("/containers/prune", timeout=120) or {}
         return {"freed": answer.get("SpaceReclaimed") or 0, "count": len(answer.get("ContainersDeleted") or [])}
 
+    def changes(self, ident):
+        """What the container changed in its image's files: [{"Path", "Kind"}] (0 changed, 1 added, 2 deleted)."""
+        return self.get("/containers/%s/changes" % _q(ident), timeout=60) or []
+
+    def top(self, ident):
+        """{"Titles": [...], "Processes": [[...]]}"""
+        return self.get("/containers/%s/top" % _q(ident)) or {}
+
+    def update(self, ident, memory=0, cpus=0, restart="no"):
+        """The limits of a container that is there: MEMORY in bytes, CPUS as a number (0: no limit);
+        RESTART a policy's name."""
+        body = {"Memory": memory or -1, "MemorySwap": memory * 2 if memory else -1,      # as `docker run --memory`
+                "RestartPolicy": {"Name": restart, "MaximumRetryCount": 5 if restart == "on-failure" else 0}}
+        if self.name == "podman":
+            # "no limit" (-1) comes out as 1 % of one processor with crun 1.21, also when only the
+            # memory was to change: every processor there is, said as a limit, is none
+            cpus = cpus or self.info().get("NCPU") or os.cpu_count() or 1
+            body.update(CpuPeriod=100000, CpuQuota=int(cpus * 100000))
+        else:
+            body.update(NanoCpus=int(cpus * 1e9))
+        return self.post("/containers/%s/update" % _q(ident), body=body)
+
+    def commit(self, ident, repo, tag="latest"):
+        """A new image from the container as it is now; its id."""
+        answer = self.post("/commit", {"container": ident, "repo": repo, "tag": tag}, body={}, timeout=600) or {}
+        return answer.get("Id") or ""
+
+    def export(self, ident, path, box=None):
+        """The container's files as a .tar on this computer."""
+        self.download("/containers/%s/export" % _q(ident), None, path, box)
+
+    def exec_run(self, ident, argv, user=None, timeout=20, limit=4 << 20, box=None):
+        """Run ARGV in the running container and wait: (exit code, output, errors) as bytes."""
+        from . import containers
+        body = {"AttachStdout": True, "AttachStderr": True, "Cmd": list(argv)}
+        if user is not None:
+            body["User"] = user
+        made = self.post("/containers/%s/exec" % _q(ident), body=body) or {}
+        exec_id = made.get("Id") or ""
+        stream = Stream(self, "POST", "/exec/%s/start" % _q(exec_id), None, {"Detach": False, "Tty": False})
+        if box is not None:
+            box.append(stream)
+        out = {1: [], 2: []}
+        size = 0
+        demux = containers.LogDemux(False, raw=True)
+        try:
+            stream.open()
+            stream.conn.wire.settimeout(timeout)
+            for chunk in stream.chunks():
+                size += len(chunk)
+                if size > limit:
+                    raise EngineError("The answer is too long.")
+                for which, data in demux.feed(chunk):
+                    out.setdefault(which, []).append(data)
+            if stream.closed:
+                raise EngineError("Stopped.")
+        finally:
+            stream.close()
+        code = (self.get("/exec/%s/json" % _q(exec_id)) or {}).get("ExitCode")
+        return code, b"".join(out[1]), b"".join(out[2])
+
+    # ---- files in and out (tar) ----
+    def archive_get(self, ident, path, take, box=None):
+        """The tar of PATH in the container, running or not: TAKE(file object) reads it."""
+        self._read("/containers/%s/archive" % _q(ident), {"path": path}, take, box)
+
+    def archive_put(self, ident, folder, tar, timeout=600, box=None):
+        """Unpack TAR (bytes, or an open file) into FOLDER in the container."""
+        self.upload("PUT", "/containers/%s/archive" % _q(ident), {"path": folder}, tar, timeout, box=box)
+
+    def _read(self, path, query, take, box=None):
+        stream = Stream(self, "GET", path, query)
+        if box is not None:
+            box.append(stream)
+        try:
+            stream.open()
+            stream.conn.wire.settimeout(120)
+            take(stream.response)
+        except (OSError, http.client.HTTPException) as e:
+            raise EngineError("Stopped." if stream.closed else _os_words(e)) from None
+        finally:
+            stream.close()
+
+    def download(self, path, query, target, box=None):
+        """A long answer into the file TARGET, which appears only when it is whole. BOX (a list)
+        gets the stream: close() it from another thread to stop."""
+        part = target + ".part"
+
+        box = [] if box is None else box
+
+        def take(response):
+            with open(part, "wb") as f:
+                shutil.copyfileobj(response, f, 1 << 20)
+            if box[-1].closed:                  # stopped: the end of the data is not the end of the file
+                raise EngineError("Stopped.")
+        try:
+            self._read(path, query, take, box)
+            os.replace(part, target)
+        finally:
+            if os.path.exists(part):
+                os.unlink(part)
+
+    def upload(self, method, path, query, data, timeout=600, kind="application/x-tar", box=None):
+        """DATA (bytes, or an open file) as the body; the answer, or None."""
+        conn = _UnixConnection(self.socket_path, timeout)
+        if box is not None:
+            box.append(_Cutter(conn))
+        headers = {"Content-Type": kind}
+        if hasattr(data, "fileno"):
+            headers["Content-Length"] = str(os.fstat(data.fileno()).st_size)
+        try:
+            conn.request(method, path + _query(query), body=data, headers=headers)
+            response = conn.getresponse()
+            answer = response.read()
+        except (OSError, http.client.HTTPException) as e:
+            raise EngineError(_os_words(e)) from None
+        finally:
+            conn.close()
+        if response.status >= 400:
+            raise EngineError(_message(answer, response.status), response.status)
+        return JsonLines().feed(answer)
+
     # ---- images ----
     def images(self):
         return self.get("/images/json") or []
@@ -608,6 +789,29 @@ class Client:
         deleted = answer.get("ImagesDeleted") or []
         count = sum(1 for d in deleted if isinstance(d, dict) and d.get("Deleted"))
         return {"freed": answer.get("SpaceReclaimed") or 0, "count": count or len(deleted)}
+
+    def history(self, name):
+        """The image's layers, newest first: [{"Id", "Created", "CreatedBy", "Size", "Comment"}]."""
+        return self.get("/images/%s/history" % _q(name)) or []
+
+    def save_image(self, names, path, box=None):
+        """Images (tags) into one .tar that `docker load` reads."""
+        self.download("/images/get", [("names", n) for n in names], path, box)
+
+    def load_image(self, path, box=None):
+        """The images in a .tar (also .gz, .xz): their names."""
+        with open(path, "rb") as f:
+            said = self.upload("POST", "/images/load", None, f, box=box)
+        names = []
+        for item in said:
+            if not isinstance(item, dict):
+                continue
+            if item.get("error"):
+                raise EngineError(str(item["error"]))
+            for line in str(item.get("stream") or "").splitlines():
+                if ":" in line and line.lower().startswith("loaded image"):
+                    names += [n.strip() for n in line.split(":", 1)[1].split(",") if n.strip()]
+        return names
 
     def search(self, term, limit=25):
         answer = self.get("/images/search", {"term": term, "limit": limit}, timeout=60) or []
@@ -650,6 +854,38 @@ class Client:
     def networks(self):
         return self.get("/networks") or []
 
+    def network(self, name):
+        return self.get("/networks/%s" % _q(name)) or {}
+
+    def create_network(self, name, subnet="", internal=False):
+        body = {"Name": name, "Driver": "bridge", "Internal": bool(internal), "CheckDuplicate": True}
+        if subnet:
+            body["IPAM"] = {"Driver": "default", "Config": [{"Subnet": subnet}]}
+        return self.post("/networks/create", body=body) or {}
+
+    def remove_network(self, name):
+        self.delete("/networks/%s" % _q(name), expect_json=False)
+
+    def connect_network(self, name, ident):
+        self.post("/networks/%s/connect" % _q(name), body={"Container": ident}, expect_json=False)
+
+    def disconnect_network(self, name, ident):
+        self.post("/networks/%s/disconnect" % _q(name), body={"Container": ident}, expect_json=False)
+
+    def prune_networks(self):
+        answer = self.post("/networks/prune", timeout=60) or {}
+        return {"freed": 0, "count": len(answer.get("NetworksDeleted") or [])}
+
+    def recent_events(self, hours=24, now=None):
+        """What happened in the last HOURS, oldest first."""
+        import time
+        now = int(now or time.time())
+        query = {"since": now - hours * 3600}
+        # Podman ends at "now" only when it is told not to stream; Docker needs the end
+        query.update({"stream": False} if self.name == "podman" else {"until": now})
+        data = self.get("/events", query, expect_json=False, timeout=20)
+        return [e for e in JsonLines().feed(data) if isinstance(e, dict)]
+
     # ---- the CLI ----
     def cli(self):
         if self.name == "podman" and shutil.which("podman"):
@@ -664,18 +900,32 @@ class Client:
             env.setdefault("PODMAN_COMPOSE_WARNING_LOGS", "false")
         return env
 
-    def exec_argv(self, ident, shell=None):
+    def exec_argv(self, ident, shell=None, mark=""):
         if shell:
             command = [shell]
         else:
             command = ["sh", "-c", "command -v bash >/dev/null 2>&1 && exec bash || exec sh"]
-        return [self.cli(), "exec", "-it", "-e", "TERM=xterm-256color", ident] + command
+        # Podman through the socket the window uses, not a storage of its own idea
+        engine = ["--url", self.host_uri] if self.cli() == "podman" else []
+        return [self.cli()] + engine + ["exec", "-it", "-e", "TERM=xterm-256color"] + (
+            ["-e", "KITE_TERMINAL=" + mark] if mark else []) + [ident] + command
+
+    def end_terminal(self, ident, mark):
+        """End the shell exec_argv(mark=MARK) started, and what it runs. Neither engine does that when the terminal
+        goes: the shell stayed in the container for ever. A process of its own, as the app may be closing."""
+        engine = ["--url", self.host_uri] if self.cli() == "podman" else []
+        script = 'for p in /proc/[0-9]*; do grep -qs "KITE_TERMINAL=$1" "$p/environ" && kill -HUP "${p#/proc/}"; done'
+        try:
+            subprocess.Popen([self.cli()] + engine + ["exec", ident, "sh", "-c", script, "sh", mark], env=self.cli_env(),
+                             start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
 
     # ---- streams ----
-    def stream(self, method, path, query=None, body=None, on_data=None, on_end=None):
+    def stream(self, method, path, query=None, body=None, on_data=None, on_end=None, headers=None):
         """Read a streamed answer on a thread: ON_DATA(bytes) for every piece,
         ON_END(None or the error) once at the end; both on that thread."""
-        stream = Stream(self, method, path, query, body)
+        stream = Stream(self, method, path, query, body, headers)
 
         def run():
             error = None
@@ -696,25 +946,48 @@ class Client:
         stream.thread.start()
         return stream
 
-    def _json_stream(self, method, path, query, body, on_item, on_end):
+    def _json_stream(self, method, path, query, body, on_item, on_end, headers=None):
         parser = JsonLines()
 
         def data(chunk):
             for obj in parser.feed(chunk):
                 on_item(obj)
-        return self.stream(method, path, query, body, data, on_end)
+        return self.stream(method, path, query, body, data, on_end, headers)
 
     def events(self, on_event, on_end=None, filters=None):
         return self._json_stream("GET", "/events", {"filters": filters or None}, None, on_event, on_end)
 
-    def stats(self, ident, on_stats, on_end=None):
+    def stats(self, ident, on_stats, on_end=None, interval=2):
+        """One container's samples: containers.one_numbers reads them. (Podman's Docker-like answer comes
+        every 5 s only, so its own is asked.)"""
+        if self.name == "podman":
+            return self._json_stream("GET", LIBPOD + "/containers/stats",
+                                     {"stream": True, "interval": interval, "containers": ident}, None, on_stats, on_end)
         return self._json_stream("GET", "/containers/%s/stats" % _q(ident), {"stream": True}, None,
                                  on_stats, on_end)
+
+    def stats_all(self, on_stats, on_end=None, interval=2):
+        """ON_STATS({container id: numbers}) for every running container, each INTERVAL seconds:
+        numbers are containers.stats_numbers' cpu, mem, mem_limit, net_rx, net_tx, blk_read,
+        blk_write, pids (totals; no rates)."""
+        from . import containers
+        if self.name == "podman":
+            def item(obj):
+                if isinstance(obj, dict) and obj.get("Stats") is not None:
+                    on_stats(containers.libpod_stats(obj))
+            return self._json_stream("GET", LIBPOD + "/containers/stats", {"stream": True, "interval": interval},
+                                     None, item, on_end)
+        return _StatsRounds(self, on_stats, on_end, interval)
 
     def logs(self, ident, on_data, on_end=None, follow=True, tail=5000, timestamps=False, since=None):
         query = {"stdout": True, "stderr": True, "follow": follow, "timestamps": timestamps,
                  "tail": "all" if tail is None else tail, "since": since}
         return self.stream("GET", "/containers/%s/logs" % _q(ident), query, None, on_data, on_end)
+
+    def log_whole(self, ident, take, timestamps=False, box=None):
+        """Every line there is, once: TAKE(file object) reads it (as logs()' bytes)."""
+        self._read("/containers/%s/logs" % _q(ident), {"stdout": True, "stderr": True, "follow": False, "tail": "all",
+                                                       "timestamps": timestamps}, take, box)
 
     @staticmethod
     def _pull_query(ref):
@@ -722,15 +995,34 @@ class Client:
         name, tag, digest = containers.parse_ref(ref)
         return {"fromImage": name + ("@" + digest if digest else ""), "tag": None if digest else tag}
 
+    def _pull_headers(self, ref):
+        """Docker is told the login with each pull, or a private image "does not exist"; Podman finds it itself."""
+        from . import containers
+        auth = registry_auth(containers.parse_ref(ref)[0], none=None)
+        return {"X-Registry-Auth": auth} if auth and self.name == "docker" else None
+
     def pull(self, ref, on_progress, on_end=None):
-        return self._json_stream("POST", "/images/create", self._pull_query(ref), None, on_progress, on_end)
+        return self._json_stream("POST", "/images/create", self._pull_query(ref), None, on_progress, on_end,
+                                 headers=self._pull_headers(ref))
 
     def pull_sync(self, ref, on_progress=None, stream_box=None):
         """Pull REF and wait (call it off the main loop). ON_PROGRESS(dict)
         for every message, on this thread. Raises EngineError with the
         pull's own words when it fails. STREAM_BOX (a list) gets the Stream,
         so another thread can close() it to cancel."""
-        stream = Stream(self, "POST", "/images/create", self._pull_query(ref))
+        self._transfer(Stream(self, "POST", "/images/create", self._pull_query(ref), headers=self._pull_headers(ref)),
+                       "The pull was cancelled.",
+                       on_progress, stream_box)
+
+    def push_sync(self, ref, on_progress=None, stream_box=None):
+        """Push REF (a tag of an image here) to its registry, waiting as pull_sync does."""
+        from . import containers
+        name, tag, _digest = containers.parse_ref(ref)
+        self._transfer(Stream(self, "POST", "/images/%s/push" % urllib.parse.quote(name, safe="/:"), {"tag": tag},
+                              headers={"X-Registry-Auth": registry_auth(name)}), "Stopped.", on_progress, stream_box)
+
+    @staticmethod
+    def _transfer(stream, stopped, on_progress, stream_box):
         if stream_box is not None:
             stream_box.append(stream)
         parser = JsonLines()
@@ -747,9 +1039,90 @@ class Client:
             closed = stream.closed
             stream.close()
         if closed:
-            raise EngineError("The pull was cancelled.")
+            raise EngineError(stopped)
         if failure:
             raise EngineError(failure[:1].upper() + failure[1:])
+
+
+class _Cutter:
+    """close() ends an upload that another thread is sending."""
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    def close(self):
+        try:
+            self.conn.wire.shutdown(socket.SHUT_RDWR)
+        except (AttributeError, OSError):       # not begun, or over
+            pass
+
+
+class _StatsRounds:
+    """Docker has no one answer for every container's numbers: one question for each, in rounds,
+    until close()."""
+
+    def __init__(self, client, on_stats, on_end, interval):
+        self.client, self.on_stats, self.on_end, self.interval = client, on_stats, on_end, interval
+        self.stopped = threading.Event()
+        self.closed = False
+        self.before = {}
+        self.thread = threading.Thread(target=self.run, daemon=True, name="kite-machines-stats")
+        self.thread.start()
+
+    def one(self, ident):
+        from . import containers
+        try:
+            sample = self.client.get("/containers/%s/stats" % _q(ident), {"stream": False, "one-shot": True}) or {}
+        except EngineError:
+            return ident, None                  # it stopped meanwhile
+        return ident, containers.stats_numbers(sample, self.before.get(ident))
+
+    def run(self):
+        import concurrent.futures
+        error = None
+        try:
+            with concurrent.futures.ThreadPoolExecutor(6) as pool:
+                while not self.closed:
+                    ids = [c.get("Id") for c in self.client.get("/containers/json") or []]
+                    numbers = {i: n for i, n in pool.map(self.one, ids) if n}
+                    if not self.closed and self.before:
+                        self.on_stats(numbers)
+                    first, self.before = not self.before, numbers
+                    self.stopped.wait(1 if first else self.interval)
+        except Exception as e:                  # noqa: BLE001 (handed to on_end)
+            error = e
+        if self.on_end is not None and not self.closed:
+            self.on_end(error)
+
+    def close(self):
+        self.closed = True
+        self.stopped.set()
+
+
+def registry_auth(name, home=None, none=""):
+    """The X-Registry-Auth header for pushing to image NAME's registry: what `docker login` keeps
+    in ~/.docker/config.json, else an empty one (Podman then looks in its own login file). NONE=None:
+    None when nobody is signed in there."""
+    import base64
+    first = name.split("/", 1)[0]
+    registry = first if "/" in name and ("." in first or ":" in first or first == "localhost") else "docker.io"
+    keys = [registry, "https://" + registry]
+    if registry == "docker.io":
+        keys += ["https://index.docker.io/v1/", "index.docker.io"]
+    folder = os.environ.get("DOCKER_CONFIG") or os.path.join(home or os.path.expanduser("~"), ".docker")
+    login = {}
+    try:
+        with open(os.path.join(folder, "config.json"), encoding="utf-8") as f:
+            auths = json.load(f).get("auths") or {}
+        coded = next((auths[k]["auth"] for k in keys if (auths.get(k) or {}).get("auth")), None)
+        if coded:
+            user, _colon, secret = base64.b64decode(coded).decode().partition(":")
+            login = {"username": user, "password": secret, "serveraddress": registry}
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    if not login and none is None:
+        return None
+    return base64.urlsafe_b64encode(json.dumps(login).encode()).decode()
 
 
 def _q(ident):
@@ -797,8 +1170,13 @@ def merge_libpod_ports(rows, native):
         for key in ("StartedAt", "ExitedAt", "ExitCode"):     # unix times: words that never go stale
             if isinstance(n.get(key), int) and key not in row:
                 row[key] = n[key]
-        if any((p or {}).get("PublicPort") for p in row.get("Ports") or []):
-            continue
+        if n.get("Status") in ("healthy", "unhealthy", "starting"):         # its health check, not its state
+            row["Health"] = n["Status"]
+        if n.get("AutoRemove"):
+            row["AutoRemove"] = True
+        if isinstance(n.get("Restarts"), int):
+            row["Restarts"] = n["Restarts"]
+        there = [p for p in row.get("Ports") or [] if (p or {}).get("PublicPort")]
         ports = []
         for p in n.get("Ports") or []:
             host, inner = p.get("host_port") or 0, p.get("container_port") or 0
@@ -807,7 +1185,7 @@ def merge_libpod_ports(rows, native):
             for i in range(max(1, int(p.get("range") or 1))):
                 ports.append({"PublicPort": host + i, "PrivatePort": inner + i,
                               "Type": p.get("protocol") or "tcp", "IP": p.get("host_ip") or ""})
-        if ports:
+        if len(ports) > len(there):             # (of several, the compat list may name one)
             row["Ports"] = ports
     return rows
 

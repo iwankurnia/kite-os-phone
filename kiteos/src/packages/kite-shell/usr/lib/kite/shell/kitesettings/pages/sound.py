@@ -8,10 +8,10 @@ changes made elsewhere (the volume keys, an app starting or stopping its
 sound); hidden() ends it. Nothing is polled.
 
 The level meter records the microphone (parec, 16-bit mono at 8 kHz, about
-16 KB a second, nothing kept) only while the page is on screen; hidden()
-stops it. A Bluetooth headset's microphone is only measured after a click on
-Test, because recording from it switches the headset to its call mode, which
-also makes music sound flat.
+16 KB a second, nothing kept) from a click on Test to the next (Stop), or
+until the page is left: no page keeps a microphone on, with its sign in the
+taskbar, for somebody who came to change the volume. (A Bluetooth headset
+also goes to its call mode for it, which makes music sound flat.)
 
 Also: the left/right balance of the output (each channel's share, kept when
 the volume changes), every device with its own "Set as default", and each
@@ -69,8 +69,9 @@ def speaker_state():
     return state if isinstance(state, dict) else {"speaker": False}
 
 
-def speaker_command(*args):
-    kiteui.run_async(lambda: subprocess.run([SPEAKER] + list(args), capture_output=True, timeout=30))
+def ran(*argv):
+    """Whether the program ARGV did what it was asked."""
+    return subprocess.run(argv, capture_output=True, timeout=30).returncode == 0
 
 
 def mic_state():
@@ -83,9 +84,6 @@ def mic_state():
         return {"mic": False}
     return state if isinstance(state, dict) else {"mic": False}
 
-
-def mic_command(*args):
-    kiteui.run_async(lambda: subprocess.run([MIC] + list(args), capture_output=True, timeout=30))
 
 
 def headphones_state():
@@ -120,12 +118,12 @@ def headphones_summary(state):
         state.get("name") or "this")
 
 
-
 class _Meter(Gtk.LevelBar):
     """The input level meter: 220 px, down to 120 in a narrow window."""
 
     def do_get_preferred_width(self):
         return 120, 220
+
 
 class Side:
     """One half of the page: output (sinks) or input (sources)."""
@@ -156,12 +154,15 @@ class Side:
                                                  width=160, marks=(0,))
             self.balance_text = kiteui.label("Centre", "kite-muted", xalign=1.0)
             self.balance_text.set_width_chars(9)
-            balance = Gtk.Box(spacing=8)
-            balance.pack_start(kiteui.label("Left", "kite-muted", "kite-small"), False, False, 0)
-            balance.pack_start(self.balance_slider, False, False, 0)
-            balance.pack_start(kiteui.label("Right", "kite-muted", "kite-small"), False, False, 0)
-            balance.pack_start(self.balance_text, False, False, 0)
+            knob = Gtk.Box(spacing=8)
+            knob.pack_start(kiteui.label("Left", "kite-muted", "kite-small"), False, False, 0)
+            knob.pack_start(self.balance_slider, False, False, 0)
+            knob.pack_start(kiteui.label("Right", "kite-muted", "kite-small"), False, False, 0)
+            balance = kiteui.Wrap()                 # the words go under the slider in a narrow window
+            balance.pack_start(knob)
+            balance.pack_start(self.balance_text)
             self.balance_row = self.card.add_row(page.row("output-balance", control=balance))
+            self.careful = False
             self.enhance = widgets.switch(True, self.on_enhance)
             self.enhance_row = self.card.add_row(page.row(
                 "output-enhance", "Fuller, clearer sound from the built-in speakers", control=self.enhance))
@@ -192,7 +193,7 @@ class Side:
             for name in ("low", "high", "full"):
                 self.meter.remove_offset_value(name)
             self.test = kiteui.pill_button("Test", compact=True)
-            self.test.connect("clicked", lambda *_: page.start_meter(force=True))
+            self.test.connect("clicked", lambda *_: page.toggle_meter())
             meter_box = Gtk.Box(spacing=10)
             meter_box.pack_start(self.test, False, False, 0)
             meter_box.pack_start(self.meter, False, False, 0)
@@ -223,6 +224,7 @@ class Side:
         hands_off = time.monotonic() - self.touched > HANDS_OFF
         if hands_off and not self.slider.is_settling():
             self.slider.set_quietly(min(100, chosen["percent"]))
+            self.last_percent = chosen["percent"]
             self.show_level(chosen["percent"], chosen["muted"])
         self.mute.set_quietly(chosen["muted"])
         if not self.inputs:
@@ -239,7 +241,8 @@ class Side:
         self.icon.set_pixel_size(20)
 
     def on_device(self, name):
-        kiteui.run_async(lambda: sound.set_default(name, self.inputs), lambda _ok: self.page.queue_refresh())
+        self.page.save(lambda: sound.set_default(name, self.inputs), "The device could not be changed")
+        self.page.queue_refresh()
 
     def on_volume(self, value):
         if self.device is None:
@@ -247,8 +250,17 @@ class Side:
         self.touched = time.monotonic()
         percent, device = int(round(value)), self.device
         channels, balance = list(self.channels), self.balance
+        if self.mute.get_active() and percent > getattr(self, "last_percent", 100):     # louder: to be heard
+            self.mute.set_active(False)
+        self.last_percent = percent
         self.show_level(percent, self.mute.get_active())
-        kiteui.run_async(lambda: sound.set_volume(device, percent, self.inputs, channels, balance))
+        kiteui.run_async(lambda: sound.set_volume(device, percent, self.inputs, channels, balance), self.checked)
+
+    def checked(self, ok):
+        """After a change: one that did not happen is shown as it is."""
+        if not ok:
+            self.touched = 0.0
+            self.page.queue_refresh()
 
     def show_balance(self, value):
         pc = int(round(abs(value) * 100))
@@ -267,7 +279,7 @@ class Side:
         device, channels = self.device, list(self.channels)
         balance = self.balance                     # the centre sets every channel to the same level
         percent = int(round(self.slider.get_value()))
-        kiteui.run_async(lambda: sound.set_volume(device, percent, False, channels, balance))
+        kiteui.run_async(lambda: sound.set_volume(device, percent, False, channels, balance), self.checked)
 
     def show_enhance(self, state):
         here = bool(state.get("speaker"))
@@ -275,20 +287,25 @@ class Side:
         self.enhance.set_quietly(on)
         self.sound_mode.set_quietly(state.get("mode", "music"))
         self.leveller.set_quietly(state.get("leveller") == "on")
+        self.careful = bool(state.get("careful"))
+        self.enhance_row.set_subtitle(
+            "Kept gentle: the amplifier of these speakers has not found its firmware (see Drivers)" if self.careful
+            else "Fuller, clearer sound from the built-in speakers")
+        on = on and not self.careful            # there is no mode and no leveller then
         widgets.show(self.enhance_row, here)
         widgets.show(self.mode_row, here and on)
         widgets.show(self.leveller_row, here and on)
 
     def on_enhance(self, on):
-        widgets.show(self.mode_row, on)
-        widgets.show(self.leveller_row, on)
-        speaker_command("set", "on" if on else "off")
+        widgets.show(self.mode_row, on and not self.careful)
+        widgets.show(self.leveller_row, on and not self.careful)
+        self.page.save(lambda: ran(SPEAKER, "set", "on" if on else "off"))
 
     def on_sound_mode(self, mode):
-        speaker_command("mode", mode)
+        self.page.save(lambda: ran(SPEAKER, "mode", mode))
 
     def on_leveller(self, on):
-        speaker_command("leveller", "on" if on else "off")
+        self.page.save(lambda: ran(SPEAKER, "leveller", "on" if on else "off"))
 
     def show_headphones(self, state):
         self.phones_state = state
@@ -302,36 +319,41 @@ class Side:
                                  str(state.get("boost", 0)))
 
     def on_boost(self, db):
-        kiteui.run_async(lambda: subprocess.run([HEADPHONES, "boost", db], capture_output=True, timeout=30),
-                         lambda _r: None)
+        self.page.save(lambda: ran(HEADPHONES, "boost", db))
 
     def on_choose_headphones(self):
+        if self.phones_state.get("headphones"):
+            self.page.later(headphone_models, self.choose_headphones, extra=True)
+
+    def choose_headphones(self, models):
         state = self.phones_state
-        if not state.get("headphones"):
-            return
-        items = [(AUTO, "Recognise by name"), (OFF, "Off")] + [(m, m) for m in headphone_models()]
+        items = [(AUTO, "Recognise by name"), (OFF, "Off")] + [(m, m) for m in models]
         current = state.get("model") if state.get("how") == "chosen" else (OFF if state.get("how") == "off" else AUTO)
         picked = widgets.choose_from_list(self.page.window, "Headphone model", items, current,
                                           placeholder="Search headphones")
         if picked is None:
             return
         value = "auto" if picked == AUTO else "off" if picked == OFF else picked
-        kiteui.run_async(lambda: subprocess.run([HEADPHONES, "set", value], capture_output=True, timeout=30),
-                         lambda _r: self.page.later(headphones_state, self.show_headphones))
+
+        def work():
+            done = ran(HEADPHONES, "set", value)
+            GLib.idle_add(self.page.read_headphones)
+            return done
+        self.page.save(work)
 
     def show_denoise(self, state):
         self.denoise.set_quietly(state.get("enabled") != "off")
         widgets.show(self.denoise_row, bool(state.get("mic")))
 
     def on_denoise(self, on):
-        mic_command("set", "on" if on else "off")
+        self.page.save(lambda: ran(MIC, "set", "on" if on else "off"))
 
     def on_mute(self, muted):
         if self.device is None:
             return
         device = self.device
         self.show_level(int(self.slider.get_value()), muted)
-        kiteui.run_async(lambda: sound.set_mute(device, muted, self.inputs))
+        kiteui.run_async(lambda: sound.set_mute(device, muted, self.inputs), self.checked)
 
 
 def app_image(stream, size=24):
@@ -395,6 +417,7 @@ class Apps:
         index = stream["index"]
         slider = widgets.slider(0, 100, 1, min(100, stream["percent"]),
                                 lambda v, i=index: self.on_volume(i, v), settle_ms=30, width=180)
+        widgets.speak(slider, "%s volume" % stream["app"])
         percent = kiteui.label("%d %%" % stream["percent"], "kite-muted", xalign=1.0)
         percent.set_width_chars(5)
         mute = kiteui.round_button("audio-volume-high-symbolic", "Mute", compact=True)
@@ -522,6 +545,7 @@ class Page(BasePage):
     def build(self):
         self.watcher = None
         self.stream = None
+        self.phones_of = None       # the output kite-headphones was asked about
         self.refresh_queued = 0
         self.apps_queued = 0
         self.recorder = None        # the level meter's parec, only while the page is on screen
@@ -542,10 +566,17 @@ class Page(BasePage):
 
     # ------------------------------------------------------------ life cycle --
     def shown(self):
+        self.phones_of = None
         self.refresh()
         self.watch()
-        self.later(speaker_state, self.output.show_enhance)
-        self.later(mic_state, self.input.show_denoise)
+        self.later(speaker_state, self.output.show_enhance, extra=True)
+        self.later(mic_state, self.input.show_denoise, extra=True)
+
+    def reread(self):
+        self.phones_of = None
+        self.queue_refresh()
+        self.later(speaker_state, self.output.show_enhance, extra=True)
+        self.later(mic_state, self.input.show_denoise, extra=True)
 
     def hidden(self):
         self.stop_meter()
@@ -607,24 +638,21 @@ class Page(BasePage):
 
     def refresh_apps(self):
         self.apps_queued = 0
-        self.later(sound.read_apps, self.apps.fill)
+        self.later(sound.read_apps, self.apps.fill, extra=True)
         return False
 
+    def read_headphones(self):
+        self.later(headphones_state, self.output.show_headphones, extra=True)
+
     # ------------------------------------------------------------ level meter --
-    def start_meter(self, force=False):
-        """Record the input in use and show how loud it is, while the page
-        is on screen. FORCE: the Test button (a Bluetooth microphone)."""
+    def toggle_meter(self):
+        """The Test button: record the input in use and show how loud it is,
+        until Stop, another input or another page."""
         source = self.input.device
-        bluetooth = sound.is_bluetooth(source)
-        widgets.show(self.input.test, bluetooth and self.recorder is None)
-        if not self.on_screen or source is None:
+        if self.recorder is not None:
             self.stop_meter()
             return
-        if self.recorder is not None and self.meter_source == source:
-            return
-        self.stop_meter()
-        if bluetooth and not force:
-            self.input.meter.set_value(0)
+        if source is None:
             return
         try:
             self.recorder = Gio.Subprocess.new(sound.meter_command(source),
@@ -633,7 +661,7 @@ class Page(BasePage):
             self.recorder = None
             return
         self.meter_source = source
-        widgets.show(self.input.test, False)
+        self.input.test.set_label("Stop")
         stream = self.recorder.get_stdout_pipe()
         stream.read_bytes_async(sound.METER_CHUNK, GLib.PRIORITY_DEFAULT, None, self.on_samples,
                                 self.recorder)
@@ -646,9 +674,7 @@ class Page(BasePage):
         if recorder is not self.recorder:
             return                                  # stopped meanwhile
         if data is None or data.get_size() == 0:
-            self.recorder = None
-            self.meter_source = None
-            self.input.meter.set_value(0)
+            self.stop_meter()                       # the microphone went away, or cannot be recorded
             return
         level = sound.peak_level(data.get_data())
         # up at once, down gently, as a meter needle does
@@ -662,8 +688,8 @@ class Page(BasePage):
         self.meter_value = 0.0
         if recorder is not None:
             recorder.force_exit()
-        if hasattr(self, "input"):
-            self.input.meter.set_value(0)
+        self.input.meter.set_value(0)
+        self.input.test.set_label("Test")
 
     def fill(self, state):
         widgets.show(self.empty, not state["available"])
@@ -672,10 +698,16 @@ class Page(BasePage):
             return
         widgets.show(self.parts)
         self.output.fill(state["sinks"], state["default_sink"])
-        self.later(headphones_state, self.output.show_headphones)
+        # asked once for each output, not at every step of the volume (a program each time)
+        phones_of = next(((d["name"], d["description"], d.get("port")) for d in state["sinks"]
+                          if d["name"] == state["default_sink"]), ())
+        if phones_of != self.phones_of:
+            self.phones_of = phones_of
+            self.read_headphones()
         self.apps.fill(state.get("apps", []))
         self.input.fill(state["sources"], state["default_source"])
         self.devices.fill(state)
         if self.watcher is None:
             self.watch()
-        self.start_meter()
+        if self.recorder is not None and self.meter_source != self.input.device:
+            self.stop_meter()

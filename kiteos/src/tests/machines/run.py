@@ -43,6 +43,7 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 MACHINES = os.path.join(REPO, "packages", "kite-machines", "usr", "lib", "kite", "machines")
 sys.path.insert(0, MACHINES)
 sys.path.insert(0, HERE)
+sys.path.append(os.path.join(REPO, "packages", "kite-shell", "usr", "lib", "kite", "ui"))      # kitetime
 
 
 def main(argv):

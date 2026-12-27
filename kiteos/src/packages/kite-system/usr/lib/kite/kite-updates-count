@@ -453,6 +453,17 @@ def flathub_check(now, run=subprocess.run):
         return {"error": str(e)}
 
 
+def use_proxy(path=None):
+    """The proxy of Settings > Network, as kite-proxy wrote it down, for what is asked over the network here."""
+    try:
+        with open(path or os.environ.get("KITE_PROXY_FILE", "/etc/kite/proxy"), encoding="ascii", errors="replace") as f:
+            for name, _is, value in (row.strip().partition("=") for row in f):
+                if name in ("http_proxy", "https_proxy", "no_proxy"):
+                    os.environ.setdefault(name, value)
+    except OSError:
+        pass
+
+
 def release_check(now=None, path=None, run=subprocess.run):
     """kite-update --check --json and Flathub's updates, their answers
     written into the state file."""
@@ -460,6 +471,7 @@ def release_check(now=None, path=None, run=subprocess.run):
         return False
     if metered():
         return False
+    use_proxy()
     try:
         r = run([KITE_UPDATE, "--check", "--json"], capture_output=True, text=True, timeout=KITE_UPDATE_LIMIT)
         part = parse_release(r.stdout, r.returncode)

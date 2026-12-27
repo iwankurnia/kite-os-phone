@@ -43,5 +43,5 @@ merge of main that changes nothing in kitelife, the compositor or kite-powerd, a
 
 ## Next
 1. Merge to main.
-2. What the second audit changed has been read by nobody else yet: `kite-rest.cpp` (it takes over who keeps the screen on), `cgroups.same_app`, `Life.listen_to`.
+2. What the second audit changed was read by somebody else on 27 December 2026: one fault, in `Life.listen_to`, mended ([passwords-audit.md](passwords-audit.md)).
 3. The test plan on the phone, steps 1 to 6: they need no sleep. The real Brave first: a link from Messages with Brave paused.

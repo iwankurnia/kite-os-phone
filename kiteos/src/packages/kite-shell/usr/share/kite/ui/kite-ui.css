@@ -28,13 +28,16 @@
 @define-color kite_surface @theme_base_color;
 @define-color kite_page mix(@theme_bg_color, @theme_base_color, 0.35);
 @define-color kite_line alpha(@theme_fg_color, 0.12);
-@define-color kite_muted alpha(@theme_fg_color, 0.62);
+@define-color kite_muted alpha(@theme_fg_color, 0.70);
 @define-color kite_fill alpha(@theme_fg_color, 0.06);
 @define-color kite_fill_hover alpha(@theme_fg_color, 0.10);
 @define-color kite_fill_active alpha(@theme_fg_color, 0.15);
 @define-color kite_accent @theme_selected_bg_color;
 @define-color kite_on_accent @theme_selected_fg_color;
 @define-color kite_accent_soft alpha(@theme_selected_bg_color, 0.14);
+/* words in the accent on kite_accent_soft: the accent itself has 3.4 : 1
+ * there in light mode, this 4.5 or more */
+@define-color kite_accent_text mix(@theme_selected_bg_color, black, 0.24);
 @define-color kite_danger #c42b1c;
 /* Named so that dark mode (kite-dark.css) can give them its own values:
  * red and amber words, a slider's disc, the slight sheen on buttons. */
@@ -47,6 +50,9 @@
 @define-color kite_sheen_hover_bottom alpha(white, 0.02);
 
 .kite-window { background-color: @kite_page; }
+/* While a picture lies under the window (kiteapps/under.py): a ground that is a hair
+ * short of opaque, so that GTK does not call the hole in it opaque too. */
+.kite-window.kite-see-through { background-color: alpha(@kite_page, 0.998); }
 
 /* ---- header bar: flat, the page colour, flowing into the window ---- */
 /* Compact (owner, 2026-12-01: "soo big title bar"): most laptops are 1366 x
@@ -224,9 +230,9 @@ button.kite-pill.suggested-action, button.kite-round.suggested-action {
     color: @kite_on_accent;
 }
 button.kite-pill.suggested-action:hover, button.kite-round.suggested-action:hover {
-    background-color: shade(@kite_accent, 1.08);
+    background-color: shade(@kite_accent, 0.93);
 }
-button.kite-pill.suggested-action:active { background-color: shade(@kite_accent, 0.92); }
+button.kite-pill.suggested-action:active { background-color: shade(@kite_accent, 0.88); }
 /* Switched off, an accent button is a plain grey one (Windows 11 does the
  * same), not a washed-out accent that reads as a glitch. */
 button.kite-pill.suggested-action:disabled, button.kite-round.suggested-action:disabled {
@@ -242,8 +248,9 @@ button.kite-pill.destructive-action:hover { background-color: shade(@kite_danger
 /* A little depth, never glossy (owner, 2026-12-01: "give a little gradient,
  * just slightly, so buttons do not look too flat"): neutral buttons are a
  * touch lighter at the top (white to about #F6F6F6 over the fill); accent
- * buttons go from 6 % lighter than the accent at the top to the accent, with
- * a 1 px light line inside the top. Hover and press shift the whole gradient
+ * buttons go from the accent at the top to 5 % darker (never lighter than the
+ * accent: that has just the 4.5:1 its white words need), with a 1 px light
+ * line inside the top. Hover and press shift the whole gradient
  * a little darker. Flat and disabled buttons stay flat. */
 button.kite-pill, button.kite-round, .kite-pill-group > button,
 messagedialog .dialog-action-area button, dialog .dialog-action-area button {
@@ -253,15 +260,15 @@ button.kite-pill.flat, button.kite-round.flat,
 button.kite-pill:disabled, button.kite-round:disabled { background-image: none; }
 button.kite-pill.suggested-action, button.kite-round.suggested-action,
 messagedialog .dialog-action-area button.suggested-action, dialog .dialog-action-area button.suggested-action {
-    background-image: linear-gradient(to bottom, shade(@kite_accent, 1.06), @kite_accent);
+    background-image: linear-gradient(to bottom, @kite_accent, shade(@kite_accent, 0.95));
     box-shadow: inset 0 1px alpha(white, 0.12);
 }
 button.kite-pill.suggested-action:hover, button.kite-round.suggested-action:hover,
 dialog .dialog-action-area button.suggested-action:hover {
-    background-image: linear-gradient(to bottom, shade(@kite_accent, 1.0), shade(@kite_accent, 0.95));
+    background-image: linear-gradient(to bottom, shade(@kite_accent, 0.95), shade(@kite_accent, 0.91));
 }
 button.kite-pill.suggested-action:active, button.kite-round.suggested-action:active {
-    background-image: linear-gradient(to bottom, shade(@kite_accent, 0.94), shade(@kite_accent, 0.90));
+    background-image: linear-gradient(to bottom, shade(@kite_accent, 0.90), shade(@kite_accent, 0.86));
     box-shadow: none;
 }
 button.kite-pill.suggested-action:disabled, button.kite-round.suggested-action:disabled {
@@ -323,6 +330,8 @@ button.kite-pill.compact:focus, button.kite-round.compact:focus,
  * joined to a button. The theme's own had a thick grey frame with the focus.
  * They keep their size. (Owner, 2026-12-24: "not just in login screen but
  * everywhere in kite os".) Rules for one box alone have a class and win. */
+/* No dashed line at the edge where the words of a field run on (the theme's undershoot). */
+entry undershoot.left, entry undershoot.right { background: none; }
 entry, spinbutton {
     border: 1px solid @kite_line;
     border-radius: 5px;
@@ -410,7 +419,8 @@ list.kite-card > row { padding: 0; background-color: transparent; border-bottom:
 list.kite-card > row:first-child { border-radius: 7px 7px 0 0; }
 list.kite-card > row:last-child { border-bottom: none; border-radius: 0 0 7px 7px; }
 list.kite-card > row:only-child { border-radius: 7px; }
-list.kite-card > row:hover.activatable { background-color: @kite_fill; }
+/* (the theme adds a shade of its own over it, which made it twice as dark) */
+list.kite-card > row:hover.activatable { background-color: @kite_fill; background-image: none; box-shadow: none; }
 list.kite-card > row:selected { background-color: @kite_accent_soft; color: @theme_fg_color; }
 .kite-row { padding: 10px 14px; min-height: 36px; }
 .kite-row .kite-row-title { font-weight: 500; }
@@ -461,7 +471,7 @@ list.kite-sidebar > row:selected.kite-keyfocus { box-shadow: inset 0 0 0 2px @ki
     background-color: @kite_fill;
     font-size: 9pt;
 }
-.kite-chip.accent, .kite-tag.accent { background-color: @kite_accent_soft; color: @kite_accent; font-weight: 600; }
+.kite-chip.accent, .kite-tag.accent { background-color: @kite_accent_soft; color: @kite_accent_text; font-weight: 600; }
 .kite-chip.warning, .kite-tag.warning { background-color: alpha(@kite_danger, 0.12); color: @kite_danger_text; font-weight: 600; }
 .kite-badge {
     border-radius: 999px;
@@ -668,6 +678,9 @@ messagedialog .dialog-action-area button:focus, dialog .dialog-action-area butto
     outline: none;
     box-shadow: 0 0 0 1px @kite_surface, 0 0 0 3px @kite_accent;
 }
+/* a number box has the focus as one: its + and − take the state from it, and a dialog's
+ * ring for buttons was drawn round both */
+.kite-dialog spinbutton button:focus { box-shadow: none; }
 menu, .context-menu { border-radius: 8px; padding: 4px; }
 menu menuitem { border-radius: 4px; min-height: 28px; padding: 2px 10px; }
 menu separator { margin: 4px 6px; }

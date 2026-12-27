@@ -23,6 +23,7 @@ connection "KiteOS hotspot" in mode "ap", shared IPv4, WPA2; beside the Wi-Fi
 connection on cards that can do both, through a second interface; it never
 starts by itself); this page has its own Controller only while on screen.
 """
+import os
 import shutil
 
 import gi
@@ -32,7 +33,7 @@ from gi.repository import Gio, GLib, GObject, Gtk  # noqa: E402
 
 import kiteui  # noqa: E402
 
-from .. import hotspot, net, netconf, netdialogs, widgets, wifipanel  # noqa: E402
+from .. import hotspot, net, netconf, netdialogs, util, widgets, wifipanel  # noqa: E402
 from ..formdialog import FormDialog  # noqa: E402
 from ..page import BasePage  # noqa: E402
 
@@ -116,6 +117,7 @@ class Page(BasePage):
         self.refresh_queued = 0
         self.pending = None         # (ssid, connection or None, made here) while connecting
         self.busy_ssid = None
+        self.points = {}            # network name -> its access point now, for the rows' buttons
 
         self.message = Gtk.Box()
         widgets.show(self.message, False)
@@ -153,14 +155,18 @@ class Page(BasePage):
         self.anchor("ip-settings", self.details_section)        # the row itself once connected
         widgets.show(self.details_section, False)
 
-        self.proxy_value = kiteui.label("", "kite-muted")
+        self.proxy_value = kiteui.label("", "kite-muted", ellipsize=True)
+        self.proxy_value.set_max_width_chars(24)
         proxy_button = kiteui.pill_button("Edit", compact=True)
         proxy_button.connect("clicked", self.on_proxy)
         proxy_card = kiteui.Card()
         proxy_card.add_row(self.row("proxy", "Only where your network's owner asks for one",
                                     widgets.buttons(self.proxy_value, proxy_button),
                                     icon="preferences-system-network-symbolic"))
+        self.proxy_words = widgets.note("")
+        self.proxy_words.set_no_show_all(True)
         self.proxy_section = widgets.section("Proxy", proxy_card)
+        self.proxy_section.pack_start(self.proxy_words, False, False, 0)
         widgets.show(self.proxy_section, proxy_schema() is not None)
 
         self.hotspot_busy = False
@@ -229,9 +235,9 @@ class Page(BasePage):
             self.show_empty("network-offline-symbolic", "Network settings are not available",
                             "The NetworkManager library for Python (gir1.2-nm-1.0) is not installed.")
             return
-        NM.Client.new_async(None, self.on_client)
+        NM.Client.new_async(None, self.on_client, self.visit)
 
-    def on_client(self, _source, result):
+    def on_client(self, _source, result, visit):
         try:
             client = NM.Client.new_finish(result)
         except GLib.Error as e:
@@ -239,8 +245,8 @@ class Page(BasePage):
                 self.show_empty("network-offline-symbolic", "The network service is not running",
                                 e.message)
             return
-        if not self.on_screen:
-            return
+        if not self.on_screen or visit != self.visit:
+            return                              # left meanwhile (and perhaps come back to)
         self.client = client
         if shared_hotspot is not None:
             self.hs = shared_hotspot.Controller(client, NM)
@@ -395,23 +401,31 @@ class Page(BasePage):
         else:
             self.wifi_row.set_subtitle("Not connected")
 
-        self.networks.clear()
         if not (on and hardware):
+            self.networks.clear()
             widgets.show(self.networks_section, False)
             return
         saved = {connection_ssid(c) for c in self.client.get_connections()}
         points = []
         for ap in wifi.get_access_points():
             name = ssid_text(ap)
-            is_active = active_name is not None and                 (ap.get_path() == active_path if active_path else name == active_name)
+            is_active = active_name is not None and \
+                (ap.get_path() == active_path if active_path else name == active_name)
             points.append({"ssid": name, "strength": ap.get_strength(), "secure": is_secure(ap),
                            "active": is_active, "saved": name in saved, "ap": ap})
         merged = net.merge_networks(points)
-        for point in merged:
-            self.networks.add_row(self.network_row(wifi, point))
-        if not merged:
-            self.networks.add_row(kiteui.Row("Looking for networks…", icon="network-wireless-acquiring-symbolic"))
-        widgets.show(self.networks_section)
+        self.points = {point["ssid"]: point["ap"] for point in merged}
+        rows = [(point["ssid"], (wifi.get_path(), self.looks(point)), lambda p=point: self.network_row(wifi, p)) for point in merged]
+        widgets.sync_rows(self.networks, rows or [("", None, lambda: kiteui.Row(
+            "Looking for networks…", icon="network-wireless-acquiring-symbolic"))])
+        if not self.networks_section.get_visible():
+            widgets.show(self.networks_section)
+
+    def looks(self, point):
+        """What POINT's row shows: made again only when this changes, not at
+        each change of the signal's strength (a click in that moment was lost)."""
+        return (point["active"], point["saved"], point["secure"], net.strength_words(point["strength"]),
+                self.busy_ssid == point["ssid"])
 
     @staticmethod
     def active_network(wifi):
@@ -434,7 +448,7 @@ class Page(BasePage):
         return [c for c in self.client.get_connections() if connection_ssid(c) == ssid]
 
     def network_row(self, wifi, point):
-        ssid, ap = point["ssid"], point["ap"]
+        ssid = point["ssid"]
         controls = Gtk.Box(spacing=8)
         if point["secure"]:
             lock = kiteui.icon_image("network-wireless-encrypted-symbolic", 16)
@@ -451,7 +465,7 @@ class Page(BasePage):
         else:
             state = "Saved" if point["saved"] else ("Secured" if point["secure"] else "Open")
             button = kiteui.pill_button("Connect", compact=True, suggested=False)
-            button.connect("clicked", lambda *_: self.connect_to(wifi, ap, ssid))
+            button.connect("clicked", lambda *_: self.connect_to(wifi, self.points.get(ssid, point["ap"]), ssid))
         controls.pack_start(button, False, False, 0)
         if point["saved"]:
             forget = kiteui.round_button("user-trash-symbolic", "Forget this network", compact=True)
@@ -464,7 +478,7 @@ class Page(BasePage):
         return row
 
     def show_wired(self, devices):
-        self.wired.clear()
+        rows = []
         for dev in devices:
             state = dev.get_state()
             if state == NM.DeviceState.ACTIVATED:
@@ -480,11 +494,12 @@ class Page(BasePage):
             else:
                 words = "Not connected"
             title = "Wired" if len(devices) == 1 else "Wired (%s)" % dev.get_iface()
-            self.wired.add_row(kiteui.Row(title, words, icon="network-wired-symbolic"))
+            rows.append((dev.get_iface(), (title, words), lambda t=title, w=words: kiteui.Row(
+                t, w, icon="network-wired-symbolic")))
+        widgets.sync_rows(self.wired, rows)
         widgets.show(self.wired_section, bool(devices))
 
     def show_details(self, wifi, wired):
-        self.details.clear()
         active = [d for d in ([wifi] if wifi is not None else []) + wired
                   if d.get_state() == NM.DeviceState.ACTIVATED]
         if not active:
@@ -512,6 +527,7 @@ class Page(BasePage):
             rows.append(("Hardware address", dev.get_hw_address()))
         active_conn = dev.get_active_connection()
         remote = active_conn.get_connection() if active_conn is not None else None
+        wanted = []
         if remote is not None:
             form = nmconn.ip_form(remote)
             words = "Automatic (DHCP)" if form["ip4"] == "auto" else "Fixed address"
@@ -519,11 +535,14 @@ class Page(BasePage):
                 words += ", your own DNS"
             if form["metered"]:
                 words += ", metered"
-            edit = kiteui.pill_button("Edit", compact=True)
-            edit.connect("clicked", lambda *_: self.edit_ip(dev, remote))
-            self.details.add_row(self.row("ip-settings", words, edit, title="IP settings"))
-        for title, value in rows:
-            self.details.add_row(widgets.info_row(title, value))
+
+            def settings():
+                edit = kiteui.pill_button("Edit", compact=True)
+                edit.connect("clicked", lambda *_: self.edit_ip(dev, remote))
+                return self.row("ip-settings", words, edit, title="IP settings")
+            wanted.append(("ip-settings", (words, dev, remote.get_path()), settings))
+        wanted += [(title, value, lambda t=title, v=value: widgets.info_row(t, v)) for title, value in rows]
+        widgets.sync_rows(self.details, wanted)
         widgets.show(self.details_section)
 
     # ----------------------------------------------------------------- actions --
@@ -569,7 +588,7 @@ class Page(BasePage):
             password = kiteui.ask_text(self.window, "Password for “%s”" % ssid,
                                        "The Wi-Fi password is often on the router.", ok="Connect",
                                        placeholder="Password", password=True)
-            if not password:
+            if not password or self.client is None:
                 return
             security = NM.SettingWirelessSecurity.new()
             security.set_property("key-mgmt", management)
@@ -623,6 +642,10 @@ class Page(BasePage):
                     connection.delete_async(None, None, None)
                 self.say("Could not connect to “%s”.%s" % (ssid, " Check the password and try again."
                                                            if wrong else ""), "error")
+            elif new == NM.DeviceState.DISCONNECTED and reason in (NM.DeviceStateReason.USER_REQUESTED,
+                                                                   NM.DeviceStateReason.CONNECTION_REMOVED):
+                self.pending = None             # stopped elsewhere (Quick settings)
+                self.busy_ssid = None
         self.queue_refresh()
 
     def disconnect(self, wifi):
@@ -698,11 +721,11 @@ class Page(BasePage):
     def on_reapplied(self, dev, result, remote):
         try:
             dev.reapply_finish(result)
+            if self.on_screen:
+                self.say("The new IP settings are in use.")
         except GLib.Error:
             if self.client is not None:
                 self.client.activate_connection_async(remote, dev, None, None, self.on_activated, remote.get_id())
-        if self.on_screen:
-            self.say("The new IP settings are in use.")
         self.queue_refresh()
 
     # ------------------------------------------------------------- flight mode --
@@ -720,7 +743,7 @@ class Page(BasePage):
     def show_flight(self):
         if self.flight_busy:
             return
-        self.later(hotspot.flight_mode, self.fill_flight)
+        self.later(hotspot.flight_mode, self.fill_flight, extra=True)
 
     def fill_flight(self, on):
         self.flight_switch.set_quietly(bool(on))
@@ -950,6 +973,29 @@ class Page(BasePage):
         settings.set_string("mode", mode)
         Gio.Settings.sync()
         self.show_proxy()
+        self.proxy_for_root(mode)
+
+    def proxy_say(self, text):
+        """Under the proxy's own row: the page's top is out of sight from there."""
+        self.proxy_words.set_text(text)
+        self.proxy_words.set_visible(bool(text))
+
+    def proxy_for_root(self, mode):
+        """Updates and App Centre work as root, which has none of a person's settings: kite-proxy writes it down there."""
+        script = "Apps use the setup script. Updates and App Centre cannot: they go without a proxy." if mode == "auto" else ""
+        self.proxy_say(script)
+        argv = root_proxy_argv(mode)
+        if argv is None:
+            return
+
+        def done(answer):
+            code, _said = answer
+            if code in (126, 127):
+                self.proxy_say("Apps follow this now. Updates and App Centre do not yet: they need an administrator's password. "
+                               "Press Edit and Save again.")
+            else:
+                self.proxy_say("Apps follow this now. It could not be set for updates and App Centre." if code else script)
+        kiteui.run_async(lambda: util.run(argv, timeout=300), done)
 
 
 def open_editor():
@@ -966,6 +1012,19 @@ def open_editor():
 def proxy_schema():
     source = Gio.SettingsSchemaSource.get_default()
     return source.lookup("org.gnome.system.proxy", True) if source is not None else None
+
+
+def root_proxy_argv(mode, kept="/etc/kite/proxy"):
+    """What has to be told to kite-proxy, or None: nothing."""
+    tool = "/usr/sbin/kite-proxy"
+    if not os.path.exists(tool):
+        return None
+    if mode == "manual":
+        import kiteproxy
+        found = kiteproxy.env()
+        if found:
+            return ["pkexec", tool, "set", found["https_proxy"], "--not", found.get("no_proxy", "")]
+    return ["pkexec", tool, "off"] if os.path.exists(kept) else None
 
 
 def proxy_settings():

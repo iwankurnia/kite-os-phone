@@ -14,6 +14,8 @@ import mimetypes
 import os
 import random
 
+from kitefiles import names
+
 # ----------------------------------------------------------------- picture --
 DEFAULT_SIZE = (1152, 648)          # Windows 11 Paint's new picture
 MAX_SIDE = 20000                    # px; 20000 x 20000 is 1.6 GB, so the area is limited too
@@ -864,7 +866,7 @@ def save_problem(fmt, width, height):
 
 def title_for(path, dirty):
     """The window's title: '* Untitled - Paint' while unsaved, as Windows."""
-    name = os.path.basename(path) if path else "Untitled"
+    name = names.base(path) if path else "Untitled"
     return ("*" if dirty else "") + name + " - Paint"
 
 

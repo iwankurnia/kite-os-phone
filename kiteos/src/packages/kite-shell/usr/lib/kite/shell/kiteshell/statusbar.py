@@ -322,7 +322,7 @@ class StatusBar:
         self.filled = False
         try:
             from . import panel as panel_module, wf
-            self.fill_watch = wf.Watch(lambda _e: self.fill_soon(), panel_module.COVER_EVENTS)
+            self.fill_watch = wf.Watch(lambda _e: self.fill_soon(), panel_module.COVER_EVENTS, again=self.fill_soon)
         except Exception as e:
             print("kiteshell.statusbar: window events: %s" % e, flush=True)
         self.fill_soon()
@@ -469,7 +469,8 @@ class StatusBar:
             self.battery_words.set_text(charge)
             self.battery_words.set_visible(bool(charge))
             self.icons.reorder_child(self.battery_words, -1)
-        self.status_group.set_tooltip_text(tip)
+        from . import popup
+        popup.set_tip(self.status_group, tip)
 
     def set_notes(self, history, dnd=False, count=0):
         """The left end's bell (Do not disturb, COUNT new) and app icons."""
@@ -490,7 +491,7 @@ class StatusBar:
         self.bell.set_from_icon_name("notifications-disabled-symbolic" if dnd else "notifications-symbolic",
                                      Gtk.IconSize.MENU)
         self.bell.set_pixel_size(ICON)
-        from . import panel
+        from . import panel, popup
         self.badge.set_text(panel.badge_text(count))
         self.badge.set_visible(count > 0)
         tips = []
@@ -498,7 +499,8 @@ class StatusBar:
             tips.append("%d new notification%s" % (count, "" if count == 1 else "s"))
         if dnd:
             tips.append("Do not disturb is on")
-        self.notes_group.set_tooltip_text("\n".join(tips) or None)
+        popup.set_tip(self.notes_group, "\n".join(tips) or None)
+        self.notes_group.get_accessible().set_name(", ".join(["Notifications"] + tips))
 
     # ---- over a full-screen app ----
     def reveal(self):

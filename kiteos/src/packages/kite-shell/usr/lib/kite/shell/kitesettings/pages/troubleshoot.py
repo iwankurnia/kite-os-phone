@@ -126,6 +126,7 @@ class Page(BasePage):
         view.show()
         self.stack.set_visible_child_name("log")
         self.log_open = True
+        self.set_heading("System log")
         self.to_top()
         view.opened()
 
@@ -135,6 +136,7 @@ class Page(BasePage):
         self.log_open = False
         self.problems.view.closed()
         self.stack.set_visible_child_name("main")
+        self.set_heading()
         self.to_top()
 
     def to_top(self):

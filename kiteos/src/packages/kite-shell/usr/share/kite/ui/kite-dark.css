@@ -51,6 +51,7 @@
 @define-color kite_accent @kite_dark_accent;
 @define-color kite_on_accent @kite_dark_on_accent;
 @define-color kite_accent_soft alpha(@kite_dark_accent, 0.16);
+@define-color kite_accent_text mix(@kite_dark_accent, white, 0.18);
 @define-color kite_danger @kite_dark_danger;
 @define-color kite_danger_text @kite_dark_danger_text;
 @define-color kite_warning_text @kite_dark_warning_text;

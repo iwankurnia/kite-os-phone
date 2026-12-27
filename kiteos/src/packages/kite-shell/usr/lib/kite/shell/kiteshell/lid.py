@@ -562,10 +562,8 @@ class Lid:
         if power_state() != "screen-off":        # somebody is back
             return GLib.SOURCE_REMOVE
         from . import wf
-        try:
-            wf.call("kite-power-key/screen-off")
-        except wf.Error as e:
-            log("screen off: %s" % e)
+        if not wf.order("kite-power-key/screen-off"):
+            log("screen off: no compositor")
         return GLib.SOURCE_REMOVE
 
 

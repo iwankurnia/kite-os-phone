@@ -48,13 +48,13 @@ class Page(BasePage):
 
     def build(self):
         self.working = False
-        self.head = kiteui.label("", "kite-mode-title")
+        self.head = kiteui.label("", "kite-mode-title", wrap=True)
         self.line = kiteui.label("", "kite-muted", wrap=True)
         self.button = kiteui.pill_button("Install what is missing", suggested=True)
         self.button.connect("clicked", self.on_install)
         self.refresh_button = kiteui.pill_button("Check again")
         self.refresh_button.connect("clicked", lambda *_: self.shown())
-        self.spinner = Gtk.Spinner()
+        self.spinner = widgets.spinner()
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         text.pack_start(self.head, False, False, 0)
         text.pack_start(self.line, False, False, 0)
@@ -81,11 +81,16 @@ class Page(BasePage):
         self.head.set_text("Looking at this computer…")
         self.line.set_text("")
         self.spinner.start()
+        self.refresh_button.set_sensitive(False)
+        if not self.card.get_children():        # nothing known yet: no empty card, no dead button
+            for part in (self.card_section, self.notes, self.how, self.button):
+                widgets.show(part, False)
         self.later(survey, self.fill)
 
     # ----------------------------------------------------------------- showing --
     def fill(self, data, after=""):
         self.spinner.stop()
+        self.refresh_button.set_sensitive(True)
         for child in self.empty.get_children():
             self.empty.remove(child)
         if data is None:
@@ -112,7 +117,7 @@ class Page(BasePage):
             self.head.set_text("This computer has the firmware it needs")
             self.line.set_text(after)
         self.line.set_visible(bool(self.line.get_text()))
-        self.button.set_visible(data["missing"])
+        widgets.show(self.button, bool(data["missing"]))
         self.button.set_sensitive(True)
         self.card.clear()
         for row in data["rows"]:
@@ -163,7 +168,9 @@ class Page(BasePage):
         def failed(error):
             self.working = False
             self.refresh_button.set_sensitive(True)
+            self.button.set_sensitive(True)
             self.spinner.stop()
-            self.line.set_text("Installing did not start: %s" % error)
+            self.head.set_text("Installing did not start")
+            self.line.set_text(str(error))
 
         kiteui.run_async(work, done, failed)

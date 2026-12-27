@@ -585,6 +585,86 @@ def test_write_out_reaches_the_folder_itself(tmp_path, monkeypatch):
         engine.write_out(str(tmp_path))
 
 
+@pytest.fixture
+def stick(apart, monkeypatch):
+    """The card is a FAT32 stick that can be pulled out."""
+    src, card = apart
+    monkeypatch.setattr(engine.places, "mount_of", lambda path, *_: (
+        (str(card), "vfat", "/dev/sdb1") if str(path).startswith(str(card)) else ("/", "ext4", "/dev/sda1")))
+    monkeypatch.setattr(engine.places, "can_be_pulled_out", lambda path: str(path).startswith(str(card)))
+    return src, card
+
+
+def test_a_stick_has_everything_before_the_copy_is_done(stick, monkeypatch):
+    src, card = stick
+    j = job("copy", [write(str(src / "a"))], card)
+    there = []
+    monkeypatch.setattr(engine, "write_out", lambda folder: there.append((folder, j.progress.phase, os.listdir(folder))))
+    assert j.run().ok and there == [(str(card), "writing", ["a"])] and j.progress.phase == "done"
+    assert job("copy", [str(card / "a")], src).run().ok and len(there) == 1       # to the computer's own disk: no wait
+
+
+def test_a_stick_that_cannot_take_the_last_of_it_is_said(stick, monkeypatch):
+    src, card = stick
+
+    def broken(_folder):
+        raise OSError(5, "Input/output error")
+    monkeypatch.setattr(engine, "write_out", broken)
+    res = job("copy", [write(str(src / "a"))], card).run()
+    assert not res.ok and "do not rely on this copy" in res.trouble
+
+
+@pytest.mark.parametrize("op", ["copy", "move"])
+def test_what_does_not_fit_is_not_begun(stick, monkeypatch, op):
+    src, card = stick
+    files = [write(str(src / n), b"0123456789" * 1000) for n in "ab"]
+
+    class Full:
+        f_bavail, f_frsize, f_blocks = 15, 1000, 100
+    monkeypatch.setattr(engine.os, "statvfs", lambda _p: Full)
+    monkeypatch.setattr(engine, "write_out", lambda _f: None)
+    res = job(op, files, card, error=lambda *_: pytest.fail("asked")).run()
+    assert "There is not enough room" in res.trouble and not res.ok and not res.pairs
+    assert os.listdir(str(card)) == [] and len(os.listdir(str(src))) == 2
+    # one of them is there: it may be replaced or skipped, so nobody knows yet
+    write(str(card / "a"))
+    assert job(op, files, card).run().trouble == ""
+
+
+def test_a_file_over_4_gb_does_not_go_to_a_fat_stick(stick, monkeypatch):
+    src, card = stick
+    big = str(src / "film.mkv")
+    with open(big, "wb") as f:
+        f.truncate(4 * 1024 ** 3)
+    write(str(src / "small"))
+    monkeypatch.setattr(engine, "write_out", lambda _f: None)
+    monkeypatch.setattr(engine.Job, "_room", lambda *_: None)
+    asked = []
+    res = job("copy", [big, src / "small"], card, error=lambda p, m: (asked.append(m), engine.SKIP)[1]).run()
+    assert asked == [engine.TOO_LARGE] and res.failed == [(big, engine.TOO_LARGE)] and "exFAT" in engine.TOO_LARGE
+    assert os.listdir(str(card)) == ["small"]
+
+
+@pytest.mark.parametrize("op", ["copy", "move"])
+def test_a_stick_that_is_pulled_out_ends_the_job(stick, monkeypatch, op):
+    src, card = stick
+    files = [write(str(src / n)) for n in "abc"]
+    real, card_dev = os.stat, os.stat(str(card)).st_dev
+    out = []
+
+    class Other:
+        st_dev = card_dev + 1
+
+    def finish(*_a):
+        out.append(1)
+        raise OSError(5, "Input/output error")
+    monkeypatch.setattr(engine.os, "stat", lambda p, *a, **k: Other if out and p == str(card) else real(p, *a, **k))
+    monkeypatch.setattr(engine.Job, "_finish", finish)
+    res = job(op, files, card, error=lambda *_: pytest.fail("asked")).run()
+    assert "“card” is no longer connected" in res.trouble and not res.pairs and len(out) == 1
+    assert sorted(os.listdir(str(src))) == ["a", "b", "c"]
+
+
 def test_unfinished_parts_are_never_carried(tree):
     write(str(tree / "src" / (".x.txt" + engine.PART + "abcdef")), b"half")
     res = job("copy", [tree / "src"], tree / "dst").run()
@@ -767,3 +847,70 @@ def test_a_name_taken_during_the_copy_is_reported_right(tree, monkeypatch):
     result = job("copy", [tree / "src" / "a.txt"], tree / "dst").run()
     ((_src, made),) = result.pairs
     assert os.path.basename(made) == "a (2).txt" and read(made) == b"alpha"
+
+
+def test_a_name_that_a_card_does_not_take_is_explained():
+    import errno
+    said = engine._message(OSError(errno.EINVAL, "Invalid argument"))
+    assert "Invalid" not in said and "?" in said and "card" in said
+
+
+# ------------------------- a folder comes to where a link to a folder is --
+def linked_home(tmp_path):
+    """A backup's Videos, and a home whose Videos App Centre moved to a disk."""
+    write(str(tmp_path / "backup" / "Videos" / "old.mp4"), b"old")
+    write(str(tmp_path / "backup" / "Videos" / "same.mp4"), b"backup")
+    write(str(tmp_path / "disk" / "Videos" / "same.mp4"), b"disk")
+    home = tmp_path / "home"
+    home.mkdir()
+    os.symlink(str(tmp_path / "disk" / "Videos"), str(home / "Videos"))
+    return tmp_path / "backup" / "Videos", home, tmp_path / "disk" / "Videos"
+
+
+@pytest.mark.parametrize("op", ["copy", "move"])
+def test_a_folder_goes_into_the_folder_a_link_stands_for(tmp_path, op):
+    videos, home, disk = linked_home(tmp_path)
+    asked = []
+
+    def ask(c):
+        asked.append((c.name, c.kind, tuple(c.choices)))
+        return (engine.MERGE if c.kind == "folder" else engine.REPLACE), False
+    res = job(op, [videos], home, conflict=ask).run()
+    assert res.ok, res.failed
+    assert asked == [("Videos", "folder", (engine.MERGE, engine.KEEP, engine.SKIP)),
+                     ("same.mp4", "file", (engine.REPLACE, engine.KEEP, engine.SKIP))]
+    assert os.path.islink(str(home / "Videos"))                 # still kept on the disk
+    assert read(str(disk / "old.mp4")) == b"old" and read(str(disk / "same.mp4")) == b"backup"
+    assert os.path.exists(str(videos)) == (op == "copy")
+
+
+@pytest.mark.parametrize("op", ["copy", "move"])
+def test_a_folder_takes_the_place_of_a_link_that_leads_nowhere(tmp_path, op):
+    videos, home, disk = linked_home(tmp_path)
+    os.rename(str(tmp_path / "disk"), str(tmp_path / "unplugged"))
+    asked = []
+
+    def ask(c):
+        asked.append((c.dead_link, tuple(c.choices)))
+        return engine.REPLACE, False
+    res = job(op, [videos], home, conflict=ask).run()
+    assert res.ok, res.failed
+    assert asked == [(True, (engine.REPLACE, engine.KEEP, engine.SKIP))]
+    assert not os.path.islink(str(home / "Videos")) and read(str(home / "Videos" / "old.mp4")) == b"old"
+    assert read(str(tmp_path / "unplugged" / "Videos" / "same.mp4")) == b"disk"
+
+
+def test_a_folder_is_not_merged_into_itself_through_a_link(tmp_path):
+    write(str(tmp_path / "data" / "Videos" / "in" / "a"), b"a")
+    home = tmp_path / "home"
+    home.mkdir()
+    for to in ("data/Videos", "data/Videos/in"):
+        os.symlink(str(tmp_path / to), str(home / "Videos"))
+        asked = []
+
+        def ask(c):
+            asked.append(tuple(c.choices))
+            return engine.SKIP, False
+        job("copy", [tmp_path / "data" / "Videos"], home, conflict=ask).run()
+        assert asked == [(engine.KEEP, engine.SKIP)]
+        os.unlink(str(home / "Videos"))

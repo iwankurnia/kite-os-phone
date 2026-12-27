@@ -33,3 +33,4 @@ jobs:
           name: kite-wayfire-plugins
           path: out/*.deb
           if-no-files-found: error
+          retention-days: 14

@@ -63,6 +63,8 @@ def look(tree, picture, scale, size, variant, allow, lines=None, front=None):
     small = ImageStat.Stat(image.crop((0, 40 * scale, image.width, image.height)).resize((90, 185)).convert("L"))
     if small.stddev[0] < 1.5:
         findings.append("the picture is empty")
+    if variant == "dark" and small.mean[0] > 128:
+        findings.append("bright in dark mode")
     phones = [w for w in tree["windows"] if w["type"] == "toplevel"]
     if front:                   # the shell has many surfaces at once: this one is judged
         phones = [w for w in phones if w.get("of") == front] or [w for w in phones if w["title"] == front]
@@ -126,6 +128,12 @@ def look(tree, picture, scale, size, variant, allow, lines=None, front=None):
         if v not in seen:
             seen.append(v)
     return seen, notes
+
+
+def unsaid(tree, wanted):
+    """What has to stand on the screen and does not (`says =`): a page can be whole, and say nothing of what is chosen."""
+    words = [w["text"] for window in tree["windows"] for w in window["widgets"] if w.get("text") and visible(w)]
+    return ["it does not say '%s'" % one for one in wanted if not any(one in text for text in words)]
 
 
 # ---- one grid, few sizes (docs/PHONE-UX.md, "Spacing" and "Balance") ----

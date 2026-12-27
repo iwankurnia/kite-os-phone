@@ -129,7 +129,7 @@ class Page(BasePage):
     title = "Battery"
     icon = "battery-symbolic"
     keywords = ("power", "battery saver", "performance", "balanced", "charge", "charging", "sleep", "suspend",
-                "screen off", "lock", "idle", "energy", "mode", "health", "battery health", "cycle", "capacity")
+                "screen off", "screensaver", "lock", "idle", "energy", "mode", "health", "battery health", "cycle", "capacity")
     rows = (("mode", "Power mode", "battery saver balanced best performance"),
             ("level", "Battery", "charge level percent time left"),
             ("percentage", "Show battery percentage", "battery percent per cent number charge taskbar status bar icon"),
@@ -165,8 +165,9 @@ class Page(BasePage):
         self.switching = False
 
         # power mode
-        self.mode_title = kiteui.label("", "kite-mode-title")
+        self.mode_title = kiteui.label("", "kite-mode-title", wrap=True)
         self.mode_line = kiteui.label("", "kite-muted", wrap=True)
+        self.mode_line.set_no_show_all(True)        # no empty line under a mode that needs no words
         self.mode_pill = kiteui.pill_group(power.STOPS, self.on_mode, active=power.stop(power.mode()))
         self.mode_pill.set_halign(Gtk.Align.START)
         # a drop-down of the same modes in a narrow window
@@ -328,6 +329,9 @@ class Page(BasePage):
         Gio.DBusProxy.new_for_bus(Gio.BusType.SESSION, Gio.DBusProxyFlags.DO_NOT_AUTO_START, None, POWERD,
                                   "/org/kiteos/Power1", POWERD, None, self.on_powerd)
 
+    def reread(self):
+        self.later(gather, self.fill)
+
     def hidden(self):
         if self.file_monitor is not None:
             self.file_monitor.cancel()
@@ -353,7 +357,7 @@ class Page(BasePage):
             proxy = Gio.DBusProxy.new_for_bus_finish(result)
         except GLib.Error:
             return
-        if not self.on_screen:
+        if not self.on_screen or self.powerd is not None:       # (asked twice: left and come back)
             return
         self.powerd = proxy
         self.powerd_handler = proxy.connect("g-properties-changed", lambda *_: self.show_holders())
@@ -364,10 +368,9 @@ class Page(BasePage):
         """The apps keeping the computer awake now, or the card hidden."""
         value = self.powerd.get_cached_property("Holders") if self.powerd and self.powerd.get_name_owner() else None
         rows = power.awake_rows(value.unpack() if value is not None else [], desktop_name)
-        self.awake_card.clear()
-        for title, subtitle in rows:
-            self.awake_card.add_row(kiteui.Row(title, subtitle, icon="display-brightness-symbolic"))
-        self.awake_card.show_all()
+        widgets.sync_rows(self.awake_card, [
+            ((place, title), subtitle, lambda t=title, s=subtitle: kiteui.Row(t, s, icon="display-brightness-symbolic"))
+            for place, (title, subtitle) in enumerate(rows)])
         widgets.show(self.awake_section, bool(rows))
 
     def on_upower(self, _source, result):
@@ -375,7 +378,7 @@ class Page(BasePage):
             proxy = Gio.DBusProxy.new_for_bus_finish(result)
         except GLib.Error:
             return
-        if not self.on_screen or not proxy.get_name_owner():
+        if not self.on_screen or not proxy.get_name_owner() or self.upower is not None:
             return
         self.upower = proxy
         self.upower_handler = proxy.connect("g-properties-changed", lambda *_: self.show_level())
@@ -387,7 +390,7 @@ class Page(BasePage):
             proxy = Gio.DBusProxy.new_for_bus_finish(result)
         except GLib.Error:
             return
-        if not self.on_screen or not proxy.get_name_owner():
+        if not self.on_screen or not proxy.get_name_owner() or self.upower_manager is not None:
             return
         self.upower_manager = proxy
         self.manager_handler = proxy.connect("g-signal", self.on_upower_signal)
@@ -397,7 +400,7 @@ class Page(BasePage):
             self.read_health()
 
     def read_health(self):
-        self.later(lambda: batteryhealth.read() if sysinfo.has_battery() else [], self.show_health)
+        self.later(lambda: batteryhealth.read() if sysinfo.has_battery() else [], self.show_health, extra=True)
 
     def watch_batteries(self, batteries):
         """Listen to each battery's own UPower device while the page is on
@@ -589,40 +592,30 @@ class Page(BasePage):
         one for the source in force now."""
         seconds = int(value)
         if which == "both":
-            kiteui.run_async(lambda: power.set_screen_off_times(seconds, seconds, self.on_battery),
-                             None, self.failed)
+            self.save(lambda: power.set_screen_off_times(seconds, seconds, self.on_battery))
             return
         battery_time = seconds if which == "battery" else int(self.screen_battery.get_active_id() or -1)
         plugged_time = seconds if which == "plugged" else int(self.screen_plugged.get_active_id() or -1)
         on_battery = self.on_battery
-        kiteui.run_async(lambda: power.set_screen_off_times(battery_time, plugged_time, on_battery),
-                         None, self.failed)
+        self.save(lambda: power.set_screen_off_times(battery_time, plugged_time, on_battery))
 
     def on_idle_value(self, key, value):
         self.idle[key] = int(value)
-        kiteui.run_async(lambda: power.set_idle(**{key: int(value)}), None, self.failed)
+        self.save(lambda: power.set_idle(**{key: int(value)}))
 
     def on_percentage(self, on):
-        kiteui.run_async(lambda: util.wf_set("kite-shell", "battery_percentage", "true" if on else "false"),
-                         None, self.failed)
+        self.save(lambda: util.wf_set("kite-shell", "battery_percentage", "true" if on else "false"))
 
     def on_dim(self, on):
         seconds = power.DIM_AFTER if on else 0
         self.idle["DIM_ON_BATTERY"] = seconds
-        kiteui.run_async(lambda: power.set_idle(DIM_ON_BATTERY=seconds), None, self.failed)
+        self.save(lambda: power.set_idle(DIM_ON_BATTERY=seconds))
 
     def on_button(self, key, value):
-        try:
-            power.set_button(key, value)
-        except OSError as e:
-            self.failed(e)
-
-    def failed(self, error):
-        if self.on_screen:
-            kiteui.message(self.window, "The setting could not be saved", str(error), error=True)
+        self.save(lambda: power.set_button(key, value))
 
     def on_lock_after(self, value):
         def work():
             util.set_lock_after(int(value))
             util.restart_idle()
-        kiteui.run_async(work, None, self.failed)
+        self.save(work)

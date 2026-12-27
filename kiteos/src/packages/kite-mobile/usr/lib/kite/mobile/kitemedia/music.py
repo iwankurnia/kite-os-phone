@@ -61,6 +61,17 @@ class _Volume:
         self.app.set_volume(value / 100.0)
 
 
+class _Pace:
+    """What the laptop's one-second tick (kiteapps/ticker.py) waits for: that the window was painted. What moves, the small
+    player or the page of the song, asks for its own paint; the window need not be drawn whole each second."""
+
+    def __init__(self, window):
+        self.connect, self.get_realized, self.get_frame_clock = window.connect, window.get_realized, window.get_frame_clock
+
+    def queue_draw(self):
+        pass
+
+
 class MusicWindow(km.PhoneWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Music")
@@ -71,6 +82,7 @@ class MusicWindow(km.PhoneWindow):
         self.playing = False
         self.track = None
         self.seconds = 0.0
+        self.elapsed = _Pace(self)
         self.modes = (False, "off")
         self.can = (False, False)
         self.sleep = (0, 0)                     # (minutes or -1, the timer)

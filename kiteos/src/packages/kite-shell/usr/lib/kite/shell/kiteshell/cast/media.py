@@ -71,7 +71,7 @@ def video_filter(encoder, src, dst):
         if (w, h) != (dw, dh):
             f += ",pad_vaapi=w=%d:h=%d:x=%d:y=%d" % (dw, dh, x, y)
         return f
-    f = "scale=%d:%d:flags=fast_bilinear" % (w, h)
+    f = "scale=%d:%d:flags=fast_bilinear:out_color_matrix=bt709:out_range=tv" % (w, h)
     if (w, h) != (dw, dh):
         f += ",pad=%d:%d:%d:%d" % (dw, dh, x, y)
     return f + ",format=yuv420p"
@@ -82,7 +82,8 @@ def codec_params(encoder, width, height, fps, bitrate=BITRATE):
     level = level_for(width, height)
     gop = str(int(fps))
     if encoder == "x264":
-        args = ["-c", "libx264", "-x", "yuv420p"]
+        args = ["-c", "libx264"]          # (not "-x yuv420p": wf-recorder then keeps the full range, too bright on the screen)
+        args += [w for name in ("colorspace=bt709", "color_range=tv") for w in ("-p", name)]
         params = [("preset", "ultrafast"), ("tune", "zerolatency"), ("profile", "baseline"), ("level", level),
                   ("g", gop), ("b", str(bitrate)), ("maxrate", str(bitrate)), ("bufsize", str(bitrate // 2))]
     else:

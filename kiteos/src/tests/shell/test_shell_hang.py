@@ -251,6 +251,7 @@ def test_kill_sequence_on_a_real_stopped_process():
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
     try:
         os.kill(child.pid, signal.SIGSTOP)
+        os.waitid(os.P_PID, child.pid, os.WSTOPPED)         # it has stopped, not only been told to
         later = Later()
         sent = hang.end_program(child.pid, os.kill, later)
         assert sent == [signal.SIGTERM]

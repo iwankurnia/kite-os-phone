@@ -48,7 +48,7 @@ KNOWN_ISO = {
 # Strings the scanner finds next to "icon" that are not icon names: CSS style classes
 # ("active" in the Files tab strip, "kite-files-address-icon" on the address bar image)
 # and other look-alikes. Deliberately not icons.
-NOT_ICONS = {"tray", "distributor-logo-kite", "summary", "active", "kite-files-address-icon"}
+NOT_ICONS = {"tray", "endable", "distributor-logo-kite", "summary", "active", "kite-files-address-icon"}
 
 # (c) what GTK 3 draws in its own widgets (dialogs, file chooser, entries, spin buttons, ...)
 GTK3 = """pan-up pan-down pan-start pan-end window-close window-minimize window-maximize window-restore

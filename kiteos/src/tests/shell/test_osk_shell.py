@@ -130,3 +130,14 @@ def test_grab_is_wired_in_the_client_and_forwards_both_kinds_of_event():
     assert ctx[oskwl.CTX_KEY][:2] == ("key", "uuuu") and ctx[oskwl.CTX_MODIFIERS][:2] == ("modifiers", "uuuuu")
     code = open(os.path.join(FOLDER, "oskview.py"), encoding="utf-8").read()
     assert "client.on_physical_key = keyboard.hide_key" in code
+
+
+def test_an_open_card_is_told_when_the_keyboard_takes_its_room(monkeypatch):
+    from kiteshell import autohide
+    told = []
+    monkeypatch.setattr(autohide, "taken_changed", [lambda: told.append(autohide.taken())])
+    monkeypatch.setattr(autohide, "KEYBOARD", 0)
+    autohide.set_keyboard(225)
+    autohide.set_keyboard(225)
+    autohide.set_keyboard(0)
+    assert told == [autohide.HEIGHT + 225, autohide.HEIGHT]

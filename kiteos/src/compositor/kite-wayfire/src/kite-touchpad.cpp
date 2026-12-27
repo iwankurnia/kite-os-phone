@@ -343,7 +343,7 @@ class touchpad_plugin_t : public wf::plugin_interface_t
         active = std::max(0, active - 1);
         if (!pad_mode)
         {
-            const bool menu = lp.up(ev->event->touch_id);
+            const bool menu = lp.up(ev->event->touch_id, ev->event->time_msec);
             lp_timer.disconnect();
             if (menu && !kite::touch::taken() && (ev->mode != wf::input_event_processing_mode_t::IGNORE))
             {

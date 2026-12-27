@@ -21,6 +21,10 @@ virtual bass, gentler compression) or Voice (no body, clearer mids, firmer
 compression), shaped from Dolby's own Music/Movie/Voice curves. The volume
 leveller can be switched on in any mode (a slow compressor, see LEVELLER). The choices are in ~/.config/kite/speaker.
 
+Where the speakers' amplifier has not found the firmware that protects them
+(kite-drivers notes it at the start of the computer), only the high-pass and
+the limiter are left of all this: no lift, no makeup gain, no leveller.
+
 The compressor and limiter are LADSPA plugins from swh-plugins; without
 them the filter still runs, with the EQ only and a little quieter.
 
@@ -54,6 +58,8 @@ DMI = "/sys/class/dmi/id"
 # detachable. A desktop's "Speaker" output is a line out to real speakers.
 PORTABLE = {"8", "9", "10", "11", "14", "30", "31", "32"}
 FILTER_NAME = "kite.speaker.input"
+AMPLIFIERS = "/run/kite/amplifiers"         # kite-drivers' note (kite-system)
+AMPLIFIER_DRIVERS = ("cs35l41-hda", "cs35l56-hda", "tas2781-hda")
 WAIT_S = 30                 # how long to wait for the sound devices at start
 
 # The volume leveller is a slow compressor (as Windows' Loudness
@@ -118,6 +124,26 @@ def combine(prof, mode_text):
             out[key] = mode[key]
     for key in ("compress",) + SCALARS:
         out.setdefault(key, plain[key])
+    return out
+
+
+def bare_amplifier(note=AMPLIFIERS, sys_dir="/sys"):
+    """True when the speakers play without their amplifier's protection, False when all is
+    well, None while it is not known yet (such an amplifier, and no note so far)."""
+    try:
+        with open(note) as f:
+            return bool(json.load(f).get("bare"))
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None if any(os.path.isdir(os.path.join(sys_dir, "bus", bus, "drivers", name))
+                       and any(":" in n or "-" in n for n in os.listdir(os.path.join(sys_dir, "bus", bus, "drivers", name)))
+                       for bus in ("i2c", "spi") for name in AMPLIFIER_DRIVERS) else False
+
+
+def careful(prof):
+    """What is left of PROF for speakers that nothing protects: the bass they cannot play cut, and the ceiling."""
+    out = parse_profile("")
+    out.update({"highpass": max(prof["highpass"], 120), "limit": min(prof["limit"], -1.0)})
     return out
 
 
@@ -362,7 +388,7 @@ def settings(path=None):
     file holding just "on" or "off" (kite-shell 2.0.7) is the enabled key."""
     out = dict(DEFAULTS)
     try:
-        with open(path or state_file()) as f:
+        with open(path or state_file(), encoding="utf-8", errors="replace") as f:
             text = f.read()
     except OSError:
         return out
@@ -425,10 +451,11 @@ def run():
     if not is_portable():
         print("kite-speaker: not a laptop or tablet, nothing to do")
         return 0
-    speaker = None
+    speaker = bare = None
     for _ in range(WAIT_S):
-        speaker = find_speaker(pactl_json("list", "sinks"))
-        if speaker:
+        speaker = speaker or find_speaker(pactl_json("list", "sinks"))
+        bare = bare_amplifier()
+        if speaker and bare is not None:
             break
         time.sleep(1)
     if not speaker:
@@ -440,6 +467,8 @@ def run():
     prof = combine(prof, mode_text(choices["mode"]))
     name = "%s, %s" % (name, choices["mode"])
     level = choices["leveller"] == "on"
+    if bare:
+        name, prof, level = "careful: the amplifier has no firmware", careful(prof), False
     plugins = have_plugin(COMPRESSOR) and have_plugin(LIMITER)
     folder = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "kite")
     os.makedirs(folder, exist_ok=True)
@@ -487,6 +516,7 @@ def state():
     """For Settings: whether there is a built-in speaker, and the choices."""
     out = dict(settings())
     out["speaker"] = status() != "none"
+    out["careful"] = bool(bare_amplifier())
     return json.dumps(out)
 
 

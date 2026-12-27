@@ -55,7 +55,7 @@ def read_screens(names):
     for file in sorted(os.listdir(os.path.join(HERE, "screens"))):
         if not file.endswith(".screen"):
             continue
-        screen = {"name": file[:-7], "steps": [], "allow": [], "variants": ["light", "dark", "text160"], "size": None,
+        screen = {"name": file[:-7], "steps": [], "allow": [], "says": [], "variants": ["light", "dark", "text160"], "size": None,
                   "env": {}, "draft": "", "group": ""}
         with open(os.path.join(HERE, "screens", file), encoding="utf-8") as f:
             for number, line in enumerate(f, 1):
@@ -65,8 +65,8 @@ def read_screens(names):
                 key, _, value = (part.strip() for part in line.partition("="))
                 if key == "step":
                     screen["steps"].append(value)
-                elif key == "allow":
-                    screen["allow"].append(value)
+                elif key in ("allow", "says"):
+                    screen[key].append(value)
                 elif key == "env":                      # NAME=VALUE; $HOME is the test's own
                     name, _, told = value.partition("=")
                     screen["env"][name] = told
@@ -583,6 +583,8 @@ def shoot(screen, out):
                                                                     out, "grid-%s.webp" % screen["name"])
                                                                 if variant == screen["variants"][0] else None,
                                                                 screen.get("window"))
+                if variant not in ("end", "end160"):
+                    entry["findings"] += checks.unsaid(tree, screen["says"])
             except Exception as e:                  # the next variant may still tell something
                 entry["error"] = "%s: %s" % (type(e).__name__, e)
                 stuck = isinstance(e, TimeoutError)

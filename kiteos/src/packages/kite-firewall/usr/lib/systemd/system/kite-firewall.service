@@ -1,5 +1,6 @@
 # KiteOS Firewall: load the rules at start-up, before any network is up (as
-# Debian's nftables.service does). kite-firewall-helper also starts the
+# Debian's nftables.service does), as they were written down at the last change
+# (kite-firewall-start), or worked out by kite-firewall-helper. Both start the
 # blocked-connection watcher when the firewall is on. Stopping this unit
 # leaves the rules in place: only "kite-firewall-helper disable" (the app)
 # or removing the package takes them away.
@@ -14,7 +15,7 @@ Conflicts=shutdown.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/lib/kite/firewall/kite-firewall-helper apply
+ExecStart=/usr/lib/kite/firewall/kite-firewall-start
 
 [Install]
 WantedBy=sysinit.target

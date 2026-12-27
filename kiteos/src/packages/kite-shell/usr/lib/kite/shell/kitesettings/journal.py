@@ -24,6 +24,8 @@ import json
 import os
 import subprocess
 
+from . import util
+
 LIMIT = 2000             # entries read at a time ("Show more" reads LIMIT more)
 SHOWN = 200              # rows put on screen at a time (GTK rows are not free on a small computer)
 
@@ -256,14 +258,14 @@ def filter_entries(entries, text="", source=None, priority=7):
 
 # ------------------------------------------------------------------ words --
 def time_label(seconds, now=None):
-    """10:12:05 today, "8 Dec 10:12:05" on another day, local time."""
+    """10:12:05 today, "8 Dec 10:12:05" on another day, local time (12 hours if chosen)."""
     if not seconds:
         return ""
     when = datetime.datetime.fromtimestamp(seconds)
     now = now or datetime.datetime.now()
     if when.date() == now.date():
-        return when.strftime("%H:%M:%S")
-    return "%d %s" % (when.day, when.strftime("%b %H:%M:%S"))
+        return util.kitetime.clock(when, seconds=True)
+    return util.kitetime.at("%-d %b ", when, seconds=True)
 
 
 def level_name(priority):

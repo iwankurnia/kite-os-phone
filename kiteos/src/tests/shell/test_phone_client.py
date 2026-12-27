@@ -427,7 +427,7 @@ def test_shell_command():
     assert server.shell_command(r, 1)[1] == r.serial            # adb's own argument: not quoted
 
 
-def test_start_app():
+def test_start_app_message():
     assert server.start_app_message(make_request()) == control.start_app("com.example.app")
     assert server.start_app_message(make_request(start_app="+com.example.app")) == control.start_app("+com.example.app")
     assert raises(server.BuildError, server.start_app_message, make_request(start_app="x; rm -rf /"))

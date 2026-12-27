@@ -28,6 +28,12 @@ DEFAULTS = {
     "vm_folder": "",
     # Show "Containers stopped/VMs paused for Battery saver" notifications.
     "notify_saver": True,
+    # The tables' columns and order: {"containers": {"sort": "name", "down": False, "hidden": [...]}}.
+    "tables": {},
+    # What the Run dialog begins with: the most memory (bytes) and processors
+    # a new container may take (0: no limit).
+    "run_memory": 0,
+    "run_cpus": 0.0,
     # The docker command's context was set up (or left alone) at first start.
     "context_done": False,
 }

@@ -106,6 +106,40 @@ class File(unittest.TestCase):
                 self.damage(at=at)
                 self.assertFalse(self.opened().mended)
 
+    def unreadable(self, why, *which):
+        """The files are there, and opening those that end in WHICH fails."""
+        real = open
+
+        def one(path, *more, **how):
+            if str(path).endswith(which) and not more[0].startswith("w"):
+                raise OSError(why, os.strerror(why), path)
+            return real(path, *more, **how)
+        return mock.patch.object(vault, "open", one, create=True)
+
+    def test_a_file_that_cannot_be_opened_just_now_is_not_an_empty_one(self):
+        """Too many open files, for a moment: two passwords saved then took the place of all others, the older copy too."""
+        self.vault.add("example.org", "anna", "Kite-7")
+        for why in (errno.EMFILE, errno.ENOMEM, errno.EACCES):
+            for which in ((vault.NAME, ".before"), (vault.NAME,)):
+                with self.subTest(why=why, which=which), self.unreadable(why, *which):
+                    self.opened(vault.UNREAD)
+        self.assertEqual(self.names(self.opened()), ["anna"])
+
+    def test_a_broken_place_on_the_storage_is_damage(self):
+        self.vault.add("example.org", "anna", "Kite-7")
+        self.vault.add("shop.test", "ben", "Kite-8")
+        with self.unreadable(errno.EIO, vault.NAME):
+            v = self.opened()
+            self.assertEqual((self.names(v), v.mended), (["anna"], True))
+        with self.unreadable(errno.EIO, vault.NAME, ".before"):
+            self.opened(vault.DAMAGED)
+
+    def test_a_new_file_that_cannot_be_read_back_changes_nothing(self):
+        self.vault.add("example.org", "anna", "Kite-7")
+        with self.unreadable(errno.EMFILE, ".new"), self.assertRaises(vault.Problem):
+            self.vault.add("shop.test", "ben", "Kite-8")
+        self.assertEqual((self.names(), self.names(self.opened())), (["anna"], ["anna"]))
+
     def test_a_mended_file_does_not_push_out_the_good_one(self):
         self.vault.add("example.org", "anna", "Kite-7")
         self.vault.add("shop.test", "ben", "Kite-8")

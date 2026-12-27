@@ -12,7 +12,7 @@ KiteOS release of this computer's line on GitHub.
   kite-update --repair    finish an interrupted installation and reinstall
                           any kite-* package whose files are damaged
   kite-update --finish    only finish an interrupted installation, with what it
-                          had fetched (a phone does it by itself at its next start)
+                          had fetched (the computer does it at its next start)
   kite-update --previous  go back to the KiteOS packages installed before
                           the last update (or the release before this one)
   kite-update --add PACKAGE     install an optional part of KiteOS (EXTRAS,
@@ -26,14 +26,21 @@ releases are ignored. KiteOS 1.x stays on 1.x: moving from 1.x to 2.x is a
 new installation from the 2.0 ISO. Drafts and pre-releases are never offered.
 
 Each release carries the kite-*.deb files and kite-packages.sha256 (attached
-by the Build ISO workflow). Downloads are checked against that list; GitHub's
-HTTPS is the trust anchor (the packages are not separately signed).
+by the Build ISO workflow). Downloads are checked against that list. Where
+/usr/share/kite/keys/releases holds a public key, the list has to be signed
+with it (kite-packages.sha256.sig, docs/SIGNED-RELEASES.md): so it is on
+phones. Laptops have none yet, and GitHub's HTTPS is the trust anchor.
 Debian, Brave, ONLYOFFICE and VS Code updates come from apt as usual:
   sudo apt update && sudo apt upgrade
 
 Before and after installing, an installation left unfinished (a power cut,
 a closed window) is finished first: dpkg --configure -a, then apt-get -f
 install, but never when that would remove a package (it says what and stops).
+What is being installed lies in /var/cache/kite-update/pending until it is
+done, so that this works without the internet too, and also when a package of
+KiteOS's own is missing that no apt source has. The next start of the computer
+does it before the sign-in (kite-update-finish.service). One kite-update at a
+time changes anything (/run/kite-update.lock); --check may always look.
 The release installed is written to /var/lib/kite/release (its tag, e.g.
 v2.1.7) by every update and --previous, and by the ISO for a new
 installation: Settings > About shows it (a release may change only some
@@ -54,20 +61,11 @@ others. Whether a package is for this computer is in its control file
 remembers the answer per file in /var/cache/kite-update/quirks.json, so the
 twice-daily check downloads nothing again.
 
-What is being installed lies in /var/cache/kite-update/pending until it is
-done: after a power cut the next run (or --repair) goes on with it, also
-without the internet, and also when a package of KiteOS's own is missing
-that no apt source has. One kite-update at a time changes anything (LOCK).
-
 On a phone (kite-device-<maker>-<name> is installed; docs/UPDATES.md of
 kite-os-phone): releases that have packages for other phones only are passed
 over; with a new kite-boot-<phone> come the modules of its kernel, a package
 of its own for each kernel. Nothing here writes a kernel to the phone:
 kite-kernel does, when somebody has asked for it.
-
-Where /usr/share/kite/keys/releases holds public keys, as on phones, the
-checksum list has to be signed with one of them (kite-packages.sha256.sig,
-Ed25519, one or more signatures), and to be that of this very release.
 """
 import fcntl
 import fnmatch
@@ -129,13 +127,15 @@ HELD_FOR = {held: part for part, names in HELD.items() for held in names}
 # one, run again after updating itself, adds it.
 NEEDED_BY = {"kite-shell": "kite-desktop", "kite-wayfire-plugins": "kite-shell", "kite-qt-style": "kite-shell"}
 SUMS = "kite-packages.sha256"
+# Public keys (*.pem, Ed25519): when there is one, only releases signed with one of them are
+# installed (docs/SIGNED-RELEASES.md). There is none until KiteOS's owner has made a key.
 KEYS = os.environ.get("KITE_RELEASE_KEYS", "/usr/share/kite/keys/releases")
+SIG = SUMS + ".sig"
+NOT_SIGNED = "KiteOS %s is not signed yet; nothing installed. Try again later."
 # The modules of one kernel of a phone: kite-kernel-<phone>-<date>-<time>
 PHONE_KERNEL = re.compile(r"^kite-kernel-([a-z0-9-]+)-\d{8}-\d{4}$")
 FOR_KERNEL = "new, for the new kernel"
 KITE_KERNEL = os.environ.get("KITE_KERNEL_BIN", "/usr/sbin/kite-kernel")
-ON_DISK = "/var/tmp"     # /tmp is in the memory: too small for a phone's packages
-SPARE = 100 << 20        # bytes that stay free on the disk after an update
 KITE_STORAGE = os.environ.get("KITE_STORAGE_BIN", "/usr/sbin/kite-storage")
 # The installed release's tag (see the top).
 RELEASE_FILE = os.environ.get("KITE_RELEASE_FILE", "/var/lib/kite/release")
@@ -180,6 +180,8 @@ ADDED_DIR = os.environ.get("KITE_EXTRAS_STATE", "/var/lib/kite/extras")
 # and ssl.SSLError are all OSErrors; a body cut short is an HTTPException.
 NETWORK_ERRORS = (urllib.error.URLError, OSError, http.client.HTTPException)
 UNREACHABLE = "Could not reach the KiteOS releases on GitHub: %s"
+RETRY = (2, 5)           # seconds before a download that broke off is tried again
+ON_DISK = os.environ.get("KITE_UPDATE_TMP", "/var/tmp")     # /tmp is in the memory on Debian 13
 NO_RELEASE = "No KiteOS %d.x release on GitHub yet."
 TAG = re.compile(r"^v(\d+(?:\.\d+)*)$")
 # Which releases kite-update may move to. None: the newest full release of
@@ -198,18 +200,20 @@ NO_LINE = ("Cannot tell which KiteOS line this computer is on: neither kite-desk
 # and, for a package that took the place of a Debian one in that update
 # (TAKES_PLACE_OF), "debian": {name: the Debian package's file, kept there too,
 # or "" when it could not be kept}.
-CACHE = "/var/cache/kite-update"
-LOCK = os.environ.get("KITE_UPDATE_LOCK", "/run/kite-update.lock")
-BUSY = "KiteOS is being updated already. Try again when that has finished."
-RETRY = (2, 5)           # seconds before a download that broke off is tried again
+CACHE = os.environ.get("KITE_UPDATE_CACHE", "/var/cache/kite-update")
 UNDO = "undo.json"
+LOCK = os.environ.get("KITE_UPDATE_LOCK", "/run/kite-update.lock")
+NOT_STORED = "The packages could not be stored on the disk (%s). Nothing was changed."
+BUSY = "KiteOS is being updated already. Try again when that has finished."
 DPKG_LOCKS = ("/var/lib/dpkg/lock-frontend", "/var/lib/dpkg/lock")
+DPKG_NOTES = "/var/lib/dpkg/updates"
 LOCK_WAIT = 120          # seconds to wait for another installation to finish
 DPKG_CFG = ["/etc/dpkg/dpkg.cfg"]
 DPKG_CFG_DIR = "/etc/dpkg/dpkg.cfg.d"
 KEEP_CONFIG = ["-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"]
 REPAIR_HINT = "Run “kite-update --repair” (Settings > Troubleshoot > Repair updates) to finish it."
-FULL = "There is not enough room on the disk for this update: it needs %d MB, and %d MB are free. Nothing was changed."
+SPARE = 100 << 20        # bytes that stay free on the disk after an update
+FULL = "There is not enough room on the disk: this needs %d MB, and %d MB are free. Nothing was changed."
 REFUSED = 3              # install() status: it would have removed a package; nothing was changed
 
 
@@ -256,10 +260,12 @@ def fetch(url, binary=False):
 
 
 def unreachable(e):
-    """Why GitHub could not be asked. A clock that is far off looks like a bad certificate: said as what it is."""
+    """Why GitHub could not be asked. A clock that is far off (an empty battery)
+    looks like a bad certificate: said as what it is."""
     why = getattr(e, "reason", e)
-    if isinstance(why, ssl.SSLCertVerificationError) and getattr(why, "verify_code", 0) in (9, 10):   # not yet valid, expired
-        return UNREACHABLE % ("the clock says %s, and no secure connection can be made with a wrong date. "
+    if isinstance(why, ssl.SSLCertVerificationError) and getattr(why, "verify_code", 0) in (9, 10):
+        # OpenSSL's "not yet valid" and "has expired"
+        return UNREACHABLE % ("this computer's clock says %s, and GitHub's certificate is not valid on that day. "
                               "Set the date and time, then try again." % time.strftime("%-d %B %Y"))
     return UNREACHABLE % e
 
@@ -478,7 +484,7 @@ def new_quirks(release, installed=None, downloads=None, field_of=None, matches=N
             except Failure as e:
                 warn("Could not check whether %s is for this computer: %s" % (pkg, e))
                 continue
-            with tempfile.TemporaryDirectory(prefix="kite-update.") as tmp:
+            with tempfile.TemporaryDirectory(prefix="kite-update.", dir=ON_DISK) as tmp:
                 path = os.path.join(tmp, name)
                 with open(path, "wb") as f:
                     f.write(data)
@@ -549,25 +555,37 @@ def release_keys(folder=None):
     return sorted(glob.glob(os.path.join(folder or KEYS, "*.pem")))
 
 
+def signed_only(releases, keys=None):
+    """RELEASES this computer may take: where signatures are asked for, those that
+    have one (whether it is good is looked at before anything is installed). A
+    new release is there some time before its owner has signed it."""
+    if not (release_keys() if keys is None else keys):
+        return releases
+    return [r for r in releases if any(a.get("name") == SIG for a in r.get("assets", []))]
+
+
 def signature_good(text, signature, keys):
-    """Is one of the signatures in SIGNATURE (Ed25519, 64 bytes each, one behind the other) one of KEYS' over TEXT? Several,
-    so that a release can be signed with the old key and the new one, while phones know only one of the two."""
+    """Is one of the signatures in SIGNATURE (Ed25519, 64 bytes each, one behind
+    the other) one of KEYS' over TEXT? Several, so that a release can be signed
+    with the old key and the new one while computers know only one of the two."""
     parts = [signature[at:at + 64] for at in range(0, len(signature), 64)]
     if not 1 <= len(parts) <= 4 or len(parts[-1]) != 64:
         return False
     with tempfile.TemporaryDirectory(prefix="kite-update.") as tmp:
-        with open(os.path.join(tmp, "sums"), "wb") as f:
+        sums, sig = os.path.join(tmp, "sums"), os.path.join(tmp, "sig")
+        with open(sums, "wb") as f:
             f.write(text.encode())
-        for part, key in ((part, key) for part in parts for key in keys):
-            with open(os.path.join(tmp, "sig"), "wb") as f:
+        for part in parts:
+            with open(sig, "wb") as f:
                 f.write(part)
-            try:
-                if subprocess.run(["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", key, "-rawin", "-in", os.path.join(tmp, "sums"),
-                                   "-sigfile", os.path.join(tmp, "sig")], stdout=subprocess.DEVNULL,
-                                  stderr=subprocess.DEVNULL).returncode == 0:
+            for key in keys:
+                done = run(["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", key, "-rawin", "-in", sums,
+                            "-sigfile", sig], capture=True)
+                if done.returncode == 0:
                     return True
-            except OSError as e:
-                raise Failure("The signature of the release cannot be checked (openssl: %s); nothing installed." % e.strerror)
+                if done.returncode == 127:
+                    raise Failure("The signature of the release cannot be checked (%s); nothing installed."
+                                  % (done.stdout or "").strip())
     return False
 
 
@@ -586,15 +604,18 @@ class Downloads:
             if SUMS not in assets:
                 raise Failure("KiteOS %s has no %s; not installing unchecked files." % (tag, SUMS))
             keys = release_keys()
-            if keys and SUMS + ".sig" not in assets:
-                raise Failure("KiteOS %s is not signed; nothing installed." % tag)
+            if keys and SIG not in assets:
+                raise Failure(NOT_SIGNED % tag)
+            get, signature = self.get or fetch, b""
             try:
-                text = (self.get or fetch)(assets[SUMS]["browser_download_url"])
-                signature = (self.get or fetch)(assets[SUMS + ".sig"]["browser_download_url"], binary=True) if keys else b""
+                text = get(assets[SUMS]["browser_download_url"])
+                if keys:
+                    signature = get(assets[SIG]["browser_download_url"], binary=True)
             except NETWORK_ERRORS as e:
                 raise Failure(unreachable(e))
-            # The release's name is in what is signed: an old list, once good, is not good for a new release
-            if keys and (not signature_good(text, signature, keys) or text.split("\n", 1)[0] != "# %s %s" % (repo(), tag)):
+            # The release's name is in what is signed: an old list, once good, is not good for a new release.
+            if keys and (text.split("\n", 1)[0] != "# %s %s" % (repo(), tag)
+                         or not signature_good(text, signature, keys)):
                 raise Failure("KiteOS %s has a signature that is not good; nothing installed." % tag)
             self.sums[tag] = checksums(text)
         return self.sums[tag]
@@ -606,8 +627,8 @@ class Downloads:
                 data = (self.get or fetch)(asset["browser_download_url"], binary=True)
                 break
             except NETWORK_ERRORS as e:
-                # (what GitHub refuses it refuses again; a poor network is another one a moment later)
-                if pause is None or isinstance(e, urllib.error.HTTPError):
+                # What GitHub refuses (404, 403) it refuses again; a poor network is another one a moment later.
+                if pause is None or (isinstance(e, urllib.error.HTTPError) and e.code < 500):
                     raise Failure(unreachable(e))
                 time.sleep(pause)
         digest = hashlib.sha256(data).hexdigest()
@@ -624,7 +645,7 @@ def cache_dir(name):
 
 def cache_sums(folder):
     try:
-        with open(os.path.join(folder, SUMS)) as f:
+        with open(os.path.join(folder, SUMS), errors="replace") as f:
             return checksums(f.read())
     except OSError:
         return {}
@@ -677,9 +698,11 @@ def record_release(tag, path=None):
 
 
 def write_sums(folder, sums):
-    with open(os.path.join(folder, SUMS), "w") as f:
+    path = os.path.join(folder, SUMS)
+    with open(path + ".new", "w") as f:
         for name in sorted(sums):
             f.write("%s  %s\n" % (sums[name], name))
+    os.replace(path + ".new", path)          # whole or not at all
 
 
 def forget_cached(pkg, folder=None):
@@ -875,10 +898,21 @@ def env_noninteractive():
     return dict(os.environ, DEBIAN_FRONTEND="noninteractive")
 
 
+def env_lists():
+    """For "apt-get update": it fetches the descriptions of the apps in the
+    language it runs in and throws the others away, so App Centre's LC_ALL
+    (which makes apt speak English, for App Centre to read) is not for it."""
+    env = env_noninteractive()
+    if env.get("LC_ALL") == "C.UTF-8":
+        del env["LC_ALL"]
+    return env
+
+
 def run(cmd, capture=False, cwd=None):
     """Run a command; its output goes straight to ours unless captured."""
     try:
-        return subprocess.run(cmd, env=env_noninteractive(), text=True, cwd=cwd,
+        env = env_lists() if cmd[:2] == ["apt-get", "update"] else env_noninteractive()
+        return subprocess.run(cmd, env=env, text=True, cwd=cwd,
                               stdout=subprocess.PIPE if capture else None,
                               stderr=subprocess.STDOUT if capture else None)
     except OSError as e:
@@ -894,69 +928,202 @@ def changes(simulation):
     return any(row.startswith(("Inst ", "Conf ", "Remv ")) for row in simulation.splitlines())
 
 
+# What is being installed lies in the pending folder of the cache from before the
+# first package is unpacked until the last one is set up, so that a power cut
+# can always be finished, also without the internet: no apt source has KiteOS's
+# own packages, and neither dpkg --configure -a nor apt-get -f install gets by
+# without one that another needs (kite-shell and its kite-wayfire-plugins).
+# Beside the packages and their checksums (written last: without them it never
+# began) go.json says {"release": the release then installed, null when unknown;
+# "back": going back, --previous}; no "release" key: it stays as it is (--add).
+GO = "go.json"
+STARTED = "started"      # there once apt has been let at it
+
+
 def pending():
-    """The files of an update that has begun and not ended, while each is whole; else []."""
+    """The files of an installation that has begun and not ended, while each is whole; else []."""
     folder = cache_dir("pending")
-    names = sorted(cache_sums(folder))
-    paths = [whole(folder, n) for n in names]
+    paths = [whole(folder, name) for name in sorted(cache_sums(folder))]
     return paths if paths and all(paths) else []
 
 
-def go_on():
-    """Unpack again what an update that was cut off had fetched. dpkg and apt alone cannot finish it when a package of
-    KiteOS's own is missing: no apt source has that. dpkg itself does it, which needs no internet and works on half
-    installed packages, where apt refuses. False when nothing was waiting; what Debian has to add recover() sees after it."""
-    paths = pending()
-    if not paths:
-        return False
-    say("Going on with the update that was cut off…")
-    if run(["dpkg", "--force-confdef", "--force-confold", "--refuse-downgrade", "-i"] + paths).returncode == 0:
-        remember_current(paths)
-        tag = installed_release(os.path.join(cache_dir("pending"), "release"))
-        if tag:
-            record_release(tag)
-        forget_pending()
-    return True
-
-
 def forget_pending():
-    """Once dpkg and apt are in order, what an update had fetched is of no use any more: it was installed, or that never
-    began. Left there, it would be put over other versions the next time something is broken."""
+    """Once dpkg and apt are in order, what was being installed is there, or
+    never began. Left lying it would be put over other versions the next time
+    something is broken."""
     shutil.rmtree(cache_dir("pending"), ignore_errors=True)
 
 
+def new_pending():
+    """The pending folder, empty (what is to be installed is put into it)."""
+    forget_pending()
+    folder = cache_dir("pending")
+    os.makedirs(folder, mode=0o755, exist_ok=True)
+    os.chmod(folder, 0o755)                  # apt's sandbox user reads the files
+    return folder
+
+
+def begin(sums, **how):
+    """The pending folder holds all of SUMS ({name: checksum}): from here on it
+    is worth going on with. HOW: see GO."""
+    folder = cache_dir("pending")
+    with open(os.path.join(folder, GO), "w") as f:
+        json.dump(how, f)
+    os.sync()                                # (the files before the list that vouches for them)
+    write_sums(folder, sums)
+    os.sync()
+
+
+def put_pending(paths, **how):
+    """Copy PATHS into an empty pending folder: the copies, or None (said why)."""
+    try:
+        folder, sums, copies = new_pending(), {}, []
+        for path in paths:
+            with open(path, "rb") as f:
+                data = f.read()
+            copies.append(os.path.join(folder, os.path.basename(path)))
+            with open(copies[-1], "wb") as f:
+                f.write(data)
+            sums[os.path.basename(path)] = hashlib.sha256(data).hexdigest()
+        begin(sums, **how)
+        return copies
+    except OSError as e:
+        forget_pending()
+        warn(NOT_STORED % (e.strerror or e))
+        return None
+
+
+def how_pending():
+    try:
+        with open(os.path.join(cache_dir("pending"), GO)) as f:
+            how = json.load(f)
+        return how if isinstance(how, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def settle(paths):
+    """What was pending is installed: what a run that was not cut off notes at its end."""
+    how = how_pending()
+    remember_current(paths)
+    if "release" in how:
+        record_release(how["release"] if isinstance(how["release"], str) else None)
+    if how.get("back"):
+        undone()
+    forget_pending()
+
+
+def undone():
+    """--previous is done: a second one goes to the release before this one."""
+    try:
+        os.rename(os.path.join(cache_dir("previous"), UNDO), os.path.join(cache_dir("previous"), UNDO + ".done"))
+    except OSError:
+        pass
+
+
+def go_on():
+    """Unpack what was being installed again, with dpkg itself: that needs no
+    internet and works on packages that are half there, where apt refuses.
+    What Debian has to add recover() sees after it. False when nothing was
+    waiting."""
+    paths = pending()
+    if not paths:
+        return False
+    say("Going on with the installation that was cut off…")
+    keep = [] if how_pending().get("back") else ["--refuse-downgrade"]
+    if run(["dpkg", "--force-confdef", "--force-confold"] + keep + ["-i"] + paths).returncode == 0:
+        settle(paths)
+    return True
+
+
+def the_rest():
+    """An installation that was cut off between two packages: dpkg is content,
+    but one half of KiteOS is new and the other is not. The rest is installed
+    from what had been fetched, without the internet, or nothing is changed
+    (apt looks first): the next update does it then. One that had not begun is
+    not begun here. False when a rest is left."""
+    paths = pending()
+    if not paths or not os.path.exists(os.path.join(cache_dir("pending"), STARTED)):
+        return True
+    if any(there(p) is False for p in paths):
+        say("Installing the rest of what was cut off…")
+        # What Debian has to add is in apt's archives from the first try; if not, apt
+        # gives up before it changes anything (with --no-download it does not: it
+        # stumbles over local files after the first removals).
+        cmd = ["-q"] + (["--allow-downgrades"] if how_pending().get("back") else [])
+        sim = run(["apt-get", "-s"] + cmd + ["install"] + paths, capture=True)
+        if (sim.returncode != 0 or set(removals(sim.stdout or "")) - expected_removals(paths)
+                or run(["apt-get", "install", "-y", "-o", "DPkg::Lock::Timeout=%d" % LOCK_WAIT]
+                       + cmd + KEEP_CONFIG + paths).returncode != 0
+                or not recover()):
+            warn("That was not possible now. The next update of KiteOS does it.")
+            return not any(there(p) for p in paths)      # (nothing of it is in: it never really began, nothing is half)
+    if pending():                            # (recover() may have settled it)
+        settle(paths)
+    return True
+
+
 def complete():
-    """--finish: what a power cut left, and nothing else. The phone's kite-update-finish.service, before the sign-in: a
-    shell of which half is new may not come up, and Settings with it, where a person would find "Repair updates"."""
+    """--finish: what a power cut left, and nothing else (kite-update-finish.service,
+    before the sign-in: a shell of which half is new may not come up, and with
+    it Settings, where a person would find "Repair updates"). What does not
+    work is kept; after two starts that failed the service leaves it alone
+    (kite-finish-picture counts them)."""
     if not recover():
+        warn(REPAIR_HINT)
         return 1
-    the_rest()
+    if not the_rest():
+        return 1
     forget_pending()
     return 0
 
 
-def the_rest():
-    """An update that was cut off between two packages: dpkg is content with it, but one half of KiteOS is new and the
-    other is not. The rest is installed from what had been fetched, without the internet, or nothing is changed (apt
-    looks first): the next update does it then. One that had not begun is not begun here."""
-    paths = pending()
-    names = [m for m in (DEB.match(os.path.basename(p)) for p in paths) if m]
-    there = [file_version(installed_version(m.group(1)) or "") == m.group(2) for m in names]
-    if any(there) and not all(there):
-        say("Installing the rest of the update that was cut off…")
-        sim = run(["apt-get", "-s", "-q", "install"] + paths, capture=True)
-        wanted = {row.split()[1] for row in (sim.stdout or "").splitlines() if row.startswith("Inst ")}
-        # (something of Debian's among it would have to come from the internet)
-        if sim.returncode != 0 or removals(sim.stdout or "") or not wanted <= {m.group(1) for m in names} or run(
-                ["apt-get", "install", "-y", "-q", "-o", "DPkg::Lock::Timeout=%d" % LOCK_WAIT] + KEEP_CONFIG + paths).returncode != 0 \
-                or not recover():
-            warn("That was not possible now. The next update of KiteOS does it.")
-            return
-    if any(there):
-        remember_current(paths)
-        tag = installed_release(os.path.join(cache_dir("pending"), "release"))
-        if tag:
-            record_release(tag)
+def half_there():
+    """KiteOS's own packages that dpkg does not call installed and whole ("iF", "iU", "iHR"; "hi" is one that is kept back)."""
+    return {pkg for pkg, (status, _v) in installed_kite().items() if status[1:] != "i"}
+
+
+def rescue(get=None, release=None):
+    """recover() could not do it, and KiteOS's own packages are what is half
+    there: one that cannot be set up (its next version may), or one that has to
+    be unpacked again and is not on this disk. They come from RELEASE (else the
+    newest) with everything else in it that is newer, and dpkg itself puts them
+    in: apt refuses to while they are broken. True when all is in order then."""
+    broken, packages = half_there(), installed_kite()
+    if not broken:
+        return False
+    downloads = Downloads(get)
+    try:
+        if release is None:
+            releases = all_releases(get)
+            major = line(lambda p: packages[p][1] if p in packages else None)
+            release = major and (newest_of_line(signed_only(releases), major) or newest_of_line(releases, major))
+        if not release or not signed_only([release]):
+            return False
+        downloads.release_sums(release)      # (before what is pending is let go of)
+    except Exception as e:                   # network, rate limit
+        warn(unreachable(e))
+        return False
+    wanted = {pkg: asset for pkg, _have, _v, asset in
+              plan(release, installed=lambda p: packages[p][1] if p in packages else installed_version(p))}
+    for asset in release.get("assets", []):
+        m = DEB.match(asset.get("name", ""))
+        if m and m.group(1) in broken:
+            wanted[m.group(1)] = asset
+    if not broken <= set(wanted):
+        return False
+    tag = release.get("tag_name", "?")
+    say("Fetching them again from KiteOS %s: %s." % (tag, ", ".join(sorted(wanted))))
+    files = fetch_pending(downloads, release, [wanted[pkg] for pkg in sorted(wanted)], release=tag)
+    if files is None:
+        return False
+    go_on()
+    if not recover():
+        return False
+    if pending() and all(there(p) is not False for p in files):
+        settle(files)
+    forget_pending()
+    return True
 
 
 def recover():
@@ -965,23 +1132,23 @@ def recover():
     if not wait_for_dpkg():
         warn("Another installation is still running. Try again when it has finished.")
         return False
-    went_on = False
-    audit = run(["dpkg", "--audit"], capture=True)
-    if (audit.stdout or "").strip():
+    stuck = went_on = False
+    if unfinished():
         say("An earlier installation was not finished; finishing it now (dpkg --configure -a)…")
         r = run(["dpkg", "--force-confdef", "--force-confold", "--configure", "-a"])
-        went_on = r.returncode != 0 and go_on()
-        if r.returncode != 0 and not went_on:
-            warn("dpkg could not finish the earlier installation (status %d)." % r.returncode)
-            return False
+        if r.returncode != 0:
+            # Something is missing that a package half there needs: one of
+            # KiteOS's own (go_on has it), or one of Debian's (apt, below).
+            stuck, went_on = True, go_on()
     sim = run(["apt-get", "-s", "-f", "install"], capture=True)
     if (sim.returncode != 0 or removals(sim.stdout or "")) and not went_on and go_on():
+        stuck = True
         sim = run(["apt-get", "-s", "-f", "install"], capture=True)
     if sim.returncode != 0:
         warn("apt cannot sort out the installed packages:\n" + (sim.stdout or "").strip())
         return False
     if not changes(sim.stdout or ""):
-        return True
+        return not stuck or in_order()
     gone = removals(sim.stdout or "")
     if gone:
         warn("Finishing the installation would remove %s. KiteOS does not do that by itself: "
@@ -992,19 +1159,38 @@ def recover():
     if r.returncode != 0:
         warn("apt-get -f install failed (status %d)." % r.returncode)
         return False
-    return True
+    return not stuck or in_order()
 
 
-def room_needed(paths):
-    """Bytes on the disk that installing the .deb files at PATHS may take: what they hold, a copy of each for --repair,
-    and some to spare. (What an update replaces is not taken off: dpkg unpacks before it removes.)"""
-    need = SPARE
-    for path in paths:
-        need += os.path.getsize(path)
-        r = run(["dpkg-deb", "-f", path, "Installed-Size"], capture=True)
-        size = (getattr(r, "stdout", None) or "").strip()
-        need += int(size) * 1024 if r.returncode == 0 and size.isdigit() else 3 * os.path.getsize(path)
-    return need
+def there(path):
+    """Is the KiteOS package in the .deb at PATH installed in this version? None: it is not one of KiteOS's."""
+    m = DEB.match(os.path.basename(path))
+    return file_version(installed_version(m.group(1)) or "") == m.group(2) if m else None
+
+
+def after_all(rc, paths):
+    """apt's status RC, or 0 when recover() has brought in all of PATHS after apt failed."""
+    return 0 if rc not in (0, REFUSED) and paths and all(there(p) is not False for p in paths) else rc
+
+
+def in_order():
+    """After dpkg had trouble: is everything set up now?"""
+    left = unfinished()
+    if left:
+        warn("dpkg could not finish the earlier installation:\n" + left)
+    return not left
+
+
+def unfinished():
+    """What dpkg says about packages that are half there; "" when all is well."""
+    left = (run(["dpkg", "--audit"], capture=True).stdout or "").strip()
+    if left:
+        return left
+    try:                                     # its notes, only there when it was cut off: apt refuses to work until
+        notes = any(name.isdigit() for name in os.listdir(DPKG_NOTES))         # dpkg --configure -a has read them
+    except OSError:
+        notes = False
+    return "It was cut off." if notes else ""
 
 
 def expected_removals(paths):
@@ -1019,6 +1205,35 @@ def expected_removals(paths):
         out.update(kite for kite, debian in TAKES_PLACE_OF.items()
                    if path == debian or os.path.basename(path).startswith(debian + "_"))
     return out
+
+
+def free_room():
+    """Bytes free where packages are kept and where they are installed (one disk on nearly every computer)."""
+    return min(shutil.disk_usage(p).free for p in (CACHE, os.path.dirname(CACHE), "/usr") if os.path.isdir(p))
+
+
+def room_needed(paths):
+    """Bytes on the disk that installing the .deb files at PATHS may take: what
+    they hold (dpkg unpacks the new one before the old one goes), a copy of
+    each for --repair and one of what it replaces, and some to spare."""
+    need = SPARE
+    for path in paths:
+        need += 2 * os.path.getsize(path)
+        r = run(["dpkg-deb", "-f", path, "Installed-Size"], capture=True)
+        size = (getattr(r, "stdout", None) or "").strip()
+        need += int(size) * 1024 if r.returncode == 0 and size.isdigit() else 3 * os.path.getsize(path)
+    return need
+
+
+def room_for_debian(options, paths):
+    """Bytes that apt says installing PATHS takes, with what comes from Debian
+    for them (its download and what is in it); 0 when it does not say. Asked with
+    --print-uris, which never installs: --assume-no does when apt has nothing to ask."""
+    text = run(["env", "LC_ALL=C", "apt-get", "--print-uris", "-y", "-q", "install"] + options + list(paths),
+               capture=True).stdout or ""
+    units = {"": 1, "k": 1000, "M": 10 ** 6, "G": 10 ** 9}
+    found = re.findall(r"^\s*(?:Need to get|After this operation,|Download size:|Space needed:)\s+([\d.,]+) ([kMG]?)B(?! disk space will be freed)", text, re.M)
+    return int(sum(float(n.replace(",", "")) * units[u] for n, u in found))
 
 
 def install(paths, reinstall=False, downgrade=False):
@@ -1052,6 +1267,17 @@ def install(paths, reinstall=False, downgrade=False):
                  "is no longer needed, remove it (“sudo apt-get remove %s”) and try again."
                  % (", ".join(gone), " ".join(gone)))
             return REFUSED
+        # (--repair may have to do with what is left)
+        need, free = SPARE + room_for_debian(options, paths), free_room()
+        if free < need and not reinstall:
+            warn(FULL % (need // 10 ** 6, free // 10 ** 6))
+            return REFUSED
+    if os.path.isdir(cache_dir("pending")):
+        try:
+            with open(os.path.join(cache_dir("pending"), STARTED), "w") as f:
+                os.fsync(f.fileno())
+        except OSError:
+            pass
     cmd = ["apt-get", "install", "-y", "-q", "-o", "DPkg::Lock::Timeout=%d" % LOCK_WAIT] + KEEP_CONFIG
     return run(cmd + options + list(paths)).returncode
 
@@ -1120,10 +1346,29 @@ def become_root(args):
     if os.geteuid() != 0:
         os.execvp("sudo", ["sudo", sys.executable, os.path.realpath(__file__)] + args)
     only_one()
-    keep_going()
 
 
-LOCKED = None
+LOCKED = None            # the lock this process holds (only_one)
+
+
+def only_one():
+    """Two at once would take each other's files away (App Centre, a terminal,
+    the start that finishes an update): dpkg's own lock covers neither the
+    download nor what is kept. The lock goes with this process, however that
+    ends."""
+    global LOCKED
+    if LOCKED is not None:
+        return
+    try:
+        fd = os.open(LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+    except OSError:
+        return
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        raise Busy(BUSY)
+    LOCKED = fd
 
 
 def keep_going():
@@ -1136,7 +1381,7 @@ def keep_going():
     if __name__ != "__main__" or os.geteuid() != 0 or os.environ.get("KITE_UPDATE_KEPT"):
         return                                          # (the tests load this file)
     os.environ["KITE_UPDATE_KEPT"] = "1"                # the run after a new kite-update (--again)
-    if os.path.isdir("/run/systemd/system") and not os.environ.get("INVOCATION_ID"):    # (a unit of its own already)
+    if os.path.isdir("/run/systemd/system"):
         scope = "kite-update-%d.scope" % os.getpid()
         done = run(["busctl", "--quiet", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
                     "org.freedesktop.systemd1.Manager", "StartTransientUnit", "ssa(sv)a(sa(sv))", scope, "fail",
@@ -1156,21 +1401,8 @@ def keep_going():
         reader.stdin.close()
 
 
-def only_one():
-    """Two at once would take each other's files away: App Centre, a terminal, and the start that finishes an update."""
-    global LOCKED
-    if LOCKED is not None:
-        return
-    try:
-        fd = os.open(LOCK, os.O_RDWR | os.O_CREAT, 0o600)       # goes with this process, however that ends
-    except OSError:
-        return
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        os.close(fd)
-        raise Busy(BUSY)
-    LOCKED = fd
+def status_words(rc):
+    return " (status %d)" % rc if rc else ""
 
 
 def repair(get=None):
@@ -1178,8 +1410,10 @@ def repair(get=None):
     installed kite-* packages that are damaged, at the version installed
     (from the current cache, else from the release that has it)."""
     say("Repairing the KiteOS packages.")
-    if not recover():
-        warn("The package system is not in order yet; not going on.")
+    if not recover() and not rescue(get):
+        warn("The package system is not in order yet; not going on." + (
+            " “kite-update --previous” goes back to the packages from before the last update." if half_there() else
+            " “sudo apt-get -f install” in a terminal says which of Debian's packages it is."))
         return 1
     the_rest()
     forget_pending()
@@ -1222,12 +1456,20 @@ def repair(get=None):
             paths.append(path)
         if paths:
             say("Installing again: %s" % ", ".join(os.path.basename(p) for p in paths))
+            paths = put_pending(paths)
+            if paths is None:
+                return 1
             rc = install(paths, reinstall=True)
             ok = recover()
+            if ok:
+                rc = after_all(rc, paths)
+            if rc == 0 and ok:
+                remember_current(paths)
+            if ok:
+                forget_pending()
             if rc != 0 or not ok:
-                warn("Installing them again did not work (status %d)." % rc)
+                warn("Installing them again did not work%s." % status_words(rc))
                 return 1
-            remember_current(paths)
     for f in failed:
         warn("Could not repair %s" % f)
     if failed:
@@ -1284,12 +1526,16 @@ def previous(get=None, is_newer=newer):
     """--previous: put back what the last update replaced (the previous
     cache, downloading what is missing from it); without a record of the
     last update, the release before the installed one (GitHub)."""
-    if not recover():
+    # KiteOS's own packages half there, one that cannot be set up for instance, are what
+    # going back is for: dpkg lays the earlier ones over them.
+    broken = not recover()
+    if broken and not half_there():
         warn("The package system is not in order yet; not going back.")
         return 1
-    forget_pending()
+    if not broken:
+        forget_pending()
     packages = installed_kite()
-    major = line(lambda p: packages[p][1] if p in packages and packages[p][0][1:2] == "i" else None)
+    major = line(lambda p: packages[p][1] if p in packages and (broken or packages[p][0][1:2] == "i") else None)
     if major is None:
         warn(NO_LINE)
         return 1
@@ -1355,14 +1601,32 @@ def previous(get=None, is_newer=newer):
                 with open(path, "wb") as f:
                     f.write(data)
             paths.append(path)
-        say("Installing the earlier packages…")
-        rc = install(paths, downgrade=True) if paths else 0
-        ok = recover()
-        if rc != 0 or not ok:
-            warn("Going back did not work (status %d). %s"
-                 % (rc, "Nothing was changed." if rc == REFUSED else REPAIR_HINT))
+        # the release then installed: the one before the update (as the update
+        # noted it), or the release gone back to; unknown otherwise
+        before = rec.get("from") if from_record else (rel.get("tag_name") if rel else None)
+        paths = put_pending(paths, release=before, back=True)
+        if paths is None:
             return 1
-        remember_current(paths)
+        say("Installing the earlier packages…")
+        if broken:
+            go_on()                          # (apt has the rest: a Debian package that takes its place back)
+        if broken and not recover():
+            rc, ok = 1, False
+        elif broken and not pending():       # (settled: that was all)
+            rc, ok = 0, True
+        else:
+            rc = install(paths, downgrade=True) if paths else 0
+            ok = recover()
+            rc = after_all(rc, paths) if ok else rc
+        if rc != 0 or not ok:
+            if ok:
+                forget_pending()
+            warn("Going back did not work%s. %s"
+                 % (status_words(rc), "Nothing was changed." if rc == REFUSED else REPAIR_HINT))
+            return 1
+        if pending():
+            remember_current(paths)
+        forget_pending()
     # Debian packages that could not be kept come from Debian now, one by one
     # and last, so that being offline does not stop the rest.
     left = [(pkg, name) for pkg, _, name, path in debian
@@ -1372,15 +1636,9 @@ def previous(get=None, is_newer=newer):
              "Connect to the internet and run “kite-update --previous” again."
              % (", ".join(p for p, _ in left), ", ".join(n for _, n in left)))
         return 1
-    # the release now installed: the one before the update (as the update
-    # noted it), or the release gone back to; unknown otherwise
-    record_release(rec.get("from") if from_record else (rel.get("tag_name") if rel else None))
+    record_release(before)
     if from_record:
-        # Done: a second --previous goes to the release before this one.
-        try:
-            os.rename(os.path.join(cache_dir("previous"), UNDO), os.path.join(cache_dir("previous"), UNDO + ".done"))
-        except OSError:
-            pass
+        undone()
     say("KiteOS went back to the earlier packages. Restart (or sign out and in) to use them.")
     say("kite-update would install the newer release again; wait for a fixed one.")
     return 0
@@ -1615,7 +1873,7 @@ def extra(pkg, add, get=None):
         return 1
     tag = installed_release()
     release = next((r for r in releases if r.get("tag_name") == tag and not r.get("draft")), None) \
-        or newest_of_line(releases, major)
+        or newest_of_line(signed_only(releases), major)
     wanted = [pkg] + list(HELD.get(pkg, ()))       # the part and what it runs on
     assets = {}
     for a in (release or {}).get("assets", []):
@@ -1632,38 +1890,58 @@ def extra(pkg, add, get=None):
         return 1
     asset = assets[pkg]
     say("Installing %s from KiteOS %s…" % (asset["name"], release.get("tag_name", "?")))
-    with tempfile.TemporaryDirectory(prefix="kite-update.", dir=ON_DISK) as tmp:
-        paths = []
-        downloads = Downloads(get)
-        for name in wanted:
-            try:
-                data, _digest = downloads.deb(release, assets[name])
-            except Failure as e:
-                warn(str(e))
-                return 1
-            path = os.path.join(tmp, assets[name]["name"])
-            with open(path, "wb") as f:
-                f.write(data)
-            paths.append(path)
-        if not recover():
-            warn("Not installing on top of an unfinished installation.")
-            return 1
-        if not write_backports(pkg):
-            return 1
-        before = installed_packages()
-        rc = install(paths)
-        ok = recover()
-        if rc == 0 and ok:
-            remember_current(paths)
-            remember_added(pkg, before, installed_packages())
+    if not recover():
+        warn("Not installing on top of an unfinished installation.")
+        return 1
+    the_rest()
+    paths = fetch_pending(Downloads(get), release, [assets[name] for name in wanted])
+    if paths is None:
+        return 1
+    if not write_backports(pkg):
+        forget_pending()
+        return 1
+    before = installed_packages()
+    rc = install(paths)
+    ok = recover()
+    rc = after_all(rc, paths) if ok else rc
+    if rc == 0 and ok:
+        remember_current(paths)
+        remember_added(pkg, before, installed_packages())
+    if ok:
+        forget_pending()
     if (rc != 0 or not ok) and installed_version(pkg) is None:
         remove_backports(pkg)
     if rc != 0 or not ok:
-        warn("Installing %s did not finish (status %d). %s"
-             % (pkg, rc, "Nothing was changed." if rc == REFUSED else REPAIR_HINT))
+        warn("Installing %s did not finish%s. %s"
+             % (pkg, status_words(rc), "Nothing was changed." if rc == REFUSED else REPAIR_HINT))
         return 1
     say("%s is installed." % pkg)
     return 0
+
+
+def fetch_pending(downloads, from_release, assets, **how):
+    """Download ASSETS of FROM_RELEASE into the pending folder, checked: their
+    paths, or None, with the reason said and nothing left behind."""
+    paths, sums = [], {}
+    try:
+        folder = new_pending()
+        downloads.release_sums(from_release)
+        for asset in assets:
+            data, sums[asset["name"]] = downloads.deb(from_release, asset)
+            paths.append(os.path.join(folder, asset["name"]))
+            with open(paths[-1], "wb") as f:
+                f.write(data)
+        need, free = room_needed(paths), free_room()
+        if free < need:
+            raise Failure(FULL % (need // 10 ** 6, free // 10 ** 6))
+        begin(sums, **how)
+        return paths
+    except Failure as e:
+        warn(str(e))
+    except OSError as e:
+        warn(NOT_STORED % (e.strerror or e))
+    forget_pending()
+    return None
 
 
 def clear_leftovers(pkg, root=None):
@@ -1776,8 +2054,21 @@ def finish():
     return rc
 
 
+def use_proxy(path=None):
+    """The proxy of Settings > Network (kite-proxy keeps it for root), for this program and what it starts."""
+    try:
+        with open(path or os.environ.get("KITE_PROXY_FILE", "/etc/kite/proxy"), encoding="ascii", errors="replace") as f:
+            rows = [row.strip().split("=", 1) for row in f if "=" in row and not row.startswith("#")]
+    except OSError:
+        return
+    for name, value in rows:
+        if name in ("http_proxy", "https_proxy", "no_proxy"):
+            os.environ.setdefault(name, value)
+
+
 def main(args):
     global LOCKED
+    use_proxy()
     mine = LOCKED is None
     try:
         return do(args)
@@ -1796,16 +2087,21 @@ def do(args):
             print(__doc__.split("\n\n")[1], file=sys.stderr)
             return 2
         become_root(args)
+        keep_going()
         return extra(args[1], args[0] == "--add")
     modes = ("--check", "--repair", "--previous", "--finish")
     if (any(a not in modes + ("--again", "--json") for a in args) or sum(a in modes for a in args) > 1
             or ("--json" in args and "--check" not in args)):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
-    if "--repair" in args or "--previous" in args or "--finish" in args:
+    if "--finish" in args:
         become_root(args)
+        return complete()
+    if "--repair" in args or "--previous" in args:
+        become_root(args)
+        keep_going()
         try:
-            return repair() if "--repair" in args else previous() if "--previous" in args else complete()
+            return repair() if "--repair" in args else previous()
         except Failure as e:
             warn(str(e))
             return 1
@@ -1829,7 +2125,7 @@ def do(args):
         return answer("error", NO_LINE, rc=1)
     try:
         releases = all_releases()
-        release = newest_of_line(releases, major)
+        release = newest_of_line(signed_only(releases), major) or newest_of_line(releases, major)
     except Exception as e:  # network, rate limit, no release yet
         return answer("error", unreachable(e), rc=1)
     if release is None:
@@ -1840,6 +2136,8 @@ def do(args):
                for a in release.get("assets", [])):
         return answer("building", "KiteOS %s is still being built: its packages are not on the release yet. "
                       "Try again in about half an hour." % tag, tag)
+    if not signed_only([release]):
+        return answer("building", NOT_SIGNED % tag, tag)
     downloads = Downloads()
     try:
         quirks = new_quirks(release, downloads=downloads)
@@ -1865,53 +2163,34 @@ def do(args):
     if check_only:
         return 0
     become_root(args)
+    keep_going()
 
-    # An earlier installation left half done is finished first, with the files it had
-    # fetched: never install on top of it, and never throw those away before.
+    # An earlier installation left half done is finished first, with the files it
+    # had fetched: never install on top of it, nor throw those away before.
     if not recover():
-        print("Not updating on top of an unfinished installation.", file=sys.stderr)
-        return 1
-    # On the disk and not in /tmp, which is in the memory: a power cut leaves them for go_on()
-    tmp = cache_dir("pending")
-    files, sums = [], {}
-    try:
-        shutil.rmtree(tmp, ignore_errors=True)
-        os.makedirs(tmp, mode=0o755, exist_ok=True)
-        downloads.release_sums(release)
-        for pkg, _, _, asset in todo:
-            data, digest = downloads.deb(release, asset)
-            path = os.path.join(tmp, asset["name"])
-            with open(path, "wb") as f:
-                f.write(data)
-            files.append(path)
-            sums[asset["name"]] = digest
-        need, free = room_needed(files), shutil.disk_usage(tmp).free
-        if free < need:
-            raise Failure(FULL % (need // 1000000, free // 1000000))
-        with open(os.path.join(tmp, "release"), "w") as f:
-            f.write(tag + "\n")
-        write_sums(tmp, sums)                # last: from here on they are worth going on with
-        os.sync()
-    except (Failure, OSError) as e:
-        shutil.rmtree(tmp, ignore_errors=True)
-        print(str(e) if isinstance(e, Failure) else "The update could not be stored (%s). Nothing was changed." % (e.strerror or e),
-              file=sys.stderr)
+        if again or not rescue(release=release):
+            print("Not updating on top of an unfinished installation. %s" % REPAIR_HINT, file=sys.stderr)
+            return 1
+        os.execv(sys.executable, [sys.executable, os.path.realpath(__file__), "--again"])
+    files = fetch_pending(downloads, release, [asset for _, _, _, asset in todo], release=tag)
+    if files is None:
         return 1
     keep_previous(todo, releases, downloads, tag)
     say("Installing…")
     rc = install(files)
     # And again afterwards, in case this one was interrupted part way.
     ok = recover()
+    rc = after_all(rc, files) if ok else rc
     if rc == 0 and ok:
         remember_current(files)
         record_release(tag)
     if ok:
-        shutil.rmtree(tmp, ignore_errors=True)
+        forget_pending()
     if rc == REFUSED and ok:
         print("KiteOS was not updated to %s; nothing was changed." % tag, file=sys.stderr)
         return 1
     if rc != 0 or not ok:
-        print("The update to %s did not finish (status %d). %s" % (tag, rc, REPAIR_HINT), file=sys.stderr)
+        print("The update to %s did not finish%s. %s" % (tag, status_words(rc), REPAIR_HINT), file=sys.stderr)
         return rc or 1
     print("KiteOS updated to %s. %s" % (tag, "Restart the phone to use all of it." if phones(installed_kite()) else
                                         "Log out and in again to see desktop changes."))

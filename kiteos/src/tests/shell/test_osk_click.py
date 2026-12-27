@@ -175,5 +175,5 @@ def test_taps_through_pipewire_and_a_silent_stream_keeps_the_path_awake():
 
 def test_settings_has_the_switch():
     page = read("kitesettings", "pages", "keyboard.py")
-    assert '"osk_sound": util.wf_bool("kite-shell", "osk_sound", True)' in page
+    assert '"osk_sound": util.truthy(values["kite-shell", "osk_sound"], True)' in page
     assert 'title="Key sounds"' in page and 'util.wf_set("kite-shell", "osk_sound"' in page

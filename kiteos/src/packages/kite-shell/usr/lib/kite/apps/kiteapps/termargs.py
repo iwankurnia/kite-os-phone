@@ -130,3 +130,23 @@ def tab_title(window_title):
     if folder in ("~", "/"):
         return folder
     return os.path.basename(folder.rstrip("/")) or folder
+
+
+# A mail address in the text; not the me@computer: of a prompt, nor git@example.org:a/path.
+MAIL_RE = r"(mailto:)?[\w.+-]+@([\w-]+\.)+[A-Za-z]{2,}(?![\w:/@-])"
+
+
+def address(text):
+    """What was clicked, as an address to open: a mail address alone gets its "mailto:"."""
+    return text if "://" in text or text.startswith("mailto:") else "mailto:" + text
+
+
+def no_app_words(url, why):
+    """(title, text) for an address that was clicked and that nothing opens. WHY: what GLib said."""
+    scheme = url.split(":", 1)[0].lower() if ":" in url else ""
+    shown = url if len(url) <= 80 else url[:79] + "…"
+    if scheme == "mailto":
+        return "No app for mail", "“%s” was not opened: install a mail app from App Centre, or a web app for your mail." % shown[7:]
+    if scheme in ("http", "https", "file", ""):
+        return "Could not open the address", "“%s” was not opened: %s" % (shown, why.rstrip(".") + ".")
+    return "No app for this address", "No app on this computer opens addresses that begin with “%s:”." % scheme[:40]

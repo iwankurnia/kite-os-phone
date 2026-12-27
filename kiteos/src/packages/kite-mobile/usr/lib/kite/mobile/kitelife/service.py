@@ -36,6 +36,7 @@ ENDLESS = 2 * 3600              # in the dark: a page that loads something for e
 STALLED = 300                   # a download that is not finished and stands still: a tunnel, a lift
 AIR_AFTER, AIR_FOR = 3 * 3600, 2        # paused this long: goes on for a moment, to read what was said to all
 DEAF = 3                        # the sound server did not answer this often: then nothing plays
+HOME, WINDOWS = "whether Home is in front", "the windows"        # in Life.lost: to be asked of the compositor, not answered yet
 ENDING_MS = 10000               # one that does not even die after this keeps no other from ending
 
 XML = """
@@ -332,19 +333,21 @@ class Life:
                       "wset-workspace-changed", "output-wset-changed"),
                      "kite-rest/watch", "kite-hang/watch", "kite-mobile/watch"):
             self.listen_to(what)
+        self.lost |= {HOME, WINDOWS}
         self.look_again()
 
     def listen_to(self, what):
         """One connection for each kind of news. Who reads too slowly, on a phone
         that is short of memory for one, is cut off by the compositor: without
         news an app could be paused while somebody looks at it, so all go on
-        until it is heard again."""
+        until it is heard again and has said how things stand: a busy one may
+        take its time for that, and another app may have come in front."""
         def closed(wait=1000):
             if self.stopped:
                 return
             if what not in self.lost:
                 log("the compositor tells nothing any more (%s): asking again" % (what if isinstance(what, str) else "windows"))
-                self.lost.add(what)
+                self.lost |= {what, HOME, WINDOWS}
                 self.pausing_changed()
             GLib.timeout_add(wait, again)
 
@@ -355,10 +358,9 @@ class Life:
                     closed(10000)
                 else:
                     self.lost.discard(what)
-                    if not self.lost:
-                        self.hidden = None
+                    if self.lost <= {HOME, WINDOWS}:
+                        self.hidden, self.lost = None, {HOME, WINDOWS}
                         self.look_again()
-                        self.pausing_changed()
             return False
 
         def open_():
@@ -382,6 +384,8 @@ class Life:
             return
         except (wf.Error, TypeError, ValueError):
             pass                                # not the phone's compositor plug-in: nothing covers the apps
+        if HOME in self.lost:                   # (the windows once more: who is in sight hangs on both)
+            self.lost = self.lost - {HOME} | {WINDOWS}
         self.look_at_windows()
 
     def watch_reader(self):
@@ -542,7 +546,11 @@ class Life:
             if not self.stopped:
                 self.view_timer = GLib.timeout_add(1000, self.look_at_windows)
             return False
+        waited = self.lost == {WINDOWS}
+        self.lost.discard(WINDOWS)
         self.set_windows(views, outputs)
+        if waited:
+            self.pausing_changed()
         return False
 
     def set_windows(self, views, outputs):

@@ -40,6 +40,7 @@ class NightPanel:
                                                   self.schedule))
         self.start_row = card.add_row(kiteui.Row("Turn on at", None, control=self.start))
         self.end_row = card.add_row(kiteui.Row("Turn off at", None, control=self.end))
+        widgets.speak(self.warmth, "Warmth")
         self.warmth_row = card.add_row(page.row("night-warmth", "Warmer is easier on the eyes at night",
                                                 widgets.buttons(kiteui.label("Less", "kite-muted", "kite-small"),
                                                                 self.warmth,
@@ -56,7 +57,7 @@ class NightPanel:
             times = nightlight.sun_times(*coords) if coords else None
             return nightlight.read(), coords, times, nightlight.available()
 
-        self.page.later(work, self.fill)
+        self.page.later(work, self.fill, extra=True)
 
     def fill(self, state):
         self.choices, self.coords, self.times, have = state
@@ -83,7 +84,8 @@ class NightPanel:
         changes = {k: str(v) for k, v in changes.items()}
         self.choices.update(changes)
         self.show_rows()
-        kiteui.run_async(lambda: (nightlight.write(**changes), nightlight.restart()))
+        # (restart() says whether its helper ran: without one there is nothing to start)
+        self.page.save(lambda: (nightlight.write(**changes), nightlight.restart()) and True)
 
     def on_switch(self, on):
         self.change(ENABLED="1" if on else "0")

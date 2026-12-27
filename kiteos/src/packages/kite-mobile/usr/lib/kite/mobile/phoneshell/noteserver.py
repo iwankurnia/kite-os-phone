@@ -8,9 +8,6 @@ from kiteshell import notify
 
 from . import log
 
-if "inline-reply" not in notify.CAPABILITIES:
-    notify.CAPABILITIES = notify.CAPABILITIES + ("inline-reply",)
-
 
 class NoteServer:
     def __init__(self, app, on_new, on_change):
@@ -59,10 +56,8 @@ class NoteServer:
         return says
 
     def reply(self, note_id, text):
-        """Send TEXT to the app that asked for an answer (as KDE and GNOME's
-        mobile shell do it: the signal NotificationReplied)."""
-        self.server.emit_dbus("NotificationReplied", GLib.Variant("(us)", (note_id, text)))
-        self.server.mark_read([note_id])
+        """TEXT to the app that asked for an answer; whether it went (the app may have ended meanwhile)."""
+        return self.server.reply(note_id, text)
 
     def rings(self):
         """The newest that rings (an alarm, a call), or None. It goes when its sender takes it back, by no other way."""

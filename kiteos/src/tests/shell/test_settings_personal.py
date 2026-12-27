@@ -277,10 +277,10 @@ def test_touchpad_scrolling_speed(monkeypatch):
     from kitesettings.pages import touchpad
     assert touchpad.scroll_words(0.6) == "60 %" and touchpad.scroll_words(1.0) == "100 %"
     saved = {"touchpad_scroll_speed": "0.6"}
-    monkeypatch.setattr(util, "wf_get", lambda section, key, default=None: saved.get(key, default))
-    monkeypatch.setattr(util, "wf_bool", lambda section, key, default=False: default)
+    monkeypatch.setattr(util, "wf_read", lambda *pairs: {pair: saved.get(pair[1]) for pair in pairs})
     monkeypatch.setattr(sysinfo, "pointing_devices", lambda: {"touchpad": True, "mouse": False})
     monkeypatch.setattr(touchpad, "plugin_installed", lambda name: False)
     assert touchpad.gather()["touchpad_scroll_speed"] == 0.6
+    assert touchpad.gather()["tap_to_click"] is True              # not chosen: KiteOS's own
     saved.clear()
     assert touchpad.gather()["touchpad_scroll_speed"] == 1.0      # not chosen: libinput's own

@@ -26,8 +26,9 @@ SPLASH = "/usr/lib/kite/compositor/kite-splash"
 
 
 def ask(what, data=None, timeout=0.5):
+    """The answer, or None. A "release" is done all the same when a busy compositor answers too late."""
     try:
-        return wf.call("kite-cover/" + what, data, timeout=timeout)
+        return (wf.ask if what == "release" else wf.call)("kite-cover/" + what, data, timeout=timeout)
     except wf.Error:
         return None
 

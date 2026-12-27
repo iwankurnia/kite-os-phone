@@ -1,0 +1,180 @@
+#!/usr/bin/python3
+"""Does a window that was opened and closed leave the memory? On a desk that is up:
+
+    memory NAME [--only WORDS ...] [--rounds 8] [--leak KB]
+
+Each thing below is opened and closed as a person does it, first a few times to warm up, then in
+stretches of so many ROUNDS. A program's caches fill in its first openings, sooner or later on a busy
+computer, so growth in one stretch says nothing: what still grows is opened on, and is at fault when EVERY
+stretch grew. (The phone project measured it: half of the growth per page was the first 16 openings.)
+
+--leak KB is the proof of the measure: so much is lost on purpose at every opening of the first thing, and the
+run fails when that is NOT found, or when the same thing without the loss is blamed."""
+import argparse
+import importlib.machinery
+import importlib.util
+import os
+import sys
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+loader = importlib.machinery.SourceFileLoader("desk", os.path.join(HERE, "desk"))
+desk_module = importlib.util.module_from_spec(importlib.util.spec_from_loader("desk", loader))
+loader.exec_module(desk_module)
+
+WARM, STRETCHES = 4, 6
+# an opening may keep so much on average in every stretch: a window costs hundreds of KB and thousands of objects
+LIMITS = {"private_kb": 96, "given_kb": 16, "objects": 60, "files": 0, "windows": 0}
+
+
+class Things:
+    def __init__(self, desk):
+        self.desk = desk
+
+    def views(self):
+        return [v for v in self.desk.wf("window-rules/list-views") if v.get("mapped") and v.get("role") == "toplevel"]
+
+    def until(self, ready, what, seconds=15):
+        end = time.monotonic() + seconds
+        while not ready():
+            if time.monotonic() > end:
+                raise RuntimeError(what)
+            time.sleep(0.03)
+
+    def window(self, *command):
+        """An app's window opened and closed by its own button's way."""
+        self.desk.inside(list(command), False)
+        self.until(self.views, "%s opens no window" % command[0])
+        time.sleep(0.5)
+        for v in self.views():
+            self.desk.wf("window-rules/close-view", id=v["id"])
+        self.until(lambda: not self.views(), "%s does not close" % command[0])
+        time.sleep(0.15)
+
+    def settings_window(self):
+        self.window("kite-settings", "network")
+
+    def settings_pages(self):
+        for page in ("sound", "display", "appearance", "network"):
+            self.desk.inside(["kite-settings", page], False)
+            time.sleep(0.45)
+
+    def properties(self):
+        self.window("kite-files", "--properties", "Documents/notes.txt")
+
+    def files_window(self):
+        self.window("kite-files", "Documents")
+
+    def popup(self, *command):
+        self.desk.inside(list(command), True)
+        time.sleep(0.45)
+        self.desk.key("escape")
+        time.sleep(0.35)
+
+    def quick_settings(self):
+        self.popup("kite-shell-action", "quick-settings")
+
+    def calendar(self):
+        self.popup("kite-shell-action", "calendar")
+
+    def start(self):
+        self.popup("kite-start")
+
+    def start_folder(self):
+        self.desk.inside(["kite-start"], True)
+        time.sleep(0.4)
+        self.desk.click("Work")
+        time.sleep(0.35)
+        self.desk.key("escape")
+        time.sleep(0.25)
+        self.desk.key("escape")
+        time.sleep(0.35)
+
+
+THINGS = (          # name, what is done in one round, whose memory, and limits of its own with why
+    ("Files' Properties", "properties", "kite-apphost"),
+    ("Files' window", "files_window", "kite-apphost"),
+    ("Settings' window", "settings_window", "kite-apphost", {"given_kb": 80}),     # 25 pages' caches fill for 60 openings: 64 KB, then 38, then less (a window that stays: 600)
+    ("four pages of Settings", "settings_pages", "kite-apphost"),
+    ("Quick settings", "quick_settings", "/shell/kite-shell"),
+    ("the calendar", "calendar", "/shell/kite-shell"),
+    ("Start", "start", "/shell/kite-shell"),
+    ("a folder in Start", "start_folder", "/shell/kite-shell", {"given_kb": 40}),       # 14, 37, 16, 22, then -3: full after 40 openings
+)
+
+
+def pid_of(desk, words):
+    for line in desk.inside(["ps", "-eo", "pid=,args="], True)["out"].splitlines():
+        pid, args = line.split(None, 1)
+        if words in args and "guard" not in args and os.path.exists("%s/probe/%s.sock" % (desk.run, pid)):
+            return int(pid)
+    raise RuntimeError("no program %s" % words)
+
+
+def measure(desk, things, do, words, rounds, leak=0, own=None):
+    """({what: growth per opening in the best stretch}, stretches, steady, kinds of objects that grew each time)"""
+    once, limits = getattr(things, do), dict(LIMITS, **(own or {}))
+    for _ in range(WARM):
+        once()
+    sock = "%s/probe/%d.sock" % (desk.run, pid_of(desk, words))
+
+    def look():
+        time.sleep(0.8)
+        return desk.tell(sock, {"do": "memory"})
+    before, grown, kinds = look(), [], None
+    for stretch in range(STRETCHES):
+        for _ in range(rounds):
+            once()
+            if leak:
+                desk.tell(sock, {"do": "eval", "code": "globals().setdefault('kite_lost', []).append(b'x' * %d)" % (leak * 1024)})
+        now = look()
+        grown.append({k: (now[k] - before[k]) / rounds for k in LIMITS})
+        more = {k for k, n in now["kinds"].items() if n - before["kinds"].get(k, 0) >= rounds}
+        kinds = more if kinds is None else kinds & more
+        before = now
+        least = {k: min(g[k] for g in grown) for k in LIMITS}
+        steady = all(least[k] <= limits[k] for k in LIMITS)
+        if stretch and steady:
+            break
+    return least, len(grown), steady, sorted(kinds)
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("name")
+    p.add_argument("--only", nargs="+")
+    p.add_argument("--rounds", type=int, default=8)
+    p.add_argument("--leak", type=int, default=0)
+    o = p.parse_args()
+    desk = desk_module.Desk(o.name)
+    things, bad = Things(desk), []
+    chosen = [t for t in THINGS if not o.only or any(w in t[0] for w in o.only)]
+    print("%-24s %s stretches of %d" % ("growth per opening", " ".join("%10s" % k for k in LIMITS), o.rounds))
+
+    def line(name, found):
+        least, stretches, steady, kinds = found
+        print("%-24s %s %d%s" % (name, " ".join("%10.1f" % least[k] for k in LIMITS), stretches,
+                                 "" if steady else "   GROWS: " + ", ".join(kinds[:12])), flush=True)
+        return steady
+    if o.leak:
+        name, do, words = chosen[0][:3]
+        well = line(name, measure(desk, things, do, words, o.rounds))
+        lost = line("%s, %d KB lost" % (name[:12], o.leak), measure(desk, things, do, words, o.rounds, o.leak))
+        print("the measure: a loss of %d KB each time is %s, without it %s" % (o.leak, "NOT FOUND" if lost else "found", "nothing is blamed" if well else "SOMETHING IS BLAMED"))
+        sys.exit(1 if lost or not well else 0)
+    for name, do, words, *own in chosen:
+        try:
+            if not line(name, measure(desk, things, do, words, o.rounds, own=own[0] if own else None)):
+                bad.append(name)
+        except Exception as e:
+            bad.append(name)
+            print("%-24s %s: %s" % (name, type(e).__name__, str(e)[-300:]))
+        if do == "settings_pages":
+            for v in things.views():
+                desk.wf("window-rules/close-view", id=v["id"])
+    print("%s" % ("; ".join(bad) + ": what is opened does not leave the memory" if bad else "nothing stays behind"))
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()

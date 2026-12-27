@@ -55,8 +55,8 @@ window.kite-back {
     min-height: 24px;
 }
 .kite-notify .card .app {
-    font-size: 8.5pt;
-    color: alpha(@theme_fg_color, 0.62);
+    font-size: 9pt;
+    color: alpha(@theme_fg_color, 0.70);
 }
 .kite-notify .card .summary {
     font-size: 10.5pt;
@@ -89,7 +89,7 @@ window.kite-back {
     box-shadow: none;
     background-image: none;
     background-color: transparent;
-    color: alpha(@theme_fg_color, 0.62);
+    color: alpha(@theme_fg_color, 0.70);
     transition: background-color 120ms ease-out;
 }
 .kite-notify button.close:hover {
@@ -194,3 +194,42 @@ window.kite-back {
    place_window): as round as its shades' cards (shell.css). */
 .kite-notify.top .card,
 .kite-notify.top .card-shadow { border-radius: 16px; }
+
+/* The field that answers a message (kiteshell/replybox.py), on a card and in
+   the list: every field's look (kite-ui.css), with its button beside it. */
+.kite-reply entry {
+    min-height: 30px;
+    padding: 0 10px;
+    border: 1px solid @borders;
+    border-radius: 4px;
+    box-shadow: none;
+    background-image: none;
+    background-color: @theme_base_color;
+    color: @theme_fg_color;
+    caret-color: @theme_fg_color;
+}
+.kite-reply entry:focus {
+    border-color: @borders;
+    border-bottom-color: transparent;
+    background-image: linear-gradient(to top, @theme_selected_bg_color 2px, transparent 2px);
+    background-origin: border-box;
+    background-clip: border-box;
+}
+.kite-reply entry undershoot.left, .kite-reply entry undershoot.right { background: none; }
+.kite-reply button.send {
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    box-shadow: none;
+    background-image: none;
+    background-color: @theme_selected_bg_color;
+    color: @theme_selected_fg_color;
+}
+.kite-reply button.send:hover { background-color: shade(@theme_selected_bg_color, 0.93); }
+.kite-reply button.send:active { background-color: shade(@theme_selected_bg_color, 0.86); }
+.kite-reply button.send:disabled {
+    background-color: alpha(@theme_fg_color, 0.06);
+    color: alpha(@theme_fg_color, 0.40);
+}

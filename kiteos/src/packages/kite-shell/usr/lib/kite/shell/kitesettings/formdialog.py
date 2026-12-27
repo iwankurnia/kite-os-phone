@@ -39,8 +39,8 @@ from . import widgets  # noqa: E402
 
 
 PANEL = 40                      # the taskbar as KiteOS sets it (kiteshell.panel.HEIGHT)
-CHROME = 258                    # the title, intro, buttons and edges round the form, and a
-                                # line for the error message (it may come later)
+AIR = 24                        # px left free over and under the dialog
+ERROR_LINES = 2                 # room for the error message (it may come later)
 SPACING = 2                     # between the form's rows (self.box)
 MAX_COMBINATIONS = 512          # beyond this many choice combinations: every field counts
 
@@ -70,19 +70,20 @@ def tallest_form(fields, choices, values, visible, spacing=SPACING, limit=MAX_CO
 class FormDialog(Gtk.Dialog):
     def __init__(self, parent, title, intro=None, ok="OK", width=440):
         super().__init__(title=title, transient_for=parent, modal=True)
-        self.set_default_size(width, -1)
         self.set_resizable(False)
         self.fields = {}            # key -> (getter, setter, widgets to show or hide)
         self.choices = {}           # key -> the values a drop-down or tick can take
-        self.form_width = width - 48
+
         self.rules = []             # (key, (field, values)) visibility rules
         self.check = None           # values -> "" or what is wrong
         self.add_button("Cancel", Gtk.ResponseType.CANCEL)
         self.ok = self.add_button(ok, Gtk.ResponseType.OK)
         kiteui.add_class(self.ok, "suggested-action")
         self.set_default_response(Gtk.ResponseType.OK)
-        area = self.get_content_area()
-        area.set_spacing(0)
+        self.get_content_area().set_spacing(0)
+        area = widgets.DialogColumn(width)
+        self.form_width = area.kite_width - 48
+        self.get_content_area().pack_start(area, True, True, 0)
         head = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         head.set_margin_top(20)
         head.set_margin_start(24)
@@ -91,6 +92,7 @@ class FormDialog(Gtk.Dialog):
         if intro:
             head.pack_start(kiteui.label(intro, "kite-muted", wrap=True), False, False, 0)
         area.pack_start(head, False, False, 0)
+        self.head = head
         self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SPACING)
         kiteui.add_class(self.box, "kite-form")
         self.box.set_margin_start(24)
@@ -98,9 +100,9 @@ class FormDialog(Gtk.Dialog):
         self.box.set_margin_bottom(16)
         scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         scroller.set_propagate_natural_height(True)
-        self.max_height = max(240, screen_height(parent) - CHROME)
-        scroller.set_max_content_height(self.max_height)
+        self.screen = screen_height(parent)
         scroller.add(self.box)
+        kiteui.let_go(scroller)             # a form's words and passwords go with it
         self.scroller = scroller
         area.pack_start(scroller, True, True, 0)
         self.error = kiteui.label("", "kite-error-text", wrap=True)
@@ -112,15 +114,18 @@ class FormDialog(Gtk.Dialog):
         kiteui.dialog_look(self)
 
     # ----------------------------------------------------------------- fields --
-    def _label(self, text):
-        label = kiteui.label(text, "kite-field-label")
+    def _label(self, text, field=None):
+        """The words over FIELD, which a screen reader calls it by."""
+        label = kiteui.label(text, "kite-field-label", wrap=True)
         label.set_margin_top(10)
         self.box.pack_start(label, False, False, 0)
+        if field is not None:
+            label.set_mnemonic_widget(field)
         return label
 
     def entry(self, key, title, value="", placeholder=None, password=False, show_when=None, hint=None):
-        label = self._label(title)
         entry = Gtk.Entry(text=value or "", visibility=not password, activates_default=True)
+        label = self._label(title, entry)
         kiteui.add_class(entry, "kite-field")
         if placeholder:
             entry.set_placeholder_text(placeholder)
@@ -141,9 +146,10 @@ class FormDialog(Gtk.Dialog):
         return entry
 
     def drop(self, key, title, items, active=None, show_when=None):
-        label = self._label(title)
         combo = widgets.dropdown(items, active if active is not None else items[0][0],
                                  lambda _v: self.refresh())
+        label = self._label(title)
+        widgets.speak(combo, title)
         combo.set_halign(Gtk.Align.START)
         self.box.pack_start(combo, False, False, 0)
         self.fields[key] = (combo.get_active_id, combo.set_quietly, [label, combo])
@@ -176,11 +182,9 @@ class FormDialog(Gtk.Dialog):
         button.set_halign(Gtk.Align.START)
 
         def show_name():
-            child = button.get_child()
-            text = os.path.basename(state["path"]) if state["path"] else "Choose a file…"
-            for widget in child.get_children() if isinstance(child, Gtk.Box) else []:
-                if isinstance(widget, Gtk.Label):
-                    widget.set_text(text)
+            widgets.button_words(button, os.path.basename(state["path"]) if state["path"] else "Choose a file…")
+            widgets.speak(button, "%s: %s" % (title, os.path.basename(state["path"]) or "none chosen"))
+        show_name()
 
         def choose(_button):
             chooser = Gtk.FileChooserNative(title=title, transient_for=self, action=Gtk.FileChooserAction.OPEN,
@@ -253,7 +257,16 @@ class FormDialog(Gtk.Dialog):
                 heights.append(height)
             measured.append((key, heights))
         need = tallest_form(measured, self.choices, self.values(), self.visible) + self.box.get_margin_bottom()
-        self.scroller.set_min_content_height(min(need, self.max_height))
+        room = max(200, self.screen - self.chrome())
+        self.scroller.set_max_content_height(room)
+        self.scroller.set_min_content_height(min(need, room))
+
+    def chrome(self):
+        """The height of all round the form: title and intro (as many lines
+        as they have at this text size), the buttons, an error, some air."""
+        line = self.create_pango_layout("X").get_pixel_size()[1]
+        return (self.head.get_preferred_height_for_width(self.form_width + 48)[1]       # (its margins are in both)
+                + self.get_action_area().get_preferred_height()[1] + ERROR_LINES * line + 12 + 2 * AIR)
 
     def refresh(self):
         for key, (_getter, _setter, parts) in self.fields.items():

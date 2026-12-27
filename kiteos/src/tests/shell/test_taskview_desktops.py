@@ -9,6 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PKG = os.path.abspath(os.path.join(HERE, "..", "..", "packages", "kite-shell"))
 sys.path.insert(0, os.path.join(PKG, "usr", "lib", "kite", "shell"))
 
+import wf_fake  # noqa: E402
 from kiteshell import desktops  # noqa: E402
 
 W = 1366
@@ -141,7 +142,7 @@ class FakeWf:
 
 
 def model(tmp_path, monkeypatch, fake, entries):
-    monkeypatch.setattr(desktops.wf, "call", fake.call)
+    wf_fake.answer_with(monkeypatch, desktops.wf, fake.call)
     grids = []
 
     def set_grid(n):

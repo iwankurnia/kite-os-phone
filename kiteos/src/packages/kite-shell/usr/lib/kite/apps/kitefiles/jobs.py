@@ -14,10 +14,9 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
 import kiteui  # noqa: E402
-
 from kiteapps import awake  # noqa: E402
 
-from . import engine, names, trash  # noqa: E402
+from . import dialogs, engine, journal, names, trash  # noqa: E402
 
 
 def _ask_on_main(fn, *args):
@@ -66,13 +65,15 @@ class JobManager:
         self.dock = dock
         self.jobs = []
         self.timer = 0
+        self.awake = None
+        self.asking = 0             # jobs that wait for an answer
 
     # ------------------------------------------------------------ helpers --
     def _start(self, title, icon, work, progress, cancel, done, verb):
         card = Card(title, cancel.set)
         card.icon.set_from_icon_name(icon, Gtk.IconSize.BUTTON)
         rec = {"card": card, "progress": progress, "cancel": cancel, "verb": verb,
-               "samples": [], "shown": False, "started": time.monotonic(), "work": awake.Work("kite-files", title)}
+               "samples": [], "shown": False, "started": time.monotonic()}
         self.jobs.append(rec)
         # Quick jobs never flash a card: it appears after 400 ms.
         GLib.timeout_add(400, self._show_card, rec)
@@ -81,6 +82,8 @@ class JobManager:
             try:
                 result = work()
                 error = None
+            except engine.Cancelled:                     # the person's own wish: nothing to say
+                result, error = None, None
             except Exception as e:                       # shown, never lost
                 result, error = None, e
             GLib.idle_add(self._finished, rec, result, error, done)
@@ -92,11 +95,34 @@ class JobManager:
     def _show_card(self, rec):
         if rec in self.jobs and not rec["shown"]:
             rec["shown"] = True
+            self._stay_awake()
             self.dock.pack_start(rec["card"], False, False, 0)
             rec["card"].show_all()
             self.dock.show()
             self._update(rec)
         return False
+
+    def _stay_awake(self):
+        """No sleep for being idle while a job that takes time goes on; one
+        that waits for an answer does not hold the computer awake."""
+        shown = [rec for rec in self.jobs if rec["shown"]]
+        if len(shown) > self.asking:
+            if self.awake is None:
+                self.awake = awake.Work("Files", shown[0]["card"].title.get_text())
+        elif self.awake is not None:
+            self.awake.done()
+            self.awake = None
+
+    def _asked(self, reply):
+        """A question is up until the returned reply is called."""
+        self.asking += 1
+        self._stay_awake()
+
+        def answered(value):
+            self.asking -= 1
+            self._stay_awake()
+            reply(value)
+        return answered
 
     def _tick(self):
         for rec in self.jobs:
@@ -126,6 +152,10 @@ class JobManager:
             card.bar.pulse()
             card.detail.set_text("Getting ready…")
             return
+        if p.phase == "writing":
+            card.bar.pulse()
+            card.detail.set_text("Writing the last of it to the drive. Leave it in until this is gone.")
+            return
         card.bar.set_fraction(p.fraction())
         now = time.monotonic()
         samples = rec["samples"]
@@ -147,17 +177,21 @@ class JobManager:
             card.detail.set_text("%d of %d items" % (min(p.done_items, p.total_items), p.total_items))
 
     def _finished(self, rec, result, error, done):
-        rec["work"].done()
         if rec in self.jobs:
             self.jobs.remove(rec)
+        self._stay_awake()
         card = rec["card"]
         if card.get_parent() is not None:
             self.dock.remove(card)
         card.destroy()
         if not self.dock.get_children():
             self.dock.hide()
-        if error is not None:
+        if getattr(error, "quiet", False):          # who asked for the work asks the person
+            pass
+        elif error is not None:
             kiteui.message(self.window, "Could not %s" % rec["verb"], str(error), error=True)
+        elif result is not None and getattr(result, "trouble", ""):
+            kiteui.message(self.window, "Could not %s" % rec["verb"], result.trouble, error=True)
         elif result is not None and getattr(result, "failed", None):
             failed = result.failed
             lines = ["• %s: %s" % (names.base(p), m) for p, m in failed[:8]]
@@ -177,15 +211,20 @@ class JobManager:
             rec["cancel"].set()
 
     # -------------------------------------------------------------- jobs ---
-    def transfer(self, op, sources, dest, done=None):
-        """Copy or move SOURCES into DEST (None: Duplicate)."""
+    def transfer(self, op, sources, dest, done=None, instead=None):
+        """Copy or move SOURCES into DEST (None: Duplicate). INSTEAD: the
+        interrupted one (journal.Entry) that goes on with this. False when it
+        cannot even begin (said why)."""
         why = engine.check_sources(op, sources, dest)
         if why:
             kiteui.message(self.window, "Cannot %s" % op, why, error=True)
-            return
+            return False
         cancel = threading.Event()
+
+        def ask(clash):
+            return _ask_on_main(self._ask_conflict, clash)
         job = engine.Job(op, sources, dest,
-                         ask_conflict=lambda c: _ask_on_main(self._ask_conflict, c),
+                         ask_conflict=journal.answer(instead, ask, cancel) if instead is not None else ask,
                          ask_error=lambda p, m: _ask_on_main(self._ask_error, op, p, m),
                          cancel=cancel)
         where = names.base(dest) if dest else "the same folder"
@@ -194,7 +233,8 @@ class JobManager:
         if dest is None:
             title = "Duplicating %s" % count
         icon = "folder-move-symbolic" if op == "move" else "edit-copy-symbolic"
-        self._start(title, icon, job.run, job.progress, cancel, done, op)
+        self._start(title, icon, lambda: journal.written(op, sources, dest, job.run, instead), job.progress, cancel, done, op)
+        return True
 
     def delete(self, paths, done=None):
         cancel = threading.Event()
@@ -223,8 +263,9 @@ class JobManager:
                     res.created.append(item.path)
                     res.items.append(item)
                 except OSError as e:
-                    if e.errno == 30 or "no trash" in str(e).lower():
+                    if trash.why_not(e):
                         no_trash.append(p)
+                        res.why_no_trash = trash.why_not(e)
                     else:
                         res.failed.append((p, engine._message(e)))
                 progress.done_items += 1
@@ -247,9 +288,10 @@ class JobManager:
 
     # ---------------------------------------------------------- questions --
     def _ask_conflict(self, c, reply):
-        ConflictDialog(self.window, c, reply).present()
+        ConflictDialog(self.window, c, self._asked(reply)).present()
 
     def _ask_error(self, op, path, message, reply):
+        reply = self._asked(reply)
         verb = {"copy": "copy", "move": "move", "delete": "delete"}.get(op, op)
         dialog = Gtk.MessageDialog(transient_for=self.window, modal=True,
                                    message_type=Gtk.MessageType.ERROR,
@@ -278,7 +320,8 @@ def _items(paths):
 
 def _past(verb):
     return {"copy": "copied", "move": "moved", "delete": "deleted",
-            "move to the Trash": "moved to the Trash"}.get(verb, verb + "ed")
+            "move to the Trash": "moved to the Trash", "restore": "put back",
+            "empty the Trash": "deleted"}.get(verb, verb + "ed")
 
 
 class ConflictDialog(Gtk.Dialog):
@@ -294,13 +337,10 @@ class ConflictDialog(Gtk.Dialog):
         self.c = c
         self.set_default_size(520, -1)
         self.set_resizable(False)
-        area = self.get_content_area()
-        area.set_spacing(14)
-        for m in ("top", "bottom", "start", "end"):
-            getattr(area, "set_margin_" + m)(20)
+        area = dialogs.column(self, 520, 14)
 
         folder = names.base(c.folder) or names.shown(c.folder)
-        what = "folder" if c.dst_is_dir else "file"
+        what = "folder" if c.dst_is_dir else "link" if c.dead_link else "file"
         area.pack_start(kiteui.label("A %s with this name is already in %s" % (what, folder),
                                      "kite-title", "small", wrap=True), False, False, 0)
         # just the name; from the second clash on, how many so far (A4-26, A1-28)
@@ -323,6 +363,10 @@ class ConflictDialog(Gtk.Dialog):
         elif c.kind == "file" and c.src_size == c.dst_size and abs(c.src_mtime - c.dst_mtime) < 2:
             area.pack_start(kiteui.label("Same size and date: most likely the same file.",
                                          "kite-muted", wrap=True), False, False, 0)
+        elif c.dead_link:
+            area.pack_start(kiteui.label("What is there is a link that leads nowhere now. If it leads to your "
+                                         "external disk, connect that first: the folder may be there. Replace puts "
+                                         "this one in its place.", "kite-muted", wrap=True), False, False, 0)
         elif c.kind == "mixed":
             area.pack_start(kiteui.label("One is a folder and one is a file, so it cannot be replaced.",
                                          "kite-muted", wrap=True), False, False, 0)

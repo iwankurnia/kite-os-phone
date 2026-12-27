@@ -12,7 +12,7 @@ PHONE = os.path.join(ROOT, "packages", "kite-phone", "usr", "lib", "kite", "phon
 sys.path.insert(0, SHELL)
 sys.path.insert(0, PHONE)
 
-from kiteshell import start  # noqa: E402
+from kiteshell import start, startdata  # noqa: E402
 from kitephone import sessions  # noqa: E402
 
 
@@ -43,7 +43,7 @@ def test_start_counts_by_desktop_entry_then_name():
     assert start.note_counts([], APPS) == {}
     # one that was read stays in the list but is not counted
     assert start.note_counts([dict(note("Brave"), read=True), note("Brave")], APPS) == {"brave-browser.desktop": 1}
-    assert start.note_key(" Org.KiteOS.Files.desktop ") == "org.kiteos.files"
+    assert startdata.note_key(" Org.KiteOS.Files.desktop ") == "org.kiteos.files"
 
 
 def test_badge_text_as_the_bells():
@@ -53,9 +53,11 @@ def test_badge_text_as_the_bells():
 
 def test_start_tiles_and_folders_carry_a_badge():
     source = read("packages", "kite-shell", "usr", "lib", "kite", "shell", "kiteshell", "start.py")
-    tile = source[source.index("        def tile(self"):source.index("        def item_key")]
-    assert "self.badged(grid_, members)" in tile          # a folder counts its apps
-    assert "self.badged(image, [key])" in tile
+    apps = read("packages", "kite-shell", "usr", "lib", "kite", "shell", "kiteshell", "startapps.py")
+    card = apps[apps.index("    def card(self"):apps.index("    def line(self")]
+    assert 'members = s.cfg["folders"].get(key, []) if kind == "folder" else [key]' in card    # a folder counts its apps
+    assert "s.badged(face, members)" in card
+    assert "s.badge(members)" in apps[apps.index("    def row(self"):apps.index("    def open_folder(self")]
     # follows the list by its signal, never a timer
     watch = source[source.index("        def watch_notes"):source.index("        def count_notes")]
     assert '"history-changed"' in watch and "timeout_add" not in watch

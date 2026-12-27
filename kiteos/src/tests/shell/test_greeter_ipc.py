@@ -95,6 +95,15 @@ def test_multi_step_conversation_collects_notes(mock):
     assert l.answer("123456").kind == "ready"
 
 
+def test_a_wrong_code_is_not_called_a_wrong_password(mock):
+    l = login(mock)
+    l.begin("twostep")
+    l.answer("pw")
+    assert l.answer("000000").text == greetd.WRONG_ANSWER
+    l.begin("twostep")
+    assert l.answer("no").text == greetd.WRONG
+
+
 def test_no_password_account(mock):
     l = login(mock)
     step = l.begin("nopass")

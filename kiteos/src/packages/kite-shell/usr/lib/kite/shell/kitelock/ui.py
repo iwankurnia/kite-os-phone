@@ -50,8 +50,10 @@ MEDIA_ROOM = 64                 # px: the media card's height before it is first
 CLOCK_ROOM = 64                 # px from the top to under the small clock, and a little
 MEDIA_GAP = 8                   # px between the media card and the sign-in moved up above it
 FIELD_WIDTH = 300               # px, the text box (and the button that can take its place)
-CLOCK_AREA = (0.2, 0.05, 0.6, 0.45)
-KEYBOARD_LIFT = 76                      # px: the corners' row, between the sign-in and the on-screen keyboard     # where the large clock is, as parts of the screen
+CLOCK_AREA = (0.2, 0.05, 0.6, 0.45)     # where the large clock is, as parts of the screen
+KEYBOARD_LIFT = 76              # px: the corners' row, between the sign-in and the on-screen keyboard
+SHADE = 100                     # px round the card that its shadow reaches: 18 + 48 in lock.css, which GTK blurs over half as much again
+CARD_LIFT = 28                  # px: .kl-middle's margin in lock.css, the sign-in a little above the middle
 
 
 def load_css(*extra):
@@ -344,6 +346,8 @@ class Card(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, halign=Gtk.Align.CENTER)
         add_class(self, "kl-card")
         self.on_submit = on_submit
+        self.glass, self.looks = None, 0
+        self.connect("style-updated", self.restyled)
         self.busy = False
         self.prompts = prompts
         if prompts:                 # its line is always there, empty mostly
@@ -421,8 +425,11 @@ class Card(Gtk.Box):
         # No tooltips: a lock surface cannot show them.
         status = add_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4), "kl-status")
         self.message = add_class(Gtk.Label(), "kl-message")
-        self.message.set_line_wrap(True)
-        self.message.set_max_width_chars(40)
+        self.message.set_line_wrap(True)            # in five lines at most, within a word too: the card keeps its width
+        self.message.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.message.set_ellipsize(Pango.EllipsizeMode.END)
+        self.message.set_lines(5)
+        self.message.set_max_width_chars(1)
         self.message.set_justify(Gtk.Justification.CENTER)
         status.pack_start(self.message, False, False, 0)
         self.line = add_class(Gtk.Box(spacing=8, halign=Gtk.Align.CENTER), "kl-signin-line")
@@ -458,6 +465,27 @@ class Card(Gtk.Box):
         self.pack_start(status, False, False, 0)
         self.message.connect("style-updated", lambda _w: self.keep_room())
         self.keep_room()
+
+    def do_draw(self, cr):
+        """The glass with its wide soft shadow is drawn once and kept: drawing the shadow took 20 of the 26 ms of each
+        frame while the card fades in."""
+        width, height, scale = self.get_allocated_width(), self.get_allocated_height(), self.get_scale_factor()
+        look = (width, height, scale, self.looks)
+        if self.glass is None or self.glass[0] != look:
+            kept = cairo.ImageSurface(cairo.FORMAT_ARGB32, (width + 2 * SHADE) * scale, (height + 2 * SHADE) * scale)
+            kept.set_device_scale(scale, scale)
+            on = cairo.Context(kept)
+            on.translate(SHADE, SHADE)
+            self.draw_glass(on)
+            self.glass = (look, kept)
+        cr.set_source_surface(self.glass[1], -SHADE, -SHADE)
+        cr.paint()
+        for child in self.get_children():
+            self.propagate_draw(child, cr)
+        return False
+
+    def restyled(self, *_args):
+        self.looks += 1             # light or dark glass, high contrast, another accent
 
     def draw_glass(self, cr):
         """The card without what is on it, for the pictures of the login page (cover.compose)."""
@@ -534,9 +562,9 @@ class Card(Gtk.Box):
         self.show_line()
 
     def show_line(self):
-        """The message, else the Caps Lock hint; both when there are both."""
+        """The message, else the Caps Lock hint; one under the other when there are both."""
         caps = "Caps Lock is on" if self.caps_on else ""
-        self.message.set_text("  ·  ".join(t for t in (self.text, caps) if t))
+        self.message.set_text("\n".join(t for t in (self.text, caps) if t))
         context = self.message.get_style_context()
         if self.error:
             context.add_class("error")
@@ -826,12 +854,15 @@ class Screen(Gtk.Overlay):
         # What is playing, at the bottom middle on both stages (lock
         # screen only: the owner calls set_media()).
         self.media = None
+        self.playing = False
+        self.media_high = MEDIA_ROOM
         self.on_media_command = None
 
         # The on-screen keyboard (kitelock/keyboard.py), made by add_keyboard().
         self.keyboard = None
         self.keyboard_on = False
 
+        self.connect("size-allocate", lambda *_a: GLib.idle_add(self.place_card))
         self.tick()
         self.connect("map", lambda _w: self.show_stage(self.stage, animate=False))
 
@@ -956,17 +987,42 @@ class Screen(Gtk.Overlay):
         keys = self.keyboard.keys_height() if up else 0
         for revealer in self.corners:
             revealer.set_margin_bottom(keys)
-        media = 0
         if self.media is not None:
             self.media.set_margin_bottom(MEDIA_LIFT + keys)
-            if up and self.media.get_visible():
-                media = max(self.media.get_allocated_height(), MEDIA_ROOM) + MEDIA_GAP
-        self.middle.set_margin_bottom(keys + KEYBOARD_LIFT + media if up else 0)
-        # a low screen: the card needs the small clock's place
-        above = self.get_allocated_height() - keys - KEYBOARD_LIFT - media - self.middle.get_preferred_height()[1]
-        self.small.set_opacity(0.0 if up and above < 2 * CLOCK_ROOM else 1.0)
+        self.place_card()
         context = self.keyboard_button.get_style_context()
         (context.add_class if up else context.remove_class)("kl-on")
+
+    def place_card(self):
+        """The sign-in between the clock and what is below it: the corners' row or what is playing, and the on-screen
+        keyboard under them. Where a low screen has no room for all of it the person's picture goes first, then (with
+        the keys up) what is playing, then the small clock; the box and its message never do."""
+        high = self.get_allocated_height()
+        if high < 2:
+            return GLib.SOURCE_REMOVE
+        up = self.keyboard is not None and self.keyboard_on and self.stage == "card"
+        below = self.keyboard.keys_height() + KEYBOARD_LIFT if up else KEYBOARD_LIFT
+        portrait = PORTRAIT + 2 * Portrait.PAD
+        bare = self.card.get_preferred_size()[1].height - (portrait if self.card.avatar.get_visible() else 0)
+        if self.playing:
+            if self.media.get_visible():        # a hidden one has no height to ask for
+                self.media_high = self.media.get_preferred_height()[1] - self.media.get_margin_bottom()
+            media = self.media_high + MEDIA_GAP
+            shown = not up or bare <= high - below - media
+            self.media.set_visible(shown)
+            if shown:
+                below += media + (0 if up else MEDIA_LIFT - KEYBOARD_LIFT)
+        room = high - below
+        whole = bare + portrait <= room - (0 if up else CLOCK_ROOM)
+        self.card.avatar.set_visible(whole)
+        tall = bare + (portrait if whole else 0)
+        if up:                                  # in the middle of a tight room, not above it
+            margin = below - (CARD_LIFT if room - tall < 2 * CARD_LIFT else 0)
+        else:
+            margin = max(0, high - CARD_LIFT + tall - 2 * room)
+        self.middle.set_margin_bottom(margin)
+        self.small.set_opacity(1.0 if (high - margin - CARD_LIFT - tall) / 2 >= CLOCK_ROOM - 8 else 0.0)
+        return GLib.SOURCE_REMOVE
 
     def hide_on_typing(self, event):
         """A key typed on a physical keyboard hides the on-screen one (the owner
@@ -984,7 +1040,9 @@ class Screen(Gtk.Overlay):
                 return
             self.media = MediaCard(lambda method: self.on_media_command and self.on_media_command(method))
             self.add_overlay(self.media)
+        self.playing = bool(player)
         if on_command is not None:
             self.on_media_command = on_command
         self.media.update(player)
         self.place_keyboard()                       # it moves up with the on-screen keyboard
+        self.place_card()

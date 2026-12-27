@@ -74,7 +74,7 @@ def window_rects(views, outputs=None, skip_app_ids=OWN_APP_IDS):
 
 def slurp_input(rects):
     """The lines slurp reads to let the person pick one of the rectangles."""
-    return "".join("%d,%d %dx%d\n" % (x, y, w, h) for x, y, w, h, _t in rects)
+    return "".join("%d,%d %dx%d\n" % (x, y, w, h) for x, y, w, h, _t in rects or ())
 
 
 def parse_geometry(text):
@@ -102,7 +102,7 @@ def tools_missing():
 
 
 def list_windows(kite_wf="kite-wf"):
-    """Ask the compositor for its windows; [] when it cannot say."""
+    """Ask the compositor for its windows; None when it cannot say."""
     exe = shutil.which(kite_wf) or "/usr/bin/kite-wf"
     try:
         views, outputs = (json.loads(subprocess.run([exe, "call", "window-rules/" + what], capture_output=True,
@@ -110,4 +110,4 @@ def list_windows(kite_wf="kite-wf"):
                           for what in ("list-views", "list-outputs"))
         return window_rects(views, outputs)
     except (OSError, subprocess.SubprocessError, ValueError):
-        return []
+        return None

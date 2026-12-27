@@ -109,7 +109,7 @@ class Phone:
     def note(self, app, title, body):
         subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path",
                         "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.Notify", app, "0", "", title,
-                        body, "['default', '', 'inline-reply', 'Reply']", "{'desktop-entry': <'%s'>, 'urgency': <byte 1>}" % app.lower(),
+                        body, "['default', '', 'inline-reply', 'Reply']", "{'desktop-entry': <'%s'>, 'urgency': <byte 1>, 'x-kite-lasting': <true>}" % app.lower(),
                         "int32 -1"], env=self.s.env, stdout=subprocess.DEVNULL)
 
     def swipe(self, *points, ms=160, up=True):
