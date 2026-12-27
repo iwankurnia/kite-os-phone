@@ -225,10 +225,12 @@ class Page(background.Page):
 
     def too_large(self):
         """Looked at while a check runs, every few seconds, and at each look at a connection."""
-        pid = memory.processes().get(self.tab.process) if self.tab.process else None
-        if pid:
+        # (a page that leads to another site gets another process, and which one it is now is heard late from a busy one)
+        others = {t.process for t in self.tab.engine.tabs if t is not self.tab}
+        mine = [pid for name, pid in memory.processes().items() if name not in others]
+        for pid in mine:
             memory.give_first(pid)                # (some grow by a gigabyte between two looks)
-        if not pid or memory.used_mb(pid) <= MOST:
+        if all(memory.used_mb(pid) <= MOST for pid in mine):
             return False
         print("kite-browser: %s takes more than %d MB without being seen: ended" % (self.app["id"], MOST), flush=True)
         self.tab.let_go()

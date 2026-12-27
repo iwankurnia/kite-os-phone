@@ -482,12 +482,12 @@ class Engine:
         for ident in list(self.owns):
             self.end_own(ident)
 
-    def is_strict(self, host, tab, answer):
+    def is_strict(self, host, private, answer, own=None):
         """ANSWER(True) when HOST has told this phone, on an earlier visit, to accept nothing but a good connection
         (HSTS), or a name above it has said so for all under it. Then a wrong certificate is somebody in between, and
         there is no "all the same"."""
-        data = tab.context.get_website_data_manager()
-        if not tab.private and strict_above(data.get_hsts_cache_directory(), host):
+        data = own.data if own else (self.private_context() if private else self.context).get_website_data_manager()
+        if not private and strict_above(data.get_hsts_cache_directory(), host):
             return answer(True)
 
         def fetched(data, result):
@@ -1290,7 +1290,7 @@ class Tab:
             if yes and self.trouble is trouble:
                 self.trouble = ("certificate", dict(facts, strict=True))
                 self.on("changed")
-        self.engine.is_strict(address.host_of(uri), self, strict)
+        self.engine.is_strict(address.host_of(uri), self.private, strict, self.own)
         return True
 
     capture_at = -10.0
