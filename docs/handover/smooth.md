@@ -5,7 +5,7 @@ The points of `docs/OPEN.md` for this track. **Proven in containers on a laptop 
 ## What was found and mended
 | Point | What it was | What it is now | Test, seen failing before |
 |---|---|---|---|
-| The first swipe after a start | the graphics driver makes the chip's code for a drawing program at its first use, for each way it is used | `kite-motion-rehearsal.hpp` uses each once, unseen, under the sign-in's picture; also the first words (fonts, icons). MOTION.md, "The first movement" | `--first`; `life=phone`: the app beside goes on after 41 ms in the very first movement, 494 on main |
+| The first swipe after a start | the graphics driver makes the chip's code for a drawing program at its first use, for each way it is used | `kite-motion-rehearsal.hpp` uses each once, unseen, under the sign-in's picture; also the first words (fonts, icons). MOTION.md, "The first movement" | `--first`: every first movement is as quick as the second (0.2 ms of the compositor's a frame; 72 for Back and 190 for the first app while two of the uses were missing). `life=phone`, which has no sign-in picture and so only half of it: 232 ms until the app beside goes on, 494 to 526 before |
 | Mesa's kept code | | kept over a restart, in the right place, for the sign-in's compositor too (greetd's home): the second start needs 0.5 s of it in place of 1.9 with software drawing. Panfrost does the same (read) | `--first` starts twice |
 | Home's pages | a third of the screen painted by GTK and sent in each frame | `strips.Slides`: the pages' pictures lie under Home's window, a step is a message. 9.2 screens sent for a page before, 1.4 to 1.9 now. The pictures are made while the finger has not moved yet. The step at a page's end is gone | `LIMITS` of `home-page`, `test_strips.py` |
 | A letter in Start's search | all results laid out and the whole screen painted, two to three times a letter | rows, cells and cards that are found again stay; the web's row is there from the first picture; boxes without a ground are not repainted when their height changes; the page keeps its height while somebody types; the veil at the foot without a mask over all of it | four letters: 10 to 14 screens sent before, 7.6 now, 1.9 of them the keyboard's own; 320 ms of the shell before, 255 now. One picture a letter in place of two or three: GTK's own drop under the cursor, shown and hidden each time, had the whole window painted twice | `does.py`, "no gap" (a fault of this very change: an app that went left a hole) |
@@ -35,7 +35,11 @@ The points of `docs/OPEN.md` for this track. **Proven in containers on a laptop 
 - Notes' scrolling is `wip/media-rest`'s.
 
 ## Runs
-RUNS
+Laptop: unit 289, `--first`, `--turns` (and `wrong`: 7 failed, as it must), `--deaf`, `--lock-busy` in full (stopped at 32 moments, for 1.2 and 3.5 s, and from before for up to 24 s: locked each time), `--typing`, `--does`, `--soak`, `--chip`, `--perf`, films of home,
+lock and ring, pictures of Home, Start, search and lock: no findings. GitHub, with software drawing: Motion 52039709537 (films, sanitiser, KiteOS's Wayfire, plain), Shell and motion 52039712086 (with the four new tests),
+KiteOS tests 52036395458, Shell screens 52036398367, Background apps 52039714889, Phone screens 52038633853: all pictures and 1 of 4 parts red for "a file somebody sent is taken in" (contacts), which main has now and then
+too (laptops-21.md); green three times on the laptop.
+**Not run:** the Image (QEMU) on this branch: kite-wayfire +kite7 as a package, the sign-in's picture with the rehearsal under it. The main session's image run after the merge shows both.
 
 ## Found on the way
 - Since the merge of KiteOS 2026.12.21 the shell wrote an exception at each start: `cardslot.CardSlot.unlocked` had the name of a new method of the laptop's `Drives`. Renamed, with a test. (It did no harm beside the log.)

@@ -280,7 +280,7 @@ shades and a lock screen. Everything in the table of "With the phone's gestures"
 |---|---|---|---|
 | Icon tapped (from the request) | 1 to 2 | 8 to 9 | |
 | Finger sideways along the bottom | 8 (it was 17 to 104: the app was called at the finger's second word, which waited behind the first frame) | 21 | 253 to 260 |
-| The same as the very first movement after a start | 41 (it was 494: see MOTION.md, "The first movement") | | |
+| The same as the very first movement after a start | 232 (it was 494 to 526). This machine has no sign-in picture, under which the rest is used beforehand: MOTION.md, "The first movement" | | |
 | Card tapped | 0 to 1 | 2 to 3 | 80 |
 | Back out of Task view | 17 | 23 to 57 | 164 to 167 |
 | Unlocked (from the unlock) | 1 | 3 to 6 | |
