@@ -777,6 +777,11 @@ def test_ended_by_the_kernel():
     pages = read("/tmp/life/life-tabs.pages").split()
     policy = user("systemctl", "--user", "show", "-p", "OOMPolicy", "--value", os.path.basename(scope("life-tabs"))).stdout
     check("an app's scope outlives one of its processes", policy.strip() == "continue", policy.strip())
+    # Its window has only just come: an app that still takes memory itself needs some in the moment before the ended page's is
+    # free again, and is the next to go (run 52069492120). A browser with tabs has long been still.
+    before = 0
+    while before != (before := int(read(scope("life-tabs") + "/memory.current")) >> 20):
+        time.sleep(1)
     # A page that grows, with the high score a browser gives it, under a limit.
     subprocess.run("echo 900 > /proc/%s/oom_score_adj" % pages[0], shell=True)
     limit = int(read(scope("life-tabs") + "/memory.current")) + (60 << 20)
