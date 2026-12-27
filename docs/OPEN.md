@@ -14,7 +14,8 @@ repository. A point leaves the first table only when it is merged and tested; it
 | `wip/passwords-audit` | saved passwords by somebody who did not write them; `kite-rest.cpp` and what the background's second audit changed; the rescue mode, now that the home is encrypted | **merged**: `handover/passwords-audit.md` |
 | `wip/services` | what was only read, with real services: formatting and checking a card, VPN, hotspot, sending by Bluetooth, ModemManager's refusals, NetworkManager with modem and hotspot, X11 programs | |
 | `wip/media-rest` (after the laptops') | Notes paints its whole window in each frame of a scroll; typed words lost at a power cut; a screen recording that a power cut ends; edits of a PDF with a password; places in HEIC, WebP and PNG; a playlist called like a film | **merged**: `handover/media-rest.md` |
-| `wip/enhance` | what is worth having beyond faults: research, then the best three or four (`ENHANCE.md`) | **merged**: `handover/enhance.md`; next: emergency information on the lock screen, texts from Android, QR codes |
+| `wip/enhance` | what is worth having beyond faults: research, then the best three or four (`ENHANCE.md`) | **merged**: `handover/enhance.md` |
+| `wip/enhance-2` | emergency information on the lock screen and at the sign-in, texts and calls from Android, QR codes, words on a screen that lies on its side, account names told to the keyboard | `handover/enhance-2.md` |
 
 ## Seen in the image's test, cause not found (27 December, 12:00)
 - Settings did not show its window within 45 s (runs 52006470530 and 52041238606, good when run again): twice is no chance.

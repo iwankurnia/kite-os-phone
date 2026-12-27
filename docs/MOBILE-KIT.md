@@ -97,11 +97,12 @@ brings back what was typed, and the word is known from then on. In a search fiel
 it), weighed by how common they are, by where the finger was beside the keys, and by the language of the last words. A word it knows is never changed, nor one with a capital set by hand or a digit in it.
 - **An app has to say what stands before the cursor** (GTK and Qt do by themselves). Then the word is taken back with `delete_surrounding_text`, never with key presses. In a field of your own that is nobody's
   business use the purpose `password` or `pin`; for text nobody should learn from, `oskclient.ask("Private")` as the field gets the focus (the browser's private tabs do).
+- **Account names in the browser:** the part of it that knows sign-ins says when the focus is in one (`signin.js`, `ime.name_field`); the keyboard then has `@` and `.`, offers nothing and puts nothing right.
 - **What is kept:** `~/.local/share/kite/keyboard/words.json`, words it did not know that were typed twice, and which word followed which; 1,500 and 3,000 at most, for the owner only. Names from Contacts are known.
 - **Needs kite-wayfire +kite7**: Wayfire's own bridge took as many letters away behind the cursor as before it, and twice (patch 26).
 - **Cost:** after a letter is out about 2 ms of one laptop core for the next words, five to eight times that on the phone's small cores; nothing between letters, 5 MB more memory (measured on the laptop). `test_words.py` types 157 words with a thumb
   that scatters by 10 px: 119 arrive right without the words, 148 with them.
-- On a screen that lies on its side there is no strip, so nothing is offered and nothing put right.
+- On a screen that lies on its side the words stand one under the other in the column at the keys' right, which is wider (170) for the whole of such a field; a field without words has the narrow one.
 
 **Emoji** are a page of the keyboard (`words/emoji.txt`, 560 of them, the commoner first); not where there is no room for them: addresses, numbers, the lock screen, the first start.
 

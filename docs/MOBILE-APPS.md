@@ -48,6 +48,13 @@ software pipeline has no autofocus (`lens.py`). Video: the chip's encoder when i
 the processor. The light goes through logind. Another app in front switches the camera off after 2.5 s.
 Missing, busy or broken cameras are said in words.
 
+**QR codes** (`kiteqr/`). While a photo could be taken, Camera looks for one and says in a chip over Photo and Video what it is: a site by its host, a Wi-Fi network, a person, a number, a text, a payment. A tap shows what is in
+it, and what can be done: Open, Join, Add to contacts, Open in Phone or Messages, Copy. **Nothing happens by itself**; addresses that are not http, network codes and keys for sign-in codes are never opened, a payment (QRIS and its like) is words only.
+Preview has "Read a QR code in it" in a photo's menu. The other way round, a contact and the Wi-Fi network one is on can be shown as a code; the network's has its password in it, and says so.
+- **ZXing and libqrencode**, by their C interfaces: GStreamer's plug-ins bring both to every KiteOS, nothing new is installed. (Not zbar: orphaned in Debian since 2025, and its QR reader had two overflows in 2023.)
+- **Cost:** nothing unless the viewfinder is live, in Photo, in front. Then at most three looks a second, on every second point of the picture, in a thread of its own, and a rest of eight times what a look took: an eighth of one core at most.
+  `tests/media/test_qr.py` holds it to that. What a look takes on the A8's cores is for the phone to tell.
+
 **Music.** Songs, Albums, Artists, Queue and a small player over the tabs. Closed while it plays, it plays on. A long first look through the folders shows what it has every eight seconds. Its own
 volume is fixed at 100 %: a phone has one. Sleep timer; the lock screen and shade use MPRIS. **Video** turns the picture with a
 button (the phone may be locked upright), asks before it opens a list of addresses that is called like a film, has 10-second taps at the sides, light and loudness by a finger up and down, and

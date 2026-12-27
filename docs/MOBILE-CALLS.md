@@ -147,6 +147,24 @@ some 3 MB. So it rings at once, with the song deleted or its card taken out, and
 `ringtone`, `text_tone` and an alarm's `sound` hold a name of KiteOS's or the copy's path; `tones` has whose calls sound otherwise, by the contact's UID.
 **Before the first sign-in** a second copy of what is in use lies in the clear ([ENCRYPTION.md](ENCRYPTION.md)); a person's own ringtone is not used there, as nobody has a name yet.
 
+### Emergency information
+What a helper should know when its owner cannot say it: name, birth, blood group, allergies, medicines, illnesses, and up to five people. Written in Contacts (Manage; Settings, Security leads there too), read from the emergency
+page of the lock screen, the power menu, Phone, and the sign-in after a restart (`helpinfo.py`, `helpui.py`, `phoneshell/emergency.py`).
+- **Two files:** the owner's own in the encrypted home (`~/.config/kite/emergency-info.json`), and, only while "Show it when locked" is on, a copy in `/var/lib/kite/help/UID/info.json`: a folder that root makes before the owner's services start
+  (2750, the person and `_greetd`), so that no other account reads it. The page says in plain words that whoever holds the phone can read it and that the copy lies outside the encryption. The calls service puts the copy right at each sign-in.
+- **Calling them:** one tap. On the lock the owner's service calls and shows the call. At the sign-in the page itself asks ModemManager and has "End call"; without a line it says so. **It never goes the way of an emergency call** (`emergency NUMBER` at the modem's
+  daemon): that is for the services. No pad there takes an ordinary number, and codes with `*` or `#` and the emergency services' own numbers cannot be put on the page.
+- Costs nothing at rest: a file read when the emergency page opens.
+
+### From an old Android phone
+Contacts, Manage, "Move from an Android phone" (also in Messages' menu and Settings, Backup) has the steps, and takes the files that the free app "SMS Backup & Restore" writes: `sms-….xml`, `calls-….xml` (`oldphone.py`, `moveui.py`, `Store.bring`).
+- **What is in the file is said before anything is added**, and what stays behind, counted: pictures in texts, texts to groups, drafts, what cannot be read. Add, Stop, Undo. The same file twice makes nothing double (number, time, direction and words).
+- **Nothing is sent.** What waited or failed on the old phone comes as "Not sent". All of it counts as read and seen: no badge for years of texts.
+- **The file is a stranger's.** It is read in pieces of 256 kB; a picture (one attribute of many megabytes) is cut out before the reader of XML sees it. No document type, so no entities; 300,000 entries, 96 MB of words, 20,000 letters for a text, 8 GB at most. Emoji in two halves,
+  which older versions write and which is no XML, are joined. A file that ends too early gives what is whole, and says so.
+- It is added 400 at a time, so that a call that comes meanwhile is written, too.
+- **Not tried with a real file of the app:** written after its maker's description. Its .zip and encrypted backups are not read; the page says which kind to take.
+
 ### Numbers beside Arabic and Hebrew names
 A number's groups would turn round there ("4417 0000 0812"), in an English KiteOS as well. On the screen each stands between two marks of Unicode's that keep it as it is (`numbers.apart`); what is copied, dialled
 or said by the screen reader has none.
