@@ -349,8 +349,15 @@ def _runs(pts, base, k, style=None):
     runs = []
     current, run_w = [], None
     n = len(pts) // 3
+    if style != "fountain" and min(pts[2::3]) == max(pts[2::3]):        # a finger, a shape: one width
+        return [(base * width_factor(pts[2], style), [(pts[i] * k, pts[i + 1] * k) for i in range(0, len(pts) - 2, 3)])]
+    widths = {}                         # few pressures come again and again
     for i in range(0, len(pts) - 2, 3):
-        x, y, w = pts[i] * k, pts[i + 1] * k, base * width_factor(pts[i + 2], style)
+        p = pts[i + 2]
+        w = widths.get(p)
+        if w is None:
+            w = widths[p] = base * width_factor(p, style)
+        x, y = pts[i] * k, pts[i + 1] * k
         if style == "fountain" and n > 1:
             j = i // 3
             a, b = max(0, j - 2), min(n - 1, j + 2)
@@ -389,14 +396,13 @@ def smooth_path(cr, points, corner=None):
     if len(points) == 2:
         cr.line_to(*points[1])
         return
-    for i in range(1, len(points) - 1):
-        x0, y0 = points[i]
-        x1, y1 = points[i + 1]
+    (cx, cy), (x0, y0) = points[0], points[1]
+    curve_to = cr.curve_to
+    for x1, y1 in points[2:]:
         mx, my = (x0 + x1) / 2, (y0 + y1) / 2
-        cx, cy = cr.get_current_point()
         # quadratic (cx,cy) -> control (x0,y0) -> (mx,my), as a cubic
-        cr.curve_to(cx + 2 / 3 * (x0 - cx), cy + 2 / 3 * (y0 - cy),
-                    mx + 2 / 3 * (x0 - mx), my + 2 / 3 * (y0 - my), mx, my)
+        curve_to((cx + 2 * x0) / 3, (cy + 2 * y0) / 3, (mx + 2 * x0) / 3, (my + 2 * y0) / 3, mx, my)
+        cx, cy, x0, y0 = mx, my, x1, y1
     cr.line_to(*points[-1])
 
 

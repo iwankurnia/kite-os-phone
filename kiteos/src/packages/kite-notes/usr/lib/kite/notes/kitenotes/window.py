@@ -1,13 +1,16 @@
 """The KiteOS Notes window: the library of notebooks, and a notebook open
 for writing (its pages in the side column, the writing surface beside it).
 
-Saving: a page is written to disk SAVE_MS after the last change to it (and
-at once when the notebook or the window closes). When the notes folder is in
-a git repository, every save is a commit and the push follows 30 s after the
-last save (kitenotes.sync); nothing else runs in the background.
+Saving: a page is written to disk SAVE_MS after the last change to it, every
+SAVE_LATEST_MS while somebody writes on, typed words a second after the first
+one that is not there yet, and at once when the notebook or the window closes.
+Another thread waits for the disk, so a save never holds up a line (_write_aside).
+When the notes folder is in a git repository, every save after which nobody
+wrote on is a commit and the push follows 30 s after the last one (kitenotes.sync); nothing else runs in the background.
 """
 import copy
 import os
+import threading
 
 from gi.repository import Gdk, Gio, GLib, Gtk
 
@@ -17,7 +20,8 @@ import kiteui
 from . import canvas as canvas_mod
 from . import dialogs, edit, model, prefs as prefs_mod, render, search, sync
 
-SAVE_MS = 1500
+SAVE_MS = 1000
+SAVE_LATEST_MS = 3000           # who writes on and on is saved this often meanwhile
 THUMB_W = 116
 COVER_W = 148
 
@@ -50,7 +54,9 @@ class NotesWindow(kiteui.Window):
         self.save_error = ""            # why the last save failed
         self.dirty_nb = False
         self.save_source = 0
-        self.saved_items = {}           # page id -> items as last written (the base of an in-memory merge)
+        self.unsaved_since = 0          # when the first change came that is not on the disk
+        self.writing = None             # what another thread writes just now (_write_aside)
+        self.uncommitted = False        # it was saved while somebody wrote on
         self.saved_nb = None
         self.thumbs = {}                # page id -> (version, surface)
         self.cover_pictures = {}        # notebook folder -> (stamp, picture of its first page): drawn once, not at each scroll
@@ -62,6 +68,7 @@ class NotesWindow(kiteui.Window):
         self.syncer = None
         self.sync_status = {"state": "local"}
         self._build()
+        self.canvas.on_kept = self._write_aside
         self.connect("delete-event", self._closing)
         self._show_mode()
         self._watch_devices()
@@ -212,6 +219,7 @@ class NotesWindow(kiteui.Window):
     def _try(self, words, work):
         """WORK() writes to the notes folder: a full or missing disk is told, not
         lost in the log. Returns (done, what WORK returned)."""
+        self._written()
         try:
             return True, work()
         except (OSError, ValueError) as e:
@@ -623,8 +631,6 @@ class NotesWindow(kiteui.Window):
             return
         self.nb = nb
         self.saved_nb = copy.deepcopy(nb.data)
-        # every page as read now: the base a later save compares the file with
-        self.saved_items = {pid: list(nb.page(pid)["items"]) for pid in nb.page_ids}
         self.thumbs = {}
         self.prefs["last"] = nb.id
         self._save_prefs()
@@ -642,6 +648,28 @@ class NotesWindow(kiteui.Window):
             self.syncer.pull()
         self.canvas.area.grab_focus()
         self._tell_damaged(nb)
+        self._look_through(nb)
+
+    @property
+    def saved_items(self):
+        """Page id -> its items as last read or written (the base of an in-memory merge)."""
+        return self.nb.saved if self.nb is not None else {}
+
+    def _look_through(self, nb):
+        """The pages that nobody has looked at yet: is one of them left with
+        the marks of a merge by hand? Only their bytes are read, aside."""
+        paths = [(pid, nb.page_path(pid)) for pid in nb.page_ids if pid not in nb.pages]
+
+        def done(found):
+            if self.nb is not nb or not found:
+                return
+            for pid in found:
+                if pid in nb.page_ids:
+                    nb.page(pid)
+            if any(pid in nb.damaged for pid in found):
+                self._tell_damaged(nb)
+        if paths:
+            kiteui.run_async(lambda: [pid for pid, path in paths if model.in_conflict(path)], done)
 
     def _tell_damaged(self, nb):
         numbers = [str(n) for n, pid in enumerate(nb.page_ids, 1) if pid in nb.damaged]
@@ -851,6 +879,8 @@ class NotesWindow(kiteui.Window):
     # ---- page changes ----
     def _page_edited(self, pid):
         self.dirty.add(pid)
+        if self.writing is not None:
+            self.writing["again"].add(pid)
         self._schedule_save()
         # the page's picture in the side column follows at the save (1.5 s after
         # the last change), not after every stroke: drawing it is the whole page
@@ -919,14 +949,84 @@ class NotesWindow(kiteui.Window):
 
     # ---- saving ----
     def _schedule_save(self):
+        now = GLib.get_monotonic_time() // 1000
         if self.save_source:
             GLib.source_remove(self.save_source)
-        self.save_source = GLib.timeout_add(SAVE_MS, self._save_due)
+        else:
+            self.unsaved_since = now
+        self.save_source = GLib.timeout_add(max(1, min(SAVE_MS, self.unsaved_since + SAVE_LATEST_MS - now)), self._save_due)
 
     def _save_due(self):
         self.save_source = 0
-        self.save_now()
+        self._write_aside()
         return False
+
+    def _write_aside(self):
+        """Save without a stop: the words are made here, and another thread
+        writes them and waits for the disk. Who needs them there asks
+        _written() (save_now, everything that changes the notebook's files)."""
+        self._written()
+        nb = self.nb
+        self._refresh_thumbs()
+        if not nb:
+            return
+        if not (self.dirty or self.dirty_nb):
+            self._all_saved()
+            return
+        files, items = [], {}
+        try:
+            for pid in [pid for pid in self.dirty if pid in nb.page_ids]:
+                self._merge_disk_first(pid)
+                files.append((nb.page_path(pid), nb.page_text(pid)))
+                items[pid] = list(nb.page(pid)["items"])
+            nb.data["modified"] = model.now_ms()
+            files.append((os.path.join(nb.path, "notebook.json"), model.dumps_notebook(nb.data)))
+        except (OSError, ValueError) as e:
+            self._save_failed(e)
+            return
+        job = {"nb": nb, "items": items, "data": copy.deepcopy(nb.data), "again": set(), "error": None, "marks": {}}
+
+        def work():
+            try:
+                for path, text in files:
+                    model.write_text(path, text)
+                    job["marks"][path] = model.mark(path)
+            except (OSError, ValueError) as e:
+                job["error"] = e
+            GLib.idle_add(lambda: bool(self._written(job)))
+        job["thread"] = threading.Thread(target=work)       # (no daemon: Notes ends when it is written)
+        self.dirty_nb = False
+        self.writing = job
+        job["thread"].start()
+
+    def _written(self, job=None, tell=True):
+        """Wait for what _write_aside() began (JOB: only for that one) and note
+        that it is on the disk."""
+        mine = self.writing
+        if mine is None or (job is not None and job is not mine):
+            return
+        mine["thread"].join()
+        self.writing, nb = None, mine["nb"]
+        for pid, items in mine["items"].items():
+            seen = mine["marks"].get(nb.page_path(pid))
+            if seen is not None and pid in nb.pages:
+                nb.saved[pid], nb.marks[pid] = items, seen
+        if self.nb is not nb:
+            return
+        if mine["error"] is not None:
+            self.dirty_nb = True
+            self._save_failed(mine["error"], tell)
+            return
+        self.dirty -= set(mine["items"]) - mine["again"]
+        self.saved_nb = mine["data"]
+        self.uncommitted = self.uncommitted or bool(mine["items"])
+        self._all_saved()
+
+    def _all_saved(self):
+        """What was written is on the disk. The commit waits until nobody writes on."""
+        if self.uncommitted and not self.save_source:
+            self.uncommitted = False
+            self._committed([self.nb.path])
 
     def save_now(self, tell=True):
         """Write what is waiting; False when that failed (self.save_error
@@ -934,17 +1034,21 @@ class NotesWindow(kiteui.Window):
         if self.save_source:
             GLib.source_remove(self.save_source)
             self.save_source = 0
+        self._written(tell=False)       # (what failed there is written again here)
         nb = self.nb
         self._refresh_thumbs()
-        if not nb or not (self.dirty or self.dirty_nb):
+        if not nb:
             return True
-        written = False
+        if not (self.dirty or self.dirty_nb):
+            self._all_saved()
+            return True
+        written = self.uncommitted
+        self.uncommitted = False
         for pid in list(self.dirty):
             if pid in nb.page_ids:
                 try:
                     self._merge_disk_first(pid)
                     nb.save_page(pid)
-                    self.saved_items[pid] = list(nb.page(pid)["items"])
                     written = True
                 except (OSError, ValueError) as e:
                     return self._save_failed(e, tell)
@@ -967,7 +1071,8 @@ class NotesWindow(kiteui.Window):
         in memory instead of writing over it."""
         nb = self.nb
         base = self.saved_items.get(pid)
-        if base is None or not os.path.exists(nb.page_path(pid)):
+        seen = model.mark(nb.page_path(pid))
+        if base is None or seen is None or seen == nb.marks.get(pid):
             return
         try:
             disk = nb.read_page(pid)
@@ -977,7 +1082,7 @@ class NotesWindow(kiteui.Window):
         if [i.get("id") for i in disk["items"]] == [i.get("id") for i in base] and disk["items"] == base:
             return
         merged = model.merge_page({"id": pid, "items": base}, nb.page(pid), disk)
-        nb.pages[pid] = merged
+        nb.pages[pid], nb.marks[pid] = merged, seen
         self.saved_items[pid] = list(disk["items"])
         self.canvas.page_changed(pid)
         self.canvas.forget_history(pid)
@@ -1571,7 +1676,6 @@ class NotesWindow(kiteui.Window):
             self.syncer.saved([nb.path], self._message_for(nb, "renamed"))
         if nb is self.nb:
             self.saved_nb = copy.deepcopy(nb.data)
-            self.saved_items = {pid: list(nb.page(pid)["items"]) for pid in nb.page_ids}
             self.set_title(nb.title)
             self.nb_title.set_text(nb.title)
             self.canvas.cache.clear()
@@ -1688,7 +1792,7 @@ class NotesWindow(kiteui.Window):
                                                                  "remove": "password removed"}[action]))
         if nb is self.nb:
             self.saved_nb = copy.deepcopy(nb.data)
-            self.saved_items = {pid: list(nb.page(pid)["items"]) for pid in nb.page_ids}
+            nb.saved, nb.marks = {pid: list(page["items"]) for pid, page in nb.pages.items()}, {}
             self.canvas.forget_history()
             self.canvas.cache.clear()
             self.thumbs.clear()
@@ -1871,6 +1975,7 @@ class NotesWindow(kiteui.Window):
         if not mine:
             return
         self.canvas.finish_text()
+        self._written(tell=False)
         try:
             disk = model.clean_notebook(model.read_json(os.path.join(nb.path, "notebook.json")))
         except (OSError, ValueError):
@@ -1885,10 +1990,12 @@ class NotesWindow(kiteui.Window):
         self.saved_nb = copy.deepcopy(disk)
         if not self._key_after_pull(nb):
             return
+        nb.heads.clear()
         for pid in list(nb.pages):
             path = nb.page_path(pid)
             if path not in mine:
                 continue
+            seen = model.mark(path)
             try:
                 theirs = nb.read_page(pid)
             except (OSError, ValueError):
@@ -1899,7 +2006,7 @@ class NotesWindow(kiteui.Window):
                 nb.pages[pid] = model.merge_page(base, nb.pages[pid], theirs)
             else:
                 nb.pages[pid] = theirs
-            self.saved_items[pid] = list(theirs["items"])
+            self.saved_items[pid], nb.marks[pid] = list(theirs["items"]), seen
             self.canvas.page_changed(pid)
             self.thumbs.pop(pid, None)
         self.canvas.forget_history()

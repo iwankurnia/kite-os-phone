@@ -303,6 +303,35 @@ def notes_open():
                     json.dump({"last": name}, g)
 
 
+def notes_long():
+    """Forty full pages of handwriting (some 300 strokes each), open."""
+    sys.path.insert(0, "/usr/lib/kite/notes")
+    import random
+    from kitenotes import model
+    folder = os.path.join(HOME, "Documents", "Notes")
+    nb = model.create(folder, "Lectures", paper={"size": "A5", "pattern": "lined"}, cover=model.COVERS[1])
+    while len(nb.page_ids) < 40:
+        nb.add_page()
+    for number, pid in enumerate(nb.page_ids):
+        rnd, items = random.Random(number), []
+        for row in range(20):
+            x = 14.0
+            while x < 132:
+                wide, points = rnd.uniform(4, 9), []
+                for n in range(24):         # a word: loops along the line
+                    points += [int((x + wide * n / 24 + rnd.uniform(-.2, .2)) * 100),
+                               int((20 + row * 9 + 2.2 * math.sin(n * 1.7) + rnd.uniform(-.3, .3)) * 100), rnd.randint(70, 200)]
+                items.append({"id": model.new_id(), "type": "stroke", "tool": "pen", "pen": "ballpoint", "width": 40, "points": points,
+                              "colour": rnd.choice(("#1b1b1f", "#1d3a8a", "#1d3a8a", "#c62828")), "t": model.now_ms()})
+                x += wide + 1.5
+        nb.page(pid)["items"] = items
+        nb.save_page(pid)
+    nb.data["last_page"] = nb.page_ids[3]
+    nb.save_notebook()
+    with open(os.path.join(CONFIG, "kite", "notes.json"), "w", encoding="utf-8") as f:
+        json.dump({"last": os.path.basename(nb.path)}, f)
+
+
 def text():
     at("Documents/trip.md", 0.1, text="""# Weekend in Bandung
 

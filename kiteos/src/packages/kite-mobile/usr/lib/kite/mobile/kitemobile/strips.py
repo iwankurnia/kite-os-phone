@@ -237,6 +237,23 @@ def spans(value, height, content):
     return out
 
 
+def see_through(widget):
+    """There is a hole in WIDGET's window. GTK tells the compositor that nothing can be seen through a window, again each
+    time it lays something out; GDK passes on what holds at the end of the painting. So say it while painting."""
+    window = widget.get_toplevel().get_window()
+    if window is not None:
+        window.set_opaque_region(cairo.Region())
+
+
+def solid(widget):
+    """The hole is closed again: as GTK says it itself."""
+    top = widget.get_toplevel()
+    if top.get_window() is not None and not top.get_app_paintable() and \
+            top.get_style_context().get_background_color(top.get_state_flags()).alpha >= 1:
+        top.get_window().set_opaque_region(cairo.Region(cairo.RectangleInt(
+            0, 0, top.get_allocated_width(), top.get_allocated_height())))
+
+
 class Strips:
     """For the ScrolledWindow of KINETIC, whose content is in a Gtk.Viewport and
     is moved upwards and downwards only. GROUND(cr) paints what lies under it."""
@@ -351,7 +368,7 @@ class Strips:
         if not self._ready():
             return False                        # GTK's own way
         if self.gliding:
-            self._see_through()
+            see_through(sw)
             cr.set_operator(cairo.OPERATOR_CLEAR)
             cr.paint()
             cr.set_operator(cairo.OPERATOR_OVER)
@@ -457,12 +474,6 @@ class Strips:
         if self.under is not None:
             self.under.hide()
 
-    def _see_through(self):
-        """GTK tells the compositor that nothing can be seen through the window, again each time it lays
-        something out. GDK passes on what holds at the end of the painting: so from the painting."""
-        window = self.sw.get_toplevel().get_window()
-        if window is not None:
-            window.set_opaque_region(cairo.Region())
 
     def moved(self):
         """Another place: a frame of the window, in which GTK paints no more than the bar's strip."""
@@ -540,11 +551,7 @@ class Strips:
         self.adj.value_changed()                # the viewport follows
         self.kinetic.bar.quiet = False
         self.kinetic.settle_picture()
-        top = self.sw.get_toplevel()
-        if top.get_window() is not None and not top.get_app_paintable() and \
-                top.get_style_context().get_background_color(top.get_state_flags()).alpha >= 1:       # as GTK says it itself
-            top.get_window().set_opaque_region(cairo.Region(cairo.RectangleInt(
-                0, 0, top.get_allocated_width(), top.get_allocated_height())))
+        solid(self.sw)
         self.sw.queue_draw()
 
     def _sized(self, _sw, allocation):

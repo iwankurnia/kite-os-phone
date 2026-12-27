@@ -598,7 +598,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
         def __init__(self):
             super().__init__()
             self.set_no_show_all(True)
-            self.layer = photo.Layer(self, black=False)
+            self.layer = photo.Layer(self, colour=None)
             self.connect("draw", self._clear)
 
         def _clear(self, _w, cr):

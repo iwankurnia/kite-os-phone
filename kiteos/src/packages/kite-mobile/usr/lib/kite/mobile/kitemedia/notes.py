@@ -8,10 +8,10 @@ kite-notes' own (kitenotes); here are the screens and who does what:
 - A tool that was tapped is in the hand: then a finger writes too, until Done
   (or Back). With "Pen only" the finger goes on scrolling even then.
 
-Nothing is lost: a page is on the disk 1.5 s after the last stroke and typed
-words 2.5 s after the last letter, as on a laptop; besides at once when another
-app comes in front (this one is paused a moment later), and a stroke that is
-being written then stays.
+Nothing is lost: a page is on the disk a second after the last stroke, every three while one writes on, and typed
+words a second after the first one that is not there, as on a laptop; besides at once
+when another app comes in front (this one is paused a moment later), and a stroke
+that is being written then stays.
 """
 import json
 import math
@@ -26,10 +26,9 @@ import kiteui  # noqa: E402
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 from kitemobile import curves, glass, metrics  # noqa: E402
-from kitenotes import canvas as canvas_mod  # noqa: E402
 from kitenotes import dialogs, export, model, prefs as prefs_mod, render, search  # noqa: E402
 
-from . import plural, share, space  # noqa: E402
+from . import paper, plural, share, space  # noqa: E402
 from .form import Form, Nothing  # noqa: E402
 from .kept import unsaved  # noqa: E402
 from .longlist import TILES, Look, LongList  # noqa: E402
@@ -95,18 +94,17 @@ class Drawn(Pictures):
         return thing
 
 
-class Canvas(canvas_mod.Canvas):
+class Canvas(paper.Canvas):
     """The laptop's writing surface, for fingers."""
     top_room = space.CARD_GAP
     foot_room = 2 * metrics.WITH_PICTURE + metrics.WIDE     # the last lines come out above the tools
-    cache_pages, cache_pixels = 3, 9_000_000                # 36 MB a page at most
+    cache_pixels = 9_000_000                                # 36 MB a page at most (paper.PIXELS for all)
     grab = 28
 
     def __init__(self, win, *args, **how):
         self.win = win
         self.writing = False            # a tool is in the hand
         self.speed = self.across = None
-        self.stop = None
         self.hold = 0
         super().__init__(*args, **how)
         for bar in (self.vbar, self.hbar):      # as the kit's pages: no bars to pull
@@ -119,9 +117,7 @@ class Canvas(canvas_mod.Canvas):
         return space.CARD_GAP
 
     def _sync_adjustments(self):
-        super()._sync_adjustments()
-        self.vbar.hide()
-        self.hbar.hide()
+        """No bars: nothing to keep up to date with each step."""
 
     def _allocated(self):
         """Turned: a page that filled the width fills the new one."""
@@ -144,12 +140,12 @@ class Canvas(canvas_mod.Canvas):
         answer = super()._touch(area, event)
         if event.type == Gdk.EventType.TOUCH_BEGIN and self.active and self.active["kind"] == "finger":
             self.finger_down(self.active)
+            GLib.idle_add(self.warm)
         return answer
 
-    def halt(self):
-        if self.stop:
-            self.stop()
-            self.stop = None
+    def _end_gesture(self):
+        super()._end_gesture()
+        self._still_soon()
 
     def _begin(self, who, vx, vy, pressure, erase=False):
         self.win.writes()
@@ -198,6 +194,7 @@ class Canvas(canvas_mod.Canvas):
             if a["moved"]:
                 self.active = None
                 now = GLib.get_monotonic_time() / 1e6
+                self._still_soon()
                 self._glide(-across.value(now), -speed.value(now))
                 return
             if not self.writing:                # a tap while reading does nothing
@@ -215,9 +212,11 @@ class Canvas(canvas_mod.Canvas):
             now = clock.get_frame_time() / 1e6
             t = now - state.setdefault("start", now)
             self.scroll_by(x + one.position(t) - self.sx, y + two.position(t) - self.sy)
+            self.at_once()
             if t < longest:
                 return True
             self.stop = None
+            self._still_soon()
             return False
         handle = self.area.add_tick_callback(tick)
         self.stop = lambda: self.area.remove_tick_callback(handle)
@@ -227,7 +226,6 @@ class Canvas(canvas_mod.Canvas):
         """The window goes away, or lost its grab (a call, a gesture along the
         edge): the stroke so far is written, not dropped."""
         self._no_hold()
-        self.halt()
         a = self.active
         if a and a.get("kind") == "stroke" and self.nb and len(a["points"]) > 6:
             self.active = None
@@ -541,9 +539,17 @@ def window(Base):                           # noqa: N803 - a class
         def save_now(self, tell=True):
             saved = super().save_now(tell)
             if saved:
+                self._no_worry()
+            return saved
+
+        def _all_saved(self):
+            self._no_worry()
+            super()._all_saved()
+
+        def _no_worry(self):
+            if getattr(self, "_told_full", False) or self.save_error:
                 self._told_full, self.save_error = False, ""
                 unsaved(False)
-            return saved
 
         # ------------------------------------------------------- library --
         def fill_library(self):
@@ -665,6 +671,7 @@ def window(Base):                           # noqa: N803 - a class
         def _page_in_view(self, pid):
             super()._page_in_view(pid)
             self._words()
+            self.canvas.forget_far(self.dirty)
 
         def _fill_pages(self):
             self.nb_title.set_text(self.nb.title)
