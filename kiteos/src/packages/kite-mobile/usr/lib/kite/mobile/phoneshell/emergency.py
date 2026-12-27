@@ -269,7 +269,7 @@ class Pad(Gtk.Box):
         if about is not None and cover is not None:
             self.about = Gtk.Button(halign=Gtk.Align.CENTER)
             self.about.get_style_context().add_class("ms-glassy")
-            self.about.add(km.Label("Emergency information", xalign=0.5))
+            self.about.add(km.Label("Emergency information" if km.text_scale() < 1.3 else "Emergency info", xalign=0.5))
             self.about.connect("clicked", lambda *_a: self.busy or cover(about, self.caller))
             top.pack_start(self.about, False, False, 0)
         for side in ("start", "end"):
@@ -358,8 +358,9 @@ class PhonePage(Gtk.Box):
 
     def show_info(self, about):
         """In place of the list, which stays as it is under it."""
-        for child in self.get_children():
-            child.hide()
+        self.under = self.get_children()                # (taken out: a hidden one comes back with the next show_all)
+        for child in self.under:
+            self.remove(child)
         self.about = InfoPage(about, self.back)
         self.pack_start(self.about, True, True, 0)
         self.about.show_all()
@@ -368,8 +369,8 @@ class PhonePage(Gtk.Box):
         if self.about is not None:
             self.about.destroy()
             self.about = None
-            for child in self.get_children():
-                child.show()
+            for child, fills in zip(self.under, (False, True)):
+                self.pack_start(child, fills, fills, 0)
             return True
         return self.view.back()
 

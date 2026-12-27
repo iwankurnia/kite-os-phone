@@ -1,6 +1,6 @@
 """Contacts: everybody, groups, and looking after them (import, export, duplicates).
 
-    kite-contacts [--uid UID] [--add NUMBER] [--emergency-info] [FILE.vcf]
+    kite-contacts [--uid UID] [--add NUMBER] [--emergency-info | --old-phone [FILE.xml]] [FILE.vcf]
 
 The pages are used by Phone and Messages as well."""
 import os
@@ -29,6 +29,8 @@ class ContactsApp(ui.Window):
             add_number(self, number)
         elif "--emergency-info" in arguments:
             show_help_info(self)
+        elif "--old-phone" in arguments:
+            show_old_phone(self, next((a for a in arguments if a.lower().endswith(".xml")), None))
         elif ui.option(arguments, "--tab"):
             self.show_tab(ui.option(arguments, "--tab"))
         for word in arguments:
@@ -256,7 +258,9 @@ class ManagePage(km.Page):
                      on_activate=self.export)
         out.set_sensitive(bool(count))
         self.add(km.Card(km.Row("Bring contacts over", "From a .vcf file: every phone can write one", icon="document-import-symbolic",
-                                on_activate=lambda: choose_file(self.of)), out, merge),
+                                on_activate=lambda: choose_file(self.of)),
+                         km.Row("Move from an Android phone", "Contacts, texts, calls and photos, step by step", icon="phone-symbolic",
+                                on_activate=lambda: show_old_phone(self.of)), out, merge),
                  km.Section("SIM card"),
                  km.Card(km.Row("Copy from the SIM card", "The card stays as it is", icon="auth-sim-symbolic", on_activate=self.from_card)),
                  km.Section("If something happens to you"),
@@ -296,6 +300,13 @@ class ManagePage(km.Page):
                 book.close()
         ui.kiteui.run_async(work, lambda _r: self.of.snack("Saved in Documents: %s" % os.path.basename(path)),
                             lambda e: ui.tell(self.of, "Not saved", "There may be no room left on the phone."))
+
+
+def show_old_phone(window, path=None):
+    from . import moveui
+    moveui.show(window)
+    if path:                                    # nothing of it is added before somebody says so
+        GLib.idle_add(lambda: moveui.Taking(window, path) and False)
 
 
 def show_help_info(window):

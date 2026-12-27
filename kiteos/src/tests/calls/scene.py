@@ -4,7 +4,7 @@ A .screen file runs it as its `setup`; it comes back once all is in place, and
 stays behind the test's session until that ends. Names and numbers are nobody's.
 
     nobody (no people, calls or texts)   incoming  unknown  talking  speaker  held  waiting  two  dialling
-    busy  refused  alarm  timer  help  nosim  nosim-help  card  pin  puk  oneleft  nonetwork  flight  failed-text  headset  file"""
+    busy  refused  alarm  timer  help  oldphone  nosim  nosim-help  card  pin  puk  oneleft  nonetwork  flight  failed-text  headset  file"""
 import datetime
 import io
 import os
@@ -123,6 +123,15 @@ def play(rig, what):
     elif what == "help":                        # what the owner wrote for a helper
         from kitecalls import helpinfo
         helpinfo.save(HELP)
+    elif what == "oldphone":                    # what the old phone wrote
+        begun = 1690000000000
+        with open("/tmp/kite-old-phone.xml", "w", encoding="utf-8") as f:
+            f.write("<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<smses count=\"1204\">\n")
+            for i in range(1204):
+                f.write('<sms address="+62855000010%02d" date="%d" type="%d" body="Text %d from the old phone" read="1"/>\n' % (
+                    1 + i % 17, begun + i * 80000000, 1 + i % 2, i))
+            f.write('<mms address="0811" date="%d" msg_box="1"><parts>%s</parts></mms>\n' % (begun, '<part ct="image/jpeg" data="AAAA"/>' * 8))
+            f.write('<mms address="0811~0812" date="%d" msg_box="1"><parts><part ct="text/plain" text="All"/></parts></mms>\n' % begun * 3 + "</smses>")
     elif what == "file":                        # a contacts file somebody has sent
         with open("/tmp/kite-contacts-test.vcf", "w", encoding="utf-8") as f:
             f.write("".join(vcard.write(vcard.Person(n, [["Mobile", p]])) for n, p in (

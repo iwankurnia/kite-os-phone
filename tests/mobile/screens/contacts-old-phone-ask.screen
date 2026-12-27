@@ -1,0 +1,3 @@
+run = kite-contacts --old-phone /tmp/kite-old-phone.xml
+setup = python3 /repo/kiteos/src/tests/calls/scene.py oldphone
+settle = 1500
