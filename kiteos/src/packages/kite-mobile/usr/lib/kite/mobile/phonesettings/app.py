@@ -229,7 +229,9 @@ class SettingsWindow(km.PhoneWindow):
     def rest(self):
         self.rest_timer = 0
         ours = any(w.is_active() for w in Gtk.Window.list_toplevels() if isinstance(w, Gtk.Window))
-        if ours:                        # a sheet of ours: look again, for nobody tells when another app covers it
+        # a sheet of ours: look again, for nobody tells when another app covers it. Or a page that waits for how something ends
+        # (joining a Wi-Fi network, while the shell's card asks for another password): it would never hear, nor say
+        if ours or getattr(getattr(self.running, "page", None), "pending", None):
             self.rest_timer = GLib.timeout_add_seconds(REST_AFTER, self.rest)
         elif isinstance(self.running, host.Host):
             self.running.rest()

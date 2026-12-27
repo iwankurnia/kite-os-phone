@@ -82,6 +82,28 @@ def test_app_centre_offers_what_can_move():
     assert phonestore.can_move("xterm:\ntides:\n       6 MiB  /opt/tides\nchess:\n") == {"tides"}
 
 
+def test_a_page_that_waits_for_a_network_does_not_rest(monkeypatch):
+    """The shell's card asks for another password, in a window of its own: the page behind it forgot what it had begun, and a network
+    that never worked was kept without a word."""
+    import types
+    monkeypatch.syspath_prepend(os.path.join(SRC, "kite-shell/usr/lib/kite/shell"))
+    app = importlib.import_module("phonesettings.app")
+    later, rested = [], []
+    monkeypatch.setattr(app.GLib, "timeout_add_seconds", lambda after, _what: later.append(after) or 7)
+    monkeypatch.setattr(app.Gtk.Window, "list_toplevels", lambda: [])
+
+    class Host:
+        def __init__(self, pending):
+            self.page = types.SimpleNamespace(pending=pending)
+
+        def rest(self):
+            rested.append(self.page.pending)
+    monkeypatch.setattr(app.host, "Host", Host)
+    for pending in (("Harbour", None, True), None):
+        app.SettingsWindow.rest(types.SimpleNamespace(running=Host(pending), rest=None, rest_timer=1))
+    assert rested == [None] and len(later) == 1
+
+
 def test_digits_that_are_none_to_a_sim_card():
     """Each wrong PIN costs one of three tries: what cannot be one is not sent."""
     assert modem.check_pin("12\u00b34") and modem.check_pin("\u0661\u0662\u0663\u0664")
