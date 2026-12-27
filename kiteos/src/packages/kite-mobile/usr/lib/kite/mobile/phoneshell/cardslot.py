@@ -1,13 +1,29 @@
 """Memory cards and sticks open by themselves, as on a laptop (kiteshell.drives): after a start, too, or backups, music
 and photos on the card would wait until somebody opens Files. Not here: the phone's own storage, and anything put in
 while the phone is locked, which waits for the unlock."""
+import time
+
 from kiteshell import drives
 
 import ownstorage
 
 
+READ = 60                       # s that a phone with much to do may take to read what is on a new card; GVfs gives up after five
+
+
 class CardSlot(drives.Drives):
     waiting = ()                # put in while the phone was locked
+    came = {}                   # drive -> when
+
+    def __init__(self, app):
+        self.came = {}
+        super().__init__(app)
+        self.monitor.connect("drive-connected", lambda _m, drive: self.came.update({drive: time.monotonic()}))
+        self.monitor.connect("drive-disconnected", lambda _m, drive: self.came.pop(drive, None))
+
+    def just_come(self, volume):
+        when = self.came.get(volume.get_drive())
+        return super().just_come(volume) or when is not None and time.monotonic() - when < READ
 
     def consider(self, volume, quiet=False):
         if ownstorage.built_in(volume):

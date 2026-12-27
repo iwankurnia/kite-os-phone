@@ -506,6 +506,19 @@ def test_a_card_opens_by_itself_unless_the_phone_is_locked(monkeypatch):
     here.phone_unlocked()
     assert opened == [card]                     # and never the phone's own partitions
     here.consider(chip)
+    # GVfs gives up what it could not read within five seconds; here it opens for a minute after its drive came
+    slow, now = Volume(False), [100.0]
+    drive = type("Drive", (), {"is_removable": lambda _s: True, "is_media_removable": lambda _s: True})()
+    slow.should_automount, slow.get_drive = lambda: False, lambda: drive
+    monkeypatch.setattr(slot.time, "monotonic", lambda: now[0])
+    here.consider(slow)
+    here.came = {drive: 20.0}
+    here.consider(slow)
+    assert opened == [card]
+    here.came = {drive: 90.0}
+    here.consider(slow)
+    assert opened == [card, slow]
+    opened.remove(slow)
     here.phone_unlocked()                             # ejected meanwhile, or not: nothing is opened a second time
     assert opened == [card]
 
@@ -514,7 +527,7 @@ def test_a_card_slot_leaves_the_laptops_own_names_alone():
     """KiteOS 2026.12.21 has a method of the same name, called by the bus with three words: an exception at each start of the shell."""
     pytest.importorskip("gi")
     slot = importlib.import_module("phoneshell.cardslot")
-    assert {n for n in vars(slot.CardSlot) if n in vars(slot.drives.Drives) and not n.startswith("__")} == {"consider"}
+    assert {n for n in vars(slot.CardSlot) if n in vars(slot.drives.Drives) and not n.startswith("__")} == {"consider", "just_come"}
 
 
 def test_printers_that_only_say_that_they_are_there():

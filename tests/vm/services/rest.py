@@ -173,7 +173,7 @@ def backups(phone):
     phone.tap("Back up now", 3)
     done = "find \"%s\" -name Log.txt | grep -q ." % (cards.AT % "/dev/mmcblk0p1")
     phone.check("Back up now copies the person's files to the card", phone.until(done, "the backup", 180), " | ".join(phone.words())[:300] + phone.out(cards.OPEN))
-    phone.until("! pgrep -f kite-backup", "its end", 60)
+    phone.until("! pgrep -f 'kite-backu[p]'", "its end", 60)
     phone.shot("backup-done")
     phone.check("the page has it", phone.see("today", "just now", "minute", limit=30), " | ".join(phone.words())[:400])
     cards.pull_out(phone)
@@ -181,11 +181,11 @@ def backups(phone):
     # the last one was two days ago
     phone.run("timedatectl set-ntp false; date -s '+2 days'")
     cards.put_in(phone, path)
-    cards.opened(phone, "/dev/mmcblk0p1")
+    phone.check("the card opens by itself", cards.opened(phone, "/dev/mmcblk0p1", 60), phone.out(cards.OPEN))
     before = phone.out(count)
-    phone.check("two days later a backup starts by itself when the card is put in", phone.until("pgrep -f kite-backup || [ \"$(%s)\" != \"%s\" ]" % (count, before), "a backup by itself", 180),
+    phone.check("two days later a backup starts by itself when the card is put in", phone.until("pgrep -f 'kite-backu[p]' || [ \"$(%s)\" != \"%s\" ]" % (count, before), "a backup by itself", 180),
                 phone.out(count) + " | " + before)
-    phone.until("! pgrep -f kite-backup", "its end", 120)
+    phone.until("! pgrep -f 'kite-backu[p]'", "its end", 120)
     phone.settings("backup")
     phone.tap("Automatically", 3)
     phone.check("the switch is kept", "\"auto\": false" in phone.out("cat %s/.config/kite/backup.json" % phone.home), phone.out("cat %s/.config/kite/backup.json" % phone.home))
