@@ -58,6 +58,7 @@ def main():
 def inside():
     sys.path.insert(0, MINE)
     log = open("/tmp/sound.log", "w", encoding="utf-8")
+    os.environ.update(GST_DEBUG="webkitpipewire*:5,webkit*capture*:4", GST_DEBUG_FILE="/tmp/gst.log", GST_DEBUG_NO_COLOR="1")
     for program in ("pipewire", "wireplumber", "pipewire-pulse"):
         subprocess.Popen([program], stdout=log, stderr=log)
         time.sleep(1)
@@ -184,6 +185,9 @@ def inside():
     until(lambda: [v for v in events if v[0] == "permission"], 10)
     asked = [v for v in events if v[0] == "permission"]
     check("a page asks for the camera", asked and asked[0][1] == "camera", events[-3:], films.title)
+    if not asked:
+        subprocess.run("gdbus call --session -d org.freedesktop.portal.Desktop -o /org/freedesktop/portal/desktop -m org.freedesktop.DBus.Properties.Get org.freedesktop.portal.Camera IsCameraPresent;"
+                       "pw-dump | grep -E 'media.role|media.class|node.name|testcam'; tail -n 25 /tmp/sound.log; tail -n 25 /tmp/gst.log", shell=True, check=False)
     if asked:
         asked[0][2](True)
         until(lambda: films.title.startswith(("sees", "no")), 15)
