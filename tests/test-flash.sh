@@ -146,9 +146,9 @@ expect "restore-boot asks for a real boot image" 1 "not an Android boot image" "
 pages=$(sed -n 's/.*docs\/{\(.*\)}\.md.*/\1/p' "$T/image/pack.sh" | tr , ' ')
 lost=
 for page in PREPARE-PHONE FIRST-DAY; do
-	for to in $(grep -oE '\]\([A-Za-z-]+\.md|\(([A-Z-]+\.md)' "$T/docs/$page.md" | grep -oE '[A-Za-z-]+\.md' | sort -u); do
+	while read -r to; do
 		[[ " $pages " == *" ${to%.md} "* ]] || lost="$lost $page->$to"
-	done
+	done < <(grep -oE '\]\([A-Za-z-]+\.md|\([A-Z-]+\.md' "$T/docs/$page.md" | grep -oE '[A-Za-z-]+\.md' | sort -u)
 done
 [ -n "$pages" ] && [ -z "$lost" ] && ok "every page that a step leads to is in the image's folder" || bad "pages that are missing:$lost"
 [ "$failed" = 0 ] && echo "test-flash: good"
