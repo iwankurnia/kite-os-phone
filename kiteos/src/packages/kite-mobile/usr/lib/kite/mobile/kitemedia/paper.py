@@ -148,7 +148,7 @@ class Canvas(canvas.Canvas):
 
     def _in_sight(self):
         """[(page id, x, y, w, h)] in the view, on the screen's own pixels."""
-        fine, (_vw, vh) = self.area.get_scale_factor(), self._view_size()
+        fine, vh = self.area.get_scale_factor(), self._view_size()[1]
         return [(pid, round(self.page_x(w) * fine) / fine, round((y - self.sy) * fine) / fine, w, h)
                 for pid, y, w, h in self.layout if y - self.sy < vh and y - self.sy + h > 0]
 
@@ -217,7 +217,7 @@ class Canvas(canvas.Canvas):
 
     def _lay(self, ahead=False):
         """Every page in sight in its place. AHEAD: the window still has them, only what is there already."""
-        layer, fine, places = self.layer, self.area.get_scale_factor(), []
+        layer, places = self.layer, []
         if layer.under is None:
             layer.colour = self._look()
             self.given.clear()

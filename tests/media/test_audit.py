@@ -2,7 +2,6 @@
 What laptops had too is tested with KiteOS (kiteos/src/tests); here is what only the phone does, or root cannot show."""
 import os
 import subprocess
-import struct
 import threading
 
 import pytest
