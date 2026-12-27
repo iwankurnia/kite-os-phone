@@ -92,6 +92,18 @@ Flathub cannot reach the switch.
 | Settings: Mouse and touchpad, Firmware | left out; SIM, hotspot, gestures, sensors, storage, updates added | see above |
 | Drivers: Debian packages | the phone's parts | its firmware is Samsung's own, copied from the phone |
 
+
+## A Wi-Fi without internet
+NetworkManager asks a page of Debian's whether there is an internet behind a network (`50-kite-connectivity.conf`): straight after joining, then twice as
+long each time until it is fine, then every half hour (its own default is five minutes; read in its source, `concheck_periodic_schedule_set`), and at once when
+Settings > Network is opened. The timer does not wake a phone that sleeps. Debian's server, because the phone updates from Debian anyway: nobody new hears that it is
+awake. A Wi-Fi without internet stops being the way out: NetworkManager puts 20000 on its route, and mobile data is the way, if it is on. This is what Android does, too.
+The firewall's "Apps that wait for Wi-Fi" and a VPN are looked at again at that moment (`way_out()`).
+
+A Wi-Fi with a page of its own (a hotel): a card "Sign in to ...", and "Sign in" on the network's page in Settings, open it in the browser
+(`phoneshell/weblogin.py`, `phonesettings/internet.py`). With mobile data on, the browser would leave by that and never see the page: mobile data waits, and goes on when
+the network lets the phone through or is left. The price: whoever blocks Debian's page in their network is "without internet" here.
+
 ## What it costs
 Nothing while closed. Settings' list asks each service once when it comes into sight. Wi-Fi looks for networks every 20 s while Network is open; Bluetooth
 searches for half a minute, then on a tap; the microphone is measured only on a tap (the laptop does it all the time on Sound). Task Manager is the one that
@@ -133,7 +145,7 @@ Over what the first round changed, and what it had not looked at.
   Six switches did nothing on a phone (see "What decides what"). The question whether a network is trusted no longer pushes towards Private.
 - **Use.** All pictures looked at, 100 screens in light, dark, at 160 % and on their side: "Installed" and sizes squeezed an app's words at 160 %, an update's row did not look as if a tap did something, hours in the
   battery's chart nearly touched, capitals for emphasis, a title over the margin.
-- **Security.** `kite-storage` and `kite-firewall-helper` read again, line by line: nothing found. One thing is known: while Wi-Fi is connected but has no internet, a VPN may move to mobile data, and an app that waits for Wi-Fi moves with it.
+- **Security.** `kite-storage` and `kite-firewall-helper` read again, line by line: nothing found. One thing was known, and is mended since 27 December: while Wi-Fi is connected but has no internet, a VPN may move to mobile data, and an app that waits for Wi-Fi moved with it.
 
 ### Independent, 25 December 2026
 By somebody who did not write it; pictures looked at, every finding fixed (`wip/audit-system`), the important ones each with a test.

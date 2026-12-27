@@ -669,7 +669,7 @@ def typing(s):
     a.wanted.clear()
     f.drag(line((2, 200), (90, 200), 8))
     f.step(2)
-    time.sleep(0.25)                            # longer than Wayfire waits for the new size
+    time.sleep(1)                               # longer than Wayfire waits for the new size (transaction_timeout)
     f.step(2)
     a.draw(P.app(360, 480, RED))                # the old one once more, begun before it was asked
     f.step(3)
