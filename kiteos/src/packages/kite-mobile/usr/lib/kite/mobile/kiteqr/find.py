@@ -71,5 +71,7 @@ def find(data, width, height, stride=0, kind=GREY, apart=0, hard=False):
 
 def in_pixbuf(pixbuf):
     """The codes in a photo, wherever and however large."""
-    return find(pixbuf.read_pixel_bytes().get_data(), pixbuf.get_width(), pixbuf.get_height(), pixbuf.get_rowstride(),
+    data, stride, height = pixbuf.read_pixel_bytes().get_data(), pixbuf.get_rowstride(), pixbuf.get_height()
+    data += bytes(max(0, stride * height - len(data)))      # the last row has no filling at its end; ZXing counts it
+    return find(data, pixbuf.get_width(), height, stride,
                 RGBA if pixbuf.get_n_channels() == 4 else RGB, hard=True)

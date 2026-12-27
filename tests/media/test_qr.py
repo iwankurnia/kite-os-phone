@@ -40,6 +40,18 @@ def test_turned_pale_and_in_a_corner():
     assert sorted(look(several)) == ["one", "two"]
 
 
+@pytest.mark.parametrize("mode", ("RGB", "RGBA"))
+def test_in_a_photo(tmp_path, mode):
+    """330 points wide: a row of GdkPixbuf's has two bytes of filling, but the last one."""
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+    for size in (330, 331, 333):
+        path = str(tmp_path / ("%d.png" % size))
+        image(KNOWN["words"], 10).convert(mode).resize((size, size)).save(path)
+        assert find.in_pixbuf(GdkPixbuf.Pixbuf.new_from_file(path)) == [KNOWN["words"]], size
+
+
 def test_nothing_there():
     noise = random.Random(7).randbytes(640 * 480)
     assert find.find(noise, 640, 480) == [] == find.find(bytes(640 * 480), 640, 480)
