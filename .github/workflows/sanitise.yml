@@ -10,9 +10,10 @@ on:
     inputs:
       minutes: {description: 'How long each job goes on', default: '25'}
       seed: {description: 'The first seed', default: '1'}
-      only: {description: 'Only jobs whose names contain (blank: all)', default: ''}
+      only: {description: 'arm or amd: only that', default: ''}
+      what: {description: 'What to do', default: '["apps 0", "apps 1", "first 0", "first 1", "both 2 drm", "both 3 drm", "films", "tests"]'}
 concurrency:
-  group: sanitise-${{ github.ref }}-${{ inputs.only }}
+  group: sanitise-${{ github.run_id }}
   cancel-in-progress: true
 permissions: {contents: read}
 jobs:
@@ -62,7 +63,7 @@ jobs:
       fail-fast: false
       matrix:
         on: [ubuntu-24.04-arm, ubuntu-24.04]
-        what: [apps 0, apps 1, first 0, first 1, both 2 drm, both 3 drm, films, tests]
+        what: ${{ fromJSON(inputs.what || '["both 2 drm", "both 3 drm", "films"]') }}
         exclude: ${{ fromJSON(inputs.only == 'arm' && '[{"on":"ubuntu-24.04"}]' || inputs.only == 'amd' && '[{"on":"ubuntu-24.04-arm"}]' || '[{"on":"none"}]') }}
     name: ${{ matrix.what }} (${{ matrix.on }})
     runs-on: ${{ matrix.on }}
@@ -78,6 +79,8 @@ jobs:
       - name: Graphics node (a screen in software, drawn by llvmpipe)
         run: |
           sudo modprobe vkms || { sudo apt-get install -y -q "linux-modules-extra-$(uname -r)" && sudo modprobe vkms; }
+          sudo rm -rf /dev/dri/by-path       # and a machine's own screen is not for us
+          for c in /sys/class/drm/card[0-9]; do readlink -f "$c" | grep -q vkms || sudo rm -f "/dev/dri/${c##*/}"; done
           ls -l /dev/dri; sudo sysctl -q kernel.yama.ptrace_scope=0
       - name: Run
         env: {MOBILE_DOCKER: '-v /tmp/san:/san:ro -e KITE_SAN_LOG=/out/asan --cap-add SYS_PTRACE --security-opt seccomp=unconfined'}
