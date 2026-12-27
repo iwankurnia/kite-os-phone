@@ -16,6 +16,7 @@ done
 for film in /repo/plugins/*.so /plugins/*.so; do        # with KITE_FILM: the camera of the films, Wayfire's own plug-ins with our patches
     if [ -f "$film" ]; then install -m 644 "$film" "/usr/lib/$(uname -m)-linux-gnu/wayfire/"; fi
 done
+if [ -d /san/opt ]; then cp -a /san/opt/. /opt/; rm -f /usr/bin/wayfire; cp /san/usr/bin/wayfire /usr/bin/; fi   # sanitise/build.sh's compositor
 glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || true
 gtk-update-icon-cache -q -f /usr/share/icons/KiteOS || true
 gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true
@@ -37,6 +38,7 @@ case ${1:-} in
     --turns) program=together/turns.py; shift ;;
     --starts) program=together/starts.py; shift ;;
     --deaf) program=together/deaf.py; shift ;;
+    --moments) program=together/moments.py; shift ;;
     --short) program=together/short.py; shift ;;
     --lock-busy) program=together/lock_busy.py; shift
         chown -R kite /usr/lib/kite/mobile/phonelock ;;         # it breaks the page on purpose
