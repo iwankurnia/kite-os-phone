@@ -1195,6 +1195,16 @@ def _make_start(app):
                 self.save()
                 self.close()
 
+        def note_use(self, app_id):
+            """APP_ID was opened somewhere else: from the taskbar, the desktop, a file, another app
+            (kiteshell.taskbar tells). Recent is of every app, not only of those Start opened."""
+            if self.unread or app_id not in {a["id"] for a in self.shown} or self.cfg.get("recent", [None])[:1] == [app_id]:
+                return
+            self.cfg = record_use(self.cfg, app_id)
+            self.save()
+            if not self.is_open:
+                self.prepare_later(500)             # (while it is open nothing moves under the pointer)
+
         def launch_all(self, ids):
             for app_id in ids:
                 self.launch(app_id, close=False)
@@ -1999,6 +2009,12 @@ def _make_start(app):
             return False
 
     return Start(app)
+
+
+def note_use(app_id):
+    """An app was opened: Start's Recent begins with it."""
+    if _start is not None:
+        _start.note_use(app_id)
 
 
 def start(app):

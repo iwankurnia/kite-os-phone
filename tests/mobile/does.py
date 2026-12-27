@@ -126,6 +126,10 @@ CASES += (
     ("a hotspot that cannot start says why", "shell-quick-live", ["tap Hotspot, off", "read cannot share the Wi-Fi network"], [], r"Activate"),
     ("Enter in Start: what stands first, a setting", "shell-search-enter", ["tap Search apps", "type hotspot", "wait 900", "key KEY_ENTER"],
      [r"ran kite-settings hotspot"]),
+    # each letter takes some of the apps away; the ones that stay move up into the gaps (one stood open, 27 December 2026)
+    ("Start's search has no gap, whatever was typed before", "shell-search-enter",
+     ["tap Search apps", "type c", "wait 400", "grid", "type a", "wait 400", "grid", "type l", "wait 900", "grid",
+      "key KEY_BACKSPACE", "wait 400", "grid", "key KEY_BACKSPACE", "wait 900", "grid"], [r""]),
     ("a notification that has nothing to open opens its app", "shell-notes-live",
      [NOTIFY % "Mail 0 '' 'Three new' 'Words' [] \"{'desktop-entry': <'kite-mail'>}\" -- -1", "wait 900", "drag 200 84 200 84"], [r"ran true"]),
     ("an answer that is typed outlives the next message", "shell-notes-live",
@@ -179,6 +183,12 @@ def case(what):
             elif line.startswith("read "):      # it says so, somewhere on the screen
                 session.wait(lambda: any(line[5:] in (w.get("text") or "") for v in app.tree()["windows"] for w in v["widgets"]), 6,
                              "nothing says %r" % line[5:])
+            elif line == "grid":                # the apps in sight stand in rows of four, without a gap
+                spots = sorted((round(w["rect"][1] / 20), round((w["rect"][0] + w["rect"][2] / 2 - 4) // 88)) for v in app.tree()["windows"]
+                               for w in v["widgets"] if w["type"].endswith("Cell") and w["shown"][3] > 0 and v["title"] == "kite-start")
+                rows = [[c for y, c in spots if y == row] for row in sorted({y for y, _c in spots})]
+                if not spots or any(row != list(range(len(row))) for row in rows) or any(len(row) < 4 for row in rows[:-1]):
+                    raise RuntimeError("a gap: columns of each row %s" % rows)
             elif line == "services stop":       # as when they crash
                 with open(os.path.join(fake, "services.pid"), encoding="ascii") as f:
                     os.kill(int(f.read()), signal.SIGKILL)
@@ -218,7 +228,8 @@ def case(what):
                 return name, "", ""
             if time.monotonic() > end:
                 session.picture(os.path.join(sys.argv[1], "does-%s.png" % re.sub(r"\W+", "-", name)))
-                return name, "nobody asked for %s" % " then ".join(wanted), "\n".join(asked.splitlines()[-12:])
+                return name, "nobody asked for %s" % " then ".join(wanted), "\n".join(
+                    ["the last tap: " + getattr(app, "found", "none")] + asked.splitlines()[-12:])
             time.sleep(0.2)
     except Exception as e:
         try:
@@ -237,20 +248,21 @@ def main():
     make_look(("light", SILK))
     SCREENS.update({s["name"]: s for s in read_screens([]) + read_screens(["does", "files", "media", "tools"])})
     bad, words = 0, sys.argv[2:]
-    cases = [c for c in CASES + CALLS + does_apps.CASES if not words or any(w.lower() in (c[0] + " " + c[1]).lower() for w in words)]
+    times = int(words.pop()[1:]) if words and re.fullmatch(r"x\d+", words[-1]) else 1       # WORDS x30: what is only red now and then
+    cases = [c for c in CASES + CALLS + does_apps.CASES if not words or any(w.lower() in (c[0] + " " + c[1]).lower() for w in words)] * times
     # Where the processor draws (GitHub), four at once keep the compositor busy for most of a second while a finger moves
     with concurrent.futures.ThreadPoolExecutor(4 if os.environ.get("KITE_TEST_GPU") else 2) as pool:
         said = list(zip(cases, pool.map(case, cases)))
     for what, (name, fault, more) in said:
         again = ""
-        if fault:                               # once more, alone: a fault of ours is there then, too
+        if fault and times == 1:                # once more, alone: a fault of ours is there then, too
             print("     %s: %s; once more, alone" % (name, fault), flush=True)
             name, fault, more = case(what)
             again = " (at the second try)"
         print("%s %s%s" % ("FAIL" if fault else "ok  ", name, ": " + fault if fault else again), flush=True)
         if fault:
             bad += 1
-            print("\n".join("       " + line[:300] for line in more.splitlines()))
+            print("\n".join("       " + line[:700] for line in more.splitlines()))
     return 1 if bad else 0
 
 

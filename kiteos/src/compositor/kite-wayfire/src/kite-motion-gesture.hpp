@@ -352,6 +352,16 @@ inline bottom_end_t bottom_end(double lift, double shift, double up, double righ
     return (pl > tuning::HOME_RANGE * height / 2) ? bottom_end_t::HOME : bottom_end_t::BACK_TO_APP;
 }
 
+/** Which app a finger along the bottom is on its way to: the one before (-1), the one after (1), none (0). ASIDE is its
+ *  way to the right, UP that upwards. At the first word of it that says so clearly; on the way Home nobody is woken for
+ *  a finger that is not quite straight. */
+inline int heads_aside(double aside, double up)
+{
+    const double far = std::abs(aside);
+    const bool clear = (far >= tuning::BOTTOM_SLOP * 2) && (far > 2 * up);
+    return clear || ((far > 12) && (far > up)) ? (aside > 0 ? -1 : 1) : 0;
+}
+
 /** Slow and high enough for Task view (asked on each move and each frame). */
 inline bool tasks_arm(double lift, double shift, point_t speed, double width, double height)
 {

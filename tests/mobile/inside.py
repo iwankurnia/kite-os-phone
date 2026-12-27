@@ -471,6 +471,10 @@ class App:
                         rank = (window["active"], near, bool(w.get("target")))      # a field, and not its name over it
                         if best is None or rank > best[1]:
                             best = (spot, rank)
+                            self.found = "%r at %d, %d in %r, %d x %d at %s; the compositor has %s" % (
+                                w.get("name") or w.get("text"), *spot, window["title"], window["width"], window["height"], window["at"],
+                                [(v["title"], v["geometry"], v.get("role")) for v in self.session.call("window-rules/list-views")
+                                 if v.get("mapped") and v.get("type") == "toplevel"])
         if best is None:
             raise RuntimeError("nothing on the screen is called %r; there is: %s" % (words, ", ".join(
                 sorted({w.get("name") or w.get("text") or "" for v in self.tree()["windows"] for w in v["widgets"]

@@ -148,21 +148,22 @@ class Layer:
         self.shown = None                       # what it shows, and how it is cut
         self.at = None
 
-    def show(self, picture, y, top, height):
-        """PICTURE from TOP on (parts of a px too), HEIGHT of it, at Y in the window."""
+    def show(self, picture, y, top, height, x=0, left=0, width=None):
+        """PICTURE from TOP on (parts of a px too), HEIGHT of it, at Y in the window; sideways the same with LEFT, WIDTH and X."""
         way = self.way
-        if self.at != y:
-            self.at = y
-            way.send(self.sub, 1, _I(0), _I(y))
-        want = (picture, picture.version, top, height)
+        width = picture.width if width is None else width
+        if self.at != (x, y):
+            self.at = (x, y)
+            way.send(self.sub, 1, _I(x), _I(y))
+        want = (picture, picture.version, top, height, left, width)
         if self.shown != want:
             if self.shown is None or self.shown[:2] != want[:2]:
                 way.send(self.surface, 8, _I(picture.scale))
                 way.send(self.surface, 1, _P(picture.buffer), _I(0), _I(0))
                 way.send(self.surface, 9, _I(0), _I(0), _I(picture.width * picture.scale), _I(picture.height * picture.scale))
                 picture.lend()
-            way.send(self.port, 1, _I(0), _I(round(top * 256)), _I(picture.width << 8), _I(height << 8))
-            way.send(self.port, 2, _I(picture.width), _I(height))
+            way.send(self.port, 1, _I(round(left * 256)), _I(round(top * 256)), _I(width << 8), _I(height << 8))
+            way.send(self.port, 2, _I(width), _I(height))
             self.shown = want
             way.send(self.surface, 6)
 
@@ -252,6 +253,67 @@ def solid(widget):
             top.get_style_context().get_background_color(top.get_state_flags()).alpha >= 1:
         top.get_window().set_opaque_region(cairo.Region(cairo.RectangleInt(
             0, 0, top.get_allocated_width(), top.get_allocated_height())))
+
+
+def beside(x, width):
+    """(place, left, wide): a picture WIDTH px wide, with one clear px more at each side, shown X px (parts too) to the right
+    of where it belongs, and cut at the window's edges; None when nothing of it is in sight."""
+    place = max(0, math.floor(x))
+    left = place - x + 1                        # in the picture, whose own first px is clear
+    wide = min(width - place, math.ceil(width + x) if x < 0 else width)
+    return (place, left, wide) if wide > 0 else None
+
+
+class Slides:
+    """Pictures side by side under the window of WIDGET (Home's pages), moved by the compositor: a step is a message, where the
+    window was painted and sent again as far as they reach."""
+
+    def __init__(self, widget):
+        self.widget = widget
+        self.layers = {}                        # which picture -> its Layer
+        self.free = []
+        widget.connect("unrealize", lambda *_: self.close())
+
+    def ready(self):
+        """Whether it can be done here and now; else the window paints them."""
+        top = self.widget.get_toplevel()
+        window = top.get_window() if isinstance(top, Gtk.Window) else None
+        return window is not None and self.widget.get_mapped() and wayland() is not None and bool(motion.wl_surface(window))
+
+    def picture(self, width, height, scale):
+        """For a page of that size: draw at (1, 0) into its .surface."""
+        return Picture(wayland(), width + 2, height, scale)
+
+    def show(self, places, y):
+        """PLACES: {which: (picture, x)}. Seen with the window's next frame."""
+        width = self.widget.get_allocated_width()
+        left, _top = self.widget.translate_coordinates(self.widget.get_toplevel(), 0, 0)
+        seen = {which: (picture, beside(x, width)) for which, (picture, x) in places.items()}
+        for which in [w for w in self.layers if w not in seen or seen[w][1] is None]:
+            layer = self.layers.pop(which)
+            layer.hide()
+            self.free.append(layer)
+        for which, (picture, at) in seen.items():
+            if at is None:
+                continue
+            layer = self.layers.get(which)
+            if layer is None:
+                surface = motion.wl_surface(self.widget.get_toplevel().get_window())
+                layer = self.layers[which] = self.free.pop() if self.free else Layer(wayland(), surface)
+            layer.show(picture, y, 0, picture.height, left + at[0], at[1], at[2])
+
+    def hide(self):
+        """Nothing lies there from the window's next frame on."""
+        for layer in self.layers.values():
+            layer.hide()
+            self.free.append(layer)
+        self.layers = {}
+
+    def close(self):
+        self.hide()
+        for layer in self.free:
+            layer.close()
+        self.free = []
 
 
 class Strips:
