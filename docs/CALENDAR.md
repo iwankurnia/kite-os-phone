@@ -24,7 +24,7 @@ service has ended (BACKGROUND.md). What it starts says all that is due as a noti
 Persistent: what passed while the phone was off is said at the next start, once, if the event is not over. If systemd may not set the clock chip, the timer stands without it.
 
 **Cost:** nothing between reminders. For each one the phone is awake as for an alarm: some seconds. Without any reminder in two weeks the timer goes off once in 13 days, without waking the phone, to
-write the next two weeks of Home's line. Calendar itself: about 70 MB while it is open, as every app of the kit.
+write the next two weeks of Home's line. Calendar itself: 57 MB while it is open and 10 ms of processor time in ten seconds of rest (laptop, `--apps`), as the other apps.
 
 ## What was decided
 - **Holidays are on by themselves in Indonesia** (the region or the time zone says so), red as on a wall calendar, Sundays too. Joint leave has a switch of its own: many offices do not follow it.

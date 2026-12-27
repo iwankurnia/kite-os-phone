@@ -17,7 +17,7 @@ look where it is. (It could not well: GPS.md.) While one looks for a place its l
 ## When it asks
 - Weather is opened or comes to the front, and the last answer is 20 minutes old; or it is pulled down.
 - Home or the lock is looked at, and the last answer is three hours old, six in Battery saver (`glance.py` starts `kite-weather --fetch`, at most every quarter of an hour).
-- Never by a timer, never with the screen dark. **Cost:** one small program for a second or two and 2 kB, some times a day; none in a drawer.
+- Never by a timer, never with the screen dark. **Cost:** one small program for a second or two and 2 kB, some times a day; none in a drawer. Open: 58 MB, 20 ms in ten seconds of rest (laptop, `--apps`).
 
 The line on Home and the lock ("28° · rain at 16:00") is written for a day ahead, hour by hour; after a day without news it goes, because yesterday's forecast is worse than none.
 
