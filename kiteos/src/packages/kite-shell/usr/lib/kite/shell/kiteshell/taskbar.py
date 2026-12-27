@@ -45,6 +45,7 @@ only while something is being dragged over a button.
 """
 import json
 import os
+import time
 
 from . import appicon
 
@@ -60,6 +61,7 @@ DEFAULT_PINS = (
     ("kite-settings",),
 )
 SUFFIX = ".desktop"
+SIGN_IN_S = 20                 # windows this soon after the bar came are the sign-in's own: Start's Recent does not count them
 PEEK_DELAY_MS = 400            # resting on a button this long shows its windows' previews
 MOVE_TARGET = "application/x-kite-taskbar-button"   # a button dragged along the bar
 DRAG_RAISE_MS = 700            # a drag held over a button this long brings its app's window up
@@ -542,6 +544,8 @@ class Taskbar:
         self.drag = DragHover(self.on_drag_due, GLib.timeout_add, GLib.source_remove)
         from . import desktops, shellconf
         self.away = {}                          # window on another desktop -> that desktop
+        self.uncounted = set()                  # new windows whose app Start's Recent has not been told of
+        self.born = time.monotonic()
         self.everywhere = all_desktops(shellconf.values())
         shellconf.watch(self.on_choices)
         self.desktops = desktops.get()
@@ -757,16 +761,35 @@ class Taskbar:
             return
         self.windows.append(window)
         self.handlers[window] = [
-            window.connect("class-changed", lambda *_a: self.sync()),
+            window.connect("class-changed", lambda *_a: (self.count_use(window), self.sync())),
             window.connect("name-changed", lambda *_a: self.update_states()),
             window.connect("state-changed", lambda *_a: self.sync()),
         ]
 
     def on_opened(self, _screen, window):
         self.track(window)
+        if time.monotonic() - self.born > SIGN_IN_S:
+            self.uncounted.add(window)
+            self.count_use(window)
         self.sync()
 
+    def count_use(self, window):
+        """A new window: its app is the newest in Start's Recent, whoever opened it. A window says what
+        it is as it opens or a moment later."""
+        if window not in self.uncounted or window.is_skip_tasklist():
+            return
+        key = self.key_of(window)
+        if key in self.infos:
+            self.uncounted.discard(window)
+            self.note_use(key)
+
+    @staticmethod
+    def note_use(key):
+        from . import start
+        start.note_use(key)
+
     def on_closed(self, _screen, window):
+        self.uncounted.discard(window)
         for handler in self.handlers.pop(window, []):
             window.disconnect(handler)
         if window in self.windows:
@@ -1112,6 +1135,7 @@ class AppButton:
                 self.info.launch_action("new-window", context)
             else:
                 self.info.launch([], context)
+            self.bar.note_use(self.key)
         except GLib.Error as e:
             print("kiteshell.taskbar: %s: %s" % (self.key, e.message))
 

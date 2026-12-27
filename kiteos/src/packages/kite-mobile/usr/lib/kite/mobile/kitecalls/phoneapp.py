@@ -16,7 +16,7 @@ class PhoneApp(ui.Window):
         self.missed_only = False
         self.set_tabs([("recents", "Recents"), ("contacts", "Contacts"), ("voicemail", "Voicemail")],
                       {"recents": lambda: RecentsPage(self), "contacts": lambda: contactsui.PeoplePage(self, "Contacts"),
-                       "voicemail": lambda: VoicemailPage(self)})
+                       "voicemail": lambda: VoicemailPage(self)}, ahead=True)
         self.set_fab("input-dialpad-symbolic", "Keypad", self.keypad)
 
     def arrive(self, arguments):

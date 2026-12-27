@@ -116,7 +116,7 @@ def pretend(shell, what):
                                  "detail": "Home Wi-Fi", "tooltip": "Wi-Fi: Home Wi-Fi"}
         device.status.battery = {"icon": "battery-level-80-symbolic", "percent": 82, "text": "82 % · 9 h 40 min left"}
         device.modem.state = {"path": "/m", "sim": "ready", "sim_path": "/s", "registered": True, "operator": "Nusantara",
-                              "strength": 80, "technology": "4G", "off": False, "tries": {}}
+                              "strength": 80, "technology": "4G", "off": False, "tries": {}, "code": "51010"}
         device._data_on = lambda: True
         device.bluetooth.state = {"adapters": ["/a"], "powered": True, "connected": ["Buds Pro"]}
         device.led = "/sys/class/leds/none"

@@ -311,21 +311,27 @@ def scroller(child=None):
 def veil(cr, kind, at, height, width, solid, up=True):
     """The surface's own ground (KIND) over what scrolls, HEIGHT high from
     AT on the screen: whole for SOLID, then running out; UP: whole at the top."""
-    cr.save()
-    cr.rectangle(0, 0, width, height)
-    cr.clip()
-    cr.push_group()
-    backdrop().paint(cr, *at)
-    tint(cr, kind)
-    cr.pop_group_to_source()
-    fade = cairo.LinearGradient(0, 0 if up else height, 0, height if up else 0)
-    part = min(1.0, max(0.0, solid / float(max(1, height))))
-    fade.add_color_stop_rgba(0, 0, 0, 0, 1)
-    fade.add_color_stop_rgba(part, 0, 0, 0, 1)
-    fade.add_color_stop_rgba(part + (1 - part) * .5, 0, 0, 0, .6)
-    fade.add_color_stop_rgba(1, 0, 0, 0, 0)
-    cr.mask(fade)
-    cr.restore()
+    solid = int(min(height, max(0, solid)))
+    soft = height - solid
+    for top, high, whole in ((0 if up else soft, solid, True), (solid if up else 0, soft, False)):
+        if high < 1:
+            continue
+        cr.save()
+        cr.rectangle(0, top, width, high)
+        cr.clip()
+        if whole:                               # most of it: painted as it is, a mask over all of it took twice as long
+            backdrop().paint(cr, *at)
+            tint(cr, kind)
+        else:
+            cr.push_group()
+            backdrop().paint(cr, *at)
+            tint(cr, kind)
+            cr.pop_group_to_source()
+            fade = cairo.LinearGradient(0, top if up else top + high, 0, top + high if up else top)
+            for part, strength in ((0, 1), (.5, .6), (1, 0)):
+                fade.add_color_stop_rgba(part, 0, 0, 0, strength)
+            cr.mask(fade)
+        cr.restore()
 
 
 class Veil(Gtk.DrawingArea):
