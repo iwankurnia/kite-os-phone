@@ -420,6 +420,57 @@ class Service(unittest.TestCase):
         self.life.sleeper.awake_since -= sleeper.UNDECIDED
         self.assertFalse(self.life.sleeper.undecided())
 
+    def about_to_pause(self, name):
+        """The bus has said who NAME is; the second before it is stopped runs."""
+        waits = []
+        self.keep(service.GLib, "timeout_add", lambda ms, call, *args: waits.append((ms, call, args)) or 1)
+        self.keep(service.GLib, "source_remove", lambda _source: None)
+        self.life.names_of = lambda app, answer: answer({":1.9"})
+        self.life.listen = lambda _names: True
+        self.life.pause(self.app(name))
+        return next(lambda: call(*args) for ms, call, args in waits if ms == service.BREATH_MS)
+
+    def test_wanted_as_it_is_about_to_be_paused(self):
+        """What was asked for the moment before is done, not stopped halfway."""
+        stop = self.about_to_pause("one")
+        self.assertFalse(self.app("one").paused)
+        self.assertTrue(self.app("one").listened)
+        self.life.wanted(self.app("one"))
+        stop()
+        self.assertFalse(self.app("one").paused)
+        self.assertGreater(self.app("one").grace, self.life.clock() + policy.GRACE - 1)
+        self.about_to_pause("one")()
+        self.assertTrue(self.app("one").paused)
+
+    def test_at_work_on_what_it_was_asked_for(self):
+        app, used = self.app("one"), [0.0]
+        app.cg.cpu_seconds = lambda: used[0]
+        for asked, work, paused in ((5, 0.9, False), (5, 0.01, True), (service.OPENING + 1, 0.9, True)):
+            app.asked, app.paused = self.life.clock() - asked, False
+            stop = self.about_to_pause("one")
+            used[0] += work
+            stop()
+            self.assertEqual(app.paused, paused, (asked, work))
+
+    def test_a_host_that_opens_a_window(self):
+        """It has a minute, or until it says that it is done, or has left the bus."""
+        app, now = self.app("one"), self.life.clock()
+        app.had_window, app.left = True, now - 100
+        self.assertEqual(policy.verdict(self.life.facts(app), now)[0], "pause")
+        app.opening[":1.9"] = now
+        self.assertEqual(policy.verdict(self.life.facts(app), now + 55)[0], "wait")
+        self.assertEqual(policy.verdict(self.life.facts(app), now + 61)[0], "pause")
+
+    def test_started_again_while_it_still_runs(self):
+        """The one that runs is asked over a socket of its own: it has its ten seconds from now."""
+        app = self.app("one")
+        self.show("two")
+        turn = app.turn
+        self.put("cg/app.slice/app-kite-one-77.scope/cgroup.freeze", "0")
+        self.life.look_at_units()
+        self.assertGreater(app.turn, turn)
+        self.assertGreater(app.grace, self.life.clock() + policy.GRACE - 1)
+
     def test_the_end_of_a_call(self):
         """ModemManager keeps the ones that are over, and may go itself."""
         heard = {}
