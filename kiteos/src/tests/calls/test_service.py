@@ -740,7 +740,7 @@ def test_help_without_a_sim_card(rig):
     assert rig.wait(lambda: rig.talk(id=call, state="active"), "somebody answers")["answered"]
     rig.wait(lambda: "set-card-profile alsa_card.a8 Voice Call" in rig.sound(), "with sound")
     rig.calls("HangUp", "(u)", call)
-    rig.wait(lambda: daemon.heard[-1] == "hangup", "and it is ended")
+    rig.wait(lambda: "hangup" in daemon.heard, "and it is ended")          # the sound's thread may still say its "route" after it
     rig.wait(lambda: [c["result"] for c in book(rig).calls()] == ["out"], "the log")
     # nobody takes it
     call, = rig.calls("Dial", "(sa{sv})", "000999", yes)
