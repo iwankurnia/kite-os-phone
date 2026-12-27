@@ -40,3 +40,17 @@ What the browser is and why: [BROWSER.md](../BROWSER.md), brought up to date wit
 - **Camera**: `--for`, for the phone only.
 - **Kernel** (`kernel-rest`): `CONFIG_SECURITY`, `CONFIG_SECURITY_LANDLOCK`, `CONFIG_LSM="landlock"`.
 - **Saved passwords** (`passwords-audit`): only `sheets.password`, `ui._on_password` and `engine.passed` (hosts whose wrong certificate was let pass); none of `vault.py`, `keeper.py`, `signin.py`, `signin.js`.
+
+## Left, and why
+- **YouTube's films have not been seen to play**: YouTube asks machines of a data centre to sign in ("not a bot"). What is seen there: its page for a phone comes, loads, and its player is told of no adverts with Shields up, of some with Shields
+  down. Whether a film then runs: `tests/browser/probe/player.py` from a line at home, or the phone.
+- YouTube's page for a computer ("Desktop site") falls with WebKitGTK 2.54.6 on the test machine, also without anything of ours in it (BROWSER.md, "Video and drawing").
+- Scripts of the blockers' lists stay out, and with them adverts in films of other sites (BROWSER.md, "Why the lists bring no scripts").
+- While one page films with somebody's consent, another page that has taken over its process can film as well: the portal knows only "the browser's pages".
+- Frames of other sites inside a page share its process: WebKit's own gap, as before.
+
+## Only the phone can tell
+- That Landlock works in our kernel: a page's process says `the cameras are not shut away from this page` in the log when it does not.
+- That a page sees the phone's own cameras (libcamera behind the portal), and how long the first look for them takes.
+- A real printer on the Wi-Fi; the chip's film decoder, for which the list of codecs is made anew at the first start.
+- What `kite-browser-sound` costs while a film plays (a copy of the sound; 1.2 MB of memory were measured here, no timer).

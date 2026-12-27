@@ -310,7 +310,7 @@ Passwords come with the "hidden, sensitive" hints. **Not there:** `enterkeyhint`
 
 ## Video and drawing
 GStreamer decodes; when the phone's decoder is switched on (`VIDEO.md`) `v4l2h264dec` is there for it, untried. Drawing goes to the graphics chip; `KITE_BROWSER_SOFTWARE=1` draws without.
-**What sites hear of us** is a phone with Linux, not "X11": with that word YouTube, Facebook and others sent the pages for a computer (asked on 27 December 2026). "Desktop site" in the menu asks for those.
+**What sites hear of us** is a phone with Linux, not "X11": with that word YouTube, Facebook and others sent the pages for a computer (asked on 27 December 2026). "Desktop site" in the menu asks for those. **YouTube's page for a computer brings its own process down** (abort, a few seconds after it has loaded; on GitHub's arm64 machine, drawn in software, with nothing of ours in the page's process either: `tests/browser/probe/player.py`). The browser says that the page has stopped. So it is WebKitGTK 2.54.6 or that machine; not looked into further, the page for a phone does not do it.
 **No video calls:** Debian builds WebKitGTK without WebRTC.
 
 The list of codecs is made with the package (`DEBIAN/postinst`, and again when a plug-in is updated), so that a film in the first seconds of a new phone does not wait for it either; the browser makes one of its own when the chip has a decoder,
