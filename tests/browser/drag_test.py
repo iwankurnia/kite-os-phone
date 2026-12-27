@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 """A long sheet under a finger: does it scroll, and is nothing pressed? drag_test.py OUT (in screens.sh's container)"""
+import os
 import sys
 import time
 
@@ -44,7 +45,10 @@ print("ok, the cards start under the title" if clear else "the title lies over t
 app.end()
 
 # Words of a page: a long press marks one, a handle that is dragged takes more, Share shows what was chosen
-app = session.app("kite-browser https://kitefestival.test/")
+with open(session.home + "/share", "w", encoding="ascii") as f:      # in place of the shell's sheet; takes --text
+    f.write('#!/bin/sh\nprintf "%s\\n" "$@" > "$0.said"\n')
+os.chmod(session.home + "/share", 0o755)
+app = session.app("kite-browser https://kitefestival.test/", env={"KITE_SHARE": session.home + "/share"})
 app.quiet(2500)
 session.touch(150, 345)
 time.sleep(0.9)
@@ -66,7 +70,11 @@ if share:
     session.tap(*share)
     time.sleep(0.8)
     app.quiet()
-words = [w["text"] for win in app.tree()["windows"] for w in win["widgets"] if w.get("text", "").startswith("over the sea")]
+try:
+    with open(session.home + "/share.said", encoding="utf-8") as f:
+        words = [line for line in f.read().splitlines() if line.startswith("over the sea")]
+except OSError:
+    words = []
 print("ok, more words with a handle:" if words else "a handle takes no more words", words)
 session.picture(sys.argv[1] + "/drag-share.png")
 session.key("KEY_ESC")
