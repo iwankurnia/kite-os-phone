@@ -16,7 +16,7 @@ done
 for film in /repo/plugins/*.so /plugins/*.so; do        # with KITE_FILM: the camera of the films, Wayfire's own plug-ins with our patches
     if [ -f "$film" ]; then install -m 644 "$film" "/usr/lib/$(uname -m)-linux-gnu/wayfire/"; fi
 done
-if [ -d /san/opt ]; then cp -a /san/opt/. /opt/; rm -f /usr/bin/wayfire; cp /san/usr/bin/wayfire /usr/bin/; fi   # sanitise/build.sh's compositor
+if [ -d /san/opt ]; then cp -a /san/opt/. /opt/; rm -f /usr/bin/wayfire; cp /san/usr/bin/wayfire /usr/bin/; ! [ -e /san/usr/lib/kite-watch.so ] || cp /san/usr/lib/kite-watch.so /usr/lib/; fi   # sanitise/build.sh's compositor
 glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || true
 gtk-update-icon-cache -q -f /usr/share/icons/KiteOS || true
 gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true

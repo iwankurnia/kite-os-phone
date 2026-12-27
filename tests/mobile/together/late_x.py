@@ -19,8 +19,9 @@ sys.path.insert(0, os.path.dirname(HERE))
 import inside  # noqa: E402
 
 
-def visit(display):
-    """An X11 program comes, is greeted, and shows a window -> its connection."""
+def visit(display, app=True):
+    """An X11 program comes, is greeted, and shows a window -> its connection. Without APP one as a menu's, small and in no list, so
+    that the app in front stays there."""
     s = socket.socket(socket.AF_UNIX)
     s.settimeout(30)
     s.connect("/tmp/.X11-unix/X%s" % display)
@@ -32,7 +33,7 @@ def visit(display):
     base, vendor, formats = struct.unpack("<I", setup[4:8])[0], struct.unpack("<H", setup[16:18])[0], setup[21]
     root = struct.unpack("<I", setup[32 + (vendor + 3) // 4 * 4 + 8 * formats:][:4])[0]
     window = base + 1
-    s.sendall(struct.pack("<BBHIIhhHHHHII", 1, 0, 8, window, root, 0, 0, 200, 200, 0, 1, 0, 0) + struct.pack("<BxHI", 8, 2, window)
+    s.sendall(struct.pack("<BBHIIhhHHHHIII", 1, 0, 9, window, root, 0, 0, *((200, 200) if app else (2, 2)), 0, 1, 0, 0x200, not app) + struct.pack("<BxHI", 8, 2, window)
               + struct.pack("<BxHIIII", 55, 5, base + 2, window, 4, 0x3366cc))
     return s, window, base + 2
 
@@ -114,7 +115,7 @@ class Visitors(threading.Thread):
         came = missed = 0
         while self.s.wayfire.poll() is None:
             try:
-                program = visit(self.display())
+                program = visit(self.display(), app=False)
                 came += 1
                 for _i in range(self.rnd.choice((1, 3, 20))):
                     draw(program)
