@@ -23,7 +23,11 @@ else:
         print("u %%d" %% (device["state"] if device["managed"] else 10) if args[3] == "State" else "b %%s" %% str(device["auto"]).lower())
     else:
         device["managed"] = args[-1] == "true"
-        json.dump(nm, open("%s", "w"))
+        with open("%s", "w") as f:
+            json.dump(nm, f)
+        if nm.get("cut"):
+            import os
+            os.kill(os.getppid(), 9)
 """
 
 
@@ -66,6 +70,23 @@ def test_a_sleep_that_was_broken_off(phone):
     """systemd-sleep was killed between the two halves: Wi-Fi was let go for ever, as the next sleep did not know of it."""
     assert phone.hook("pre") is False
     assert phone.hook("pre") is False and phone.hook("post") is True
+
+
+@pytest.mark.parametrize("half", ["pre", "post"])
+def test_it_is_killed_the_moment_it_has_said_so(phone, half):
+    if half == "post":
+        phone.hook("pre")
+    with open(phone.file) as f:
+        nm = json.load(f)
+    with open(phone.file, "w") as f:
+        json.dump(dict(nm, cut=True), f)
+    assert subprocess.run(["sh", HOOK, half, "suspend"], env=phone.env).returncode == -9
+    with open(phone.file) as f:
+        nm = json.load(f)
+    with open(phone.file, "w") as f:
+        json.dump(dict(nm, cut=False), f)
+    phone.hook("pre")
+    assert phone.hook("post") is True and not os.path.exists(phone.kept)
 
 
 def test_nobody_answers_after_the_sleep(phone):

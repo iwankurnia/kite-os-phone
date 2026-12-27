@@ -24,7 +24,8 @@ pre)
 		# network go: taken up again it would join that one by itself after the next sleep, some minutes later
 		[ "${s:-0}" -ne 30 ] || [ "$(busctl get-property $N "$device" $N.Device Autoconnect 2>/dev/null)" != "b false" ] || continue
 		if [ "${s:-0}" -ge 30 ] && [ "$s" -le 100 ]; then
-			busctl set-property $N "$device" $N.Device Managed b false && echo "$device" >> "$kept"
+			echo "$device" >> "$kept"        # first: whatever happens next, it is taken up again
+			busctl set-property $N "$device" $N.Device Managed b false
 		fi
 	done
 	while read -r device; do

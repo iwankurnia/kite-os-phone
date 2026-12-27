@@ -164,7 +164,7 @@ class _Look:
 
     # -- JPEG
     def jpeg(self, base):
-        data, at, last = self.data, base + 2, None
+        data, at, last = self.data, base + 2, base + 2
         while at + 4 <= self.end:
             while data[at] == 0xff and data[at + 1] == 0xff and at + 5 <= self.end:     # FFs may fill up before a part
                 at += 1
@@ -185,8 +185,12 @@ class _Look:
                 self.iptc(start, stop)
             elif data[at + 1] == 0xeb and any(data.find(word, start, stop) >= 0 for word in WORDS[:2]):
                 self.blank(start, stop)     # who made it and how, signed (C2PA): with the place in it
+            elif data[start:start + 6] == b"Exif\0\0":        # in a part that is another's
+                self.tiff(start + 6)
+            elif any(data.find(word, start, stop) >= 0 for word in LEFT):
+                self.blank(start, stop, b" ")
             at = last = stop
-        if last is None or base:
+        if base:
             return
         end = data.find(b"\xff\xd9", last)      # in the picture itself FF D9 cannot stand: it is its end
         if end < 0:
@@ -200,16 +204,20 @@ class _Look:
                     self.unsure = True
                 else:
                     self.scattered(end, self.end)
+                    for word in LEFT:           # said in no way that is known: it counts, and goes with the rest
+                        if (at := data.find(word, end)) >= 0:
+                            self.changes.append((at, b" " * len(word)))
                 return
             behind += 65536
 
     def scattered(self, start, stop):
         """Pictures and films that lie somewhere in a file: by how they begin."""
         data = self.data
-        at = start
-        while 0 <= (at := data.find(b"Exif\0\0", at, stop)):
-            self.tiff(at + 6)
-            at += 6
+        for name, far in ((b"Exif\0\0", 6), (b"eXIf", 4), (b"EXIF", 8)):         # JPEG's, PNG's, WebP's
+            at = start
+            while 0 <= (at := data.find(name, at, stop)):
+                self.tiff(at + far)
+                at += 4
         at = start
         while 0 <= (at := data.find(XMP, at, stop)):
             close = data.find(b"<?xpacket end", at, stop)

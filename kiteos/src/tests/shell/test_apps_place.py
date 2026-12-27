@@ -237,3 +237,31 @@ def test_places_where_nobody_looked(tmp_path):
     wide = "<x:xmpmeta exif:GPSLatitude='52,31.2N'/>".encode("utf-16-le")
     assert no_place(tmp_path, "i.webp", webp((b"VP8 ", b"picture "), (b"XMP ", wide)))
     assert no_place(tmp_path, "j.gif", b"GIF89a XMP DataXMP<x exif:GPSLatitude='52,31.2N'/>") is None
+
+
+def test_parts_in_any_order(tmp_path):
+    """Pictures put together at random from everything that can say where, and some that cannot."""
+    film = box(b"ftyp", b"mp42") + box(b"moov", box(b"udta", box(b"\xa9xyz", b"\0\x12\x15\xc7+52.5200+013.4050/")))
+    words = b"<x:xmpmeta exif:GPSLatitude='52,31.2N'/>"
+
+    def part(mark, body):
+        return b"\xff" + bytes([mark]) + struct.pack(">H", len(body) + 2) + body
+    rnd = random.Random(11)
+    for turn in range(1500):
+        jpeg = [part(0xe1, b"Exif\0\0" + TIFF), part(0xe1, place.XMP + words), part(0xe1, place.XMP + words.decode().encode("utf-16-le")), part(0xeb, words), part(0xfe, b"a word"),
+                part(0xe0, b"JFIF\0"), b"\xff" * 3 + part(0xfe, b""), part(0xe1, place.XMP_MORE + b"0" * 40 + words), part(0xec, b"Exif\0\0" + TIFF), part(0xe2, words)]
+        pngs = [chunk(b"eXIf", TIFF), chunk(b"tEXt", b"exif:GPSLatitude\x0052/1"), chunk(b"iTXt", b"XML:com.adobe.xmp\0\0\0\0\0" + words), chunk(b"tIME", b"\0" * 7), chunk(b"zzZz", words),
+                chunk(b"zTXt", b"XML:com.adobe.xmp\0\0" + zlib.compress(words)), chunk(b"IDAT", b"more")]
+        webps = [(b"EXIF", TIFF), (b"XMP ", words), (b"ICCP", b"odd"), (b"ALPH", b"even"), (b"zzzz", words)]
+        behind = b"".join(rnd.sample([film, exif(), b"\0" * 9, words, b"junk", png(pngs[0])], rnd.randrange(3)))
+        some = lambda parts: rnd.sample(parts, rnd.randrange(len(parts)))       # noqa: E731
+        data = [b"\xff\xd8" + b"".join(some(jpeg)) + b"\xff\xda\0\2picture\xff\xd9", png(*some(pngs)), webp(*some(webps))][turn % 3] + behind
+        says = any(w in data for w in (SPOT, b"52.52", b"Latitude", b"L\0a\0t\0i\0t")) or any(zlib.compress(words) in data for _ in "1")
+        path, copy = put(tmp_path / "p", data), str(tmp_path / "copy")
+        assert not says or place.found(path) or place.unsure(path), data
+        try:
+            now = open(place.without(path, copy), "rb").read()
+        except ValueError:
+            continue
+        left = [w for w in (SPOT, b"52.52", b"Latitude", b"L\0a\0t\0i\0t", zlib.compress(words)) if w in now]
+        assert not left, (left, data, now)
