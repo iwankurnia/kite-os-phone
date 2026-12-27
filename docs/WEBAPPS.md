@@ -92,7 +92,7 @@ Measured on 27 December 2026. **The laptop's cores are several times faster than
 | Instagram | 27 s | 4.9 s | 466 MB | fits |
 | Discord | 68 s | 6.4 s | 645 MB | its sign-in fits |
 | BBC News | 22 s | 6.6 s | 570 MB | leads from bbc.co.uk to bbc.com, so the bar stands there |
-| outlook.live.com | ended | 31 to 36 s | 1.8 GB | its page for strangers fills the memory without end when nobody sees it; such a page is ended (below) |
+| outlook.live.com | ended after 14 s | 7.5 s | 814 MB (1.8 GB before there was a limit) | its page for strangers fills the memory, in a window too (1.7 GB after 12 s; drawn in software). Not looked into: WebKit's or the page's |
 
 **A night with four chats, made up** (`kiteos/src/tests/life/test_webapps.py`: 70, 95, 45 and 40 s a look, every hour): the phone is woken 9 times, 36 looks, **37 minutes awake in 8 hours**, 8 % of the night. Asked for every 15 minutes the rest after each round makes it 7 rounds and 42 minutes.
 What that is in per cent of the battery only the phone can tell: `LastNight` in Settings > Battery has it in the morning.

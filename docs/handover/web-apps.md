@@ -16,7 +16,7 @@ Design, reasons, numbers: [WEBAPPS.md](../WEBAPPS.md). **Nothing of it has run o
 - A page behind another window counts as seen in WebKitGTK and says nothing: it leaves its window while it is looked at.
 - A view without a window is 0 wide. A page's own service worker's messages were shown by WebKit as the browser's.
 - An app's page never had the focus until it was touched, so a chat in front told what one was reading.
-- outlook.live.com: 1.8 GB unseen.
+- outlook.live.com takes 1.7 GB and more, seen or not: unseen it is ended at 600 MB. **In a window nothing stops it**, in the browser neither: memory.py lets tabs go, not the one in front.
 - Teams turns phones away; WhatsApp is too wide.
 
 ## Changes in others' areas
