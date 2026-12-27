@@ -1,0 +1,39 @@
+# Hand-over: the last, small round (`wip/audit-final`), 27 and 28 December 2026
+
+By somebody who wrote none of it. What it looked at: the mends of [audit-last.md](audit-last.md), `services`, `web-apps`, the phone's own part of `laptops-24`; and the way from the image for the first start to the usual one, which was written nowhere. Rules: [../AUDITS.md](../AUDITS.md).
+**Nothing of it has run on the phone.**
+
+## Found, and mended
+| | Where | What, and how to bring it about | Now | Test |
+|---|---|---|---|---|
+| **high** | Calls for help from the lock and the sign-in, `Caller` | **When ModemManager could not dial, the second way (the modem's daemon itself) was not tried any more**, since the last round's mend: ModemManager says "terminated" *before* its answer that it could not dial (`mm-base-call.c`, `handle_start_ready`, 1.24), and that ended the call for the page | "terminated" counts once it has been dialled; before that its answer decides | `test_a_call_for_help_that_modemmanager_cannot_dial` |
+| medium | Calls while somebody looks for networks (`+COPS=?`, new in `services`) | the search holds ModemManager's one line to the modem for up to 170 s: a call that came could not be answered, and one for help was not dialled for so long | a call that comes ends the search; whoever dials says so to the daemon first (`calling`) | `a_call_goes_before_the_search` (conversation test) |
+| medium | A hotel's Wi-Fi with mobile data on, `kite-network-page` | mobile data waits for the page, and came back only when its window was **closed**. People leave a window: KiteOS paused it, and the phone had no internet until it was out of the hotel. And closed, the program was gone before NetworkManager could look who had asked | it goes on 5 s after the page has been left, waits again when one comes back, and the program ends when NetworkManager has heard | `a_hotel` in `services:mobile` |
+| medium | Web apps, a hostile site | a page of **another** site in an app's window (the app's site leads there, or a window it opened) could send messages under the app's name and icon: `app.js` asked the page's own `Notification.permission`, which any script can set | the browser asks its own list, for the address our own world knows | "another site in an app's window cannot speak in the app's name" |
+| medium | Notes, what a cut left behind | a git of somebody's that stands open ("git log" in a terminal): Notes gave up waiting, went on, and wrote over what it knew of the cut: locks and a half merge stayed for good after all | it says that it waits, and still knows afterwards | `test_a_git_that_somebody_runs_does_not_lose_what_was_cut` |
+| medium | The same | a merge with a conflict that was cut off, and a page written before it was noticed: git's `--abort` refuses then, and nothing was synced any more | it is left without `--abort`; what was written since stays | `test_a_cut_merge_with_a_conflict_and_somebody_who_writes_on` |
+| medium | `kitelife/webapps.py` | the rest after a round could end a little after a quarter hour: the phone woke **at** that quarter hour and asked every second for up to 225 s whether it was over (15 minutes between looks, a round of 80 s or more) | the first quarter hour after it | `test_no_waking_up_into_its_own_rest` |
+| low | The browser, `behind.py` | a look that never ends by a fault of ours would have held up all others, and the browser, for ever; kitelife's own limit only ends its waiting | it is given up half a minute after its limit | read |
+| low | Preview | a photo thrown away in the second in which it is still saved came back: the save put it there again | it waits for the save, as on the laptops | read |
+| low | Notes | a file of somebody's own called like one of ours (`pages/list.json` with a list in it), changed and not committed, was taken for half written after a cut | whatever can be read is whole | `test_storm.py` |
+| low | Calendar | a day of a row of whole days, changed and named by a time in a far zone: leaving it out left out the day beside it | the zone it is written in counts | none of its own |
+| low | Task Manager | a start-up switch that could not be saved ended in an exception and stayed turned (`_switches` wraps the handler) | by its number | read |
+| - | The repository | 36 files of a test run lay in it (`52061558318/`) | gone | |
+
+## From the image for the first start to the usual one: `sudo kite-usual`
+What it is and how it works: [../IMAGE.md](../IMAGE.md), "The development image"; for the owner: [../FIRST-DAY.md](../FIRST-DAY.md), section 8. Decided: not `flash.sh kernel` with a second image (a computer, TWRP, and a second download that has to be of the same commit), but the usual
+start-up image in the first image itself, in its `kite-boot` package, written by `kite-kernel` with its checks, copy and trial. What only the first start needed goes when the new one has started, not before.
+`kite-kernel` does not offer that package as "a new kernel" as long as `kite-usual` is there. New at rest: nothing.
+
+## Tried or read, and nothing found
+- `kite-keyring-first`: runs after the password was right, only for the sign-in; a home that is still shut takes no file (no keyring under a wrong key), an existing one is never touched (a changed or forgotten PIN), and it holds the sign-in up for some 19 s at the very worst, once.
+- `_switches`, `_roomy`: every `state-set`, `handler_block_by_func` and dialog of the phone's programs was looked for; Task Manager's was the only one that did not fit.
+- SIM lock codes: no code is sent twice, none that is no PIN is sent at all, and a modem that does not answer is not asked again.
+- Receiving by Bluetooth: nobody without the open page (obexd refuses without an agent); paired devices without a question, others with one; left, the page is paused and takes nothing.
+- Web apps: a jar for each; what `app.js` leaves in a page has no way to its event's name but through a window the page has opened and prepared, and with it a page can say of itself what it may say anyway (after the mend above). Nights with rounds of 20 to 400 s, a clock that is set, no network: never oftener than said.
+- Doors in the firewall: what is not of the form is left out, and a door is on its own interface only.
+- Wayfire's patches 26, 30, 31, 39, 40 read together: they touch each other nowhere.
+
+## The film `turns`: it was the measure
+It took the line between the two coloured bands for the angle. In mid-turn the screen cuts their ends off, on one side more than on the other, and the fading picture's fall out of the count at once. Of pictures drawn by `kite-turn.hpp`'s own formulas it said up to 28° too little. The measure goes by the
+direction of the edges now: right within 2° on those pictures, and it notices a new picture that is 10° wrong.

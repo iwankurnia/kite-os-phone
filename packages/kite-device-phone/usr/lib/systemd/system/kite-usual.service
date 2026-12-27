@@ -6,6 +6,8 @@ ConditionPathExists=/var/lib/kite/boot/usual
 
 [Service]
 Type=oneshot
+# (never cut off in the middle of taking a package away)
+TimeoutStartSec=infinity
 ExecStart=/usr/sbin/kite-usual finish
 
 [Install]

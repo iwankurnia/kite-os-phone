@@ -98,7 +98,7 @@ when it has started ten times without help, and calls and sleep are done** (step
 | | Do | You should see | If not |
 |---|---|---|---|
 | 43 | 40 % in the battery. In Terminal: `sudo kite-usual`, your PIN, then the word `yes`. Do not switch it off for two minutes. (💻 or the session does it: `ssh root@172.16.42.1 kite-usual --yes`) | "The new kernel … is written", then it restarts by itself | It says why, and nothing was changed: battery, heat, or TWRP is not there |
-| 44 | Sign in and wait a minute, then restart once more | the kite from the first second on, no running text. In Terminal `kite-usual` is "not found": then the cable's door, its keys and the rescue shell that opened by itself are gone, too | The old text is back: the usual one did not start and KiteOS has put the former back by itself. Everything is as before; ask |
+| 44 | Sign in and wait a minute, then restart once more | the kite from the first second on, no running text. In Terminal `sudo kite-usual` says "This is the usual KiteOS already": then the cable's door, its keys and the rescue shell that opened by itself are gone, too | The old text is back: the usual one did not start and KiteOS has put the former back by itself. Everything is as before; ask |
 
 Volume up during a start still opens the rescue mode: the way back stays, but only for a hand on the button. The other ways back are in UPDATES.md. The kernel of before is kept for one more change
 ("Go back to the former kernel" in Settings > Updates > Kernel, or TWRP): that is the talking one.

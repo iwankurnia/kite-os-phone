@@ -234,8 +234,10 @@ def inside(out, parts):
         check("pages have the room of a phone though nobody sees them", all(re.fullmatch(r"3\d\dx[67]\d\d", f["screen"]) for f in facts), {f["screen"] for f in facts})
         check("and get their first pictures", all(f["frames"] > 5 for f in facts if f["w"] == "later"), [f["frames"] for f in facts])
         webapps.remove(first)
-        check("removed: its record, launcher, sign-in and pictures are gone", wait(lambda: not os.path.exists(records.data_dir(first)) and
-              not os.path.exists(records.launcher_path(first)) and not os.path.exists(records.cache_dir(first)), 10))
+        left = lambda: [os.path.join(top, name) for place in (records.data_dir(first), records.cache_dir(first)) for top, dirs, files in os.walk(place) for name in (dirs + files or ["."])]  # noqa: E731
+        check("removed: its record, launcher, sign-in and pictures are gone", wait(lambda: not left() and not os.path.exists(records.launcher_path(first)), 10), left())
+        time.sleep(12)
+        check("and nothing of it comes back", not left(), left())
         end()
     if part("stay"):
         ident = add("Chat", background="always")

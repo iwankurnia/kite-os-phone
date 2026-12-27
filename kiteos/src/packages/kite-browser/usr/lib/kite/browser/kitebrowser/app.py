@@ -120,6 +120,7 @@ class App(km.Application):
     def _later(self):
         """Once per start, when the first page is there: nothing else of ours runs by the clock."""
         self.store.tidy()
+        webapps.sweep()
         self.filters.update()
         engine.media_register()
         self.engine.camera_asks()               # (the first start, and after a crash in the moment of an answer)
@@ -704,7 +705,10 @@ class App(km.Application):
         if window is not None:
             window.destroy()
         self.behind.end(ident)
-        GLib.timeout_add_seconds(2, lambda: webapps.records.is_id(ident) and not webapps.ident_of(ident) and webapps.records.remove(ident) and False)
+        if webapps.records.is_id(ident) and not webapps.ident_of(ident):
+            webapps.is_gone(ident)
+            for seconds in (2, 6, 18):              # (on a busy phone WebKit takes longer than one would think)
+                GLib.timeout_add_seconds(seconds, webapps.sweep)
 
     def style(self):
         import kiteui

@@ -63,7 +63,7 @@ LEAST = 15                  # and with one: a plug can come out
 WARM = 15000                # thousandths of a degree that must be left before the phone switches itself off
 SPARE = 64 << 20            # bytes that stay free on the disk
 TRIES = 100                 # looks, 0.2 s apart, whether the disk is free
-FIRST = "/usr/sbin/kite-usual"                    # there on a phone with the image for the first start
+FIRST = "/usr/bin/kite-dev-key"                   # there on a phone with the image for the first start
 GUIDE = "https://github.com/iwankurnia/kite-os-phone/blob/main/docs/UPDATES.md"
 
 

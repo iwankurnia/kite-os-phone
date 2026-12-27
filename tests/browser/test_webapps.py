@@ -51,6 +51,20 @@ class Records(unittest.TestCase):
         for wrong in ("http://chat.test/", "https://chat.test:8443/", "https://other.test/", "https://chat.test@other.test/", "javascript:x", "", None):
             self.assertIsNone(webapps.belongs(app, wrong))
 
+    def test_what_comes_after_a_removal_goes_too(self):
+        """WebKit writes on for a moment after its page has gone; and a folder without a record alone is left alone."""
+        gone, there, other = (webapps.install("Chat", "https://chat.test/")["id"] for _n in range(3))
+        webapps.remove(gone)
+        webapps.is_gone(gone)
+        os.unlink(os.path.join(records.config_dir(), other + ".json"))
+        webapps.is_gone(there)                      # (one of that name that is there again)
+        for _late in range(2):
+            os.makedirs(records.cache_dir(gone) + "/late")
+            os.makedirs(records.data_dir(gone) + "/profile/sites")
+            webapps.sweep()
+            self.assertFalse(os.path.exists(records.data_dir(gone)) or os.path.exists(records.cache_dir(gone)))
+        self.assertTrue(os.path.exists(records.data_dir(there)) and os.path.exists(records.data_dir(other)))
+
     def test_those_of_the_first_version(self):
         kept = store.Store(HOME + "/data/kite-browser")
         folder = HOME + "/data/kite-browser/apps"

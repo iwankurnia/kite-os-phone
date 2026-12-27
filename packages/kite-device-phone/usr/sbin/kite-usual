@@ -4,6 +4,9 @@
 #   sudo kite-usual --yes    without asking (over the cable: ssh root@172.16.42.1 kite-usual --yes)
 #   sudo kite-usual finish   after that restart, by itself (kite-usual.service)
 #
+# It is on every phone, also on a usual one, where it only says so: what takes a package away must not be in that package, or a
+# battery that ends in the middle leaves nobody to go on.
+#
 # What the first start needs and nobody after it: the kernel's messages in place of the start screen, a rescue shell that
 # opens by itself, the cable that lets a computer in. The first two are in BOOT, so the usual start-up image is written
 # there, the way every new kernel is (kite-kernel: the present one is kept, and put back should it not start). The rest
@@ -13,6 +16,8 @@ export DEBIAN_FRONTEND=noninteractive
 STATE=${KITE_BOOT_STATE:-/var/lib/kite/boot}
 IMAGE=${KITE_BOOT_FILES:-/usr/lib/kite/boot}/boot.conf
 WANTED=$STATE/usual
+
+FIRST=/usr/bin/kite-dev-key             # on the image for the first start only
 
 value() { sed -n "s/^$1=//p" "$2" 2>/dev/null || true; }
 in_place() { # is the usual one in BOOT, and has it started this phone?
@@ -52,6 +57,11 @@ main() {
 	esac
 	[ "$(id -u)" = 0 ] || { echo "kite-usual: only root can do that: sudo kite-usual" >&2; return 1; }
 	if [ "${1:-}" = finish ]; then finish; return; fi
+	if [ ! -e "$FIRST" ]; then
+		[ ! -e "$WANTED" ] || { echo "The rest of it is on its way: give it a minute after the sign-in, or restart once more."; return 0; }
+		echo "This is the usual KiteOS already."
+		return 0
+	fi
 	if [ -z "${1:-}" ]; then
 		cat <<'E'
 KiteOS for the first start becomes the usual one:
