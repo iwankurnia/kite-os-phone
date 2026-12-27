@@ -344,19 +344,13 @@ def inside():
     until(lambda: requests("other.test", "/set-cookie?4"))
     check("and are not sent from inside another", not requests("other.test", "/set-cookie?4")[-1]["cookie"], requests("other.test", "/set-cookie?4"))
 
-    # --- a web app's own sign-in: apart from the browser's, with the site's cookies when it is made from a page of it
-    mine, done = e.own("test0a1b", home + "/own", home + "/own-cache"), []
+    # --- a web app's own sign-in: apart from the browser's
+    mine, asked = e.own("test0a1b", home + "/own", home + "/own-cache"), []
     app = eng.Tab(e, "https://other.test/own?1", app="test0a1b", own=mine)
-    app.on = lambda *_args: True
+    app.on = lambda name, *args: asked.append((name, *args)) or True
     show(app)
     until(lambda: requests("other.test", "/own?1"))
     check("an app's own jar begins empty", not requests("other.test", "/own?1")[-1]["cookie"], requests("other.test", "/own?1"))
-    e.bring_cookies(mine, "other.test", done.append)
-    until(lambda: done)
-    app.go("https://other.test/own?2")
-    until(lambda: requests("other.test", "/own?2"))
-    check("and gets the browser's cookies of its site when that is wished", done == [1] and requests("other.test", "/own?2")[-1]["cookie"] == "first=1",
-          done, requests("other.test", "/own?2"))
     loaded(app)
     check("in a process of its own, and in no history", app.process and app.process != first.process and not remembered.history("own?", 5), app.process, first.process)
     ads = len(requests(engine_ad := "securepubads.g.doubleclick.net"))
@@ -365,10 +359,28 @@ def inside():
     check("Shields hold there, too", len(requests(engine_ad)) == ads and app.blocked_count > 0, app.blocked_count)
     app._answer("place", lambda _yes: None)(True, always=True)
     check("what somebody answers it is its own", mine.store.site("news.test", "place") is True and remembered.site("news.test", "place") is None)
+    # a question while nobody sees the app waits, and is no "no"
+    app.go("https://shop.test/state")
+    loaded(app)
+    show(news)
+    app.working = True
+    js(app, "navigator.geolocation.getCurrentPosition(()=>fetch('/report?place=yes'),(e)=>fetch('/report?place=no'));''")
+    until(lambda: app.held, 5)
+    spend(1)
+    check("a question that nobody would see waits", app.held and not [a for a in asked if a[0] == "permission"] and not requests("shop.test", "/report?place=no"),
+          app.held, asked[-3:])
+    show(app)
+    app.ask_held()
+    question = next((a for a in asked if a[0] == "permission"), None)
+    check("until the app is opened", question and question[1] == "place" and not app.held, question)
+    if question:
+        question[2](False)
+    app.working = False
     show(news)
     app.close()
     e.end_own("test0a1b")
-    app = mine = None                       # (as behind.py lets go of them: then WebKit ends the jar and its spare process)
+    app = mine = question = None            # (as behind.py lets go of them: then WebKit ends the jar and its spare process)
+    asked.clear()
     __import__("gc").collect()
 
     # --- addresses

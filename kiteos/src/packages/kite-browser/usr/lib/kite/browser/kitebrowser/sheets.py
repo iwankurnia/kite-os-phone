@@ -15,7 +15,7 @@ import kiteui  # noqa: E402
 from kitemobile import metrics  # noqa: E402
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2  # noqa: E402
 
-from . import DESKTOP, FOR_PAGES, address, engine, filters, signin, vault  # noqa: E402
+from . import DESKTOP, FOR_PAGES, address, engine, filters, signin, vault, webapps  # noqa: E402
 
 add_class = kiteui.add_class
 TOO_SOON = 0.6
@@ -200,7 +200,7 @@ def shields(browse):
     if not tab.private:
         forget = km.Switch(bool(tab.store.site(site, "forget", False)))
         forget.connect("notify::active", lambda s, _p: tab.store.set_site(site, "forget", True if s.get_active() else None))
-        rows = [] if tab.app else [km.Row("Forget this site when I close it", "Cookies, sign-in and everything it has stored", icon="edit-clear-symbolic", control=forget)]
+        rows = [] if tab.app else [km.Row("Forget this site when I close it", _what_goes(site), icon="edit-clear-symbolic", control=forget, lines=4)]
         for what, words, icon in (("camera", "Camera", "camera-photo-symbolic"), ("microphone", "Microphone", "audio-input-microphone-symbolic"),
                                   ("place", "Location", "mark-location-symbolic"), ("notifications", "Notifications", "preferences-system-notifications-symbolic")):
             known = tab.store.site(place, what)
@@ -211,6 +211,11 @@ def shields(browse):
         if rows:
             sheet.add(km.Card(*rows))
     sheet.open()
+
+
+def _what_goes(site):
+    apps = webapps.with_the_browser(site, engine.site_of)
+    return "Cookies, sign-in and everything it has stored" + (". Signs out the web app, too: %s" % ", ".join(apps) if apps else "")
 
 
 def blocked(browse):

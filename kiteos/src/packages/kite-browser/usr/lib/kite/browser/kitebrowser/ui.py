@@ -694,6 +694,8 @@ class Browse(Gtk.Overlay):
         elif tab.url and tab.in_sight:          # (let go while another app was in front)
             self._look(tab)
             self._stage(tab.show())
+        if tab.held and tab.in_sight:
+            GLib.idle_add(lambda: tab.in_sight and tab.ask_held() and False)
         self._colour(tab)
         # (the title is what Task view and everybody who may list the windows can read)
         self.window_.set_title("Private tab" if tab.private else tab.title or site or "Browser")
