@@ -39,13 +39,15 @@ def week_begins():
 
 
 class Month(Gtk.DrawingArea):
-    """MARKS(first, last) -> {date: [kind]}; ON_CHOSEN(date) for a tap; ON_MONTH(first day) when another month shows."""
+    """MARKS(first, last) -> {date: [kind]}; ON_CHOSEN(date) for every new one, ON_TAP(date) for a finger on it;
+    ON_MONTH(first day) when another month shows."""
     kite_bleeds = True                                      # seven of them want 48 each: it keeps 8 to the edges, not 16
 
-    def __init__(self, day, marks=None, on_chosen=None, on_month=None):
+    def __init__(self, day, marks=None, on_chosen=None, on_month=None, on_tap=None):
         super().__init__()
         self.day, self.shown = day, first_of(day)
         self.marks, self.on_chosen, self.on_month = marks or (lambda _a, _b: {}), on_chosen, on_month
+        self.on_tap = on_tap
         self.starts = week_begins()
         self.pictures, self.stamp = {}, None
         self.offset, self.stop, self.speed = 0.0, None, None
@@ -237,6 +239,8 @@ class Month(Gtk.DrawingArea):
         column = max(0, min(6, int(x // (self.get_allocated_width() / 7.0))))
         self.grab_focus()
         self.go(self.begin() + dt.timedelta(days=7 * row + column))
+        if self.on_tap:
+            self.on_tap(self.day)
 
     def _key(self, _w, event):
         days = {Gdk.KEY_Left: -1, Gdk.KEY_Right: 1, Gdk.KEY_Up: -7, Gdk.KEY_Down: 7}.get(event.keyval)

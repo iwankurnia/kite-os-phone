@@ -511,12 +511,8 @@ class EditPage(km.Page):
 
     def pick_day(self, title, day, chosen):
         sheet = km.Sheet(self.of, title)
-        month = Month(day, on_month=lambda first: sheet.kite_named.set_text(first.strftime("%B %Y")),
-                      on_chosen=lambda new: new.month == month.shown.month and tapped[0] and (sheet.close(), chosen(new)))
-        tapped = [False]
-        month.connect("button-press-event", lambda *_: tapped.__setitem__(0, False))
-        named = sheet.kite_named = km.Label(day.strftime("%B %Y"), use="body", xalign=0.5)
-        month._tap, tap = (lambda x, y: (tapped.__setitem__(0, True), tap(x, y), tapped.__setitem__(0, False))), month._tap
+        named = km.Label(day.strftime("%B %Y"), use="body", xalign=0.5)
+        month = Month(day, on_month=lambda first: named.set_text(first.strftime("%B %Y")), on_tap=lambda new: (sheet.close(), chosen(new)))
         sheet.add(named, month)
         sheet.open()
 
