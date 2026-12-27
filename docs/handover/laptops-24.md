@@ -11,4 +11,38 @@ kite-firewall 1.2.1, kite-notes 1.1.10, plug-ins 0.5.46, kite-wayfire 0.9.0-5+ki
 - **Screenshot** saves off the main loop. **Region**: any of Debian's languages can be fetched; it is used after a restart, as nobody signs out of a phone.
 - **PAM**: a fourth profile of the laptops, `kite-password-ask`, stays out where `kite-phone-guard` is ("Conflicts:").
 - **Not on a phone**: `kite-farewell.service` (masked; `kite-picture-off` does it), Web Apps' window and what starts Brave (`kiteos/build.sh`; the module `kitewebapps` stays for `web-apps`).
-- The laptops' films of the compositor are not taken (`tests/film` is the phone's).
+- The laptops' films of the compositor stay theirs (`tests/film` is the phone's); `motion.yml`, job `laptops-ends`, fetches them from the release we are at and tries them on our compositor.
+- **A hotel's Wi-Fi**: `services` had built it meanwhile and seen it with a real access point; its flow stays (`weblogin.py`, `phonesettings/internet.py`), the laptops' notification (`netsignin`) stays off the phone. What was missing is
+  added: see below. One setting for NetworkManager's check, the laptops' `21-kite-connectivity.conf`.
+
+## Found with the merge, and mended
+| What | Where | Seen by |
+|---|---|---|
+| **Our sanitiser looked at Debian's Wayfire**, never at the one the phone runs | `motion.yml` | - |
+| A hotel whose page moves on to `http://login...` ran into the browser's "https first" (only the first address was let through) | a window of its own, `kite-network-page` (nothing kept, no downloads, no camera) | `browser-network-page` |
+| NetworkManager heard of the sign-in only at its next look, minutes later; and mobile data stayed off when somebody gave up and closed the page | asked after each page that has come (no timer); `internet.go_on` when the window closes | `test_shell_rules.py` |
+| The shade did not say that a Wi-Fi wants a sign-in, nor offer it | `quickshade.py` | `shell-wifi-door` |
+| **Dates were English everywhere on the phone**, whatever the region: "7 December" for "December 7" and "7. Dezember" | `kitedate` in 14 files; the reminder without GTK sets the locale itself | `test_dates.py` (one test starts each module as the phone does: `kitemobile` has to say where `kitedate` is) |
+| Files: formatting, checking and ejecting a drive ended in an exception at its last word (`window.say`) | `kitemedia/files/window.py` | `test_drives.py` |
+| Pairing: a code that is no number was dropped, and the device waited for nothing (the laptops' Q1) | `quickshade.py` `ask` | read |
+| Backup's list of what was left out scrolled inside the page, and said "external disk" | `pages/backup.py` | `set-backup-left`, `set-backup-left-all` |
+| Screenshot had no clock (it is made with the recording's page) | `kitemedia/screenshot.py` | `shot-*` |
+| An edited photo could not be saved (`keepinfo` took a function from a file of ours that has none) | `kiteapps/keepinfo.py` | `preview-*` |
+| Notifications: names of apps, networks and callers were taken for markup | ring, shade, low battery, calls, browser | tests of the shell |
+| Pages from right to left could not be tested any more (.24 keeps KiteOS's English windows left to right in every language) | `tests/mobile/probe.py` | the `rtl` pictures |
+
+## The laptops' two audits, held against our own code (`docs/lessons/audit-22*`, `24*`)
+- **An account without administrator rights could take over the computer (S1)**: `kite-storage`, which the phone has too (apps on the memory card). It came with the merge; their `test-storage-owner.sh` belongs to it. None of the phone's own programs
+  that run as root takes a path in somebody's home.
+- In shared code, so mended by the merge: S2 to S10, G1 (Files' own accessible objects: the phone's lists have none), K1, J1, B1, L1, U1, U2, A1, V1; the subtitles' 1 to 18 (the phone's Video uses the same readers); of the PDF findings 1 to 4 (a full
+  disk, a file renamed or changed meanwhile, an export over the opened file).
+- Was in ours too: S4 (markup), Q1, K1 (Backup's list), L1 (dates): above.
+- Not on the phone: Machines, Cast's page, Files' drag and drop, the wake switches, the sign-in window in Brave (S3, S5, S6: ours opens on a tap only, downloads nothing, keeps nothing).
+
+## PDF forms and signatures: what it would take
+Not small, so not done. Reading, saving and drawing the fields is shared already (`pdfform.py`, `signatures.py`; what is filled in on a laptop is shown). The rest is made for a mouse and a keyboard (`formview.py` 1,191 lines, `signing.py` 371):
+1. live fields over the phone's page, which pans and zooms under the finger: a tap on a field zooms to it and brings it over the keyboard; "Previous" and "Next" over the keys; choices as a sheet (about 300 lines beside `formview.Layer`, which would have to be parted into what it knows and how it is touched);
+2. a mark (words, date, tick, signature) moved and sized by finger, with a handle of 48 (about 150);
+3. making a signature: a sheet with a pad across the whole width, turned if need be, from a photo, or typed (about 200);
+4. the notices about signed files in a phone's words, and some twenty pictures.
+Until then the phone says nothing wrong: a form is shown, a signed PDF is copied beside itself before it is changed.
