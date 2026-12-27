@@ -188,6 +188,17 @@ class SlowModem:
         call(types.SimpleNamespace(call_finish=call_finish, call=self.call, signal_subscribe=self.signal_subscribe), None)
 
 
+def test_one_that_cannot_be_read_is_kept(home):
+    """The page shows nothing then, and the first word somebody writes would be all there is."""
+    helpinfo.save(INFO)
+    with open(helpinfo.own_file(), "r+b") as f:
+        f.truncate(90)
+    was = open(helpinfo.own_file(), "rb").read()
+    assert not helpinfo.anything(helpinfo.load())
+    helpinfo.save(dict(helpinfo.load(), blood="A+"))
+    assert open(helpinfo.own_file() + ".unread", "rb").read() == was and helpinfo.load()["blood"] == "A+"
+
+
 @pytest.mark.parametrize("when", ["before it is made", "while it is dialled"])
 def test_ended_before_the_modem_was_ready(monkeypatch, when):
     """A thumb that was wrong, and quicker than the modem: nothing is dialled after "End call", and not another way either."""
