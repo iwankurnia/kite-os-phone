@@ -54,5 +54,11 @@ case ${1:-} in
     --rings) program=together/rings.py; shift ;;
     --lock) program=lock/try.py; shift ;;
 esac
-exec setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite PYTHONDONTWRITEBYTECODE=1 \
+if [ -n "${KITE_WATCH:-}" ]; then
+	gcc -shared -fPIC -O1 -g -o /tmp/watch.so /repo/tests/mobile/sanitise/watch.c
+	# what it found, all of it, and red then
+	trap 'grep -hs "^WATCH [0-9]" "$KITE_WATCH"/watch-*.txt | sed "s/^WATCH [0-9]*: //; s/([0-9]*/(N/" | sort | uniq -c | sort -rn; ! grep -qs "^WATCH [0-9]" "$KITE_WATCH"/watch-*.txt || exit 1' EXIT
+	run=
+fi
+${run-exec} setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite PYTHONDONTWRITEBYTECODE=1 \
     python3 /repo/tests/mobile/$program /out "$@"

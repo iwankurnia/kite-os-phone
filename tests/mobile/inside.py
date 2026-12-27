@@ -192,7 +192,10 @@ class Session:
                              stdout=subprocess.PIPE, text=True, check=True).stdout.split()
         self.env["DBUS_SESSION_BUS_ADDRESS"], self.bus = bus[0], int(bus[1])
         self.env["DBUS_SYSTEM_BUS_ADDRESS"] = bus[0]    # made-up services (data/fakebus.py), else nobody answers
-        self.wayfire = self.start(["wayfire", "-c", config])
+        watch = {}
+        if os.environ.get("KITE_WATCH"):        # whose file is it? (sanitise/watch.c; lay-over.sh has built it)
+            watch = {"LD_PRELOAD": "/tmp/watch.so", "KITE_WATCH_LOG": os.path.join(os.environ["KITE_WATCH"], "watch-%s.txt" % os.path.basename(self.dir))}
+        self.wayfire = self.start(["wayfire", "-c", config], **watch)
         self.wait(lambda: os.path.exists(run + "/wayland-1") and os.path.exists(run + "/wayfire.sock"), 15,
                   "Wayfire did not start")
         self.env["WAYLAND_DISPLAY"] = "wayland-1"

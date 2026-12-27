@@ -26,6 +26,7 @@
 #                                     --late-x [busy|killed|idle|starting] [TIMES]: Xwayland comes and goes; needs SAN=1, KiteOS's own Wayfire;
 #                                     KITE_TEST_REAL=1 before any of them: the compositor's settings as kite-session makes them, and X11
 #                                     programs that come and go;
+#                                     WATCH=1 before any of them: files closed by whom they do not belong to, event sources used after their end;
 #                                     SLOWER=80 before it: all programs together get 80 % of one processor, nearer to a phone
 #   tools/local pin                   PINs with a real account and real PAM
 #   tools/local browser OUT [PART...] the browser: engine, screens, fields, or all (a quarter of an hour; the first time it makes its image)
@@ -134,6 +135,8 @@ case $what in
 		# the checker keeps what was freed for a while, to know it again: more memory
 		[ -z "${SAN:-}" ] || { MEMORY=2100m; more+=(-v "$SAN_BUILT/root:/san:ro" -e KITE_SAN_LOG=/out/asan -e KITE_SAN_KEEP -e KITE_SAN_UNDER --cap-add SYS_PTRACE); }
 		[ -z "${KITE_SAN_UNDER:-}" ] || { IMAGE=$(san_image); MEMORY=2200m; }      # KITE_SAN_UNDER="valgrind ...", with WITHOUT=1: it is in that image
+		# WATCH=1: whose file is it (tests/mobile/sanitise/watch.c); a compiler is in that image. Wayfire is then Debian's, or with SAN=1 that one
+		[ -z "${WATCH:-}" ] || { IMAGE=$(san_image); more+=(-e KITE_WATCH=/out); }
 		[ -z "${SLOWER:-}" ] || more+=(--cpu-period=10000 --cpu-quota=$((SLOWER * 100)))
 		# The person in the container is the owner's own account outside: it may use the graphics chip as the
 		# desktop does, and nothing on the laptop has to be opened for it
