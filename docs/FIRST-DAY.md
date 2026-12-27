@@ -74,9 +74,11 @@ Take the PIN off the SIM card in your old phone first. **Never dial an emergency
 | App Centre: "Fetch it", install a small app, leave App Centre meanwhile | a notification when it is done |
 | Files > Shares: a folder of a computer at home. Print a photo (your Wi-Fi must be "Private" in Firewall) | both |
 | Hotspot, with another phone in it. Whether this Wi-Fi chip can do it nobody knows | it says so when it cannot |
+| Settings > Display > Night light on, Schedule "All the time", then Warmth from one end to the other. Screen off and on. Night light off | white gets warmer and less warm in soft steps; it is warm again at once when the screen comes back; off, it is as before. If anything looks wrong that stays wrong: restart, and leave it off |
+| Lock the phone, let the screen go dark, have a text sent | a small light in the upper edge blinks blue every five seconds until the screen is lit (Settings > Notifications) |
 | Largest text, dark mode, high contrast | everything readable, nothing cut off |
 | 💻 **"frames"**: how many pictures came late, while you scroll through Settings | |
 | Contacts from the old phone as a `.vcf` file (Contacts > Manage) | names when somebody calls |
 
-What is not there, so that you do not look for it: calls without 2G (this phone has no calls over 4G here), picture messages, the fingerprint reader, night light, films from
+What is not there, so that you do not look for it: calls without 2G (this phone has no calls over 4G here), picture messages, the fingerprint reader, films from
 Netflix and the like, Google's services.

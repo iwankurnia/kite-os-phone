@@ -88,7 +88,9 @@ class Row(km.Row):
             km.set_name(scale, title)
             scale.set_halign(Gtk.Align.FILL)
             super().__init__(title, subtitle, icon, scale, None, icon_size, **how)
-            self._value_beside_title(labels[-1:])
+            at = [parts.index(label) - parts.index(scale) for label in labels]
+            ends = bool(at) and at[0] < 0 < at[-1]          # "Less" and "More" at its ends: no value to show
+            self._value_beside_title([] if ends else labels[-1:])
         else:
             for part in (_parts(control) if control is not None and on_activate is None else ()):
                 if isinstance(part, Gtk.Scale):             # a slider among other things: they all go under the words
