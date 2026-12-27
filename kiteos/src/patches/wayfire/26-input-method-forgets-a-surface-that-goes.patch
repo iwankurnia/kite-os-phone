@@ -68,10 +68,10 @@ Last-Update: 2026-12-27
          current_im_context = std::make_unique<wayfire_input_method_v1_context>(
              text_input, current_im, &context_implementation);
 +        current_im_context->on_gone = [=] () { current_im_context.reset(); };
-         if (auto v3 = dynamic_cast<wayfire_im_v1_text_input_v3*>(text_input))
-         {
-             // wlroots says "enabled" for the commit that enables a field, and no "commit" beside it.
-@@ -919,6 +944,7 @@ class wayfire_input_method_v1 : public wf::plugin_interface_t, public wf::text_i
+     }
+ 
+     void im_handle_text_input_disable(wayfire_im_text_input_base_t *input)
+@@ -914,6 +939,7 @@ class wayfire_input_method_v1 : public wf::plugin_interface_t, public wf::text_i
      wl_resource *current_im = NULL;
      wf::wl_listener_wrapper on_text_input_v3_created;
      wlr_surface *last_focus_surface = NULL;
