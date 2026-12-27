@@ -60,7 +60,7 @@ app may use without a switch are named; where an app can start programs outside 
 only an honest one. An app from Debian runs with the rights of its user; the page says so and shows no camera switch. The fingerprint reader says what is true today: not yet. Encryption: [ENCRYPTION.md](ENCRYPTION.md). KiteOS's updates and the kernel: `UPDATES.md`.
 
 ## Apps that wait for Wi-Fi
-`kitefirewall/mobile.py`. The settings hold a list of apps; the kernel refuses what their control groups send over the modem:
+`kitefirewall/metered.py` (the same as on laptops since 2026.12.21, there "metered networks"). The settings hold a list of apps; the kernel refuses what their control groups send over the modem, and over a Wi-Fi on which "Save data here" is on:
 
     oifname "rmnet*" socket cgroupv2 level 5 @wifi_only reject
 

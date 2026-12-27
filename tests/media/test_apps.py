@@ -7,7 +7,7 @@ import types
 
 import pytest
 
-from kitefiles import engine
+from kiteapps import drafts
 from kitemedia import camera, lens, plug, space, terminal, text
 from kitemedia.files import jobs
 from kitemedia.longlist import PHOTOS, ROWS, TILES, LongList
@@ -16,37 +16,11 @@ from kitenotes import model
 
 
 # ---------------------------------------------------- a copy to a card --
-def test_a_card_that_was_pulled_out_ends_the_copy(tmp_path, monkeypatch):
-    source, card = tmp_path / "a", tmp_path / "card"
-    source.write_text("x")
-    card.mkdir()
-    monkeypatch.setattr(jobs.trash, "mount_point", lambda p: str(card) if str(p).startswith(str(card)) else "/")
-    guard = jobs.Guard([str(source)], str(card))
-    guard.check()                               # there: nothing
-    card.rmdir()
-    with pytest.raises(jobs.Gone):
-        guard.check()
-    assert guard.gone_name == "“card”"
-
-
-def test_no_room_is_said_before_the_first_byte(tmp_path, monkeypatch):
-    (tmp_path / "big").write_bytes(b"x" * 5000)
-    dest = tmp_path / "to"
-    dest.mkdir()
-    real = os.statvfs(tmp_path)
-    small = types.SimpleNamespace(f_bavail=1, f_frsize=4096, f_blocks=real.f_blocks)
-    monkeypatch.setattr(jobs.os, "statvfs", lambda _p: small)
-    guard = jobs.Guard([str(tmp_path / "big")], str(dest))
-    copy = engine.Job("copy", [str(tmp_path / "big")], str(dest))
-    copy.ready = guard.room
-    with pytest.raises(jobs.Trouble, match="not enough room"):
-        copy.run()
-    assert os.listdir(dest) == []
-
-
-def test_what_was_copied_is_written_out(tmp_path):
-    guard = jobs.Guard([str(tmp_path / "x")], str(tmp_path))
-    guard.write_out()                           # syncfs on a real file system: no complaint
+def test_only_the_phones_own_storage_keeps_some_room(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert jobs.to_leave(str(tmp_path)) == jobs.RESERVE
+    monkeypatch.setattr(jobs, "devices", lambda folders: (1,) if folders == [str(tmp_path)] else (2,))
+    assert jobs.to_leave("/media/ann/CARD") == 0
 
 
 # ------------------------------------------------------- the long list --
@@ -128,23 +102,22 @@ def test_a_video_is_made_smaller_and_keeps_its_shape():
 
 
 # -------------------------------------------------------- Text Editor --
-def test_a_draft_comes_back_as_it_was():
-    text.write_draft("0001", path="/x/a.md", text="Grüße\n", encoding="iso-8859-1", newline="\r\n", cursor=3, stamp=[1, 2])
-    text.write_draft("0002", path=None, text="", encoding="utf-8", newline="\n", cursor=0, stamp=None)
-    (name, first), (_n, second) = text.read_drafts()
-    assert name == "0001" and first["text"] == "Grüße\n" and first["newline"] == "\r\n" and second["path"] is None
-    text.drop_draft("0001")
-    text.drop_draft("0001")                     # gone already: nothing
-    assert [n for n, _w in text.read_drafts()] == ["0002"]
+def test_a_draft_knows_where_the_cursor_was(tmp_path, monkeypatch):
+    """The rest of the drafts: kiteos/src/tests/shell/test_apps_drafts.py."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    one = drafts.Draft()
+    assert one.keep(one.turn, None, "words", "utf-8", "\n", cursor=3)
+    (_draft, kept), = drafts.left()
+    assert kept["cursor"] == 3
 
 
-def test_a_damaged_draft_stays_for_a_person_to_read():
-    text.write_draft("0001", text="words")
-    folder = text.drafts_folder()
-    with open(os.path.join(folder, "0002.json"), "w") as f:
-        f.write('{"text": "half')
-    assert [n for n, _w in text.read_drafts()] == ["0001"]
-    assert os.path.exists(os.path.join(folder, "0002.json"))
+def test_a_text_that_could_not_be_shown_is_a_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    for words, path in (("one", None), ("two", "/x/list.md")):
+        draft = drafts.Draft()
+        draft.keep(draft.turn, path, words, "utf-8", "\n")
+    saved = text.rescue(drafts.left(), str(tmp_path))
+    assert sorted(os.path.basename(p) for p in saved) == ["Untitled (kept).txt", "list (kept).txt"] and drafts.left() == []
 
 
 # ------------------------------------------------------------ Terminal --

@@ -10,7 +10,7 @@ import pytest
 KITE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "packages", "kite-shell", "usr", "share", "kite")
 SHEETS = {"ui/kite-ui.css": "spinbutton:focus", "ui/kite-chrome-dark.css": "headerbar.kite-header entry:focus",
           "apps/files.css": "entry.kite-files-search:focus", "shell/shell.css": ".kite-popup-card entry:focus",
-          "shell/start.css": ".kite-start entry.search:focus", "shell/lock.css": ".kl-screen entry.kl-entry:focus",
+          "shell/lock.css": ".kl-screen entry.kl-entry:focus",
           "shell/sysdialog.css": "entry.kite-dialog-entry:focus",
           "shell/gtk-plain.css": "window:not(.kite-own) spinbutton:not(.vertical):focus",
           "shell/gtk4-plain.css": "spinbutton:not(.vertical):focus-within"}
@@ -25,9 +25,15 @@ def read(name):
 def test_the_edge_is_the_boxes_own(name):
     rule = next(body for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", read(name))
                 if SHEETS[name] in [s.strip() for s in selectors.split(",")] and "background-image" in body)
-    pill = "entry.search" in SHEETS[name]           # its outline stays whole, or it has gaps beside the accent
-    assert ("border-bottom-color: transparent" in rule) != pill and "background-origin: border-box" in rule
+    assert "border-bottom-color: transparent" in rule and "background-origin: border-box" in rule
     assert "background-clip: border-box" in rule and re.search(r"linear-gradient\(to top, [^ ]+ 2px, transparent 2px\)", rule)
+
+
+def test_starts_search_box_is_the_exception():
+    """The accent all round with a soft ring, as in the owner's pictures of Start (2026-12-25)."""
+    css = read("shell/start.css")
+    rule = re.search(r"\.kite-start \.search-box\.focused\s*\{([^}]*)\}", css).group(1)
+    assert "border-color: @theme_selected_bg_color" in rule and "box-shadow" in rule
 
 
 def test_a_box_of_several_lines_and_the_desktops_rename_too():

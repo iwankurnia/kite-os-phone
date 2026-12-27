@@ -19,6 +19,6 @@ cp logo.svg     $P/kite-shell/usr/share/icons/hicolor/scalable/apps/kiteos.svg
 # "Install KiteOS" (live session only): the kite with an install badge
 r -w 256 install.svg            -o ../live/config/includes.chroot/usr/share/icons/hicolor/256x256/apps/kiteos-install.png
 cp install.svg  ../live/config/includes.chroot/usr/share/icons/hicolor/scalable/apps/kiteos-install.svg
-r -w 300 watermark.svg          -o $P/kite-system/usr/share/kite/plymouth/watermark.png
-r -w 800 -h 600 live-boot.svg -o ../live/config/bootloaders/grub-pc/splash.png
+# The start screen: the boot splash and the USB stick's menu
+python3 render-start.py $P/kite-system/usr/share/kite/plymouth ../live/config/bootloaders/grub-pc/splash.png
 echo "artwork rendered"

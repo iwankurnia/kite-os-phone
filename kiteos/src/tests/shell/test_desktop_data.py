@@ -19,6 +19,7 @@ def test_sizes_and_grid_at_1366x768():
     assert d.icon_px("medium") == 48 and d.cell_size("medium") == (72, 90)
     assert d.icon_px("large") == 96 and d.icon_px("small") == 32
     assert d.cell_size("nonsense") == d.cell_size("medium")
+    assert d.cell_size("medium", 1.25) == (83, 98) and d.cell_size("medium", 0.9) == (72, 90)
     # 1366 x 768 less the 40 px taskbar
     cols, rows = d.grid_size(1366, 728, d.cell_size("medium"))
     assert (cols, rows) == (18, 8)

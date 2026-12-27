@@ -82,6 +82,7 @@ class Notes:
             hints["x-kite-quiet"] = GLib.Variant("b", True)
         if reply:
             hints["x-kde-reply-placeholder-text"] = GLib.Variant("s", "Reply")
+            hints["x-kite-lasting"] = GLib.Variant("b", True)       # (_read: the number is known after a restart, too)
         def sent(bus, result):
             self.busy.discard(tag)
             newer = self.waiting.pop(tag, None)

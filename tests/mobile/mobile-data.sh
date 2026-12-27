@@ -1,5 +1,5 @@
 #!/bin/bash
-# Does the kernel keep an app off mobile data (kitefirewall/mobile.py)? As root on a machine with
+# Does the kernel keep an app off mobile data (kitefirewall/metered.py)? As root on a machine with
 # cgroup v2 that may be thrown away (GitHub's; not the owner's laptop): two network namespaces, a
 # cable called rmnet0 and one called wlan0 between them, and two apps, one of them on the list.
 set -euo pipefail
@@ -32,11 +32,12 @@ rules() {       # the rules of the settings $1
     python3 - "$LIB" "$1" <<'PY'
 import json, sys
 sys.path.insert(0, sys.argv[1])
-from kitefirewall import config, mobile, network, rules
+from kitefirewall import config, metered, rules
 import subprocess
+config._MOBILE = "/"             # as on a phone
 conf = config.clean(json.loads(sys.argv[2]))
 subprocess.run(["nft", "-f", "-"], input=rules.build(conf, []), text=True, check=True)
-print("scopes in the set:", mobile.fill("nft", conf))
+print("scopes in the set:", metered.fill("nft", conf))
 PY
 }
 try() {         # an app in the control group $1 asks the address $2
@@ -55,13 +56,13 @@ echo "== a listed app that starts later: kite-firewall-watch's part"
 python3 - "$LIB" "$LATE" <<'PY'
 import os, select, sys
 sys.path.insert(0, sys.argv[1])
-from kitefirewall import mobile
-ear = mobile.Scopes()
+from kitefirewall import metered
+ear = metered.Scopes()
 os.mkdir(sys.argv[2])
 assert select.select([ear.fd], [], [], 5)[0], "nothing heard"
 new = ear.new()
-assert len(new) == 1 and mobile.app_of(os.path.basename(new[0])) == "org.example.Drive", new
-assert mobile.add("nft", new[0]), "not taken into the set"
+assert len(new) == 1 and metered.app_of(os.path.basename(new[0])) == "org.example.Drive", new
+assert metered.add("nft", new[0]), "not taken into the set"
 PY
 want "it, mobile data" "$LATE" 10.88.0.2 shut
 want "it, Wi-Fi" "$LATE" 10.89.0.2 open

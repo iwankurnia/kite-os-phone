@@ -55,7 +55,9 @@ if [ -r "$locale_conf" ]; then
 fi
 
 export XDG_SESSION_TYPE=wayland
-export XDG_CURRENT_DESKTOP=KiteOS
+# GNOME as the second name, as other desktops on GTK have it: programs that know only the great ones ask GNOME's settings
+# then (the proxy: Brave, GLib, libproxy) and its keyring (Electron apps wrote passwords down in the clear before).
+export XDG_CURRENT_DESKTOP=KiteOS:GNOME
 export XDG_SESSION_DESKTOP=kite
 export KITE_SESSION=wayland
 
@@ -139,12 +141,12 @@ session_log="$log/session.log"
 (: >"$session_log") 2>/dev/null || session_log=/dev/null
 if mkfifo -m 600 "$pipe" 2>/dev/null && command -v grep >/dev/null 2>&1; then
     # (cat: a grep that ends, on a full disk, must leave a reader, else SIGPIPE ends every program that prints;
-    # >>: a phone's shell shortens the log in its place, phoneshell/logs.py)
+    # >>: a phone's shell shortens the log in its place, kiteshell/logsize.py)
     { grep --line-buffered -v -E "$noise" >>"$session_log"; cat >/dev/null; } <"$pipe" &
     exec >"$pipe" 2>&1
     rm -f "$pipe"
 else
-    exec >>"$session_log" 2>&1
+    exec >>"$session_log" 2>&1          # (appending: kiteshell/logsize.py shortens it while it is held open)
 fi
 
 # Settings a few graphics chips need, by the chip's driver (kite-gpu-quirks,

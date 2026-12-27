@@ -110,13 +110,13 @@ struct item_t
         landing.jump(1);
     }
 
-    rect_t tile(int64_t now) const
+    rect_t tile(ms_t now) const
     {
         return lerp(from, slot, settle.at(now));
     }
 
     /** On its way to PLACE from wherever it is NOW. */
-    void settle_at(const rect_t& place, int64_t now, int ms, curve_t curve = OUT_QUAD)
+    void settle_at(const rect_t& place, ms_t now, int ms, curve_t curve = OUT_QUAD)
     {
         if (place == slot)
         {
@@ -135,7 +135,7 @@ struct item_t
         settle.jump(1);
     }
 
-    bool moving(int64_t now) const
+    bool moving(ms_t now) const
     {
         return settle.running(now) || alpha.running(now) || pop.running(now) || landing.running(now);
     }

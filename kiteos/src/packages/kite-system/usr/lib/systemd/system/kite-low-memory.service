@@ -1,0 +1,15 @@
+# KiteOS on a computer with 4 GB of memory or less: Brave's Memory Saver (which
+# KiteOS has on everywhere) lets tabs out of sight go at its most eager. Brave reads
+# /etc/brave/policies/managed/kite-memory.json, a link (kite-system's postinst) to the
+# file that this puts into /run: elsewhere, or with more memory put in, there is none.
+[Unit]
+Description=KiteOS: settings for a computer with little memory
+ConditionMemory=<4608M
+After=systemd-tmpfiles-setup.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/install -D -m 644 /usr/share/kite/brave/low-memory.json /run/kite/brave-memory.json
+
+[Install]
+WantedBy=multi-user.target

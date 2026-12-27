@@ -15,6 +15,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 import pytest
+import wf_fake
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -177,7 +178,7 @@ def test_the_edge_swipe_opens_task_view(monkeypatch):
     without the shell's one, the compositor's scale alone."""
     from kiteshell import gestures
     calls = []
-    monkeypatch.setattr(gestures.wf, "call", lambda method, data=None: calls.append(method) or {})
+    wf_fake.answer_with(monkeypatch, gestures.wf, lambda method, data=None: calls.append(method) or {})
     monkeypatch.setattr(gestures.wf, "methods", lambda: set())
     monkeypatch.setattr(gestures.wf, "Watch", lambda *a, **k: None)
     swipe = {"event": "edge-swipe", "edge": "bottom", "phase": "begin", "distance": 60, "speed": 0.5}

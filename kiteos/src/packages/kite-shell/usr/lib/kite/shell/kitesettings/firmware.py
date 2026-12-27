@@ -13,6 +13,7 @@ for an administrator's password itself where it wants one.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 
@@ -47,6 +48,15 @@ def _json(text):
         return json.loads(text[start:])
     except ValueError:
         return None
+
+
+def said(text):
+    """An error as fwupdmgr --json writes it, as one line; TEXT when it is
+    not one."""
+    data = _json(text)
+    error = data.get("Error") if isinstance(data, dict) else None
+    message = error.get("Message") if isinstance(error, dict) else None
+    return re.sub(r"GDBus\.Error:[^\s:]+:\s*", "", message) if message else text
 
 
 def devices(text):
@@ -107,7 +117,7 @@ def device_line(d):
 def read_devices():
     status, text = run("get-devices", "--json", timeout=60)
     found = devices(text) if status == 0 else None
-    return status, text, found
+    return status, said(text) if found is None else text, found
 
 
 def check():
@@ -117,7 +127,7 @@ def check():
         return "Not available", None, text
     status, text = run("get-updates", "--json")
     found = updates(text) if status == 0 else ([] if status == 2 else None)
-    return verdict(status, text, found), found, text if found is None else ""
+    return verdict(status, text, found), found, said(text) if found is None else ""
 
 
 def install():

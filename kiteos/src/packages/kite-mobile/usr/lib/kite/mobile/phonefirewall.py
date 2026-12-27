@@ -25,8 +25,8 @@ class Firewall(km.PhoneWindow):
     def __init__(self, base, **how):
         """BASE: kite-firewall's own module (ago, entry_title, PRESETS, KIND_ICONS, HELPER)."""
         super().__init__(title="Firewall", **how)
-        from kitefirewall import blocked, config, mobile, network
-        self.base, self.blocked, self.config, self.mobile, self.network = base, blocked, config, mobile, network
+        from kitefirewall import blocked, config, metered, network
+        self.base, self.blocked, self.config, self.metered, self.network = base, blocked, config, metered, network
         self.set_icon_name("kite-firewall")
         self.saved, self.monitors, self.queued, self.fillers = None, [], 0, {}
         self.pictures = {}
@@ -169,7 +169,7 @@ class Firewall(km.PhoneWindow):
         if not connections:
             card.add_row(km.Row("Not connected", icon="network-offline-symbolic"))
         parts += [km.Section("Networks in use"), card]
-        if self.mobile.offered():
+        if self.metered.modem():
             kept = [a for a in self.conf["wifi_only"]]
             words = "1 app waits for Wi-Fi" if len(kept) == 1 else "%d apps wait for Wi-Fi" % len(kept)
             parts.append(km.Card(km.Row("Apps on mobile data", words if kept else "Every app may use it",
@@ -410,7 +410,8 @@ class Firewall(km.PhoneWindow):
             row = km.SwitchRow(name, active=app not in kept, icon=image)
             row.switch.connect("notify::active", self.on_mobile, app, name)
             card.add_row(row)
-        self.put(page, note("An app that is off waits for Wi-Fi: over mobile data it reaches nothing. Web apps belong to the "
+        self.put(page, note("An app that is off waits for Wi-Fi: over mobile data it reaches nothing, nor over a Wi-Fi "
+                            "on which you save data. Web apps belong to the "
                             "browser they run in, and KiteOS's own small apps are not listed."), card)
 
     def on_mobile(self, switch, _what, app, name):
@@ -434,10 +435,10 @@ class Firewall(km.PhoneWindow):
             del self.choices[app]
             if problem:
                 switch.kite_quiet = True
-                switch.set_active(self.mobile.allowed(app))
+                switch.set_active(self.metered.allowed(app))
                 switch.kite_quiet = False
                 self.snack("%s: %s" % (name, problem))
-        kiteui.run_async(lambda: self.mobile.ask(app, on), done, lambda e: done(str(e)))
+        kiteui.run_async(lambda: self.metered.ask(app, on), done, lambda e: done(str(e)))
 
     # -- changing
     def helper(self, args, done=None):

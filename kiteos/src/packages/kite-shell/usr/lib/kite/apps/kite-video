@@ -15,8 +15,10 @@ Ctrl+O open; Home back to the start.
 Runs as its own process, not in kite-apphost: a video pipeline holds
 decoders, GL and audio, and a crash in one of them must not close Files or
 the Text Editor. Environment: KITE_VIDEO_HW=0 software decoding only;
-KITE_VIDEO_SINK=gl|cairo how the picture is drawn (default: GL when an
-Intel, AMD or NVIDIA driver has a render node, cairo otherwise).
+KITE_VIDEO_SINK=under|gl|cairo how the picture is drawn (default: under the
+window, by the compositor, when an Intel, AMD or NVIDIA driver has a render
+node, cairo otherwise; what does not work falls back to the next one by
+itself). "picture": "gl" in ~/.config/kite/video.json turns the first way off.
 """
 import os
 import signal
@@ -27,12 +29,14 @@ warnings.filterwarnings("ignore", category=DeprecationWarning)
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 
-from kiteapps import common, videodata  # noqa: E402
+from kiteapps import common, subline, videodata  # noqa: E402
 from kitefiles import names  # noqa: E402
 
 VIDEO_CSS = os.environ.get("KITE_VIDEO_CSS", "/usr/share/kite/apps/video.css")
 SECOND = 1000000000
 HIDE_AFTER_MS = 2500                 # controls and pointer go when the pointer is still this long
+PICTURE_CHECK_MS = 2000
+LINE_LOOK_MS = 250                   # after a jump: before the line that is on there is looked for
 TICK_MS = 250                        # seek bar while it is on screen and playing (no timer otherwise)
 DECODER_THREADS = max(1, min(4, os.cpu_count() or 1))
 FLAGS = 1 | 2 | 4 | 16 | 512         # playbin: video, audio, text, soft volume, deinterlace (no visualisation)
@@ -97,7 +101,7 @@ def make_app():
     gi.require_version("GstPbutils", "1.0")
     from gi.repository import Gdk, Gio, GLib, Gst, GstPbutils, Gtk, Pango
 
-    from kiteapps import awake
+    from kiteapps import awake, menus, under
 
     Gst.init(None)
     prefer_hardware(Gst)
@@ -110,27 +114,32 @@ def make_app():
     Gtk.Window.set_default_icon_name("kite-video")
 
     def make_sink(kind):
-        """The video sink and its GTK widget: GL (gtkglsink: the GPU scales
-        the picture) or cairo (gtksink: the processor does)."""
+        """The video sink and its GTK widget: under (waylandsink: the compositor
+        shows the picture through a hole in the window), GL (gtkglsink: the GPU
+        scales the picture) or cairo (gtksink: the processor does). "own": a
+        phone's (kitemedia/video.py)."""
         if phone and kind != "cairo":
             made = phone.make_sink()
             if made:
                 return made
+        if kind == "under":
+            hole = under.Hole()
+            if hole.sink is not None:
+                return hole.sink, hole, "under"
+            kind = "gl"
         if kind == "gl":
             gl = Gst.ElementFactory.make("gtkglsink", None)
             binsink = Gst.ElementFactory.make("glsinkbin", None)
             if gl is not None and binsink is not None:
+                Gst.util_set_object_arg(gl, "rotate-method", "auto")     # an upright film of a phone lies on its side in the file
                 binsink.set_property("sink", gl)
                 return binsink, gl.get_property("widget"), "gl"
         sink = Gst.ElementFactory.make("gtksink", None)
         return sink, sink.get_property("widget"), "cairo"
 
-    def sink_kind():
-        return "gl" if phone or videodata.gpu_drawing() else "cairo"
-
     def button(icon, tooltip, handler=None, suggested=False):
         b = kiteui.round_button(icon, tooltip, suggested=suggested, flat=not suggested)
-        b.set_can_focus(False)
+        b.set_focus_on_click(False)         # Tab and Enter reach it; Space always plays and pauses
         if handler:
             b.connect("clicked", lambda *_: handler())
         return b
@@ -150,7 +159,8 @@ def make_app():
             self.subs_on = bool(self.store.get("subtitles", True))
             self.volume = videodata.clamp_volume(self.store.get("volume", 1.0))
             self.missing = []
-            self.tick_id = self.hide_id = self.sub_clear_id = self.chip_id = 0
+            self.tick_id = self.hide_id = self.sub_clear_id = self.chip_id = self.watch_id = 0
+            self.sub_look_id = 0           # a look for the line that is on after a jump
             self.sub_end = 0
             self.sub_px = 0
             self.dragging = False
@@ -160,7 +170,7 @@ def make_app():
             self.awake = awake.Awake()
 
             self._build()
-            self._build_pipeline(sink_kind())
+            self._build_pipeline("gl" if phone else videodata.picture_kind(self.store.data))
 
             self.connect("key-press-event", self._key)
             self.connect("window-state-event", self._state)
@@ -269,6 +279,7 @@ def make_app():
             self.seek = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 1, 1)
             kiteui.add_class(self.seek, "kite-video-seek")
             self.seek.set_draw_value(False)
+            self.seek.get_accessible().set_name("Position in the video")
             self.seek.set_can_focus(False)
             self.seek.connect("change-value", self._seek_moved)
             self.seek.connect("button-press-event", lambda *_: setattr(self, "dragging", True))
@@ -284,6 +295,7 @@ def make_app():
             self.vol = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 1, 0.05)
             kiteui.add_class(self.vol, "kite-video-volume")
             self.vol.set_draw_value(False)
+            self.vol.get_accessible().set_name("Volume")
             self.vol.set_can_focus(False)
             self.vol.set_value(self.volume)
             self.vol.connect("value-changed", lambda s: self.set_volume(s.get_value(), from_slider=True))
@@ -358,11 +370,11 @@ def make_app():
             kiteui.add_class(b, "kite-round", "flat")
             b.set_valign(Gtk.Align.CENTER)
             b.set_tooltip_text(tooltip)
-            b.set_can_focus(False)
+            b.set_focus_on_click(False)
             pop = Gtk.Popover()
             kiteui.add_class(pop, "kite-menu", "kite-video-menu")
             pop.set_position(Gtk.PositionType.TOP)
-            pop.connect("show", lambda p: fill(p))
+            pop.connect("show", lambda p: (fill(p), GLib.idle_add(menus.focus_first, p)))
             pop.connect("closed", lambda *_: self._poke())
             b.set_popover(pop)
             return b
@@ -372,7 +384,10 @@ def make_app():
             self.playbin.set_property("flags", FLAGS)
             self.playbin.connect("deep-element-added", self._element_added)
             sink, widget, self.sink_kind = make_sink(kind)
+            self.hole = widget if self.sink_kind == "under" else None
             self.playbin.set_property("video-sink", sink)
+            if self.sink_kind == "cairo":                       # (the others turn the picture themselves)
+                self.playbin.set_property("video-filter", Gst.parse_bin_from_description("videoconvert ! videoflip method=automatic", True))
             for child in self.area.get_children():
                 self.area.remove(child)
             self.area.add(widget)
@@ -465,14 +480,25 @@ def make_app():
             self.pending = {"start": start, "text": text, "external": bool(sub) and text is None, "play": play}
             self.playbin.set_property("uri", Gio.File.new_for_path(path).get_uri())
             self.playbin.set_property("suburi", Gio.File.new_for_path(sub).get_uri() if sub else None)
-            self.set_title(names.shown(os.path.basename(path)))
-            self.header.set_title(names.shown(os.path.basename(path)))
+            self.set_title(names.base(path))
+            self.header.set_title(names.base(path))
             self.stack.set_visible_child_name("video")
-            self.playbin.set_state(Gst.State.PAUSED)
+            if self.hole is not None:
+                self.hole.show_picture(False)
+                self.hole.start(lambda: self.playbin.set_state(Gst.State.PAUSED))
+            else:
+                self.playbin.set_state(Gst.State.PAUSED)
             self.app.mpris.changed(Metadata=True, PlaybackStatus=True)
 
         def _ready(self):
             """The file is prerolled: duration, resume, tracks, then play."""
+            if self.hole is not None:
+                got = self.hole.sink.get_static_pad("sink").get_current_caps() is not None
+                if not got and (self.has_video() or self.missing) and self._other_way():
+                    return                              # (playbin plays the sound alone and says nothing)
+                self.hole.show_picture(got)
+                if got:
+                    self.hole.check_colours(self._other_way)
             pending, self.pending = self.pending, None
             self.prerolled = True
             self._read_duration()
@@ -493,6 +519,8 @@ def make_app():
                 self._show_chip("Resumed at %s" % videodata.format_time(start))
             self.update_controls()
             self.app.mpris.changed(Metadata=True)
+            if self.hole is not None and self.has_video() and not self.watch_id:
+                self.watch_id = GLib.timeout_add(PICTURE_CHECK_MS, self._check_picture)
             if pending.get("play", True):
                 self.play()
             else:
@@ -547,6 +575,7 @@ def make_app():
             b.set_property("text", text)
             b.set_property("active", active)
             b.connect("clicked", lambda w: (w.get_ancestor(Gtk.Popover).popdown(), handler()))
+            menus.shorten(b)
             box.pack_start(b, False, False, 0)
 
         def _menu_box(self, pop):
@@ -555,7 +584,12 @@ def make_app():
                 pop.remove(old)
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
             box.set_border_width(6)
-            pop.add(box)
+            scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True,
+                                          propagate_natural_width=True)
+            scroller.set_max_content_height(max(120, self.stack.get_allocated_height() - 140))
+            kiteui.let_go(scroller).add(box)
+            pop.add(scroller)
+            scroller.show()
             return box
 
         def _fill_subs(self, pop):
@@ -635,6 +669,33 @@ def make_app():
             # it is shown from now.
             GLib.idle_add(self._show_text, text, start + dur if 0 <= start < 2 ** 62 else -dur)
             return Gst.FlowReturn.OK
+
+        def _line_here_later(self):
+            """After a jump: the line that is on there, when the video does not send it (kiteapps/subline.py).
+            Once the jumping has stopped for a moment."""
+            if self.sub_look_id:
+                GLib.source_remove(self.sub_look_id)
+            self.sub_look_id = GLib.timeout_add(LINE_LOOK_MS, self._line_here)
+
+        def _line_here(self):
+            self.sub_look_id = 0
+            if not self.get_realized() or not self.path or not self.prerolled or not self.subs_on \
+                    or self.sub_label.get_visible():
+                return False
+            if not self.path.lower().endswith((".mkv", ".webm")):
+                return False                            # the others send it themselves
+            current, inside = self.playbin.get_property("current-text"), [i for i, ext, _t in self.text_streams() if not ext]
+            if current not in inside:
+                return False                            # none, or a file beside the video
+            path, at = self.path, self.position()
+
+            def found(line):
+                if line and self.get_realized() and path == self.path and not self.sub_look_id and self.position(ns=True) < line[1] \
+                        and self.position() >= at - 1 and not self.sub_label.get_visible() \
+                        and current == self.playbin.get_property("current-text"):
+                    self._show_text(*line)
+            kiteui.run_async(lambda: subline.line_at(path, inside.index(current), at), found)
+            return False
 
         def _show_text(self, text, end):
             if not self.subs_on or not text:
@@ -749,6 +810,8 @@ def make_app():
             self._drop_texts()
             self.playbin.seek_simple(Gst.Format.TIME, flags, int(max(0, seconds) * SECOND))
             self._update_time(seconds)
+            if accurate:
+                self._line_here_later()
             if not quiet:
                 self.app.mpris.seeked(int(seconds * 1000000))
 
@@ -820,16 +883,44 @@ def make_app():
             elif t == Gst.MessageType.ERROR:
                 err, debug = msg.parse_error()
                 print("kite-video: %s (%s)" % (err.message, debug), file=sys.stderr)
-                if self.sink_kind != "cairo" and self._from_video_sink(msg.src):
-                    # GL could not draw here: the processor draws instead.
-                    path, at = self.path, self.position()
-                    play = self.want_play or bool(self.pending and self.pending.get("play"))   # it was about to start
-                    self._drop_pipeline()
-                    self._build_pipeline("cairo")
-                    if path:
-                        self.open_path(path, start=at, sub=self.ext_sub, play=play, rescan=False)
+                if self._from_video_sink(msg.src):
+                    if self._other_way():
+                        return
+                elif self.sink_kind == "under" and self.pending is not None and self._refused(err, debug) \
+                        and self._other_way():
                     return
-                self._failed(err.message)
+                self._failed(err.message, err.matches(Gst.StreamError.quark(), Gst.StreamError.TYPE_NOT_FOUND))
+
+        @staticmethod
+        def _refused(err, debug):
+            """The picture's end did not take the film, for no fault of the file."""
+            return err.domain == GLib.quark_to_string(Gst.CoreError.quark()) or "not-negotiated" in (debug or "")
+
+        def _other_way(self):
+            """The picture could not be drawn like this: the next way goes on with it, and with what is
+            opened after it (GTK's GL widget does not live through being taken away again). False: there is
+            no other."""
+            kind = videodata.next_kind(self.sink_kind)
+            if kind is None:
+                return False
+            print("kite-video: %s cannot draw this, %s does" % (self.sink_kind, kind), file=sys.stderr)
+            path, first = self.path, self.pending       # not begun yet: as it was to begin
+            at = first["start"] if first else self.position()
+            play = first["play"] if first else self.want_play
+            self._drop_pipeline()
+            self._build_pipeline(kind)
+            if path:
+                self.open_path(path, start=at, sub=self.ext_sub, play=play, rescan=False)
+            return True
+
+        def _check_picture(self):
+            """Once for each film, a moment after it began: does its picture get on the screen?"""
+            self.watch_id = 0
+            if self.hole is not None and self.want_play and self.is_active() and self.position() > 1:
+                shown, missed = self.hole.shown_and_missed()
+                if missed > 10 * (shown + 1):
+                    self._other_way()
+            return False
 
         def _from_video_sink(self, src):
             sink = self.playbin.get_property("video-sink")
@@ -839,7 +930,7 @@ def make_app():
                 src = src.get_parent()
             return False
 
-        def _failed(self, message):
+        def _failed(self, message, unknown=False):
             """Say why on the window itself (no dialog: the next file can be
             opened straight away)."""
             self.playbin.set_state(Gst.State.NULL)
@@ -847,10 +938,14 @@ def make_app():
             self.pending = None
             self._release()
             self._update_play()
-            name = names.shown(os.path.basename(self.path or "")) or "The video"
+            name = names.base(self.path) if self.path else "The video"
             if self.missing:
                 what = " and ".join(m.replace(" decoder", "").replace(" demuxer", "") for m in self.missing)
                 text = "KiteOS cannot read this file's %s." % what
+            elif self.path and not os.path.exists(self.path):
+                text = "The file is not there any more."
+            elif unknown:
+                text = "The file is damaged, or no video that KiteOS knows."
             else:
                 text = message.rstrip(".") + "."
             kids = self.error_page.get_children()
@@ -935,9 +1030,7 @@ def make_app():
 
         def _hide_controls(self):
             self.hide_id = 0
-            menus_open = any(b.get_popover().get_visible()
-                             for b in (self.sub_button, self.audio_button, self.vol_button))
-            if not self.want_play or self.over_controls or menus_open:
+            if not self.want_play or self.over_controls or self._menu_open():
                 return False
             self.revealer.set_reveal_child(False)
             self._set_cursor(False)
@@ -988,7 +1081,12 @@ def make_app():
                 self._poke()
             return False
 
+        def _menu_open(self):
+            return any(b.get_popover().get_visible() for b in (self.sub_button, self.audio_button, self.vol_button))
+
         def _key(self, _w, event):
+            if self._menu_open():
+                return False                         # the arrows, Enter and Escape are the menu's
             key = Gdk.keyval_to_lower(event.keyval)
             if key != Gdk.KEY_Escape:
                 self._poke()                         # a key brings the controls back, as a move does

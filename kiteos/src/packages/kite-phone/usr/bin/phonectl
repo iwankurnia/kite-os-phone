@@ -31,6 +31,7 @@ PHONE can be left out: the phone in use (several can be paired, one is used at a
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -63,8 +64,8 @@ def call(p, method, *args, sig=None):
     try:
         res = p.call_sync(method, params, Gio.DBusCallFlags.NONE, 120000, None)
     except GLib.Error as e:
-        Gio.DBusError.strip_remote_error(e)
-        raise SystemExit("phonectl: " + e.message)
+        # (Gio.DBusError.strip_remote_error() changes a copy of a Python error, not it)
+        raise SystemExit("phonectl: " + re.sub(r"^GDBus\.Error:[\w.]+: ", "", e.message))
     return res.unpack()[0] if res and res.n_children() else None
 
 

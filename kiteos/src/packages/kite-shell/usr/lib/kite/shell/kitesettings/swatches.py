@@ -43,7 +43,7 @@ class Disc(Gtk.DrawingArea):
     def on_draw(self, area, cr):
         w, h = area.get_allocated_width(), area.get_allocated_height()
         cx, cy, r = w / 2, h / 2, min(w, h) / 2
-        fg = self.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+        fg = self.get_style_context().get_color(self.get_state_flags())
         if self.kind == "custom":
             cr.set_source_rgba(fg.red, fg.green, fg.blue, 0.45)
             cr.set_line_width(1.5)

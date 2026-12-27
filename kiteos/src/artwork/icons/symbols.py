@@ -405,7 +405,7 @@ games: categories/applications-games
 router: devices/router
 =switch: devices/network-switch
 =printer-error: status/printer-error
-plug_connected: devices/ac-adapter
+plug_connected: devices/ac-adapter machines/kite-machines-network
 sim: devices/auth-sim
 =sim-missing: devices/auth-sim-missing
 =sim-locked: devices/auth-sim-locked
@@ -434,7 +434,7 @@ calculator: apps/accessories-calculator apps/kite-calc
 pulse_square: apps/utilities-system-monitor apps/kite-tasks
 shopping_bag: apps/system-software-install apps/kite-apps
 toolbox: categories/applications-utilities
-wrench_screwdriver: categories/applications-engineering
+wrench_screwdriver: categories/applications-engineering machines/kite-machines-build
 beaker: categories/applications-science
 book_letter: categories/accessories-dictionary
 omega: categories/accessories-character-map
@@ -617,7 +617,7 @@ tree_deciduous: categories/tree
 umbrella: categories/umbrella
 pill: categories/pill
 glasses: categories/eyeglasses
-layout_column_two: actions/window-snap
+layout_column_two: actions/window-snap machines/kite-machines-columns
 scales: actions/scale
 window_new: actions/window-new
 camera_switch: actions/kite-camera-switch actions/camera-switch

@@ -20,7 +20,7 @@
  * tabs), so the three bands read without a line between them. */
 @define-color kf_layer mix(@theme_bg_color, @theme_base_color, 0.35);
 @define-color kf_line alpha(@theme_fg_color, 0.12);
-@define-color kf_muted alpha(@theme_fg_color, 0.62);
+@define-color kf_muted alpha(@theme_fg_color, 0.70);
 @define-color kf_fill alpha(@theme_fg_color, 0.06);
 @define-color kf_fill_hover alpha(@theme_fg_color, 0.09);
 @define-color kf_accent @theme_selected_bg_color;
@@ -180,6 +180,7 @@ menu.kite-files-menu separator { margin: 4px 6px; }
 /* Dialogs */
 .kite-files-compare { padding: 12px 14px; }
 .kite-files-compare .kite-chip { margin-top: 2px; }
+.kite-files-compare .kite-section { margin: 0; }
 .kite-files-dialog .kite-card scrolledwindow { border-radius: 7px; }
 .kite-files-chooser { padding: 2px; }
 list.kite-files-apps > row { padding: 0 10px; min-height: 36px; border-radius: 5px; }

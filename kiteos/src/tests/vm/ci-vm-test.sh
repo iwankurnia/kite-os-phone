@@ -159,20 +159,22 @@ k start "$VM" --iso "$ISO" --disk "$KITEVM_DIR/emmc.qcow2" || die "QEMU did not 
 # of v2026.12.1 found the live desktop). The frame the OCR matched is judged
 # and kept: a second read can come after the countdown ran out (a black
 # screen, run 50684985733), so read again only when that frame lacks an entry.
+# (tesseract reads the menu's letters on black as "Kite0S" or "KiteOs" now and then)
+menu_whole() { grep -qiE 'Try Kite[O0]S' <<< "$MENU" && grep -qiE 'Install Kite[O0]S' <<< "$MENU"; }
 MENU_OK=0; MENU=""; STOP0="$KITEVM_DIR/$VM.menu-held"
 rm -f "$STOP0"
 ( while [ ! -e "$STOP0" ]; do k keys "$VM" up >/dev/null 2>&1; sleep 1; done ) &
 PRESSER0=$!
-for _ in $(seq 60); do MENU=$(k ocr "$VM" 2>/dev/null); grep -qiE 'Install KiteOS|Try KiteOS' <<< "$MENU" && { MENU_OK=1; break; }; sleep 1; done
+for _ in $(seq 60); do MENU=$(k ocr "$VM" 2>/dev/null); grep -qiE '(Install|Try) Kite[O0]S' <<< "$MENU" && { MENU_OK=1; break; }; sleep 1; done
 touch "$STOP0"; wait "$PRESSER0" 2>/dev/null; rm -f "$STOP0"
 if [ "$MENU_OK" = 1 ]; then
     cp "$KITEVM_DIR/$VM.ocr.png" "$OUT/01-boot-menu.png" 2>/dev/null || shot 01-boot-menu
-    if ! { grep -q 'Try KiteOS' <<< "$MENU" && grep -q 'Install KiteOS' <<< "$MENU"; }; then
+    if ! { menu_whole; }; then
         k keys "$VM" up; sleep 1
         MENU="$MENU $(k ocr "$VM")"
         cp "$KITEVM_DIR/$VM.ocr.png" "$OUT/01-boot-menu.png" 2>/dev/null || true
     fi
-    if grep -q 'Try KiteOS' <<< "$MENU" && grep -q 'Install KiteOS' <<< "$MENU"; then
+    if menu_whole; then
         row PASS "boot menu: Try KiteOS and Install KiteOS" "01-boot-menu.png"
     else row FAIL "boot menu: Try KiteOS and Install KiteOS" "read: $(short "$MENU") (01-boot-menu.png)"; fi
     k keys "$VM" home
@@ -587,6 +589,16 @@ PY' '^stale=\[.x.\] installed=\[\]$' 120
 else
     row INFO "Flathub: installing an app" "skipped: dl.flathub.org was not reachable from the VM"
 fi
+# Wi-Fi, the hotspot and flight mode with the installed kernel, NetworkManager and wpa_supplicant, on four
+# cards made of software (tests/wifi/wifi.py; each push tries the same in a container: pictures.yml).
+# For information as yet (2026-12-26): it has to prove first that it always comes to an answer here.
+# The script comes over the VM's network from this computer (10.0.2.2): too long for the serial console.
+python3 -m http.server 8099 --bind 127.0.0.1 --directory "$HERE/../wifi" >/dev/null 2>&1 & WEB=$!
+sleep 1
+rvm 'curl -fsS --max-time 20 -o /tmp/wifi.py http://10.0.2.2:8099/wifi.py && modprobe mac80211_hwsim radios=4 && sleep 3 && timeout 400 python3 /tmp/wifi.py; echo "wifi.py ended with $?"; modprobe -r mac80211_hwsim' 460 > "$OUT/installed-wifi.txt"
+kill "$WEB" 2>/dev/null
+while read -r verdict line; do row INFO "Wi-Fi of software: ${line%%: *}" "$verdict: $(short "$line")"
+done < <(grep -E '^(ok|FAIL|\?\?)  ' "$OUT/installed-wifi.txt" || echo "??  no answer: $(short "$(tail -n 3 "$OUT/installed-wifi.txt")")")
 vm 'tail -n 80 ~/.local/state/kite/session.log 2>/dev/null' 30 > "$OUT/installed-session-log.txt"
 k stop "$VM"
 

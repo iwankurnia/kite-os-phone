@@ -106,7 +106,7 @@ Short paths: `set/` = `kite-mobile/.../phonesettings/pages/`, `desk/` = `kite-sh
 |---|---|---|---|---|
 | Apps | search, each app's page; Open, Stop | read; pictures | the program; `Life1 Stop` | ok |
 | App info | Paused, Wakes now and then, Always runs | does: an app's background | `SetPolicy` | ok |
-| App info | Notifications; Mobile data | does: an app may use mobile data again | `notifications.conf`; `kite-firewall-mobile` | ok |
+| App info | Notifications; Mobile data | does: an app may use mobile data again | `notifications.conf`; `kite-firewall-metered` | ok |
 | App info | Internet, Your files, Sound and microphone, Devices (Flathub) | does: an app loses its right to your files | `flatpak override` | ok |
 | App info | Uninstall | read | App Centre on the app's page | ok |
 | Default apps | browser, mail, files, text, pictures, video, music | read desk/looks.py | `mimeapps.list` | ok |

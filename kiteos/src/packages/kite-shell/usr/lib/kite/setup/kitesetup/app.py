@@ -13,7 +13,8 @@ import time
 
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk  # noqa: E402
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 import kiteui as ui  # noqa: E402
 
@@ -188,6 +189,11 @@ class Setup:
     def on_key(self, _window, event):
         if self.keyboard_panel is not None and self.keyboard_on and not event.is_modifier:
             self.show_keyboard(False)
+        if event.keyval == Gdk.KEY_Escape and getattr(self.current, "choosing", None):
+            focus = self.window.get_focus()
+            if not (isinstance(focus, Gtk.Entry) and focus.get_text()):     # Escape empties the search box first
+                self.current.on_back()
+                return True
         return False
 
     # ------------------------------------------------- keyboard layout --
@@ -268,7 +274,10 @@ class Setup:
     def set_large(self, on):
         settings = Gtk.Settings.get_default()
         if settings is not None:
-            settings.set_property("gtk-font-name", "Inter 12.5" if on else "Inter 10")
+            if not hasattr(self, "dpi"):
+                self.dpi = settings.get_property("gtk-xft-dpi")
+                self.dpi = self.dpi if self.dpi > 0 else 96 * 1024
+            settings.set_property("gtk-xft-dpi", round(self.dpi * 1.25) if on else self.dpi)    # as the login page
 
     def set_contrast(self, on):
         settings = Gtk.Settings.get_default()

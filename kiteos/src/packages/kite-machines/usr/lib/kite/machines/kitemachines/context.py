@@ -10,6 +10,9 @@ own beyond the toast). One Context per main window.
     ctx.vms()                    the virtual machine manager (virt.Manager),
                                  or raises virt.Unavailable
     ctx.show_page(page_id, **kw) go to a page (page.open(**kw) if given)
+    ctx.sampled()                for each new number while something moves: a window nobody sees rests
+    ctx.refresh_page()           the page on screen looks again
+    ctx.tell(on=True, running=3) the engine's state, for ctx.listeners
     ctx.toast(text, button=None, callback=None)
                                  a short message at the window's foot
     ctx.open_console(name)       the VM's screen in its own window
@@ -35,6 +38,8 @@ class Context:
         self.prefs = prefs_mod.load()
         self._containers = None
         self._vms = None
+        self.engine = {"on": None}              # what the foot of the side bar shows (tell)
+        self.listeners = []
         self.first_start()
 
     def first_start(self):
@@ -62,8 +67,25 @@ class Context:
     def containers(self):
         if self._containers is None:
             from . import engine
-            self._containers = engine.connect(self.prefs.get("engine", "podman"))
+            client = engine.connect(self.prefs.get("engine", "podman"))
+            client.about = client.version()
+            from . import files
+            try:
+                files.clear_helpers(client)     # left over by a run that was killed: they hold their volumes
+            except engine.EngineError:
+                pass
+            self._containers = client
         return self._containers
+
+    def tell(self, **news):
+        """A page has heard of the engine: on (True, False), running, total, cpu, mem. Whoever is in
+        ctx.listeners is told (the foot of the side bar): nobody asks the engine for that alone."""
+        if news.get("on") and self._containers is not None:
+            news["about"] = self._containers.about
+        if any(self.engine.get(k) != v for k, v in news.items()):
+            self.engine.update(news)
+            for listener in list(self.listeners):
+                listener(self.engine)
 
     def reset_containers(self):
         client, self._containers = self._containers, None
@@ -81,6 +103,17 @@ class Context:
     def show_page(self, page_id, **kw):
         self.window.show_page(page_id, **kw)
 
+    def sampled(self):
+        """A page got one more number, picture or line to show: it rests when nobody can see the window."""
+        if self.window is not None:
+            self.window.sampled()
+
+    def refresh_page(self):
+        """The page on screen looks again (the foot of the side bar did something)."""
+        page = self.window.pages.get(self.window.current) if self.window is not None else None
+        if page is not None:
+            page.shown()
+
     def toast(self, text, button=None, callback=None):
         toast = getattr(self.window, "toast_label", None) and getattr(self.window, "toast", None)
         if toast:
@@ -93,7 +126,7 @@ class Context:
 
     def open_uri(self, uri):
         try:
-            Gio.AppInfo.launch_default_for_uri(uri, None)
+            Gio.AppInfo.launch_default_for_uri(uri, kiteui.launch_context())
         except GLib.Error as e:
             self.toast("Could not open %s: %s" % (uri, e.message))
 

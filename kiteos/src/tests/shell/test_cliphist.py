@@ -91,8 +91,9 @@ def test_passwords_and_empty_clipboards_are_never_kept(hook, state):
 
 
 def test_a_password_managers_mark_is_enough(hook):
-    """wl-paste 2.2.1 says "data" of it."""
+    """wl-paste 2.2.1 says "data" of it, not "sensitive"."""
     assert hook(b"hunter2", types="UTF8_STRING,text/plain,x-kde-passwordManagerHint") == []
+    assert len(hook(b"no secret", types="UTF8_STRING,text/plain")) == 1
 
 
 def test_size_limits(hook):

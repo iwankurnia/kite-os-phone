@@ -36,8 +36,8 @@ def _verb(text):
 
 
 def _words(button):
-    from kitemobile import sheet
-    return button.get_label() or sheet.words_in(button) or button.get_tooltip_text() or \
+    from kitemobile import sheet        # (get_label() is what the button was made with: widgets.button_words writes inside it)
+    return sheet.words_in(button) or button.get_label() or button.get_tooltip_text() or \
         button.get_accessible().get_name() or ""
 
 
@@ -151,8 +151,8 @@ class Row(km.Row):
         for button in buttons:
             self._follow(button, "notify::sensitive", sync)
             self._follow(button, "notify::label", sync)
-            child = button.get_child()
-            for label in ([child] if isinstance(child, Gtk.Label) else []):
+            child = button.get_child()          # its words, alone or beside an icon
+            for label in [w for w in (child.get_children() if isinstance(child, Gtk.Box) else [child]) if isinstance(w, Gtk.Label)]:
                 self._follow(label, "notify::label", sync)
         for label in labels:
             self._follow(label, "notify::label", sync)

@@ -86,3 +86,4 @@ jobs:
             vm-out/*.log
             vm-out/*.txt
           if-no-files-found: warn
+          retention-days: 14

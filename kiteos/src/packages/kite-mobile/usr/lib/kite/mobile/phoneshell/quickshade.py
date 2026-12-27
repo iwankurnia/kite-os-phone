@@ -243,6 +243,8 @@ class QuickShade(Surface):
 
     # -- bring up to date
     def refresh(self):
+        if getattr(self.device.status.hotspot, "asking", ""):
+            GLib.idle_add(self.ask_hotspot)
         if self.where == "parked" and self.motion.available:
             return                              # arriving() does it
         for tile in self.tiles:
@@ -281,6 +283,25 @@ class QuickShade(Surface):
             self.kite_phone.snack("“%s” is on. Others need its password." % spot.view()["ssid"], action="Show it",
                                   on_action=lambda: self.shell.settings("hotspot"))
 
+    hotspot_question = False
+
+    def ask_hotspot(self):
+        """It has to leave the Wi-Fi network for it. The question may come later than the tap: the first time what the
+        Wi-Fi chip can do is read before."""
+        spot = self.device.status.hotspot
+        words = getattr(spot, "asking", "")
+        if not words or self.hotspot_question:
+            return
+        if not self.is_open():
+            spot.answer(False)                      # whoever tapped has gone
+            return
+        self.hotspot_question = True
+        try:
+            yes = km.confirm(self, "Turn on the hotspot?", phone_words(words), ok="Turn on")
+        finally:
+            self.hotspot_question = False
+        spot.answer(bool(yes))
+
     # -- doing
     def press(self, name):
         haptic("switch")
@@ -288,9 +309,7 @@ class QuickShade(Surface):
             self.shell.settings("mobile")
             return
         was_on = self.device.face(name)["on"]
-        question = self.device.press(name)
-        if question and km.confirm(self, "Turn on the hotspot?", phone_words(question), ok="Turn on"):
-            self.device.status.hotspot.toggle(True)
+        self.device.press(name)
         if name == "hotspot":
             self.hotspot_asked = not was_on
         GLib.idle_add(lambda: self.refresh() and False)

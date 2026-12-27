@@ -1,5 +1,5 @@
 Package: kite-shell
-Version: 2.1.87
+Version: 2.1.91
 Section: x11
 Priority: optional
 Architecture: all
@@ -7,13 +7,13 @@ Maintainer: KiteOS builder <root@localhost>
 Provides: kite-desktop, polkit-1-auth-agent
 Replaces: kite-desktop (<< 2.0~)
 Breaks: kite-desktop (<< 2.0~)
-Depends: kite-system (>= 1.5.22), kite-wayfire-plugins (>= 0.5.42), dmz-cursor-theme, libglx-mesa0, mesa-vulkan-drivers, rtkit, at-spi2-core, wayfire, xwayland, greetd, cage, swayidle,
+Depends: kite-system (>= 1.5.26), kite-wayfire-plugins (>= 0.5.45), dmz-cursor-theme, libglx-mesa0, mesa-vulkan-drivers, rtkit, at-spi2-core, wayfire, xwayland, greetd, cage, swayidle, heif-gdk-pixbuf, libheif-plugin-libde265, libavif-gdk-pixbuf,
  python3, python3-gi, python3-gi-cairo, python3-pampy, gir1.2-gtk-3.0, gir1.2-gdkpixbuf-2.0,
  gir1.2-gtklayershell-0.1, gir1.2-gtksessionlock-0.1, libgtk-session-lock0, gir1.2-libxfce4windowing-0.0,
  gir1.2-nm-1.0, gir1.2-upowerglib-1.0, gir1.2-dbusmenu-gtk3-0.4, gir1.2-accountsservice-1.0, accountsservice,
  gir1.2-vte-2.91, gir1.2-gtksource-4, gsettings-desktop-schemas, dconf-gsettings-backend, libglib2.0-bin,
  wlr-randr, brightnessctl, grim, slurp, wf-recorder, wl-clipboard, pulseaudio-utils, libnotify-bin, libinput-tools,
- libarchive-tools, gvfs, gvfs-fuse, gvfs-backends, udisks2, dosfstools, exfatprogs, e2fsprogs, ntfs-3g, libblockdev-tools, polkitd, pkexec, gir1.2-polkit-1.0, procps,
+ libarchive-tools, file, gvfs, gvfs-fuse, gvfs-backends, udisks2, dosfstools, exfatprogs, e2fsprogs, ntfs-3g, libblockdev-tools, polkitd, pkexec, gir1.2-polkit-1.0, procps,
  gnome-keyring, libpam-gnome-keyring, libspa-0.2-bluetooth, libxcb-shape0,
  xdg-desktop-portal-wlr,
  iio-sensor-proxy, wireless-regdb, iw, dnsmasq-base, swh-plugins, libspa-0.2-modules, libpipewire-0.3-modules,
@@ -22,7 +22,7 @@ Depends: kite-system (>= 1.5.22), kite-wayfire-plugins (>= 0.5.42), dmz-cursor-t
  gstreamer1.0-plugins-ugly, gstreamer1.0-libav, gstreamer1.0-gtk3, gstreamer1.0-gl,
  gir1.2-poppler-0.18, python3-mutagen, webp-pixbuf-loader, qpdf,
  rsync,
- tracker-extract (>= 3.8) | localsearch, tinysparql, gir1.2-tsparql-3.0
+ tracker-extract (>= 3.8) | localsearch, tinysparql, gir1.2-tsparql-3.0, openssh-client
 Recommends: kite-qt-style, kite-wayfire, kite-cage, fonts-roboto | fonts-dejavu-core, brave-browser, onlyoffice-desktopeditors
 Description: KiteOS desktop
  The KiteOS desktop on Wayland: the Wayfire compositor with KiteOS's

@@ -162,7 +162,7 @@ def test_switch_and_long_press(card):
     card.show_page("main", animate=False)
     tile = card.hotspot
     assert isinstance(tile.long_press, Gtk.GestureLongPress)
-    tile.on_long_press(tile.long_press, 0, 0, lambda: card.show_page("hotspot", animate=False))
+    tile.on_long_press(lambda: card.show_page("hotspot", animate=False))
     assert card.page == "hotspot"
 
 

@@ -84,7 +84,7 @@ def parse(text):
 
 def read_colour(path=None):
     try:
-        with open(path or colour_path(), encoding="utf-8") as f:
+        with open(path or colour_path(), encoding="utf-8", errors="replace") as f:
             return parse(f.read(64))
     except OSError:
         return None
@@ -110,7 +110,8 @@ def value(colour):
 
 
 class SettingsPortal:
-    def __init__(self, path=None):
+    def __init__(self, path=None, access=None):
+        self.access = access            # permission questions, under the same name (kiteshell.access)
         self.path = path or colour_path()
         self.colour = read_colour(self.path)
         self.bus = None
@@ -126,6 +127,8 @@ class SettingsPortal:
             self.bus = bus or Gio.bus_get_sync(Gio.BusType.SESSION, None)
             info = Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0]
             self.registration = self.bus.register_object(OBJECT_PATH, info, self.on_call, self.on_get, None)
+            if self.access is not None:
+                self.access.start(self.bus)
             self.owner = Gio.bus_own_name_on_connection(self.bus, BUS_NAME, Gio.BusNameOwnerFlags.NONE, None, None)
         except GLib.Error as e:
             log("no settings back end: %s" % e.message)
@@ -146,6 +149,8 @@ class SettingsPortal:
         if self.monitor is not None:
             self.monitor.cancel()
             self.monitor = None
+        if self.access is not None and self.bus is not None:
+            self.access.stop()
         if self.owner:
             Gio.bus_unown_name(self.owner)
             self.owner = 0
@@ -202,9 +207,10 @@ class SettingsPortal:
 _portal = None
 
 
-def start(_app):
+def start(app):
     global _portal
-    _portal = SettingsPortal()
+    from . import access
+    _portal = SettingsPortal(access=access.Access(app))
     if not _portal.start():
         _portal = None
     return _portal

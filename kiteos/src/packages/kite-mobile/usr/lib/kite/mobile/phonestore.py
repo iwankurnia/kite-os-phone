@@ -1005,8 +1005,10 @@ def card_size(text):
 def reason(log):
     """Why a step failed, as a sentence with what to do, from its own words."""
     low = log.lower()
-    if "the clock says" in low:
+    if "clock says" in low:
         return "The phone has a wrong date, and no secure connection can be made with it. Set it in Settings › Date and time."
+    if "is not signed yet" in low:
+        return "This update has not been signed by the maker of KiteOS yet, so nothing of it was installed. Try again later."
     if "is not signed" in low or "has a signature that is not good" in low:
         return "This update is not signed by the maker of KiteOS, so nothing of it was installed."
     if "checksum does not match" in low:

@@ -140,10 +140,11 @@ class Page(BasePage):
         self.sound = widgets.switch(True, lambda on: self.on_keys("sound", on))
         self.slow = widgets.switch(False, lambda on: self.on_keys("slow", on))
         self.delay = widgets.slider(a11ykeys.DELAY_MIN, a11ykeys.DELAY_MAX, 50, a11ykeys.DELAY_DEFAULT,
-                                    self.on_delay, settle_ms=400, width=200)
+                                    self.on_delay, settle_ms=400, width=200,
+                                    on_move=lambda v: self.delay_label.set_text(self.delay_words(v)))
         self.delay_label = widgets.value_label(self.delay_words(a11ykeys.DELAY_DEFAULT))
         self.delay_label.set_size_request(64, -1)
-        self.delay.connect("value-changed", lambda s: self.delay_label.set_text(self.delay_words(s.get_value())))
+
         keys = kiteui.Card()
         keys.add_row(self.row("sticky", "Press Shift, Ctrl, Alt or the Windows key, let go, then press the "
                                         "next key: no need to hold them together. Press one twice to keep "
@@ -188,13 +189,19 @@ class Page(BasePage):
                                                            self.interface.get_int("cursor-size"))))
             self.contrast.set_quietly(self.interface.get_string("gtk-theme") == HIGH_CONTRAST)
             self.motion.set_quietly(not self.interface.get_boolean("enable-animations"))
-        self.later(magnifier_on, self.magnifier.set_quietly)
+        self.later(magnifier_on, self.magnifier.set_quietly, extra=True)
         self.later(a11ykeys.read_state, self.fill_keys)
         if self.reader_settings is not None and not self.reader_handler:
             # Ctrl+Windows key+Enter while the page is open: the switch follows
             self.reader_handler = self.reader_settings.connect("changed::" + screenreader.KEY,
                                                                lambda *_a: self.read_reader())
         self.read_reader()
+
+    def reread(self):
+        if self.interface is not None:
+            self.motion.set_quietly(not self.interface.get_boolean("enable-animations"))
+        self.later(magnifier_on, self.magnifier.set_quietly, extra=True)
+        self.later(a11ykeys.read_state, self.fill_keys)
 
     def hidden(self):
         if self.reader_handler:
@@ -204,7 +211,7 @@ class Page(BasePage):
     # ----------------------------------------------------------------- changes --
     def on_cursor_size(self, value):
         self.interface.set_int("cursor-size", int(value))
-        kiteui.run_async(lambda: util.wf_set("input", "cursor_size", int(value)))
+        self.save(lambda: util.wf_set("input", "cursor_size", int(value)))
 
     def on_contrast(self, on):
         if self.a11y is not None:
@@ -220,15 +227,15 @@ class Page(BasePage):
 
     def on_motion(self, reduce):
         self.interface.set_boolean("enable-animations", not reduce)
-        kiteui.run_async(lambda: util.wf_set("kite-shell", "reduce_motion", "true" if reduce else "false"))
+        self.save(lambda: util.wf_set("kite-shell", "reduce_motion", "true" if reduce else "false"))
 
     def on_magnifier(self, on):
-        kiteui.run_async(lambda: set_magnifier(on))
+        self.save(lambda: set_magnifier(on))
 
     # ----------------------------------------------------------- screen reader --
     def read_reader(self):
         if not self.reader_working:
-            self.later(screenreader.installed, self.fill_reader)
+            self.later(screenreader.installed, self.fill_reader, extra=True)
 
     def fill_reader(self, installed, note=None):
         state = screenreader.state(installed, screenreader.enabled(self.reader_settings))
@@ -322,11 +329,12 @@ class Page(BasePage):
         if loading and on:
             # the plug-in comes on with its other choices as shell.ini keeps
             # them (the shortcut is on unless it was turned off): show those
-            self.later(lambda: (a11ykeys.apply(state, option, on), a11ykeys.read_state())[1], self.fill_keys)
+            self.save(lambda: a11ykeys.apply(state, option, on)["ok"],
+                      then=lambda: self.later(a11ykeys.read_state, self.fill_keys))
         else:
-            kiteui.run_async(lambda: a11ykeys.apply(state, option, on))
+            self.save(lambda: a11ykeys.apply(state, option, on)["ok"])
 
     def on_delay(self, value):
         state = self.keys_state
         self.keys_state = dict(state, slow_delay=a11ykeys.clamp_delay(value))
-        kiteui.run_async(lambda: a11ykeys.apply(state, "slow_delay", value))
+        self.save(lambda: a11ykeys.apply(state, "slow_delay", value)["ok"])

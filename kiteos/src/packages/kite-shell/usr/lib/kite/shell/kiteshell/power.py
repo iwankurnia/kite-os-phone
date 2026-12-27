@@ -318,7 +318,7 @@ class KeyWatch:
             raise OSError("no compositor socket")
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.sock.settimeout(self.WAIT)
-        self.sock.connect(path)
+        wf.knock(self.sock, path, self.WAIT)
         return wf
 
     def start(self):
@@ -406,7 +406,7 @@ class PowerButton:
         self.take_key()
         return self
 
-    AGAIN_S, MOST = 5, 60           # a compositor that had no time to answer is asked again
+    AGAIN_S, MOST = 5, 60               # a compositor that had no time to answer is asked again
     again = 0
 
     def take_key(self, tried=0):
@@ -415,23 +415,22 @@ class PowerButton:
         keys = KeyWatch(self.key)
         try:
             keys.start()
-        except OSError as e:
+        except (OSError, ValueError) as e:
             # Without the key the inhibitor would make the button do nothing.
             keys.close()
             if tried == 0:
                 log("power key not taken, logind keeps it (%s)" % e)
             if isinstance(e, (TimeoutError, BlockingIOError)) and tried < self.MOST:
                 self.again = GLib.timeout_add_seconds(self.AGAIN_S, lambda: self.take_key(tried + 1) and False)
-            return False
+            return
         if tried:
             log("power key taken at last")
         self.keys = keys
         keys.on_closed = self.lost
         self.inhibit()
-        return False
 
     def lost(self):
-        """The connection is gone: with the compositor, or cut while we stood still."""
+        """The connection is gone: with the compositor, or cut while this program stood still."""
         self.keys = None
         self.release()
         if not self.again:
@@ -439,13 +438,13 @@ class PowerButton:
 
     def stop(self):
         self.stop_timers()
+        if self.again:
+            GLib.source_remove(self.again)
+            self.again = 0
         if self.keys is not None:
             keys, self.keys = self.keys, None
             keys.on_closed = None
             keys.close()
-        if self.again:
-            GLib.source_remove(self.again)
-            self.again = 0
         self.release()
         self.release_lid()
         if self.conf_monitor is not None:
@@ -647,9 +646,20 @@ class PowerButton:
             self.act(chosen["POWER_BUTTON"], "pressed")
 
     def hold_ran_out(self):
+        """Held, unless the release is known to the compositor already and only not here yet (a busy
+        computer): it is asked for all it has first, as a hold may shut the computer down."""
+        from . import wf
         self.hold_timer = 0
-        if self.presses.hold_ran_out() == "hold":
-            self.act(choices_now()["POWER_HOLD"], "held")
+
+        def decide(_answer=None):
+            if self.presses.hold_ran_out() == "hold":
+                self.act(choices_now()["POWER_HOLD"], "held")
+            return False
+
+        def after_events(_answer):
+            GLib.idle_add(decide)
+        if not wf.order("kite-keyboard/state", then=lambda _a: wf.order("kite-keyboard/state", then=after_events) or decide()):
+            decide()
         return False
 
     def wait_ran_out(self):
@@ -686,10 +696,8 @@ class PowerButton:
 
     def screen_off_now(self):
         from . import wf
-        try:
-            wf.call("kite-power-key/screen-off")
-        except wf.Error as e:
-            log("screen off: %s" % e)
+        if not wf.order("kite-power-key/screen-off"):
+            log("screen off: no compositor")
 
     def lock_then_screen_off(self):
         """kite-lock returns once the lock screen covers everything (0), or
@@ -715,6 +723,10 @@ class PowerButton:
 
     @staticmethod
     def run(cmd):
+        from . import sessionend
+        if sessionend.takes(cmd):
+            sessionend.start(cmd[1])
+            return
         try:
             GLib.spawn_async(cmd, flags=GLib.SpawnFlags.SEARCH_PATH | GLib.SpawnFlags.STDOUT_TO_DEV_NULL
                              | GLib.SpawnFlags.STDERR_TO_DEV_NULL)

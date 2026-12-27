@@ -1,4 +1,4 @@
-"""An interrupted copy that is gone on with (kitemedia.files.journal, jobs): nothing of the
+"""An interrupted copy that is gone on with (kitefiles.journal, kitemedia.files.jobs): nothing of the
 person's is touched unasked, nothing runs twice, and the offer lasts until it is over."""
 import json
 import os
@@ -12,8 +12,8 @@ import time
 import pytest
 from gi.repository import GLib
 
-from kitefiles import engine
-from kitemedia.files import jobs, journal
+from kitefiles import engine, journal, places
+from kitemedia.files import jobs
 
 
 def put(path, what=b"x", when=1000000000):
@@ -169,30 +169,48 @@ def test_what_is_being_gone_on_with_is_not_offered_meanwhile(place, desk):
 def test_going_on_without_room_is_offered_again(place, desk, monkeypatch):
     cut_short(place)
     entry, = journal.interrupted()
-    small = os.statvfs(place)
-    monkeypatch.setattr(jobs.os, "statvfs", lambda _p: type("St", (), {"f_bavail": 0, "f_frsize": 1, "f_blocks": 9})())
+    monkeypatch.setattr(jobs, "RESERVE", 1 << 60)
     go_on(desk, entry)
     assert "not enough room" in desk.said[0][1] and len(os.listdir(journal.folder())) == 1
-    monkeypatch.setattr(jobs.os, "statvfs", lambda _p: small)
+    monkeypatch.setattr(jobs, "RESERVE", 0)
     entry, = journal.interrupted()
     go_on(desk, entry)
     assert tree(place / "card") == tree(place / "src") and journal.interrupted() == []
 
 
 def test_a_card_that_was_taken_out_is_offered_when_it_is_back(place, desk, monkeypatch):
-    def gone(self, _progress):
-        self.gone_name = "“CARD”"
-        raise jobs.Gone()
-    room = jobs.Guard.room
-    monkeypatch.setattr(jobs.Guard, "room", gone)
+    real = engine.Job._copy_file
+
+    def gone(self, *_a):
+        self.result.unplugged = True
+        raise engine._Ended("“CARD” is no longer connected.")
+    monkeypatch.setattr(engine.Job, "_copy_file", gone)
     over = []
     desk.transfer("copy", sources(place), str(place / "card"), lambda *r: over.append(r))
     wait(lambda: over)
-    assert "taken out" in desk.said[0][1]
-    monkeypatch.setattr(jobs.Guard, "room", room)
+    assert "no longer connected" in desk.said[0][1] and "Put it back in" in desk.said[0][1]
+    monkeypatch.setattr(engine.Job, "_copy_file", real)
     entry, = journal.interrupted()
     go_on(desk, entry)
     assert tree(place / "card") == tree(place / "src") and journal.interrupted() == []
+
+
+def test_the_phones_own_storage_has_it_before_copied_is_said(place, desk, monkeypatch):
+    """The battery may be empty the next moment; and a storage that cannot take it is spoken of."""
+    out, over = [], []
+    monkeypatch.setattr(engine, "write_out", out.append)
+    monkeypatch.setattr(places, "can_be_pulled_out", lambda _p: False)
+    desk.transfer("copy", sources(place), str(place / "card"), lambda *r: over.append(r))
+    wait(lambda: over)
+    assert str(place / "card") in out and desk.said == []
+
+    def broken(_folder):
+        raise OSError(5, "Input/output error")
+    monkeypatch.setattr(engine, "write_out", broken)
+    (place / "card" / "2").mkdir()
+    desk.transfer("copy", sources(place), str(place / "card" / "2"), lambda *r: over.append(r))
+    wait(lambda: len(over) == 2)
+    assert "do not rely on this copy" in desk.said[0][1]
 
 
 @pytest.mark.parametrize("ends", [True, False])
@@ -217,9 +235,10 @@ def test_the_phone_that_goes_off_is_no_stop(place, desk, monkeypatch, ends):
 def test_a_card_that_is_away_is_waited_for(place):
     """The empty folder it was mounted on is not the card: nothing is copied onto the phone in its place."""
     cut_short(place, point="/media/ann/CARD")
-    entry, = journal.interrupted()
+    assert journal.interrupted() == []              # not to go on with now
+    entry, = journal.interrupted(away=True)         # but the phone says what to put back in
     assert journal.missing(entry) == "dest"
-    entry.point, entry.sources = "", ["/media/ann/CARD/DCIM/1.jpg"]
+    entry.point, entry.sources = places.mount_of(entry.dest)[0], ["/media/ann/CARD/DCIM/1.jpg"]
     assert journal.missing(entry) == "sources"
 
 
@@ -232,7 +251,7 @@ def test_a_drive_that_is_away_did_not_give_all_it_had(place, monkeypatch):
         note = json.load(f)
     with open(path, "w", encoding="ascii") as f:
         json.dump(dict(note, **{"from": ["/media/ann/STICK"]}), f)
-    entry, = journal.interrupted()
+    entry, = journal.interrupted(away=True)
     assert journal.missing(entry) == "sources" and os.path.exists(path)
 
 
@@ -270,7 +289,7 @@ def test_what_the_copy_made_is_still_its_own_the_second_time(place):
 def test_a_link_is_not_taken_for_what_it_leads_to(place):
     os.symlink(place / "src" / "a.txt", place / "src" / "link")
     put(place / "card" / "link", b"alpha")
-    assert journal.compare(str(place / "src" / "link"), str(place / "card" / "link")) == (False, False)
+    assert journal._compare(str(place / "src" / "link"), str(place / "card" / "link")) == (False, False)
 
 
 def test_half_files_are_left_to_the_copy_that_works_there(place):
@@ -306,8 +325,7 @@ def test_a_damaged_note_goes(junk):
 # ------------------------------------------------- the battery is empty --
 COPIER = """
 import os, signal, sys
-from kitefiles import engine
-from kitemedia.files import journal
+from kitefiles import engine, journal
 engine.KERNEL_COPY = False
 op, steps, dest, sources = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4:]
 engine._same_device = lambda *a: False          # as if on two drives

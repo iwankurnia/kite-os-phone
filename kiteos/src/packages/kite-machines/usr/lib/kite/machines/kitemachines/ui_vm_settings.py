@@ -63,13 +63,15 @@ class SettingsView(Gtk.Box):
             if next_start and later_words:
                 return later_words
             return done_words
-        self.page.act(self.name, work, words if (done_words or later_words) else None, after=self.reload)
+        self.page.act(self.name, work, words if (done_words or later_words) else None, after=self.reload,
+                      refused=self.reload)          # (a switch or a list goes back to how it is)
 
     # ---- the page ----
     def fill(self, result):
         self.spec, self.info = result
         spec, info = result
         running = info["state"] not in ("off",)
+        place = kiteui.focus_place(self.body)
         for child in self.body.get_children():
             self.body.remove(child)
             child.destroy()
@@ -187,7 +189,7 @@ class SettingsView(Gtk.Box):
                 net.add_row(kiteui.Row("%s %d → %d" % (f["proto"].upper(), f["host"], f["guest"]),
                                        "localhost:%d on this computer reaches port %d in the machine"
                                        % (f["host"], f["guest"]), icon="network-wired-symbolic", control=remove))
-            add_box = Gtk.Box(spacing=6)
+            add_box = kiteui.Wrap(spacing=6)
             host_port = Gtk.SpinButton.new_with_range(1, 65535, 1)
             host_port.set_value(8080 if not any(f["host"] == 8080 for f in forwards) else 8081)
             guest_port = Gtk.SpinButton.new_with_range(1, 65535, 1)
@@ -263,6 +265,7 @@ class SettingsView(Gtk.Box):
         fw.add_row(kiteui.Row(speed, None, icon="cpu-symbolic"))
         self.body.pack_start(fw, False, False, 0)
         self.body.show_all()
+        kiteui.focus_at(self.body, place)
 
     # ---- changes ----
     def rename(self, text):

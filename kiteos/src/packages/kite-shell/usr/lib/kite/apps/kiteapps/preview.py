@@ -16,13 +16,16 @@ import time
 
 from . import common, imglist
 
+PICTURE_POINT = 72.0 / 96.0     # points a pixel takes on paper at "Real size": 96 pixels an inch, as Paint prints
+PRINT_DPI = 300.0               # a printed picture has no more pixels an inch than this
+
 # ----------------------------------------------------------------- kinds --
 PDF_EXTS = {".pdf"}
 IMAGE_EXTS = set(imglist.IMAGE_EXTS)
 
 # What Preview is the default for (kite-preview.desktop, mimeapps.list).
 IMAGE_MIME_TYPES = ("image/jpeg", "image/png", "image/gif", "image/webp", "image/bmp", "image/tiff",
-                    "image/svg+xml", "image/x-icon", "image/avif", "image/x-portable-pixmap")
+                    "image/svg+xml", "image/x-icon", "image/avif", "image/heif", "image/heic", "image/x-portable-pixmap")
 PDF_MIME_TYPES = ("application/pdf",)
 MIME_TYPES = IMAGE_MIME_TYPES + PDF_MIME_TYPES
 
@@ -1276,7 +1279,7 @@ def header_subtitle(bits, budget):
 def describe_time(ts):
     if not ts or ts <= 0:
         return None
-    return imglist.describe_date(ts)
+    return common.kitetime.at("%-d %B %Y, ", ts)
 
 
 # ------------------------------------------------------------------ EXIF --
@@ -1420,9 +1423,8 @@ def describe_exif(exif):
     taken = exif.get("taken") or exif.get("datetime")
     if isinstance(taken, str) and len(taken) >= 16:
         try:
-            from kitefiles import names
             t = time.strptime(taken[:19], "%Y:%m:%d %H:%M:%S")
-            rows.append(("Taken", "%s, %s" % (time.strftime("%-d %B %Y", t), names.clock(t))))
+            rows.append(("Taken", common.kitetime.at("%-d %B %Y, ", t)))
         except ValueError:
             pass
     exp = _ratio(exif.get("exposure"))

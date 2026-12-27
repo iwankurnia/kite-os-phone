@@ -6,3 +6,5 @@ step = tap More
 step = tap Mark words
 step = wait 400
 group = media
+# paper is white, in dark mode too
+allow = bright in dark mode

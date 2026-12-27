@@ -8,6 +8,8 @@ import errno
 import os
 import tempfile
 
+from . import common
+
 SNIFF = 8192
 
 
@@ -59,12 +61,14 @@ def read_text(path):
 
 
 def encode(text, encoding, newline):
+    """(bytes, the encoding they are in): UTF-8 when ENCODING has not every
+    character of TEXT."""
     if newline != "\n":
         text = text.replace("\n", newline)
     try:
-        return text.encode(encoding)
-    except UnicodeEncodeError:
-        return text.encode("utf-8")
+        return text.encode(encoding), encoding
+    except (UnicodeEncodeError, LookupError):
+        return text.encode("utf-8", "surrogatepass"), "utf-8"
 
 
 def stamp(path):
@@ -79,13 +83,15 @@ def stamp(path):
 def write_text(path, text, encoding="utf-8", newline="\n"):
     """Save TEXT to PATH safely (temporary file, fsync, rename; permissions
     kept; a symlink is followed so the link survives). A file that is marked
-    read-only stays as it is: the rename would not have asked."""
+    read-only stays as it is: the rename would not have asked. Returns the
+    encoding it was written in."""
     target = os.path.realpath(path)
     if os.path.exists(target) and not os.access(target, os.W_OK):
         raise PermissionError(errno.EACCES, "The file is protected (read-only). Save it under another name, or take the "
-                              "protection off in Files.", path)
+                              "protection off in Files." if common.on_phone() else "The file is read-only. Save it under "
+                              "another name, or change that in its Properties in Files.", path)
     folder = os.path.dirname(target) or "."
-    data = encode(text, encoding, newline)
+    data, encoding = encode(text, encoding, newline)
     fd, tmp = tempfile.mkstemp(prefix=".kite-save-", dir=folder)
     try:
         with os.fdopen(fd, "wb") as f:
@@ -108,6 +114,7 @@ def write_text(path, text, encoding="utf-8", newline="\n"):
         except OSError:
             pass
         raise
+    return encoding
 
 
 def _umask():
@@ -126,3 +133,30 @@ def same_file(a, b):
         return os.path.samefile(a, b)
     except OSError:
         return os.path.abspath(a) == os.path.abspath(b)
+
+
+PRINT_LINE = 2000               # characters: a longer line (packed JSON) is laid out in pieces of that size
+
+
+def for_paper(text):
+    """TEXT as it is printed: no empty lines after the last words, and no line so long that it holds the
+    computer up (it is wrapped on paper anyway; broken at a space where there is one). GtkSourceView prints only
+    the first page of a line of some hundred pages."""
+    text = text.rstrip("\n")
+    if len(text) <= PRINT_LINE:
+        return text
+    lines = []
+    for line in text.split("\n"):
+        while len(line) > PRINT_LINE:
+            cut = line.rfind(" ", PRINT_LINE - 200, PRINT_LINE) + 1 or PRINT_LINE
+            lines.append(line[:cut])
+            line = line[cut:]
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def paper_title(name, most=70):
+    """The name over each page, short enough for the page number beside it, with GtkSourceView's % signs doubled."""
+    if len(name) > most:
+        name = name[:most // 2] + "…" + name[-(most // 2 - 1):]
+    return name.replace("%", "%%")

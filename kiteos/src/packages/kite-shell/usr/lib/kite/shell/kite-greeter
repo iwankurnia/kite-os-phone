@@ -45,6 +45,7 @@ COVER_SETTLE = 700              # ms after a person is chosen, their pictures ar
 COVER_LIMIT = 900               # ms kite-cage gets to turn the page into its picture
 READY_LIMIT = 1200              # ms: the page is shown then, whatever has not answered
 FROST_LIMIT = 4000              # ms, where its background has to be made first (once per picture and screen)
+PEOPLE_WIDTH, PEOPLE_GAP = 200, 20      # px: the list of people, and what is free round it
 # What the Power button offers (each only where logind allows it).
 POWER = (("sleep", "weather-clear-night-symbolic", "Sleep"),
          ("restart", "view-refresh-symbolic", "Restart"),
@@ -130,7 +131,7 @@ def run(windowed):
     gi.require_version("Gtk", "3.0")
     gi.require_version("Gdk", "3.0")
     from gi.repository import Gdk, GLib, Gtk, Pango
-    from kitelock import clock, cover, greetd, keyboard, loginconf, people, sessions, signin, system, ui
+    from kitelock import clock, cover, dark, greetd, keyboard, loginconf, people, sessions, signin, system, tries, ui
     from kitelock import wallpaper
     phone = phone_ui()
     ui = phone or ui
@@ -166,6 +167,7 @@ def run(windowed):
             self.client = greetd.Client()
             self.login = greetd.Login(self.client,
                                       on_note=lambda text, error: GLib.idle_add(self.note, text, error))
+            self.methods = []           # a finger, a face: what is switched on for the login screen
             self.signin_kind = None     # a finger or a face is being tried in this attempt
             self.people = people.people()
             self.sessions = sessions.load()
@@ -184,6 +186,9 @@ def run(windowed):
             self.waiting = set()        # what the page still waits for before it is shown
             self.shown = False
             self.leave_timer = 0
+            # After wrong passwords in a row the login stack lets nobody in for a while (kite-password-guard).
+            self.wait = tries.Wait(lambda: tries.left(self.person or "", "greetd"),
+                                   lambda words: self.view.card.say(words, error=True), self.wait_over)
 
         def pick_session(self, ident):
             for s in self.sessions:
@@ -203,7 +208,8 @@ def run(windowed):
             self.window.connect("key-press-event", self.on_key)
             self.window.connect("delete-event", lambda *_a: True)   # nothing closes the login screen
             card = self.view.card
-            card.expect_signin(signin.lock_methods(service="greetd"))
+            self.methods = signin.lock_methods(service="greetd")
+            card.expect_signin(self.methods)
             card.go.set_tooltip_text("Sign in")
             card.go.get_accessible().set_name("Sign in")
             card.on_retry = self.retry_signin
@@ -211,17 +217,23 @@ def run(windowed):
             if len(self.people) > 1:
                 # The people at the bottom left, one under the other, as on
                 # Windows 11: reached with Tab, a long name cut short with an
-                # ellipsis (the whole name shows while it is cut).
-                column = ui.add_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2,
-                                              valign=Gtk.Align.END), "kl-people", "kl-tray")
-                same = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
-                for person in self.people[:9]:
-                    button = self.person_button(person)
-                    same.add_widget(button)
-                    column.pack_start(button, False, False, 0)
-                self.view.left.pack_start(column, False, False, 0)
+                # ellipsis (the whole name shows while it is cut). They scroll
+                # where the screen is too low for all of them (fit_people).
+                column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                for person in self.people:
+                    column.pack_start(self.person_button(person), False, False, 0)
+                self.people_list = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+                self.people_list.add(column)
+                column.set_focus_vadjustment(self.people_list.get_vadjustment())
+                self.people_tray = ui.add_class(Gtk.Box(halign=Gtk.Align.START, valign=Gtk.Align.END), "kl-people", "kl-tray")
+                self.people_tray.pack_start(self.people_list, False, False, 0)
+                self.view.left.pack_start(self.people_tray, False, False, 0)
+                self.view.connect("size-allocate", lambda *_a: GLib.idle_add(self.fit_people))
             self.build_accessibility()
             self.build_session_chooser()
+            keymap = Gdk.Keymap.get_for_display(Gdk.Display.get_default())
+            keymap.connect("state-changed", lambda k: card.set_caps(k.get_caps_lock_state()))
+            card.set_caps(keymap.get_caps_lock_state())
             # The on-screen keyboard (kitelock/keyboard.py), owner 2026-12-10: shown
             # by itself when the device is in tablet mode or a touch screen has no
             # keyboard (no person yet: the device alone decides), and it follows
@@ -248,6 +260,11 @@ def run(windowed):
                 self.view.backdrop.prepare_for_screen(lambda: self.answered("background"))
             self.view.show_stage("card", animate=False)
             self.arm_clock()
+            # Alone for a minute it goes dark, with the backlight (kitelock/dark.py). Not while somebody's
+            # finger, face or password is looked at.
+            # (A phone's page has its own, which knows of calls and alarms: phonelock/dark.py.)
+            self.dark = None if phone else dark.Dark(self.window, self.view, lambda: self.busy, None if windowed else system.system_bus(),
+                                                     darkened=self.nobody_there)
 
             first = self.state.get("person")
             names = [p.name for p in self.people]
@@ -346,6 +363,38 @@ def run(windowed):
             button.connect("toggled", self.on_person_toggled, person.name)
             self.toggles[person.name] = button
             return button
+
+        def fit_people(self):
+            """The list of people as high as they need, but never over the sign-in or the clock: a list that would
+            reach the card has the room under it when that is enough for a few, else a narrower one beside it."""
+            view, card = self.view, self.view.card
+            if self.people_list.get_mapped() and card.get_mapped():
+                wide = self.people_list.get_child().get_preferred_width()[1]
+                high = self.people_list.get_child().get_preferred_height()[1]
+                x, y = card.translate_coordinates(view, 0, 0)
+                tray = self.people_tray.get_allocated_height() - self.people_list.get_allocated_height()
+                bottom = self.people_tray.translate_coordinates(view, 0, self.people_tray.get_allocated_height())[1] - tray
+                row = high // len(self.people)
+                wide, room = max(wide, PEOPLE_WIDTH), bottom - PEOPLE_GAP
+                under, beside = room - (y + card.get_allocated_height()), x - 2 * PEOPLE_GAP - tray
+                if wide > beside:
+                    if under >= min(high, 3 * row):
+                        room = under
+                    else:
+                        wide = max(beside, PEOPLE_WIDTH // 2)
+                size = (wide, max(row, min(high, room)))
+                if size != tuple(self.people_list.get_size_request()):
+                    self.people_list.set_size_request(*size)
+                    GLib.idle_add(self.see_person)
+            return GLib.SOURCE_REMOVE
+
+        def see_person(self):
+            """The chosen person is in the part of the list that shows."""
+            button = self.toggles.get(self.person)
+            if button is not None:
+                spot, across = button.get_allocation(), self.people_list.get_vadjustment()
+                across.clamp_page(spot.y, spot.y + spot.height)
+            return GLib.SOURCE_REMOVE
 
         def build_accessibility(self):
             """Bottom left, what first-start setup has there, too: a tray of its own in the bottom row; the people
@@ -465,6 +514,7 @@ def run(windowed):
                 button.set_active(False)
 
         def choose(self, name):
+            self.wait.stop()
             self.person = name
             self.asking_name = False
             for other, button in self.toggles.items():
@@ -479,9 +529,33 @@ def run(windowed):
                 self.view.card.set_person(name, None)
             self.view.card.say("")
             self.cover_soon()
+            if not self.methods and self.has_to_wait():     # (a finger or a face may still sign in)
+                return
             self.work(lambda: self.login.begin(name))
 
+        def has_to_wait(self):
+            """True while the next password has to wait: the card says how long, and nothing is asked of greetd,
+            which would only say no, again and again. Another person can be chosen meanwhile."""
+            if not self.person or not self.wait.start():
+                return False
+            card = self.view.card
+            card.set_signin(None, text=None)
+            card.ask("Password")
+            card.set_busy(True)
+            self.answered("who")
+            return True
+
+        def wait_over(self):
+            if self.person and not self.busy:
+                self.choose(self.person)
+
+        def begin_again(self, name):
+            if self.person == name and not self.busy:
+                self.work(lambda: self.login.begin(name))
+            return GLib.SOURCE_REMOVE
+
         def ask_name(self):
+            self.wait.stop()
             self.person = None
             self.asking_name = True
             self.waiting.discard("who")
@@ -558,7 +632,13 @@ def run(windowed):
             elif step.kind == "failed":
                 # A fresh attempt straight away, with the reason shown.
                 text = step.text if not notes else "%s\n%s" % (notes, step.text)
-                if self.person:
+                if self.has_to_wait():
+                    pass
+                elif self.person and not self.login.asked and not tried:
+                    # Refused before anything was asked: not again and again as fast as the computer can.
+                    card.say(text, error=True)
+                    GLib.timeout_add_seconds(3, self.begin_again, self.person)
+                elif self.person:
                     self.work(lambda name=self.person: self.login.begin(name), message=text)
                 else:
                     self.ask_name()
@@ -702,6 +782,8 @@ def run(windowed):
 
         # -- keys, clock, power --
         def on_key(self, window, event):
+            if self.dark is not None and self.dark.key(event):
+                return True             # it lit the screen, and is for nothing else
             self.view.hide_on_typing(event)     # a physical key: the on-screen keyboard goes
             self.view.card.take_typing(window, event)
             if event.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_ISO_Enter):
@@ -718,6 +800,13 @@ def run(windowed):
                 self.choose(self.person)        # start this person's attempt again
                 return True
             return False
+
+        def nobody_there(self):
+            """It goes dark: what was half typed, and what was wrong with the
+            last try, are nothing for whoever comes next."""
+            self.view.card.clear()
+            if not self.wait.on and not getattr(self, "broken", False):
+                self.view.card.say("")
 
         def arm_clock(self):
             if self.timer:
@@ -738,6 +827,8 @@ def run(windowed):
             system.do(action, done)
 
         def quit(self):
+            if self.dark is not None:
+                self.dark.close()
             self.login.cancel()
             self.client.close()
             Gtk.main_quit()

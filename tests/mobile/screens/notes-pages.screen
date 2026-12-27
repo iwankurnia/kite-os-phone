@@ -6,3 +6,5 @@ step = tap More
 step = tap All pages
 step = wait 1200
 group = tools
+# paper is white, in dark mode too
+allow = bright in dark mode

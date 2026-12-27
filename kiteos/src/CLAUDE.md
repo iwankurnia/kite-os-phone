@@ -49,6 +49,7 @@ that built this.
 sudo tests/run-all.sh                 # shellcheck + XML/YAML + unit/integration tests (must pass)
 sudo ./build.sh                       # build the ISO in a debian:trixie container -> out/
 sudo tests/test-packages-chroot.sh trixie https://deb.debian.org/debian   # install test of the .debs
+tests/desk/pictures OUT --only start  # pictures of windows and pop-ups from this checkout, with what is wrong (all of them at each push: pictures.yml)
 tests/vm/kitevm.py --help             # drive a QEMU test VM (boot, click, type, OCR, serial shell)
 ```
 
@@ -58,6 +59,6 @@ tests/vm/kitevm.py --help             # drive a QEMU test VM (boot, click, type,
 - `patches/<package>/`: KiteOS patches to Debian packages, built by `scripts/build-patched.sh` under a kite-* name (kite-wayfire = Debian's Wayfire with X11 apps drawn at the screen's own resolution and the login page's picture as its first frame; kite-cage = Debian's cage, the login screen's compositor, with that picture until the page has drawn)
 - `qt/kite-qt-style/`: KiteOS's look for Qt apps (style, icon engine), built by `scripts/build-qt-style.sh`
 - `live/`: live-build config: package lists, hooks, the installer (`usr/lib/kite/installer`), boot menu theme
-- `artwork/`: SVG sources; `render.sh` renders PNGs. `artwork/icons`: the icon theme's generator (`kite-icons.py`, coloured icons) and `symbols.py`, which says which Fluent System Icon each one-colour name shows
-- `tests/`: unit tests, VM driver (`tests/vm`), measurement helpers (`tests/measure`), a window of every control per toolkit (`tests/toolkits`)
+- `artwork/`: SVG sources; `render.sh` renders PNGs; `render-start.py` draws the start screen (Plymouth, the USB stick's menu). `artwork/icons`: the icon theme's generator (`kite-icons.py`, coloured icons) and `symbols.py`, which says which Fluent System Icon each one-colour name shows
+- `tests/`: unit tests, a private desktop from the checkout with pictures, random use and memory (`tests/desk`), Wi-Fi on software cards (`tests/wifi`), VM driver (`tests/vm`), measurement helpers (`tests/measure`), a window of every control per toolkit (`tests/toolkits`)
 - `docs/`: user docs, `TEST-REPORT.md`, `HANDOFF.md`

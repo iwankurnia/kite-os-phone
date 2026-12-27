@@ -20,7 +20,7 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, Gio, Gtk  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 import kiteui  # noqa: E402
 
@@ -47,12 +47,14 @@ def read_own_shortcuts():
 def gather():
     """The current choices, read off the main loop (each is a call to
     kite-shell-config)."""
-    layout = util.wf_get("input", "xkb_layout", "us") or "us"
-    variant = util.wf_get("input", "xkb_variant", "") or ""
-    options = util.wf_get("input", "xkb_options", "") or ""
+    names = ("xkb_layout", "xkb_variant", "xkb_options", "kb_repeat_delay", "kb_repeat_rate")
+    shell = ("osk_auto", "osk_sound", "osk_split", "clipboard_history")
+    values = util.wf_read(*[("input", name) for name in names] + [("kite-shell", name) for name in shell])
+    layout, variant, options = (values["input", name] or "" for name in names[:3])
+    layout = layout or "us"
     try:
-        delay = int(float(util.wf_get("input", "kb_repeat_delay", "400")))
-        rate = int(float(util.wf_get("input", "kb_repeat_rate", "40")))
+        delay = int(float(values["input", "kb_repeat_delay"] or 400))
+        rate = int(float(values["input", "kb_repeat_rate"] or 40))
     except ValueError:
         delay, rate = 400, 40
     text = util.read_text(xkb.shortcuts_file())
@@ -60,10 +62,10 @@ def gather():
             "delay": delay, "rate": rate, "chosen": util.keys_chosen(), "in_use": util.wf_keys(),
             "choices": xkb.layout_choices(), "shortcuts": xkb.shortcuts(text),
             "own": read_own_shortcuts(), "busy": text,
-            "osk_auto": util.wf_bool("kite-shell", "osk_auto", True),
-            "osk_sound": util.wf_bool("kite-shell", "osk_sound", True),
-            "osk_split": util.wf_bool("kite-shell", "osk_split", False),
-            "clipboard": util.wf_bool("kite-shell", "clipboard_history", False)}
+            "osk_auto": util.truthy(values["kite-shell", "osk_auto"], True),
+            "osk_sound": util.truthy(values["kite-shell", "osk_sound"], True),
+            "osk_split": util.truthy(values["kite-shell", "osk_split"]),
+            "clipboard": util.truthy(values["kite-shell", "clipboard_history"])}
 
 
 class Page(BasePage):
@@ -102,8 +104,11 @@ class Page(BasePage):
         add_box.pack_start(add, False, False, 0)
         self.layout_section = self.anchor("layout", widgets.section("Layouts", self.layout_card))
 
-        self.delay = widgets.slider(150, 1000, 50, 400, self.on_delay, settle_ms=400, width=200)
-        self.rate = widgets.slider(5, 80, 5, 40, self.on_rate, settle_ms=400, width=200)
+        self.delay = widgets.slider(150, 1000, 50, 400, self.on_delay, settle_ms=400, width=200,
+                                    on_move=lambda v: self.delay_value.set_text("%d ms" % v))
+        self.rate = widgets.slider(5, 80, 5, 40, self.on_rate, settle_ms=400, width=200,
+                                   on_move=lambda v: self.rate_value.set_text("%d / s" % v))
+        widgets.speak(self.rate, "Repeat speed")
         self.delay_value = widgets.value_label("")
         self.delay_value.set_size_request(64, -1)
         self.rate_value = widgets.value_label("")
@@ -115,11 +120,14 @@ class Page(BasePage):
                                        control=widgets.buttons(self.rate, self.rate_value)))
         self.test = Gtk.Entry(placeholder_text="Hold a key here to try the speed")
         kiteui.add_class(self.test, "kite-field")
+        widgets.speak(self.test, "Try the speed")
         self.test.set_margin_top(2)
         test_box = Gtk.Box()
         test_box.pack_start(self.test, True, True, 0)
 
-        self.keys_pill = kiteui.pill_group(KEY_STYLES, self.on_keys, active="auto")
+        pill = kiteui.pill_group(KEY_STYLES, self.on_keys, active="auto")
+        pill.set_halign(Gtk.Align.START)
+        self.keys_pill = kiteui.choice_or_list(pill, KEY_STYLES)    # a drop-down in a narrow window
         self.keys_note = widgets.note("")
         keys_card = kiteui.Card()
         keys_card.add_row(self.row("window-keys", "Which keys open Start and do the window actions",
@@ -175,9 +183,9 @@ class Page(BasePage):
                               widgets.section("Built-in shortcuts", self.shortcuts_section))
 
     def shown(self):
-        self.later(gather, self.fill)
+        self.reread()
 
-    def reload(self):
+    def reread(self):
         self.later(gather, self.fill)
 
     # ----------------------------------------------------------------- showing --
@@ -200,7 +208,7 @@ class Page(BasePage):
         widgets.show(self.clipboard_clear_row, info["clipboard"])
         self.keys_pill.set_active_id(info["chosen"])
         self.show_keys_note(info["chosen"], info["in_use"])
-        self.fill_own(info["own"])
+        widgets.keep_focus(self.own_card, lambda: self.fill_own(info["own"]))
         self.fill_shortcuts(info["shortcuts"])
 
     def layout_name(self, code, variant):
@@ -209,6 +217,9 @@ class Page(BasePage):
         return self.names.get(code, code)
 
     def show_layouts(self):
+        widgets.keep_focus(self.layout_card, self.fill_layouts)
+
+    def fill_layouts(self):
         self.layout_card.clear()
         several = len(self.layouts) > 1
         for i, (code, variant) in enumerate(self.layouts):
@@ -250,15 +261,15 @@ class Page(BasePage):
                                              "Open an app or run a command with keys you choose.",
                                              icon="input-keyboard-symbolic"))
         for item in items:
-            controls = Gtk.Box(spacing=6)
+            controls = kiteui.Wrap(spacing=6)
             for alternative in xkb.key_words(item["keys"]).split(" or "):
-                controls.pack_start(kiteui.label(alternative, "kite-keys"), False, False, 0)
+                controls.pack_start(kiteui.label(alternative, "kite-keys"))
             edit = kiteui.round_button("document-edit-symbolic", "Change", compact=True)
             edit.connect("clicked", lambda _b, it=item: self.edit_shortcut(it))
             remove = kiteui.round_button("user-trash-symbolic", "Remove", compact=True)
             remove.connect("clicked", lambda _b, it=item: self.remove_shortcut(it))
-            controls.pack_start(edit, False, False, 0)
-            controls.pack_start(remove, False, False, 0)
+            controls.pack_start(edit)
+            controls.pack_start(remove)
             self.own_card.add_row(kiteui.Row(item["name"], item["command"], control=controls))
         self.own_card.show_all()
 
@@ -273,9 +284,9 @@ class Page(BasePage):
                 continue
             card = kiteui.Card()
             for _group, words, keys in items:
-                holder = Gtk.Box(spacing=6)
+                holder = kiteui.Wrap(spacing=6)
                 for alternative in keys.split(" or "):
-                    holder.pack_start(kiteui.label(alternative, "kite-keys"), False, False, 0)
+                    holder.pack_start(kiteui.label(alternative, "kite-keys"))
                 card.add_row(kiteui.Row(words, control=holder))
             self.shortcuts.pack_start(widgets.section(group, card), False, False, 0)
         self.shortcuts.show_all()
@@ -290,11 +301,9 @@ class Page(BasePage):
         self.show_layouts()
 
         def work():
-            util.wf_set("input", "xkb_layout", layout)
-            util.wf_set("input", "xkb_variant", variant)
-            if options:
-                util.wf_set("input", "xkb_options", options)
-        kiteui.run_async(work)
+            done = util.wf_set("input", "xkb_layout", layout) and util.wf_set("input", "xkb_variant", variant)
+            return done and (not options or util.wf_set("input", "xkb_options", options))
+        self.save(work, "The keyboard layouts could not be saved")
 
     def on_add_layout(self, _button):
         if not self.choices:
@@ -326,29 +335,27 @@ class Page(BasePage):
     def on_switch_key(self, key):
         self.options = xkb.with_switch_key(self.options, key)
         options = self.options
-        kiteui.run_async(lambda: util.wf_set("input", "xkb_options", options))
+        self.save(lambda: util.wf_set("input", "xkb_options", options))
 
     # ----------------------------------------------------------------- typing --
     def on_delay(self, value):
-        self.delay_value.set_text("%d ms" % value)
-        kiteui.run_async(lambda: util.wf_set("input", "kb_repeat_delay", int(value)))
+        self.save(lambda: util.wf_set("input", "kb_repeat_delay", int(value)))
 
     def on_rate(self, value):
-        self.rate_value.set_text("%d / s" % value)
-        kiteui.run_async(lambda: util.wf_set("input", "kb_repeat_rate", int(value)))
+        self.save(lambda: util.wf_set("input", "kb_repeat_rate", int(value)))
 
     def on_osk_auto(self, on):
-        kiteui.run_async(lambda: util.wf_set("kite-shell", "osk_auto", "true" if on else "false"))
+        self.save(lambda: util.wf_set("kite-shell", "osk_auto", "true" if on else "false"))
 
     def on_osk_sound(self, on):
-        kiteui.run_async(lambda: util.wf_set("kite-shell", "osk_sound", "true" if on else "false"))
+        self.save(lambda: util.wf_set("kite-shell", "osk_sound", "true" if on else "false"))
 
     def on_osk_split(self, on):
-        kiteui.run_async(lambda: util.wf_set("kite-shell", "osk_split", "true" if on else "false"))
+        self.save(lambda: util.wf_set("kite-shell", "osk_split", "true" if on else "false"))
 
     def on_clipboard(self, on):
         widgets.show(self.clipboard_clear_row, on)
-        kiteui.run_async(lambda: util.wf_set("kite-shell", "clipboard_history", "true" if on else "false"))
+        self.save(lambda: util.wf_set("kite-shell", "clipboard_history", "true" if on else "false"))
 
     def on_clipboard_clear(self, _button):
         """The items are files in the runtime folder (kiteshell/cliphist.py):
@@ -356,16 +363,19 @@ class Page(BasePage):
         from kiteshell import cliphist
         cliphist.clear()
         self.clipboard_clear.set_sensitive(False)
-        from gi.repository import GLib
+
         GLib.timeout_add(1200, lambda: self.clipboard_clear.set_sensitive(True) and False)
 
     def on_keys(self, style):
-        def done(in_use):
-            self.show_keys_note(style, in_use)
-            self.later(lambda: xkb.shortcuts(util.read_text(xkb.shortcuts_file())), self.fill_shortcuts)
+        def work():
+            in_use = util.wf_keys(style)
+            if in_use:
+                GLib.idle_add(self.show_keys_note, style, in_use)
+            return in_use is not None
 
         self.keys_note.set_text("Changing…")
-        kiteui.run_async(lambda: util.wf_keys(style), done, lambda e: self.keys_note.set_text(str(e)))
+        self.save(work, "The window keys could not be changed", then=lambda: self.later(
+            lambda: xkb.shortcuts(util.read_text(xkb.shortcuts_file())), self.fill_shortcuts, extra=True))
 
     # ---------------------------------------------------------- own shortcuts --
     def edit_shortcut(self, item):
@@ -384,7 +394,7 @@ class Page(BasePage):
             if result[0] != 0:
                 kiteui.message(self.window, "The shortcut could not be saved", result[1] or None, error=True)
             if self.on_screen:
-                self.reload()
+                self.reread()
         kiteui.run_async(lambda: util.run(argv), done)
 
     def remove_shortcut(self, item):
@@ -392,8 +402,8 @@ class Page(BasePage):
                               "The keys %s will do nothing any more." % xkb.key_words(item["keys"]),
                               ok="Remove", destructive=True):
             return
-        kiteui.run_async(lambda: util.run([util.shell_config(), "shortcut", "remove", item["id"]]),
-                         lambda _r: self.on_screen and self.reload())
+        self.save(lambda: util.run([util.shell_config(), "shortcut", "remove", item["id"]])[0] == 0,
+                  "The shortcut could not be removed", then=self.reread)
 
 
 def app_choices():
@@ -420,21 +430,20 @@ class ShortcutDialog(Gtk.Dialog):
         self.busy = busy
         self.keys = item["keys"] if item else ""
         self.modifiers = set()
-        self.set_default_size(460, -1)
         self.set_resizable(False)
         self.add_button("Cancel", Gtk.ResponseType.CANCEL)
         self.ok = self.add_button("Save" if item else "Add", Gtk.ResponseType.OK)
         kiteui.add_class(self.ok, "suggested-action")
         area = self.get_content_area()
         area.set_border_width(0)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        box = widgets.DialogColumn(412, spacing=4)
         box.set_margin_top(20)
         box.set_margin_bottom(16)
         box.set_margin_start(24)
         box.set_margin_end(24)
         area.pack_start(box, True, True, 0)
-        box.pack_start(kiteui.label("Change the shortcut" if item else "Add a shortcut", "kite-dialog-title"),
-                       False, False, 0)
+        box.pack_start(kiteui.label("Change the shortcut" if item else "Add a shortcut", "kite-dialog-title",
+                                    wrap=True), False, False, 0)
         box.pack_start(kiteui.label("Open an app or run a command with keys of your choice.", "kite-muted",
                                     wrap=True), False, False, 4)
         self.name = self.field(box, "Name", item["name"] if item else "", "What it does, for the list")
@@ -448,6 +457,7 @@ class ShortcutDialog(Gtk.Dialog):
         head.set_margin_top(10)
         box.pack_start(head, False, False, 0)
         self.press = Gtk.Button()
+        head.set_mnemonic_widget(self.press)
         kiteui.add_class(self.press, "kite-pill", "kite-key-capture")
         self.press_label = Gtk.Label()
         self.press.add(self.press_label)
@@ -471,6 +481,7 @@ class ShortcutDialog(Gtk.Dialog):
         head.set_margin_top(8)
         box.pack_start(head, False, False, 0)
         entry = Gtk.Entry(text=value, placeholder_text=placeholder)
+        head.set_mnemonic_widget(entry)
         kiteui.add_class(entry, "kite-field")
         box.pack_start(entry, False, False, 0)
         return entry

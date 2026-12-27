@@ -970,7 +970,7 @@ def card(sign):
 
 def _make_card(sign):
     from gi.repository import Gtk, Pango
-    from . import popup
+    from . import popup, tips
 
     class Card(popup.Popup):
         """The apps that use the microphone or the camera; for the
@@ -1014,6 +1014,7 @@ def _make_card(sign):
                 label = Gtk.Label(label=user["name"], xalign=0)
                 label.set_ellipsize(Pango.EllipsizeMode.END)
                 label.set_max_width_chars(32)
+                tips.when_cut(label, label)
                 label.get_style_context().add_class("privacy-app")
                 row.pack_start(label, True, True, 0)
                 self.rows.pack_start(row, False, False, 0)

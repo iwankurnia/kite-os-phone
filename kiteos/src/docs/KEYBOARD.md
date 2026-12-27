@@ -20,6 +20,11 @@ physical keyboard: see "Automatic" below.
   Enter on the right) so the space bar is exactly in the middle. There is no hide strip on the board: the
   **hide keyboard** button is a thin chevron-down at the very left of the taskbar (see below). A field
   that wants a number, digits or a phone number opens on the 123 page.
+- **With Start and the cards** (2026-12-25): the keyboard's button does not close Start, Quick settings or another
+  open card, whose search box or password it is wanted for; they fit themselves in above the taskbar
+  (`autohide.taken()`), and the open network of the Wi-Fi list stays in view. In the tablet layout a shade
+  pulled down sends the keyboard away, and while one of its text fields has the focus the floating keyboard
+  button lies over the shade. Every sign of a US keyboard can be typed (the backtick is on the #+= page).
 - **Keys**: large (about a thirteenth of the screen's height each, 44 to 76 px;
   the whole keyboard never takes more than about 40 % of the screen's height,
   and keys are never taller than 1.4 times their width, so a portrait screen

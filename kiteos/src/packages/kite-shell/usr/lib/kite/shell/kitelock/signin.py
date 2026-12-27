@@ -55,7 +55,7 @@ def lock_methods(folder=None, service=None):
     nothing is switched on or the file cannot be read: then the lock screen
     asks only for the password, as always."""
     try:
-        with open(os.path.join(folder or pam_dir(), service or LOCK_SERVICE), encoding="utf-8") as f:
+        with open(os.path.join(folder or pam_dir(), service or LOCK_SERVICE), encoding="utf-8", errors="replace") as f:
             return methods_in(f.read())
     except OSError:
         return set()

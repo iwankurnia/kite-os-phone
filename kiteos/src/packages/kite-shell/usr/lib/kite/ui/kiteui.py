@@ -30,6 +30,7 @@ look so that no caller breaks.
 """
 import math
 import os
+import sys
 import threading
 
 import gi
@@ -39,6 +40,7 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango  # noqa: E402
 
+import kitespoken  # noqa: E402,F401  (in this folder: names icon buttons for a screen reader)
 import kitetabs  # noqa: E402  (GTK-free, in this folder)
 import kitetouch  # noqa: E402  (in this folder)
 
@@ -90,6 +92,31 @@ def init(name=None, extra_css=None):
         _follow_contrast(screen)
         _follow_theme(screen)
     _loaded = True
+
+
+SHELL_DIR = os.environ.get("KITE_SHELL_DIR", "/usr/lib/kite/shell")
+
+
+def appscope():
+    """The shell's kiteshell.appscope, or None where it is not installed."""
+    import sys
+    if SHELL_DIR not in sys.path:
+        sys.path.append(SHELL_DIR)
+    try:
+        from kiteshell import appscope as found
+    except Exception:                           # noqa: BLE001 - apps start all the same
+        return None
+    return found
+
+
+def launch_context(widget=None):
+    """For Gio's app.launch() and launch_default_for_uri(): each app started
+    gets a scope of its own, as from Start. Else it counts as a part of the app
+    it was opened from (its memory, and what ends when that one is ended)."""
+    display = widget.get_display() if widget is not None else Gdk.Display.get_default()
+    context = display.get_app_launch_context() if display is not None else None
+    scope = appscope()
+    return scope.hook(context) if scope is not None else context
 
 
 def _follow_theme(screen):
@@ -163,8 +190,9 @@ class Window(Gtk.ApplicationWindow):
     def __init__(self, title="", default_size=(900, 600), **kwargs):
         super().__init__(**kwargs)
         add_class(self, "kite-window")
-        # A question holds up its own window, not every window of the program (kite-apphost has most of KiteOS's apps in
-        # one). Dialogs join the group of the window they belong to. (As on the laptops, v2026.12.20.)
+        # A question holds up its own window, not every window of the program: kite-apphost has most of KiteOS's
+        # apps in one, and Screenshot's "Save?" behind another window made Settings and Files deaf. (Dialogs join
+        # the group of the window they belong to.)
         self._group = Gtk.WindowGroup()
         self._group.add_window(self)
         self.set_default_size(*default_size)
@@ -175,10 +203,64 @@ class Window(Gtk.ApplicationWindow):
         self._caption_fix_queued = False
         self.header.connect("size-allocate", self._caption_buttons_allocated)
         self._mica_setup()
+        # GtkApplicationWindow keeps its actions to the end of its life, and what they call keeps the window
+        self.connect_after("destroy", lambda *_: [self.remove_action(name) for name in self.list_actions()])
         # a finger's touch that the compositor cancels (its edge swipe, its
         # held lift) leaves no GTK widget with its press still down
         # (kitetouch.watch_cancels: found on the Fujitsu, Files' side bar)
         kitetouch.watch_cancels()
+        self._bars_timer = 0
+        self.connect("notify::is-active", self._bars_rest_soon)
+        self.connect("destroy", lambda *_: self._bars_rest_soon())
+
+    def present(self):
+        """To the front, also when nobody clicked for it: GTK asks the compositor for nothing without a click's token, and
+        a window that was open already stayed behind (`kite-settings sound` from a service, "Updates are ready")."""
+        there = self.get_mapped()
+        Gtk.ApplicationWindow.present(self)
+        if there and not self.is_active():
+            GLib.timeout_add(150, self._come_forward)
+
+    def _come_forward(self):
+        if self.is_active() or not self.get_mapped() or self.in_destruction():
+            return False
+        title = self.get_title() or ""
+
+        def work():
+            if not os.environ.get("WAYFIRE_SOCKET") and os.environ.get("KITE_SESSION") != "wayland":
+                return
+            shell = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "shell")
+            if shell not in sys.path:
+                sys.path.append(shell)
+            from kiteshell import wf
+            mine = [v for v in wf.views() if v.get("pid") == os.getpid() and v.get("title") == title]
+            if mine and not mine[0].get("activated"):           # (of two with one title: the one used last)
+                wf.call("window-rules/focus-view", {"id": mine[0]["id"]})
+        run_async(work, lambda _r: None, lambda _e: None)
+        return False
+
+    # GTK's scroll bars fade by themselves, frame by frame, and look twice a second whether they have gone.
+    # A window that is minimised or covered before that gets no frames, and went on looking for good.
+    def _bars_rest_soon(self, *_):
+        if self._bars_timer:
+            GLib.source_remove(self._bars_timer)
+            self._bars_timer = 0
+        if not self.is_active() and not self.in_destruction():
+            self._bars_timer = GLib.timeout_add(BARS_FADED_MS, self._bars_ask)
+
+    def _bars_ask(self):
+        """Does the window still get frames?"""
+        seen = []
+        tick = self.add_tick_callback(lambda *_: bool(seen.append(1)))      # (append gives None: once)
+        self._bars_timer = GLib.timeout_add(500, self._bars_rest, seen, tick)
+        return False
+
+    def _bars_rest(self, seen, tick):
+        self._bars_timer = 0
+        if not seen:
+            self.remove_tick_callback(tick)
+            put_bars_away(self)
+        return False
 
     def _caption_buttons_allocated(self, header, _allocation):
         # GTK centres the caption buttons (minimise, maximise, close) in the
@@ -296,6 +378,8 @@ class Window(Gtk.ApplicationWindow):
         # (owner, 2026-12-22). After set_custom_title, which centres it.
         self.header.set_custom_title(widget)
         if widget is not None:
+            # GtkHeaderBar only lets go of it at its end, and the tabs' buttons would then keep the window for good
+            self.header.connect("destroy", lambda *_: widget.destroy())
             widget.show_all()
 
     def set_title_tabs(self, tabs):
@@ -327,6 +411,21 @@ class Window(Gtk.ApplicationWindow):
 SMALLEST = (360, 400)
 PAGE_ROOM = 420                 # px a page keeps beside its side bar before the bar hides
 TASKBAR = 40                    # px, the taskbar at the screen's foot
+
+
+BARS_FADED_MS = 3500        # the 2 s GTK leaves a scroll bar, and its 1 s of fading
+
+
+def put_bars_away(widget):
+    """The scroll bars in WIDGET that wait for a frame to fade: gone now."""
+    if isinstance(widget, Gtk.ScrolledWindow) and widget.get_overlay_scrolling():
+        if any(bar is not None and bar.get_mapped() and bar.get_opacity() > 0
+               for bar in (widget.get_vscrollbar(), widget.get_hscrollbar())):
+            widget.set_overlay_scrolling(False)         # the only way to end its timer from outside
+            widget.set_overlay_scrolling(True)
+    if isinstance(widget, Gtk.Container) and widget.get_mapped():
+        for child in widget.get_children():
+            put_bars_away(child)
 
 
 def fit_to_screen(width, height, widget=None):
@@ -576,6 +675,41 @@ def icon_image(name, size=16):
     return image
 
 
+BUTTON_CHARS = 32               # a button's words are cut with "…" beyond about this many
+MENU_CHARS = 56                 # ... and a menu entry's
+
+
+def short_words(widget, chars=BUTTON_CHARS):
+    """The label WIDGET (or the one a plain text button holds) keeps to about
+    CHARS characters and ends in "…" beyond, the whole text then in a tooltip:
+    a file's or a network's name in a button never makes its window wider.
+    Shorter words are left as they are. Follows later changes of the words."""
+    def limit(words):
+        def fit(*_args):
+            is_long = len(words.get_text()) > chars
+            if is_long == (words.get_ellipsize() != Pango.EllipsizeMode.NONE):
+                return
+            words.set_ellipsize(Pango.EllipsizeMode.END if is_long else Pango.EllipsizeMode.NONE)
+            words.set_max_width_chars(chars if is_long else -1)
+            words.set_width_chars(min(12, chars) if is_long else -1)
+        fit()
+        words.connect("notify::label", fit)
+        tooltip_when_cut(words)
+
+    if isinstance(widget, Gtk.Label):
+        limit(widget)
+        return widget
+
+    def new_label(*_args):              # set_label() puts a new label in the button
+        words = widget.get_child()
+        if isinstance(words, Gtk.Label) and not getattr(words, "kite_limited", False):
+            words.kite_limited = True
+            limit(words)
+    new_label()
+    widget.connect("notify::label", new_label)
+    return widget
+
+
 def pill_button(label=None, icon=None, tooltip=None, suggested=False, destructive=False,
                 flat=False, compact=False):
     """A text button (optionally with an icon before the text): a rounded
@@ -585,13 +719,14 @@ def pill_button(label=None, icon=None, tooltip=None, suggested=False, destructiv
     if icon and label:
         box = Gtk.Box(spacing=8)
         box.pack_start(icon_image(icon), False, False, 0)
-        box.pack_start(Gtk.Label(label=label), False, False, 0)
+        box.pack_start(short_words(Gtk.Label(label=label)), False, False, 0)
         box.set_halign(Gtk.Align.CENTER)
         button.add(box)
     elif icon:
         button.add(icon_image(icon))
     else:
         button.set_label(label or "")
+        short_words(button)
     add_class(button, "kite-pill", "suggested-action" if suggested else None,
               "destructive-action" if destructive else None, "flat" if flat else None,
               "compact" if compact else None)
@@ -667,18 +802,47 @@ def pill_group(items, on_change=None, active=None):
 def search_entry(placeholder="Search"):
     entry = Gtk.SearchEntry(placeholder_text=placeholder)
     add_class(entry, "kite-pill")
+
+    def stop(_entry):
+        """Escape: the words go, then, in a dialog, the dialog (GTK's search
+        field keeps the key to itself, and the dialog stayed open)."""
+        top = entry.get_toplevel()
+        if entry.get_text():
+            entry.set_text("")
+        elif isinstance(top, Gtk.Dialog):
+            top.response(Gtk.ResponseType.CANCEL)
+    entry.connect("stop-search", stop)
     entry.set_valign(Gtk.Align.CENTER)
     return entry
 
 
 # ------------------------------------------------------------------ text --
-def label(text="", *classes, wrap=False, selectable=False, xalign=0.0, ellipsize=False):
+def wrap_words(widget):
+    """The label WIDGET goes on in the next line, within a word too when it has
+    no space; no hyphen is put there, as it would look like part of a file's
+    or a network's name."""
+    widget.set_line_wrap(True)
+    widget.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+    attributes = widget.get_attributes() or Pango.AttrList()
+    attributes.insert(Pango.attr_insert_hyphens_new(False))
+    widget.set_attributes(attributes)
+    return widget
+
+
+def label(text="", *classes, wrap=False, selectable=False, xalign=0.0, ellipsize=False, lines=0):
+    """A label. Words that somebody else chose (a file, a network, an app, an
+    error) must never make a window wider: WRAP goes on in a new line, within a
+    word too when it has no space; ELLIPSIZE keeps one line and ends it in "…";
+    LINES wraps up to that many lines, then "…". Cut words have a tooltip."""
     widget = Gtk.Label(label=text, xalign=xalign)
     widget.set_halign(Gtk.Align.START if xalign == 0.0 else Gtk.Align.FILL)
     if wrap:
-        widget.set_line_wrap(True)
-        widget.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        wrap_words(widget)
         widget.set_max_width_chars(60)
+    if lines:
+        wrap_words(widget)
+        widget.set_lines(lines)
+        ellipsize = True
     if ellipsize:
         widget.set_ellipsize(Pango.EllipsizeMode.END)
         tooltip_when_cut(widget)
@@ -709,14 +873,14 @@ def tooltip_when_cut(widget, text=None):
 
 def page_title(text, subtitle=None):
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-    box.pack_start(label(text, "kite-title"), False, False, 0)
+    box.pack_start(label(text, "kite-title", wrap=True), False, False, 0)
     if subtitle:
         box.pack_start(label(subtitle, "kite-subtitle", wrap=True), False, False, 0)
     return box
 
 
 def section_label(text):
-    return label(text, "kite-section")
+    return label(text, "kite-section", wrap=True)
 
 
 class _PageColumn(Gtk.Box):
@@ -757,7 +921,66 @@ def page(*children, width=720, margin=24, spacing=16, scroll=True):
     scroller.set_propagate_natural_width(True)
     scroller.add(holder)
     scroller.column = column
+    let_go(scroller)
     return scroller
+
+
+def let_go(scroller):
+    """What SCROLLER holds goes when it goes. GTK 3 only takes the content out
+    of a closed window's scroller, and content whose buttons call back the
+    object that keeps it is then never freed: a page, a form with its words.
+    To use the content again, remove() it before the scroller is destroyed."""
+    def gone(_scroller):
+        child = scroller.get_child()
+        if isinstance(child, Gtk.Viewport):
+            child = child.get_child()
+        if child is not None:
+            child.destroy()
+    scroller.connect("destroy", gone)
+    return scroller
+
+
+def menu_of(button, popover):
+    """POPOVER is the menu of BUTTON (a Gtk.MenuButton) and goes with it. GTK
+    only takes it off the button, and what is in it then keeps the closed
+    window, with all it held, until the program ends."""
+    button.set_popover(popover)
+    button.connect("destroy", lambda *_: popover.destroy())
+
+
+def focus_place(top):
+    """Where in TOP the keyboard is: the way down to it, child by child ([]: elsewhere). With
+    focus_at() a page that is made again keeps the keyboard's place, which would else be lost."""
+    window = top.get_toplevel()
+    widget = window.get_focus() if isinstance(window, Gtk.Window) else None
+    place = []
+    while widget is not None and widget is not top:
+        parent = widget.get_parent()
+        children = parent.get_children() if isinstance(parent, Gtk.Container) else []
+        if widget not in children:
+            return []
+        place.insert(0, children.index(widget))
+        widget = parent
+    return place if widget is top else []
+
+
+def focus_at(top, place):
+    """The keyboard goes to PLACE of TOP (from focus_place), or near it when that is gone."""
+    if not place:
+        return
+    widget = top
+    for step in place:
+        children = widget.get_children() if isinstance(widget, Gtk.Container) else []
+        if not children:
+            break
+        widget = children[min(step, len(children) - 1)]
+    while widget is not None:
+        if widget.get_can_focus() and widget.is_sensitive():
+            widget.grab_focus()
+            return
+        if widget.child_focus(Gtk.DirectionType.TAB_FORWARD) or widget is top:
+            return
+        widget = widget.get_parent()
 
 
 # ------------------------------------------------------------ cards, rows --
@@ -1098,6 +1321,36 @@ def choice_or_list(group, items):
     return squeezer
 
 
+def wheel_scrolls_page(widget):
+    """The wheel (or two fingers) over a slider, number box or drop-down in
+    WIDGET scrolls the page it is in. GTK 3 changes the value instead: a
+    setting changed unseen while somebody scrolled past it. Where nothing
+    scrolls, the wheel goes on changing the value."""
+    def wheel(control, event):
+        if event.type != Gdk.EventType.SCROLL:
+            return False
+        scroller = control.get_ancestor(Gtk.ScrolledWindow)
+        if scroller is None:
+            return False
+        adjustment = scroller.get_vadjustment()
+        if adjustment.get_upper() <= adjustment.get_page_size():
+            return False
+        scroller.event(event)
+        return True
+
+    def inside(part):                               # a drop-down's button takes the wheel
+        part.connect("event", wheel)
+        if isinstance(part, Gtk.Container):
+            part.forall(inside)
+
+    if isinstance(widget, (Gtk.Scale, Gtk.SpinButton)):
+        widget.connect("event", wheel)
+    elif isinstance(widget, Gtk.ComboBox):
+        inside(widget)
+    elif isinstance(widget, Gtk.Container):
+        widget.foreach(wheel_scrolls_page)
+
+
 class Row(Gtk.ListBoxRow):
     """A card row: icon, title and subtitle on the left, a control on the
     right. With ON_ACTIVATE the whole row is clickable."""
@@ -1118,7 +1371,8 @@ class Row(Gtk.ListBoxRow):
             box.pack_start(image, False, False, 0)
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
         text.set_valign(Gtk.Align.CENTER)
-        self.title = label(title, "kite-row-title", ellipsize=True)
+        # a long title goes on in a second line and a third, then "…"
+        self.title = label(title, "kite-row-title", lines=3)
         # a control beside it may shrink the title, but never to a bare "..."
         self.title.set_width_chars(min(len(title or ""), 14))
         text.pack_start(self.title, False, False, 0)
@@ -1134,7 +1388,18 @@ class Row(Gtk.ListBoxRow):
         if control is None and on_activate is not None:
             box.pack_end(icon_image("go-next-symbolic"), False, False, 0)
         self.control = control
+        if control is not None:
+            wheel_scrolls_page(control)
+        self._name_control()
         self.add(box)
+
+    def _name_control(self):
+        """A switch, slider or drop-down shows no words of its own: a screen
+        reader calls it by the row's title."""
+        if isinstance(self.control, (Gtk.Switch, Gtk.Scale, Gtk.ComboBox, Gtk.SpinButton)):
+            accessible = self.control.get_accessible()
+            if accessible is not None and not accessible.get_name():
+                accessible.set_name(self.title.get_text())
 
     def set_subtitle(self, text):
         self.subtitle.set_text(text or "")
@@ -1190,6 +1455,30 @@ class Card(Gtk.ListBox):
             self.remove(child)
 
 
+class SideList(Gtk.ListBox):
+    """The list of pages beside a window's content: one stop for Tab, the arrows go from page to page.
+    A Gtk.ListBox takes Tab through its rows, and each row it reaches opens its page: the keyboard
+    never got into any page but the last."""
+
+    def __init__(self):
+        super().__init__()
+        add_class(self, "kite-sidebar")
+        self.set_selection_mode(Gtk.SelectionMode.SINGLE)
+
+    def do_focus(self, direction):
+        if direction not in (Gtk.DirectionType.TAB_FORWARD, Gtk.DirectionType.TAB_BACKWARD):
+            return Gtk.ListBox.do_focus(self, direction)
+        if self.get_focus_child() is not None:
+            return False
+        rows = [r for r in self.get_children() if r.get_visible() and r.get_sensitive() and r.get_can_focus()]
+        row = self.get_selected_row()
+        if row not in rows:
+            row = rows[0] if rows else None
+        if row is not None:
+            row.grab_focus()
+        return row is not None
+
+
 def card_box(child, padding=14):
     """A card around any widget (not a list of rows)."""
     frame = Gtk.Box()
@@ -1231,9 +1520,12 @@ def banner(text, kind=None, button=None):
     """A soft rounded note across a page. KIND: None, "warning" or "error"."""
     box = Gtk.Box(spacing=12)
     add_class(box, "kite-banner", kind)
-    box.pack_start(label(text, wrap=True), True, True, 0)
-    if button is not None:
-        box.pack_end(button, False, False, 0)
+    words = label(text, wrap=True)
+    if button is not None:                      # under the words in a narrow window
+        button.set_valign(Gtk.Align.CENTER)
+        box.pack_start(Reflow(words, button), True, True, 0)
+    else:
+        box.pack_start(words, True, True, 0)
     return box
 
 
@@ -1258,6 +1550,8 @@ def dialog_look(dialog):
                 child.set_halign(Gtk.Align.FILL)
                 child.set_justify(Gtk.Justification.LEFT)
                 child.set_max_width_chars(56)
+                # a file's name without a space goes on in the next line too
+                wrap_words(child)
     area = dialog.get_action_area() if hasattr(dialog, "get_action_area") else None
     if isinstance(area, Gtk.ButtonBox):
         area.set_layout(Gtk.ButtonBoxStyle.END)
@@ -1301,9 +1595,18 @@ def confirm(parent, title, text=None, ok="OK", cancel="Cancel", destructive=Fals
     add_class(button, "destructive-action" if destructive else "suggested-action")
     dialog.set_default_response(Gtk.ResponseType.CANCEL if destructive else Gtk.ResponseType.OK)
     dialog_look(dialog)
+    if destructive:
+        # The second press of a double click on the question before lands on this one's button, which comes up at the
+        # same place: "Move to Trash" twice deleted a picture for ever.
+        button.set_sensitive(False)
+        wait = GLib.timeout_add(HOLD_OFF_MS, lambda: (button.set_sensitive(True), False)[1])
+        dialog.connect("destroy", lambda *_: GLib.source_remove(wait) if not button.get_sensitive() else None)
     answer = dialog.run()
     dialog.destroy()
     return answer == Gtk.ResponseType.OK
+
+
+HOLD_OFF_MS = 700               # before a button that cannot be undone takes a press
 
 
 def confirm_replace(parent, asked, target):
@@ -1439,7 +1742,7 @@ def popup_menu(widget, event, items):
             image = icon_image(icon) if icon else Gtk.Box()
             image.set_size_request(16, 16)
             row.pack_start(image, False, False, 0)
-        row.pack_start(label(text), True, True, 0)
+        row.pack_start(short_words(label(text), MENU_CHARS), True, True, 0)
         if hint:
             row.pack_end(label(hint, "kite-muted", "kite-menu-key"), False, False, 0)
         entry.add(row)
@@ -1453,7 +1756,10 @@ def popup_menu(widget, event, items):
     menu.attach_to_widget(widget, None)
     menu.connect("deactivate", lambda m: GLib.idle_add(m.destroy))
     menu.show_all()
-    menu.popup_at_pointer(event)
+    if event is None or event.type in (Gdk.EventType.KEY_PRESS, Gdk.EventType.KEY_RELEASE):
+        menu.popup_at_widget(widget, Gdk.Gravity.SOUTH_WEST, Gdk.Gravity.NORTH_WEST, event)     # from the keyboard
+    else:
+        menu.popup_at_pointer(event)
     return menu
 
 
@@ -1583,8 +1889,8 @@ def run_async(work, done=None, failed=None):
         try:
             result = work()
         except Exception as e:                         # handed to the caller, never lost
-            if failed is not None:
-                GLib.idle_add(failed, e)
+            if failed is not None:              # once, whatever it returns
+                GLib.idle_add(lambda error: (failed(error), False)[1], e)
             else:
                 print("kiteui.run_async: %s" % e)
             return
@@ -2091,7 +2397,7 @@ class TitleTabs(Gtk.Box):
         self.scroller.set_propagate_natural_width(True)
         self.scroller.set_shadow_type(Gtk.ShadowType.NONE)
         self.scroller.set_valign(Gtk.Align.FILL)
-        self.scroller.add(self.row)
+        let_go(self.scroller).add(self.row)
         self.scroller.get_child().set_shadow_type(Gtk.ShadowType.NONE)
         self.scroller.connect("scroll-event", self._wheel)
         # Arrows at the ends of a row that does not fit: hidden tabs are
@@ -2320,6 +2626,8 @@ class TitleTabs(Gtk.Box):
     def _scroll_to_active(self):
         self._scroll_source = 0
         adj = self.scroller.get_hadjustment()
+        if adj is None:                             # the window closed meanwhile
+            return False
         for b in self.buttons.values():
             if b.is_active():
                 a = b.get_allocation()

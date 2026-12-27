@@ -7,7 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SHELL = os.path.join(HERE, "..", "..", "packages", "kite-shell", "usr", "lib", "kite", "shell")
 sys.path.insert(0, os.path.abspath(SHELL))
 
-from kiteshell import start  # noqa: E402
+from kiteshell import start, startdata as data  # noqa: E402
 
 
 def app(id_, name, cats=(), phone="", phone_name=""):
@@ -30,12 +30,12 @@ def test_classified_apart():
 
 
 def test_one_section_per_phone_sorted_by_name():
-    secs = start.phone_sections(APPS + [phone_app("inf", "com.x", "X", "HOT 60")])
+    secs = data.phone_sections(APPS + [phone_app("inf", "com.x", "X", "HOT 60")])
     assert [t for t, _ in secs] == ["Apps on AQUOS sense10", "Apps on HOT 60"]
     assert secs[0][1] == ["phone.aq1.org.app9.desktop", "phone.aq1.org.app10.desktop",
                           "phone.aq1.com.android.settings.desktop", "phone.aq1.com.whatsapp.desktop"]
-    assert start.phone_sections([phone_app("x", "com.y", "Y", "")])[0][0] == "Phone apps"
-    assert start.phone_sections(APPS[:2]) == []
+    assert data.phone_sections([phone_app("x", "com.y", "Y", "")])[0][0] == "Phone apps"
+    assert data.phone_sections(APPS[:2]) == []
 
 
 def test_not_in_all_apps_or_folders():
@@ -48,5 +48,5 @@ def test_not_in_all_apps_or_folders():
 
 
 def test_search_finds_phone_apps():
-    best, _ = start.search(start.visible(APPS), "whats", set())
+    best, _ = data.search(start.visible(APPS), "whats", set())
     assert best == ["phone.aq1.com.whatsapp.desktop"]
