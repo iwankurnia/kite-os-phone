@@ -14,6 +14,7 @@ A test never runs: `tests/shell/test_phone_client.py` defines `test_start_app` t
 ## Do these first
 | | What somebody notices | Size | Where |
 |---|---|---|---|
+| 0 | **The desktop ends, with all that is open, ten seconds after the last X11 program was closed**, when the compositor is busy just then (a fault of wlroots 0.18.2; it ends Debian's Wayfire five times of five in a test) | S, patch ready (`patches/wayfire/41`) | `sanitise.md` 1 |
 | 1 | A tab that runs out of memory ends all of Brave, with every tab | S, one property | `background.md` 1 |
 | 1a | A dark screen that no key lights: a video (or any full-screen window) that begins while the screen is off; and one that ends at night lights the screen, which then stays on | S, a patch that is there (`patches/wayfire/17`) | `shell.md` 11 |
 | 2 | An installation breaks off in the middle when App Centre crashes or is ended | S | `system.md` 1 |

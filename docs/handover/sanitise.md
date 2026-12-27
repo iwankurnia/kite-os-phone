@@ -1,7 +1,50 @@
 # sanitise: the whole compositor under a memory checker, and read
 27 and 28 December 2026, branch `wip/sanitise` from `wip/audit-final`. The question: why the compositor died twice in the image's test (52092111093, 52137245690; `OPEN.md`).
 
-**No trace of those two deaths, and no convincing cause.** One real fault was found and mended; it can have been neither of the two (below). What was done, what it rules out, and what it does not:
+## 28 December, 08:00: mended
+**`patches/wayfire/41-xwayland-that-ends.patch`** (kite-wayfire +kite9; plug-ins 0.5.47 for the mend in `pre_unmap`). The ways there, each looked at:
+| Way | Before | Now |
+|---|---|---|
+| Xwayland ends, its own connection first (`--late-x busy`) | the file closed twice, the session ends | the server forgets the number in its own `ready`, right after wlroots' handler gave it to `xwm_create` |
+| ... the window manager's connection first (`killed`, `idle`) | closed twice too, nothing in between: harmless | once |
+| `xwm_create` fails | xcb has closed it, the server does it again | the same line: the server's `ready` comes whether or not the window manager's was made (that of `wlr_xwayland` would not). If `calloc` itself fails the file stays open: a leak then, no fault |
+| Xwayland ends before it was ready (`--late-x starting`) | wlroots destroys the client a second time, from the handler of its pipe: a read after free, **found by the checker only**, a second fault | a listener on that client forgets it as it goes |
+| A restart | a new pair of sockets each time | unchanged, both listeners stay |
+| The end of the session | | both are taken off before `wlr_xwayland_destroy`; `fini_xwayland` forgets the handle first |
+
+Upstream's 879243e3 sets the same field in `xwayland_mark_ready` and closes the file if `calloc` fails.
+
+**Who wakes Xwayland** on a phone without X11 programs: Mesa's Vulkan layer for several graphics chips, out of `gst-plugin-scanner` as it looks at `libgstvulkan.so` (tried on the laptop with a stand-in for the X server; with `NODEVICE_SELECT=1` nobody comes). `kite-session` sets that with one graphics chip, for services too; the indexer has no `DISPLAY` any more. Not yet seen on the image: the line "Starting Xwayland" should be gone from its log.
+
+**What the tests had not:** `KITE_TEST_REAL=1` now takes the settings `kite-shell-config build` makes on the phone. Against what the tests' sessions had, these were missing: `xwayland = lazy` (the one that mattered), `force_xwayland_scaling`, `all_dialogs_modal`, `[idle] dpms_timeout = 300`, all of `[command]`'s keys, `autostart`, the pointer's theme, key repeat, `focus_buttons*`, `background_color`; and `[place]` was there though the phone has no such plug-in. X11 programs come and go meanwhile (`late_x.Visitors`).
+(The films had `xwayland = lazy` already, but no X11 program that goes and another ten seconds later.) Left out still: `kite-autostart`, since the tests start the shell themselves.
+
+**Whose file is it:** `sanitise/watch.c`, `WATCH=1` before `tools/local run`, `KITE_WATCH` on GitHub. Loaded before any Wayfire, Debian's too: a file closed twice, libwayland's own closed, shut down or written over by another, an epoll entry that will not go, an event source used after its end, a dispatch within a dispatch. On Debian's Wayfire `--late-x busy` gives four entries that tell the whole story above; on ours none.
+For the image's test machine: `/usr/lib/kite-watch.so` (one gcc line in the file's head), `LD_PRELOAD` and `KITE_WATCH_LOG` in the environment of `kite-session`'s `exec wayfire`; it turns itself off in every other program.
+
+RESULTS
+Also read: every `wl_event_loop_add_fd` and `close` in Wayfire, wlroots and our plug-ins. libwayland waits on a copy of its own everywhere, so closing one's file first is right. The X11 clipboard, security contexts, IPC, `core.run`, kite-rest's clipboard: each file has one owner. No other of this kind was found by reading.
+
+**Not done of the list:** libseat and logind, udev and libinput with a device that goes, a drag between apps, screencopy, kitelife's own freezer together with all this. The image has those; the watcher there would see them.
+
+## 28 December, 06:00: the cause, and it dies on purpose now
+**wlroots 0.18.2 closes one file twice when Xwayland ends, and the second time it is somebody else's.** `tools/local run OUT --late-x busy`: the compositor dies each time (five of five), on Debian's own Wayfire and on ours.
+Under the memory checker, once: read after free in `wl_event_loop_dispatch` (event-loop.c:1104, where the image's record, 52173737487, has it); the source was made by `server_start_lazy` out of `handle_client_destroy` out of `wl_client_destroy`, and freed at the end of a dispatch.
+1. `xwayland/xwayland.c` `xwayland_mark_ready` gives `server->wm_fd[0]` to `xwm_create`, and xcb closes it in `xcb_disconnect` (`xwm_destroy`). `xwayland/server.c` keeps the number and closes it as well, in `server_finish_process`.
+2. Xwayland starts with the first X11 program and ends ten seconds after the last. The compositor then hears that two connections have ended. Usually the window manager's comes first: closed twice, but nothing has taken the number in between. **When Xwayland's own (Wayland) is handled first** - a busy compositor hears of
+   both at once, and Xwayland had said something else on the second before - `server_finish_process` closes number N, `server_start_lazy` listens on the X11 sockets again, and libwayland's copy of such a socket gets N. Then `xwm_destroy` comes: xcb **shuts N down and closes it**.
+3. The X11 socket is shut down, so there is an event for it for ever: "Starting Xwayland" though nobody asked. `wl_event_source_remove` cannot take N out of epoll any more (it is closed), the source is freed, and the next look at epoll gives the freed one: the crash in `wl_event_loop_dispatch`.
+4. The record says just that: 22:43:24.7 "Restarting Xwayland (lazy)", 25.4 "Starting Xwayland on :0", 26 the end.
+
+Mended upstream on 20 October 2025, wlroots 879243e3 "xwm: Fix double-close" ("in my case leading to use-after-free and segfaults"); 0.18.3 has it not. **Laptops have it too** (`xwayland = lazy` there as well).
+
+Why in the first minutes: nobody on a phone needs X11, but something asks for it once. The indexer (`localsearch-3`) was started 48 s before the end in the second death and 48 s before it in the recorded one; Xwayland came up 28 s after it in the latter. Its first run has GStreamer look at all its plug-ins, some of which open a display:
+that part is likely, not proven. Why none of the runs below saw it: our own sessions had Xwayland switched off.
+
+Where to mend it: in Wayfire (`xwayland.cpp`, as wlroots says that Xwayland is ready: `server->wm_fd[0] = -1`, a field of wlroots' public header), so that wlroots stays Debian's. `--late-x` has three ways, `busy`, `killed` and `idle`; only `busy` dies. It also asks the kernel whether each entry of the compositor's epoll is still the file it was made for.
+
+## Before that (28 December, 04:30)
+No trace of those two deaths, and no convincing cause. One real fault was found and mended; it can have been neither of the two (below). What was done, what it rules out, and what it does not:
 
 ## Found and mended
 | What | Where | Seen by | Could it have been the one? |

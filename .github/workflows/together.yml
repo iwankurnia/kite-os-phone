@@ -11,6 +11,7 @@ on:
       - 'kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/phoneshell/**'
       - 'kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kitemobile/**'
       - 'kiteos/src/compositor/**'
+      - 'kiteos/src/patches/wayfire/**'
       - '.github/workflows/together.yml'
   workflow_dispatch:
 concurrency:
@@ -46,6 +47,16 @@ jobs:
       - uses: actions/cache/save@v4
         if: steps.plugins.outputs.cache-hit != 'true'
         with: {path: plugins, key: '${{ steps.plugins.outputs.cache-primary-key }}'}
+      # The compositor the phone runs, not Debian's: lay-over.sh lays every package of this folder over the system
+      - uses: actions/cache@v4
+        id: own
+        with:
+          path: debs
+          key: kite-wayfire-${{ runner.arch }}-${{ hashFiles('kiteos/src/patches/**', 'kiteos/src/scripts/build-patched.sh') }}
+      - name: KiteOS's Wayfire
+        run: |
+          ls debs/kite-wayfire_*.deb 2>/dev/null || docker run --rm -v "$PWD:/repo:ro" -v "$PWD/debs:/debs" debian:trixie bash /repo/kiteos/src/scripts/build-patched.sh /debs
+          sudo cp debs/kite-wayfire_*.deb plugins/
       - name: Something to look at sleepers with
         run: |
           printf 'FROM kite-mobile-ci\nRUN apt-get update -q && apt-get install -y -q strace\n' | docker build -q -t kite-mobile-ci -
@@ -57,6 +68,14 @@ jobs:
           node=$(ls /dev/dri/card* | head -n1)
           docker run --rm --shm-size=1g --cap-add SYS_NICE $(printf -- '--device %s ' /dev/dri/*) -e "WLR_RENDER_DRM_DEVICE=$node" \
             -v "$PWD:/repo:ro" -v "$PWD/out:/out" kite-mobile-ci /repo/tests/mobile/lay-over.sh --together
+      - name: Xwayland comes and goes     # it ended the session, 27 December 2026 (tests/mobile/together/late_x.py)
+        if: always()
+        run: |
+          node=$(ls /dev/dri/card* | head -n1)
+          for how in busy killed starting; do
+            docker run --rm --shm-size=1g $(printf -- '--device %s ' /dev/dri/*) -e "WLR_RENDER_DRM_DEVICE=$node" \
+              -v "$PWD:/repo:ro" -v "$PWD/out:/out" kite-mobile-ci /repo/tests/mobile/lay-over.sh --late-x $how 2 || bad=1
+          done; exit ${bad:-0}
       # What only software drawing shows: a drawing program used for the first time costs a tenth of a second there
       - name: The first movements after a start, a turn, slow listeners, the lock of a busy phone
         if: ${{ !cancelled() }}

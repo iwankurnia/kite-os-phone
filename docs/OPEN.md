@@ -26,9 +26,10 @@ repository. A point leaves the first table only when it is merged and tested; it
 ## Seen in the image's test, cause not found (27 December, 12:00)
 - ~~Settings did not show its window~~: KiteOS's own fault, mended (`wip/slow`): an open app asked a busy compositor once for the front; and the small apps' process was paused in the middle of opening one (Screenshot).
 - ~~"The new PIN signs in" waited too long for Home~~: the test typed the PIN before the page asked for it. Both: `handover/slow.md`.
-- **The compositor dies now and then**, three times seen (27 and 28 December), and no image goes to the owner before this is mended: 52092111093, 52137245690, and 52173737487 with a record: segmentation fault in libwayland's
-  `wl_event_loop_dispatch` itself, address 0xaaa000000001. Read by the main session: 0xaaa0 is the upper half of what glibc writes into a freed chunk of a heap at 0xaaaa... (next ^ place >> 12): **the loop
-  used an event source (a watched file) that had been freed and given to somebody else**. Not the emulator, not llvmpipe.
+- ~~The compositor dies now and then~~, three times seen (52092111093, 52137245690, 52173737487): wlroots closes a file twice when Xwayland ends, and the second time it is the compositor's own
+  (`handover/sanitise.md`). Mended by Wayfire's patch 41 (kite-wayfire +kite9), and Xwayland is no longer woken by the look through GStreamer's plug-ins. The third death had this trace; the two before left none and only look alike.
+  **Open until the image's test has gone round several times with it.**
+- An X11 program that comes in the very moment Xwayland ends is turned away ("connection reset"); asked for again it starts. wlroots' and Xwayland's own, seen by the tests' made-up programs a few times in a hundred.
 - ~~The film `turns`: one frame in mid-turn 10° the wrong way~~: the measure, not the turn (`handover/audit-final.md`).
 
 ## Only the phone can tell

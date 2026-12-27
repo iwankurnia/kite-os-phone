@@ -80,22 +80,26 @@ jobs:
           for c in /sys/class/drm/card[0-9]; do readlink -f "$c" | grep -q vkms || sudo rm -f "/dev/dri/${c##*/}"; done
           ls -l /dev/dri; sudo sysctl -q kernel.yama.ptrace_scope=0
       - name: Run
-        env: {MOBILE_DOCKER: '-v /tmp/san:/san:ro -e KITE_SAN_LOG=/out/asan --cap-add SYS_PTRACE --security-opt seccomp=unconfined'}
+        env: {MOBILE_DOCKER: '-v /tmp/san:/san:ro -e KITE_SAN_LOG=/out/asan -e KITE_TEST_REAL=1 -e KITE_WATCH=/out --cap-add SYS_PTRACE --security-opt seccomp=unconfined'}
         run: |
           bad=0
           if [ "${{ matrix.what }}" = tests ]; then
-            for t in "moments unsaid" together "starts 18" "starts 18 again" short deaf turns "lock-busy quick" touch typing rest lock; do
+            for t in "late-x busy" "late-x starting" "moments unsaid" together "starts 18" "starts 18 again" short deaf turns "lock-busy quick" touch typing rest lock; do
               set -- $t; name=$1${3:-}; shift
               timeout 1200 tests/mobile/run.sh "out/$name" "--$(echo "$t" | cut -d' ' -f1)" "$@" > "out-$name.log" 2>&1 || echo "$t: red"
-              mkdir -p out; mv "out-$name.log" out/; tail -n 3 "out/out-$name.log"
+              mkdir -p out; mv "out-$name.log" out/
+              # (red by time alone is no matter here; one that never got as far as a check is)
+              grep -qE "^(ok|FAIL)|[0-9]+ failed" "out/out-$name.log" || { echo "$t: DID NOT RUN"; bad=1; }
+              tail -n 3 "out/out-$name.log"
               if compgen -G "out/$name/asan.*" > /dev/null; then bad=1; echo "== $t"; head -n 70 out/$name/asan.*; fi
+              if grep -qs "^WATCH [0-9]" out/$name/watch-*.txt; then bad=1; echo "== $t"; grep -hA40 "^WATCH [0-9]" out/$name/watch-*.txt | head -n 120; fi
             done
           elif [ "${{ matrix.what }}" = films ]; then     # hostile programs at random, and all that once ended a session (motion.yml)
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; sudo chmod a+rw /dev/dri/*
             film=kiteos/src/compositor/kite-wayfire/tests/film; docker build -q -t kite-motion-ci $film; mkdir -p out
             docker run --rm --shm-size=2g --cap-add SYS_PTRACE --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
               --security-opt systempaths=unconfined $(printf -- '--device %s ' /dev/dri/*) -e WLR_RENDER_DRM_DEVICE="$(ls /dev/dri/card* | head -n1)" \
-              -e SEEDS=20 -e LIMIT=4200 -v "$PWD:/repo:ro" -v "$PWD/out:/out" -v /tmp/san:/san:ro kite-motion-ci "/repo/$film/container.sh" "$(id -u)" "$(id -g)" \
+              -e KITE_WATCH=/out -e SEEDS=20 -e LIMIT=4200 -v "$PWD:/repo:ro" -v "$PWD/out:/out" -v /tmp/san:/san:ro kite-motion-ci "/repo/$film/container.sh" "$(id -u)" "$(id -g)" \
               /out hostile things_go unplugged pages sheets typing cards kept strangers menu under stays orphans taken_back huge crowded \
               named_as_a_file rests x_menu locked home task_view switching back panels lock_dies dark_stays turned slow_listener sandboxed || bad=1
           else

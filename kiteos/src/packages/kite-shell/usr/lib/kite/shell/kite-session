@@ -180,6 +180,18 @@ if [ -x /usr/lib/kite/shell/kite-gpu-quirks ]; then
     set +f
     unset kite_quirks kite_kv kite_key
 fi
+# With one graphics chip there is nothing to choose for Mesa's Vulkan layer that puts the chosen one first, yet it
+# asks the X server for it: every look through GStreamer's plug-ins (the search's indexer, first use of a player)
+# woke Xwayland for ten seconds and its memory, with no X11 program there. A setting of yours wins.
+kite_chips=0
+for kite_node in "${KITE_DRI:-/dev/dri}"/renderD*; do
+    [ ! -e "$kite_node" ] || kite_chips=$((kite_chips + 1))
+done
+if [ "$kite_chips" -le 1 ] && [ -z "${NODEVICE_SELECT+x}" ]; then
+    export NODEVICE_SELECT=1
+    KITE_GPU_QUIRK_VARS="${KITE_GPU_QUIRK_VARS:+$KITE_GPU_QUIRK_VARS }NODEVICE_SELECT"
+fi
+unset kite_chips kite_node
 export KITE_GPU_QUIRK_VARS
 
 /usr/lib/kite/shell/kite-shell-init || true

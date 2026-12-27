@@ -121,7 +121,7 @@ def settings_of_wayfire(motion, xwayland, size, without=()):
     return ("[core]\nplugins = %s\nxwayland = %s\npreferred_decoration_mode = %s\n"
             "[input]\ncursor_theme = none\n[place]\nmode = maximize\n"
             "[output:HEADLESS-1]\nmode = %dx%d@60000\nscale = %d\n%s" % (
-                plugins, "true" if xwayland else "false", "server" if motion else "client", *size, SCALE, extra))
+                plugins, xwayland if isinstance(xwayland, str) else "true" if xwayland else "false", "server" if motion else "client", *size, SCALE, extra))
 
 
 def make_look(look):
@@ -136,6 +136,24 @@ def make_look(look):
     found = subprocess.run(["/usr/lib/kite/desktop/kite-accent"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            text=True).stdout
     print("%s, %s: %s" % (theme, wallpaper, found.strip()[-160:]))
+
+
+def real_settings(env, size):
+    """KITE_TEST_REAL=1: what kite-session gives Wayfire on the phone, made by the same program, all of it: Xwayland that starts when
+    somebody asks, the X11 scaling, key bindings, the pointer's theme. Of the tests' own only the finger and the made-up screen; the shell
+    is started by who tests it."""
+    checked = "/opt/kite-san/lib/wayfire"       # sanitise/build.sh's compositor has its plug-ins there
+    subprocess.run(["kite-shell-config", "build"], env=dict(env, **({"KITE_WAYFIRE_PLUGINS": checked} if os.path.isdir(checked) else {})), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    with open(os.path.join(env["XDG_CONFIG_HOME"], "kite/wayfire.ini"), encoding="utf-8") as f:
+        text = f.read()
+    with open(PHONE_INI, encoding="utf-8") as f:
+        wanted = re.search(r"(?m)^plugins = (.*)", f.read()).group(1).split()
+    has = re.search(r"(?m)^plugins = (.*)", text).group(1).split()
+    if not set(wanted) <= set(has) or "xwayland = lazy" not in text:
+        raise RuntimeError("not the phone's settings: %s" % sorted(set(wanted) - set(has)))
+    text = re.sub(r"(?m)^(plugins = .*)", r"\1 stipc" + (" kite-reel" if os.environ.get("KITE_REEL") else ""), text, count=1)
+    text = re.sub(r"(?m)^kite = .*kite-autostart$", "", text)
+    return text + "\n[output:HEADLESS-1]\nmode = %dx%d@60000\nscale = %d\n" % (*size, SCALE)
 
 
 class Session:
@@ -166,14 +184,19 @@ class Session:
         self.env.pop("WAYLAND_DISPLAY", None)
         self.children, self.stalled = [], 0
         config = os.path.join(self.dir, "wayfire.ini")
+        real = self.motion and not without and os.environ.get("KITE_TEST_REAL")
+        made = real_settings(self.env, (width, height)) if real else settings_of_wayfire(self.motion, xwayland, (width, height), without)
         with open(config, "w", encoding="utf-8") as f:
-            f.write(settings_of_wayfire(self.motion, xwayland, (width, height), without) + extra)
+            f.write(made + extra)
         self.log = open(os.path.join(self.dir, "log"), "w+", encoding="utf-8", errors="replace")
         bus = subprocess.run(["dbus-daemon", "--session", "--fork", "--print-address=1", "--print-pid=1"], env=self.env,
                              stdout=subprocess.PIPE, text=True, check=True).stdout.split()
         self.env["DBUS_SESSION_BUS_ADDRESS"], self.bus = bus[0], int(bus[1])
         self.env["DBUS_SYSTEM_BUS_ADDRESS"] = bus[0]    # made-up services (data/fakebus.py), else nobody answers
-        self.wayfire = self.start(["wayfire", "-c", config])
+        watch = {}
+        if os.environ.get("KITE_WATCH"):        # whose file is it? (sanitise/watch.c; lay-over.sh has built it)
+            watch = {"LD_PRELOAD": "/usr/lib/kite-watch.so", "KITE_WATCH_LOG": os.path.join(os.environ["KITE_WATCH"], "watch-%s.txt" % os.path.basename(self.dir))}
+        self.wayfire = self.start(["wayfire", "-c", config], **watch)
         self.wait(lambda: os.path.exists(run + "/wayland-1") and os.path.exists(run + "/wayfire.sock"), 15,
                   "Wayfire did not start")
         self.env["WAYLAND_DISPLAY"] = "wayland-1"
@@ -189,6 +212,10 @@ class Session:
         self.ipc.settimeout(15 * PATIENCE)
         self.call("stipc/move_cursor", x=0.0, y=0.0)
         self.tap(180, 200)                      # after a finger the pointer is hidden, as on the phone
+        if real:
+            sys.path.insert(0, os.path.join(HERE, "together"))
+            import late_x                       # (it takes this file in, too)
+            late_x.Visitors(self)
 
     def start(self, command, **env):
         child = subprocess.Popen(command, env=dict(self.env, **env), stdout=self.log, stderr=subprocess.STDOUT,
