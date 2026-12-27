@@ -53,7 +53,8 @@ direction of the edges now: right within 2° on those pictures, and it notices a
 | Modem link 52137245764 | udev renames the made-up adapter at the moment the test does. The adapter has its name from the beginning now |
 | Browser 52137245801 | "removed: ... are gone": above |
 | Image, `services:wifi` 52137664378 | the hotel's flow is **seen with the real access point**: the phone says so by itself, the page comes in its own window, let through everything is as before, the card is gone. Red: Settings stayed short, above |
-| Image, whole test 52137245690; `services:stress` twice, 52137250675 and 52137254967 | green; the compositor lived through 14 more sign-ins |
+| **Image, whole test 52137245690** | **Not green, as this page said at first: the compositor died in it**, in `every_app` of `otherwise.py`, as Calculator was opened a second after App Centre had been left for Home. The session was gone, and with it the 23 apps after it and aeroplane mode. The run itself was then cancelled at 17:46 UTC, not by this track (it has cancelled nothing; by whom GitHub does not say). How it came to be called green: the list this track watched its runs with left out what was cancelled, and what was no longer on it was taken for good, without a look at the run. Each run called green here has been asked for its result since |
+| Image, `services:stress` twice, 52137250675 and 52137254967 | green; the compositor lived through 14 more sign-ins |
 
 ## This branch's runs
 | | |
