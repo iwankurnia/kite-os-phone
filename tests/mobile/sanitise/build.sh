@@ -53,6 +53,8 @@ cp "$WORK"/plugins-src/kite-wayfire/metadata/*.xml $P/share/wayfire/metadata/
 [ -n "${WITHOUT:-}" ] || cp -L "$(gcc -print-file-name=libasan.so.8)" "$(gcc -print-file-name=libubsan.so.1)" $P/lib/
 # Our libraries for the compositor alone: with LD_LIBRARY_PATH what it starts would get them, too (Meson takes a path in LDFLAGS out)
 find $P/bin $P/lib -type f \( -name '*.so*' -o -name wayfire \) ! -name 'lib[au]*san.so*' -exec patchelf --force-rpath --set-rpath $P/lib {} \;
+# strndup(text, n) of a text without an end is right, and strict_string_checks takes it for wrong
+echo 'interceptor_via_fun:xwm_get_atom_name' > $P/suppressions
 mkdir -p "$TO/opt" "$TO/usr/bin"
 rm -rf "$TO$P"; cp -a $P "$TO/opt/"; rm -rf "$TO$P/include" "$TO$P"/lib/*.a
 cat > "$TO/usr/bin/wayfire" <<W
@@ -60,7 +62,7 @@ cat > "$TO/usr/bin/wayfire" <<W
 # KITE_SAN_LOG: where the checker writes; one file for each compositor. Its own signals stay its own: Wayfire's
 # record of a crash (patch 33) would else take them.
 o="log_path=\${KITE_SAN_LOG:-/tmp/kite-san}:handle_segv=2:handle_abort=2:handle_sigbus=2:handle_sigill=2:handle_sigfpe=2:print_stacktrace=1"
-export ASAN_OPTIONS="\$o:detect_leaks=0:detect_odr_violation=0:detect_stack_use_after_return=1:check_initialization_order=1:strict_string_checks=1:quarantine_size_mb=\${KITE_SAN_KEEP:-96}:malloc_context_size=24"
+export ASAN_OPTIONS="\$o:detect_leaks=0:detect_odr_violation=0:detect_stack_use_after_return=1:check_initialization_order=1:strict_string_checks=1:suppressions=$P/suppressions:quarantine_size_mb=\${KITE_SAN_KEEP:-96}:malloc_context_size=24"
 export UBSAN_OPTIONS="\$o"
 export WAYFIRE_PLUGIN_PATH= WAYFIRE_PLUGIN_XML_PATH=
 exec \${KITE_SAN_UNDER:-} $P/bin/wayfire "\$@"

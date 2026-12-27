@@ -128,6 +128,32 @@ class Impatient(threading.Thread):
             time.sleep(self.rnd.choice((0, .01, .1)))
 
 
+class Settings(threading.Thread):
+    """The shell writes the compositor's settings anew: the look, the size of text, a plug-in more or less."""
+
+    def __init__(self, session, seed):
+        super().__init__(daemon=True)
+        self.path, self.rnd, self.over = os.path.join(session.dir, "wayfire.ini"), random.Random(seed), False
+        with open(self.path, encoding="utf-8") as f:
+            self.text = f.read()
+        self.start()
+
+    def run(self):
+        while not self.over:
+            time.sleep(self.rnd.choice((.3, 1, 3, 8)))
+            text = self.text
+            if self.rnd.random() < .15:
+                text = text.replace(" kite-a11y-keys", "").replace(" kite-hang", self.rnd.choice(("", " kite-hang")))
+            text += "[kite-mobile-motion]\ntext_scale = %s\nreduce_motion = %s\nbubble_color = \\#%06xff\n[kite-overview]\npill_color = \\#%06xff\n" % (
+                self.rnd.choice((1.0, 1.3, 1.6)), self.rnd.choice(("false", "false", "true")), self.rnd.randrange(1 << 24), self.rnd.randrange(1 << 24))
+            try:
+                with open(self.path + ".new", "w", encoding="utf-8") as f:
+                    f.write(text)
+                os.rename(self.path + ".new", self.path)
+            except FileNotFoundError:           # the session is over
+                return
+
+
 class Phone:
     def __init__(self, out, number, env=None, extra=""):
         self.out, self.number = out, number
@@ -139,7 +165,7 @@ class Phone:
         s.settings("light", 1.0)
         self.host = None
         self.slow = Slow(s)
-        self.impatient = Impatient(s, number)
+        self.others = (Impatient(s, number), Settings(s, number))
         self.began = time.monotonic()
         self.shell = s.start(["python3", "/repo/tests/mobile/shell/demo.py", "together"])
 
@@ -189,7 +215,8 @@ class Phone:
         return False
 
     def close(self):
-        self.slow.over = self.impatient.over = True
+        for other in (self.slow, *self.others):
+            other.over = True
         self.slow.join(1)
         died = not self.lives()
         with open(os.path.join(self.out, "log-%d.txt" % self.number), "w", encoding="utf-8") as f:
