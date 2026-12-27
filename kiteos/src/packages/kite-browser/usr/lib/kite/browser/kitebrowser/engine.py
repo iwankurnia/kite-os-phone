@@ -796,7 +796,7 @@ class Tab:
                 ("create", self._create), ("web-process-terminated", self._gone), ("permission-request", self._permission),
                 ("query-permission-state", self._permission_state), ("user-message-received", self._told),
                 ("script-dialog", self._dialog), ("run-file-chooser", lambda _v, r: self.on("files", r)),
-                ("authenticate", lambda _v, r: self.on("password", r)), ("show-option-menu", self._option_menu),
+                ("authenticate", self._sign_in_box), ("show-option-menu", self._option_menu),
                 ("run-color-chooser", lambda _v, r: self.on("colour", r)), ("context-menu", self._context_menu),
                 ("enter-fullscreen", lambda _v: self.on("fullscreen", True) and False),
                 ("leave-fullscreen", lambda _v: self.on("fullscreen", False) and False),
@@ -1536,6 +1536,12 @@ class Tab:
             self.ready_for_camera(lambda: query.finish(state))
         else:
             query.finish(state)
+        return True
+
+    def _sign_in_box(self, _view, request):
+        if self.visible:
+            return self.on("password", request)
+        request.cancel()                        # (no window: nobody could answer it, and WebKit would draw one of its own)
         return True
 
     def _dialog(self, _view, dialog):

@@ -398,6 +398,8 @@ class Behind:
     def _next(self):
         if self.current or not self.queue:
             return self._rest()
+        if self.app.outdated() and not self.app.windows_open():
+            return self.app.quit()                # an update has replaced the engine: kitelife starts the new one and asks again
         ident, then = self.queue.pop(0)
         self.current = ident
         self._hold(True)
@@ -410,7 +412,11 @@ class Behind:
         if page is None or page.looked_at():
             return over(rules.OPENED)             # the person has it before them: it tells by itself
         if page.what == "stay":                   # connected: it has been running since the phone woke; is it still there?
-            page.tab.look_again(30)
+            if clock() - page.began > background.AGAIN:
+                page.began = clock()
+                page.tab.reload()                 # (a day old: the site has been renewed, and pages grow)
+            else:
+                page.tab.look_again(30)
             GLib.timeout_add_seconds(rules.MINIMUM, lambda: over(rules.OK) and False)
             return None
 
@@ -488,6 +494,10 @@ class Behind:
         page = self.pages.get(ident)
         if page is None:
             return
+        if page.what == "check":
+            page.finish(rules.OPENED)
+        if page.tab.view is not None:
+            page.tab.view.set_is_muted(True)
         page.state = rules.closed_with(records.state(ident), title)
         page.count = page.state["count"]
         page.keep()
@@ -505,6 +515,9 @@ class Behind:
 
     def end(self, ident):
         """No page of it any more, nor its files open."""
+        page = self.pages.get(ident)
+        if page is not None and page.what == "check":
+            page.finish(rules.OPENED)               # (whoever waits for it goes on; the page may be gone after this)
         page = self.pages.pop(ident, None)
         if page is not None:
             page.stop()

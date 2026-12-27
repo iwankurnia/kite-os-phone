@@ -282,7 +282,10 @@ class App(km.Application):
 
     def busy(self):
         """Something would be lost, or somebody is listening."""
-        return bool(self.downloads.running() or any(t.unsent or t.has_sound() or t.captures() or t.private for t in self.engine.tabs))
+        return bool(self.downloads.running() or self.behind.current or any(t.unsent or t.has_sound() or t.captures() or t.private for t in self.engine.tabs))
+
+    def windows_open(self):
+        return bool(self.window is not None or self.apps_window is not None or self.webapps)
 
     def restart(self):
         """The same program anew, in its own place, a second later with the same tabs."""
@@ -505,6 +508,8 @@ class App(km.Application):
         """A page may send a file or two by itself; more than that, one after the other, it may not."""
         view = download.get_web_view()
         tab = next((t for t in self.engine.tabs if t.view is not None and t.view is view), None)
+        if tab is not None and tab.app and not tab.visible:
+            return download.cancel()            # (nobody has asked for a file: there is no window)
         if tab is not None:
             tab.saved += 1
             if tab.saved > 3:

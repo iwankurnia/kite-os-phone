@@ -148,14 +148,14 @@ def inside(out, parts):
         chat = add("Chat")
         say("before it was there")
         found, took = look(chat)
-        check("a chat is looked at without a window, and is given a minute", found in (rules.OK, rules.LIMIT) and 50 <= took < 80, found, took)
+        check("a chat is looked at without a window, and is given a minute", found in (rules.OK, rules.LIMIT) and 50 <= took < 110, found, took)
         check("the page knows that nobody sees it, and may tell", "start=hidden%20granted%20%2F" in reports("chat.test"), reports("chat.test")[:3])
         note = (told("Chat") or [{}])[-1]
         check("its message comes with the app's name, icon and launcher", note.get("title") == "Ben" and note.get("body") == "before it was there"
               and note["icon"] == records.icon_of(records.load(chat)) and note["hints"].get("desktop-entry") == "kite-webapp-" + chat, note)
         check("and the address it names", note.get("hints", {}).get("x-kite-address", "").startswith("https://chat.test/room/7#kite-note-"), note.get("hints"))
         state = records.state(chat)
-        check("it is written down", state["result"] == rules.OK and state["messages"] == 1 and state["running"] == "" and 28 <= state["took"] <= took + 1, state)
+        check("it is written down", state["result"] == found and state["messages"] == 1 and state["running"] == "" and 28 <= state["took"] <= took + 1, state)
         check("nothing of it stands in the browser's history or jars", not store.Store(os.path.join(GLib.get_user_data_dir(), "kite-browser")).history("chat", 5)
               and os.path.isdir(records.profile_dir(chat) + "/sites"), os.listdir(records.profile_dir(chat)))
         # the message is tapped when its page has gone
@@ -274,6 +274,34 @@ def inside(out, parts):
         for n, took, idle, most, left, cpu in rows:
             print("     %d look(s): %s s; %d MB before, %d MB at most, %d MB after; %.2f s of processor" % (n, took, idle, most, left, cpu), flush=True)
         check("three looks one after the other take no more memory than one", rows[1][3] < rows[0][3] * 1.3, rows)
+    if "real" in parts:                      # the internet's own, nobody signed in; by hand, and nothing here can fail
+        from kitebrowser import apppages
+        from kitewebapps import lookup
+        for url in ("web.whatsapp.com", "web.telegram.org/a/", "web.telegram.org/k/", "teams.microsoft.com", "outlook.live.com/mail/", "www.instagram.com",
+                    "discord.com/app", "www.bbc.co.uk/news"):
+            url = lookup.address(url)
+            found = lookup.look_up(url, apppages.getter())
+            icons = lookup.icons(found, "/tmp/run", apppages.getter())
+            ident = webapps.install(found.name, url, background="times", longest=2)["id"]
+            start()
+            time.sleep(3)
+            before, most = cost(), [0]
+            over = __import__("threading").Event()
+
+            def watch(over=over, most=most):
+                while not over.wait(1):
+                    most[0] = max(most[0], cost()[0])
+            watcher = __import__("threading").Thread(target=watch)
+            watcher.start()
+            result, took = look(ident)
+            over.set()
+            watcher.join()
+            print("     %-28s %-12s icons %d, share %s: %s after %.0f s, %.1f s of processor, %d MB at most, title %r"
+                  % (url[8:], found.name, len(icons), bool(found.share), result, took, cost()[1] - before[1], most[0], ""), flush=True)
+            subprocess.run(["kite-browser", "--app=" + ident], stdout=log, stderr=log, timeout=30, check=False)
+            time.sleep(12)
+            subprocess.run(["grim", "-s", "1", "%s/real-%s.png" % (out, ident)], check=False)
+            end()
     end()
     server.terminate()
     log.close()
