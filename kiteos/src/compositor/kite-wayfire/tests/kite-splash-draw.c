@@ -37,6 +37,7 @@ struct kernel
 	struct fb_fix_screeninfo fix;
 	int master;                 /* a compositor is DRM master */
 	int broken;                 /* not a framebuffer */
+	int refused;                /* so often was it asked for its size while it was none */
 	int asked;                  /* for its mode (FBIOPUT_VSCREENINFO) */
 	int aloud;                  /* while the console could draw */
 	int lone_rows;              /* writes of exactly one whole row: DRM's framebuffers lose them */
@@ -57,6 +58,7 @@ static int fake_ioctl(int fd, unsigned long request, void *data)
 
 	if (kernel->broken || ((request != FBIOGET_VSCREENINFO) && (request != FBIOGET_FSCREENINFO)))
 	{
+		kernel->refused += request == FBIOGET_VSCREENINFO;
 		errno = (kernel->master && !kernel->broken) ? EBUSY : ENOTTY;
 		return -1;
 	}
@@ -720,8 +722,14 @@ static void phone(void)
 	expect(says(-1) && (shows_soon(1, -1) >= 0), "start: and gone");
 
 	/* the real display driver comes: another framebuffer, which is black */
+	const int refused = kernel->refused;
 	kernel->broken = 1;
-	pause_ms(60);
+	for (int i = 0; (kernel->refused == refused) && (i < 3000); i++)
+	{
+		pause_ms(1);                       /* a drawing that is slow just now looks less often (GitHub, 2026-12-27) */
+	}
+
+	expect(kernel->refused != refused, "start: it notices that the framebuffer has gone");
 	blank(0xee);
 	state_set("0\n");
 	kernel->broken = 0;
