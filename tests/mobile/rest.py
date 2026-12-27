@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """What the phone's own programs cost while nobody does anything: tools/local run OUT --rest
 
-The compositor, the shell and the keyboard, after they have come up and once more after words were typed; for each its own
+The compositor, the shell and the keyboard, after they have come up, and once more after the keyboard was up; for each its own
 memory (Pss, MB), and how often it woke up and how long it worked in half a minute. To compare one checkout with another on
 the same laptop, not with the phone. The same file runs in an older checkout."""
 import json
@@ -57,16 +57,13 @@ def main():
     s.wait(lambda: s.ask_keyboard("org.freedesktop.DBus.Peer.Ping") == 0, 30, "the keyboard did not start")
     time.sleep(15)
     out["come up"] = rest("come up")
-    field = s.app("kite-mobile-gallery forms", {"KITE_PROBE_TOUCH": ""})
-    field.quiet(800)
-    s.ask_keyboard("Show")
-    time.sleep(1.5)
-    for _ in range(3):
-        for name in "KEY_H KEY_E KEY_L KEY_L KEY_O KEY_SPACE".split():
-            s.key(name)
-    s.ask_keyboard("Hide")
+    for _ in range(3):                                      # what is made with the first use stays
+        s.ask_keyboard("Show")
+        time.sleep(1.5)
+        s.ask_keyboard("Hide")
+        time.sleep(1.5)
     time.sleep(5)
-    out["after an app"] = rest("after an app")
+    out["after the keyboard"] = rest("after the keyboard")
     with open(os.path.join(sys.argv[1], "rest.json"), "w", encoding="utf-8") as f:
         json.dump(out, f, indent=1)
     s.close()
