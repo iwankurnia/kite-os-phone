@@ -766,6 +766,10 @@ class Job:
                         n = os.write(fd_out, view)
                         view = view[n:]
                     self.progress.done_bytes += len(data)
+                # A drive that goes, or a network folder that is cut off, may give an end where there is none; a move would
+                # delete the source for it. (Shorter than when we began: somebody cut it.)
+                if os.fstat(fd_out).st_size < min(st.st_size, os.fstat(fd_in).st_size):
+                    raise OSError(errno.EIO, os.strerror(errno.EIO), src)
                 if self.op == "move" and os.major(os.fstat(fd_out).st_dev) == 0:
                     os.fsync(fd_out)        # no drive of this computer (a network folder): syncfs stops short of it
             finally:

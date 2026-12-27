@@ -36,7 +36,8 @@ case ${1:-} in
     --first) program=together/first.py; shift ;;
     --turns) program=together/turns.py; shift ;;
     --deaf) program=together/deaf.py; shift ;;
-    --lock-busy) program=together/lock_busy.py; shift ;;
+    --lock-busy) program=together/lock_busy.py; shift
+        chown -R kite /usr/lib/kite/mobile/phonelock ;;         # it breaks the page on purpose
     --perf) program=perf.py; shift ;;
     --touch) program=behave.py; shift ;;
     --typing) program=typing_toolkits.py; shift ;;

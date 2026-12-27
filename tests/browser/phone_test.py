@@ -311,7 +311,6 @@ def inside():
         until(lambda: browse.tab.title.startswith("got"), 6)
         check("and are with the page", browse.tab.title.count("image/jpeg") == 2, browse.tab.title)
         # one that says where it was taken: the page is told no more than another app would be
-        import struct
         whole = open("/tmp/kite.jpg", "rb").read()
         gps = b"Exif\0\0II*\0" + struct.pack("<IHHHIII", 8, 1, 0x8825, 4, 1, 26, 0) + struct.pack("<HHHI4sI", 1, 1, 2, 2, b"S", 0)
         with open(pictures + "/kite-1.jpg", "wb") as f:

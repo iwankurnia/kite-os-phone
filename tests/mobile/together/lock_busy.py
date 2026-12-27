@@ -102,6 +102,54 @@ class Busy:
             print("     lock.log: %s" % e, flush=True)
         print(subprocess.run(["ps", "-eo", "pid,etimes,stat,args"], capture_output=True, text=True).stdout.replace("\n", "\n     ")[:3000], flush=True)
 
+    def broken(self):
+        """The phone's page has a fault that comes each time: when it is made, or when somebody wants to type the PIN. It
+        locks all the same, and the PIN opens it, on the plain page."""
+        path = "/usr/lib/kite/mobile/phonelock/screen.py"   # lay-over.sh has made it ours
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        for number, (what, was, now) in enumerate((
+                ("the phone's page cannot be made", "        self.login = prompts\n", "        self.login = prompts\n        raise ValueError('made to fail')\n"),
+                ("its page for the PIN fails", "            self.card.use(self.card.length)\n", "            raise ValueError('made to fail')\n"))):
+            assert text.count(was) == 1, was
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text.replace(was, now))
+            child = self.ask()
+            end = time.monotonic() + 25
+            while time.monotonic() < end and not self.locked():
+                time.sleep(.2)
+            self.check("%s: locked" % what, self.locked())
+            if number:
+                for _try in range(2):                       # two faults, then the plain one
+                    self.s.drag(180, 560, 180, 200, 180)
+                    time.sleep(6)
+            time.sleep(1)
+            self.s.tap(180, 200)
+            time.sleep(1.5)
+            self.s.picture(os.path.join(self.out, "plain-%d.png" % number))
+            self.s.tap(279, 697)                            # its keyboard: by itself on a phone, which has no keys
+            time.sleep(1.2)
+            self.s.picture(os.path.join(self.out, "plain-%d-keys.png" % number))
+            for digit in locks.PIN:
+                self.s.key("KEY_" + digit)
+                time.sleep(.15)
+            self.s.picture(os.path.join(self.out, "plain-%d-typed.png" % number))
+            self.s.key("KEY_ENTER")
+            end = time.monotonic() + 8
+            while time.monotonic() < end and subprocess.run(["pgrep", "-f", "kite-lock --watch"], stdout=subprocess.DEVNULL).returncode == 0:
+                time.sleep(.1)
+            opened = subprocess.run(["pgrep", "-f", "kite-lock --watch"], stdout=subprocess.DEVNULL).returncode != 0
+            self.check("%s: the PIN opens it" % what, opened and child.wait(5) is not None)
+            with open(self.s.env["XDG_STATE_HOME"] + "/kite/lock.log", encoding="utf-8", errors="replace") as f:
+                self.check("... and it did fail", f.read().count("made to fail") >= 2)
+            os.unlink(self.s.env["XDG_STATE_HOME"] + "/kite/lock.log")
+            if not opened:
+                self.say()
+                subprocess.run(["pkill", "-f", "kite-lock"])
+                time.sleep(1)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+
     def unlock(self, what):
         s = self.s
         for _try in range(3):
@@ -119,7 +167,7 @@ class Busy:
 
 
 def main():
-    out, quick, failed = sys.argv[1], "quick" in sys.argv[2:], []
+    out, quick, only, failed = sys.argv[1], "quick" in sys.argv[2:], "broken" in sys.argv[2:], []
     os.makedirs(out, exist_ok=True)
 
     def check(name, true, more=""):
@@ -128,6 +176,10 @@ def main():
             failed.append(name)
     b = Busy(out, check)
     try:
+        if only:
+            b.broken()
+            return 1 if failed else 0
+
         def plain():
             return [b.ask()]
         codes = b.once("nothing the matter", plain)
@@ -188,9 +240,11 @@ def main():
             return [child]
         codes = b.once("its lock screen is killed before it could lock", killed)
         check("... and kite-lock says so", codes == [0], str(codes))
+        b.broken()
     finally:
         b.go_on()
-        check("nothing went wrong in the lock screen", "Traceback" not in locks.keep_log(b.s, out, "lock-busy"))
+        log = locks.keep_log(b.s, out, "lock-busy")
+        check("nothing went wrong in the lock screen", "Traceback" not in log.replace("made to fail", ""))
         b.s.close()
     print("%d failed" % len(failed))
     return 1 if failed else 0
