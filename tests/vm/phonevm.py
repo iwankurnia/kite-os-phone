@@ -1259,7 +1259,7 @@ def main():
             parts = [with_services]
         if sys.argv[3] == "opens":
             parts = [opens]
-        if sys.argv[3].partition(":")[0] in ("dies", "crash_is_kept"):       # dies:SEED, several beside each other
+        if sys.argv[3].partition(":")[0] in ("dies", "anew", "crash_is_kept"):       # dies:SEED, several beside each other
             def by_name(folder, out, r):
                 what, _, seed = sys.argv[3].partition(":")
                 otherwise_done(folder, out, r, (lambda vm, r: getattr(otherwise, what)(vm, r, int(seed or 0), out),))
