@@ -25,11 +25,14 @@ add_class = kiteui.add_class
 _DesktopCard = kiteui.Card              # the laptop's, before adapt.py puts ours in its place
 
 
+MARKS = dict.fromkeys(range(0x2066, 0x206a))        # which way a part of a line is written: for the eye only
+
+
 def set_name(widget, text):
     """What the screen reader says for WIDGET (every control without words)."""
     accessible = widget.get_accessible()
     if accessible is not None and text:
-        accessible.set_name(text)
+        accessible.set_name(text.translate(MARKS))
     return widget
 
 

@@ -3,7 +3,7 @@ on:
   push:
     # elsewhere a merge of main would start it: gh workflow run kernel.yml --ref BRANCH
     branches: [main, 'wip/review*', 'wip/kernel*']
-    paths: ['kernel/**', 'image/start/**', 'socs/**', 'chips/**', 'devices/**', '!devices/*/package/**', 'tests/boot/**', '.github/workflows/kernel.yml']
+    paths: ['kernel/**', 'image/start/**', 'socs/**', 'chips/**', 'devices/**', '!devices/*/package/**', 'tests/boot/**', 'tests/drivers/**', '.github/workflows/kernel.yml']
   workflow_dispatch:
     inputs:
       device: {description: Device folder, default: samsung-jackpotlte}
@@ -47,6 +47,8 @@ jobs:
         with:
           path: .ccache
           key: ccache-${{ env.DEVICE }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Single drivers with a made-up chip
+        run: tests/drivers/run.sh "work/linux-$DEVICE"
       - name: Boot image with an empty initramfs (size check only)
         run: |
           : | cpio -o -H newc 2>/dev/null | gzip -9 > /tmp/empty.cpio.gz
@@ -65,7 +67,7 @@ jobs:
           key: kernel-out-${{ env.DEVICE }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Scripts
         if: always()
-        run: shellcheck kernel/*.sh
+        run: shellcheck kernel/*.sh tests/drivers/run.sh
       - name: Summary
         if: always()
         run: |

@@ -185,7 +185,7 @@ class PersonRow(km.Row):
                  danger=False, second_lines=1):
         super().__init__(title, second or (" " if badge else None), icon=face, on_activate=on_activate, chevron=False, lines=1,
                          control=km.IconButton(*button) if button else None)
-        if numbers.is_number(title):                    # a number is told by its end
+        if numbers.is_number(numbers.plain(title)):     # a number is told by its end
             self.title.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         self.subtitle.set_line_wrap(second_lines > 1)
         self.subtitle.set_lines(second_lines)
@@ -375,6 +375,13 @@ def search_page(window, title, placeholder, show, purpose=None):
     return page
 
 
+def pick_tone(window, chosen, now, usual=None):
+    """The page of ringtones, as loud as it rings."""
+    from . import sound, tones, tonesui
+    return tonesui.choose(window, "Ringtone", "ring", tones.RINGTONES, sound.tone, now, chosen, usual,
+                          client.get().Settings.get("ring_volume", 60) / 100.0)
+
+
 # ------------------------------------------------ what a person may do --
 def tell(window, title, text, action=None):
     """Something went wrong, or has to be known: words and at most one next step
@@ -489,7 +496,7 @@ def open_person(window, uid=None, number=None):
 def copy(window, text, words="Copied"):
     """To the clipboard, kept by the clipboard's own service when we go."""
     board = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
-    board.set_text(text, -1)
+    board.set_text(numbers.plain(text), -1)
     board.store()
     window.snack(words)
 

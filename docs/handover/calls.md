@@ -18,8 +18,7 @@ tests, the on-phone plan in 12 steps. For laptops: [desktop-lessons/calls.md](..
 
 ## Faults and limits
 - Hold, a second call and the PUK need `kite-modemd`: no `AT+CHLD`, no PUK passed on. `AT+CHUP` may end both calls.
-- A SIM's own contacts cannot be read (ModemManager has no phonebook).
-- Before the first sign-in after a restart it rings, but nobody can answer.
+- A SIM's own contacts, and answering before the first sign-in: done since, [calls-rest.md](calls-rest.md).
 - `kite-power-key/screen-on` exists since 26 December and the service uses it; `wlr-randr --on` is the way with an older plug-in (tested).
 - KiteOS tests 51729558409 were red in the tests of `kite-update`; main b05db1f0 was red in that workflow too. Main 61a463d8, merged since,
   changes those files; no run has shown yet that it cures them.

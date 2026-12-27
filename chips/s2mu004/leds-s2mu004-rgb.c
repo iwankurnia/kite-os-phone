@@ -6,15 +6,20 @@
  * The S2MU004 has a 4-channel current-sink LED block sharing the charger/MUIC
  * I2C slave (0x3d). The board wires three of the sinks as an RGB indicator
  * (the stock "LED indicator" in the top bezel). Each channel has a 2-bit
- * enable/mode field in LED_EN and an 8-bit current register; there is also a
- * hardware ramp/blink per channel, but the standard multicolor class blinking
- * (software timer) drives it well enough at these currents.
+ * enable/mode field in LED_EN and an 8-bit current register, and can blink by
+ * itself, also while the phone sleeps.
  *
  * The register layout is from the downstream driver (leds-s2mu004-rgb.c) and
  * s2mu004-private.h. This is a small mainline-style driver: it registers a
  * single multicolor LED class device "s2mu004:rgb" with the multi_intensity
  * interface, so /sys/class/leds/s2mu004:rgb/{multi_intensity,brightness,
  * trigger} drive the indicator.
+ *
+ * "s2mu004:missed" is the same light once more: switched on it blinks blue, half
+ * a second in five and a half, as Samsung's light does for a missed
+ * notification (MISSED_NOTI). A LED of its own because the kernel's blinking has
+ * timers that stand still in a sleep, and because on and off is what logind lets
+ * the person at the phone set. Who writes last has the light.
  *
  * The device is registered by the S2MU004 MUIC driver as an MFD cell; it
  * borrows that driver's regmap (the same I2C client).
@@ -29,11 +34,20 @@
 #define S2MU004_REG_LED_EN		0x39
 #define S2MU004_REG_LED1_CURRENT	0x3a	/* LED1..LED4 at 0x3a..0x3d */
 #define S2MU004_LED_NUM			4	/* channels in LED_EN */
+/* ramp and duration of each channel in turn, from LED1's at 0x3e */
+#define S2MU004_REG_LED_RAMP(ch)	(0x3e + 2 * (ch))
+#define S2MU004_REG_LED_DUR(ch)		(0x3f + 2 * (ch))
 
 /* one 2-bit field per channel in LED_EN */
 #define S2MU004_LED_EN_FIELD_MASK	0x3
 #define S2MU004_LED_OFF			0x0
 #define S2MU004_LED_ON			0x1
+#define S2MU004_LED_BLINK		0x2
+/*
+ * 500 ms on in the upper half, 5000 ms off in the lower: LEDBLNK_ON() and
+ * LEDBLNK_OFF() of leds-s2mu004-rgb.h
+ */
+#define S2MU004_LED_DUR_MISSED		0x4a
 
 /* the board wires the first three channels as R, G, B (col == channel) */
 #define S2MU004_LED_RED			0
@@ -58,6 +72,7 @@ struct s2mu004_rgb {
 	struct regmap *regmap;
 	struct led_classdev_mc mc;
 	struct mc_subled subled_info[3];
+	struct led_classdev missed;
 };
 
 /*
@@ -100,6 +115,25 @@ static int s2mu004_rgb_brightness_set(struct led_classdev *cdev,
 	struct s2mu004_rgb *rgb = container_of(mc, struct s2mu004_rgb, mc);
 
 	return s2mu004_rgb_apply(rgb, brightness);
+}
+
+/* s2mu004_rgb_reset() and MISSED_NOTI in store_s2mu004_rgb_pattern() */
+static int s2mu004_missed_set(struct led_classdev *cdev,
+			      enum led_brightness brightness)
+{
+	struct s2mu004_rgb *rgb = container_of(cdev, struct s2mu004_rgb, missed);
+	const unsigned int ch = S2MU004_LED_BLUE;
+
+	return regmap_update_bits(rgb->regmap, S2MU004_REG_LED_EN,
+				  GENMASK(7, 2), 0) ?:
+	       !brightness ? 0 :
+	       regmap_write(rgb->regmap, S2MU004_REG_LED_RAMP(ch), 0) ?:
+	       regmap_write(rgb->regmap, S2MU004_REG_LED_DUR(ch),
+			    S2MU004_LED_DUR_MISSED) ?:
+	       regmap_write(rgb->regmap, S2MU004_REG_LED1_CURRENT + ch,
+			    s2mu004_rgb_max_current[ch]) ?:
+	       regmap_update_bits(rgb->regmap, S2MU004_REG_LED_EN, GENMASK(7, 2),
+				  S2MU004_LED_BLINK << (S2MU004_LED_NUM - ch - 1) * 2);
 }
 
 static int s2mu004_rgb_probe(struct platform_device *pdev)
@@ -145,13 +179,31 @@ static int s2mu004_rgb_probe(struct platform_device *pdev)
 	/* make sure the boot state is off */
 	s2mu004_rgb_apply(rgb, LED_OFF);
 
+	rgb->missed.name = "s2mu004:missed";
+	rgb->missed.max_brightness = 1;
+	rgb->missed.brightness_set_blocking = s2mu004_missed_set;
+	ret = devm_led_classdev_register(&pdev->dev, &rgb->missed);
+	if (ret)
+		dev_warn(&pdev->dev, "no light for missed notifications: %d\n", ret);
+
 	dev_info(&pdev->dev, "registered s2mu004:rgb notification LED\n");
 
 	return 0;
 }
 
+/* the chip runs from the battery: a phone that is off must not go on blinking */
+static void s2mu004_rgb_shutdown(struct platform_device *pdev)
+{
+	struct s2mu004_rgb *rgb = platform_get_drvdata(pdev);
+
+	if (rgb)
+		regmap_update_bits(rgb->regmap, S2MU004_REG_LED_EN,
+				   GENMASK(7, 2), 0);
+}
+
 static struct platform_driver s2mu004_rgb_driver = {
 	.probe = s2mu004_rgb_probe,
+	.shutdown = s2mu004_rgb_shutdown,
 	.driver = {
 		.name = "s2mu004-rgb",
 	},

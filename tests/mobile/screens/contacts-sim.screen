@@ -1,0 +1,5 @@
+run = kite-contacts --tab manage
+setup = KITE_MODEM_EVENTS=$HOME/modem-events python3 /repo/kiteos/src/tests/calls/scene.py card
+env = KITE_MODEM_EVENTS=$HOME/modem-events
+step = tap Copy from the SIM
+step = wait 900

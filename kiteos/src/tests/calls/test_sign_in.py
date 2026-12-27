@@ -152,6 +152,17 @@ def test_the_alarm_rings_out(phone):
     phone.desk("unit", name="kite-clock-alarm-a1.service", state="")
     os.close(ring)
     assert phone.falls_asleep(2) < 6, "it hears that the ringing is over"
+    assert not phone.seen("refused")                    # by a lock of our own
+
+
+def test_the_page_goes_dark_while_somebody_blocks_sleep(phone):
+    """logind says then that there is no sleep at all; it must be asked again when the lock is gone."""
+    phone.powerd()
+    lock = phone.blocks("sleep", "Somebody", "Copying", "block")
+    phone.dark()
+    phone.stays_awake(8)
+    os.close(lock)
+    assert phone.falls_asleep() < 10
 
 
 def test_an_alarm_that_nobody_can_name(phone):
@@ -237,6 +248,32 @@ def test_somebody_else_says_sleep(phone):
     phone.falls_asleep()
     [slept] = phone.sleeps()
     assert slept["alarm"] and abs(slept["at"] + int(slept["alarm"]) - (phone.due - LEAD)) < 3 and not slept["late"], slept
+
+
+def test_two_people_with_accounts(phone):
+    """The other one's kite-powerd wants the phone awake before our alarm, and there is one clock chip. And who decides
+    about sleep knows nothing of an alarm of ours that is about to ring: a lock at logind says it."""
+    wakes = phone.tmp / "wakes"
+    wakes.mkdir()
+    phone.powerd(KITE_WAKES=str(wakes))
+    other = int(time.time()) + 900
+    (wakes / "4711").write_text("%d %d\n" % (os.getpid(), other))
+    phone.alarm(40)
+    phone.dark()
+    phone.falls_asleep()
+    [slept] = phone.sleeps()
+    assert abs(slept["at"] + int(slept["alarm"]) - (phone.due - LEAD)) < 3, slept
+    phone.spin(max(0, phone.due - LEAD - time.time()))
+    phone.wakes()
+
+    def locks():
+        return [b[2] for b in phone.buses["system"].call_sync(*LOGIND, "ListInhibitors", None, None, 0, 3000, None).unpack()[0] if b[3] == "block"]
+    phone.wait(lambda: "An alarm is about to ring" in locks(), "the lock")
+    with open(phone.clock_chip) as f:
+        assert abs(time.time() + int(f.read()) - other) < 4                    # ours is over: the chip has the other's
+    phone.desk("unit", name="kite-clock-alarm-a1.timer", due=0, state="")
+    phone.falls_asleep(2, LEAD + 25)                    # a short ring: the lock is let go for the next sleep, or logind would refuse it
+    assert not phone.seen("refused") and "An alarm is about to ring" not in locks()
 
 
 def test_where_it_waits(phone):

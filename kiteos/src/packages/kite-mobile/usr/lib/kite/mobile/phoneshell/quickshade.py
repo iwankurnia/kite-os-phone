@@ -316,7 +316,7 @@ class QuickShade(Surface):
 
     def settings_of(self, name):
         page = {"wifi": "network", "data": "mobile", "hotspot": "hotspot", "flight": "network", "bluetooth": "bluetooth",
-                "dnd": "notifications", "rotate": "display", "dark": "appearance"}.get(name)
+                "dnd": "notifications", "rotate": "display", "dark": "appearance", "night": "display"}.get(name)
         if page:
             self.shell.settings(page)
 
@@ -348,7 +348,7 @@ class QuickShade(Surface):
                 box.pack_start(away, False, False, 0)
                 card.add_row(km.Row(tiles.NAMES[name], icon=self.device.face(name)["icon"], control=box))
             for name in tiles.ALL:
-                if name not in self.order:
+                if name not in self.order and (name != "night" or self.device.face(name)["here"]):    # some displays cannot
                     card.add_row(km.Row(tiles.NAMES[name], "Not shown", icon=self.device.face(name)["icon"], control=km.IconButton(
                         "list-add-symbolic", "Show %s" % tiles.NAMES[name], lambda n=name: keep(self.order + [n]), size=20)))
             card.show_all()

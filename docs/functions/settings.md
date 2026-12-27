@@ -55,7 +55,7 @@ Short paths: `set/` = `kite-mobile/.../phonesettings/pages/`, `desk/` = `kite-sh
 | Display; Sensors | Adjust it by itself | read ks/autobright.py (a service of the phone's shell) | `shell.ini auto_brightness` | only the phone: light and dark rooms |
 | Display | Text size, seen before it is chosen | does: the text size; system: what the compositor was told | GSettings; `look.ini`; `qt-colours.conf` | **mended**: Task view's names and Qt apps never heard of it (on a laptop the taskbar tells them) |
 | Display | Screen off after | does: the screen goes off sooner | `idle.conf`, read by kite-powerd | ok |
-| Display | Night light, schedule, hours, warmth | system: only with a gamma table; read the display's driver | | **mended**: on, and nothing changed: the A8's display driver has no gamma table. Not offered where the kernel says so |
+| Display | Night light, schedule, hours, warmth | system: only with a gamma table; read the display's driver also `does`: the switch, "All the time", the tile | `nightlight.conf`; the bytes to the panel: `tests/drivers` | **mended** twice: on, and nothing changed; then the display's driver learnt it. Not offered where the kernel says that it cannot |
 | Sound | Ring, Vibrate, Silent | does: the phone vibrates instead of ringing | `org.kiteos.Calls1 Set` | ok |
 | Sound | Ringtone (4), heard once | does: a ringtone is heard, and no longer than the page | `Set`, `Try` | ok |
 | Sound | Ring volume, Vibrate while ringing, Start softly, Turn over to silence, Sound for texts | read kitecalls/service.py: each is looked up when it rings | `calls.json` | ok; only the phone: vibration, turning over |
@@ -160,7 +160,6 @@ Short paths: `set/` = `kite-mobile/.../phonesettings/pages/`, `desk/` = `kite-sh
 | Settings | tell me, let devices find this phone, ping, tell me again, restore the defaults | does: ping is answered no more | `helper option`, `reset` | ok |
 
 ## Left, and why
-- **Night light for the A8.** The driver of its display (`exynos7885-decon.c`) offers no gamma table, and colours cannot be made warmer without one.
 - **A phone that speaks.** Orca needs a keyboard's focus. Reading what a finger touches is a program of its own.
 - **Other alphabets on the keyboard on the screen.** Latin letters in three orders, with accents under a held letter.
 - **Other languages.** Two are compiled into the image, and the phone's own words are English only.

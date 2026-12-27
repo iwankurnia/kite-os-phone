@@ -4,6 +4,7 @@ freezer, Wayfire, PipeWire, D-Bus, logind, a clock chip that wakes the machine.
 Prints one line for each check; @done N at the end."""
 import glob
 import io
+import calendar
 import os
 import re
 import signal
@@ -472,6 +473,48 @@ def test_clock_set():
     ok = wait(lambda: "life-later is due" in journal()[began:], 3)
     subprocess.run(["date", "-s", "@%d" % (time.time() - 3605)], stdout=subprocess.DEVNULL)
     check("the clock is set past the time of a reminder: it comes now", ok)
+    countdown_and_the_clock()
+
+
+COUNTDOWN = """
+import sys, time
+sys.path.insert(0, "/usr/lib/kite/apps")
+from kiteapps import clockdata as cd
+cd.on_phone()
+data = cd.load()
+timer = cd.new_timer(600, "Tea")
+data["timers"] = [timer]
+cd.timer_start(timer, time.time())
+cd.save(data)
+print(cd.schedule(timer["unit"], timer["deadline"], "timer", timer["id"], "x"), "held" in timer)
+"""
+
+
+def countdown_and_the_clock():
+    """A timer of Clock's for ten minutes, by the real systemd: the clock is put an hour forward, then two back."""
+    said = user("python3", "-c", COUNTDOWN)
+    check("(a timer of ten minutes)", said.stdout.split() == ["True", "True"], said.stdout)
+
+    def left():
+        """[seconds until each of Clock's timers starts]"""
+        units = user("systemctl", "--user", "list-units", "--no-legend", "--plain", "--type=timer", "--state=active", "kite-clock-timer-*").stdout
+        out = []
+        for unit in [line.split()[0] for line in units.splitlines() if line.strip()]:
+            when = user("systemctl", "--user", "show", "-P", "NextElapseUSecRealtime", unit).stdout.split()     # Sat 2026-12-26 21:57:05 UTC
+            out.append(calendar.timegm(time.strptime(" ".join(when[1:3]), "%Y-%m-%d %H:%M:%S")) - time.time() if len(when) == 4 else 0)
+        return out
+    began = time.monotonic()
+    for hours in (1, -2):
+        subprocess.run(["date", "-s", "@%d" % (time.time() + hours * 3600)], stdout=subprocess.DEVNULL)
+
+        def right():
+            now = left()
+            return len(now) == 1 and abs(now[0] - (600 - (time.monotonic() - began))) < 4
+        ok = wait(right, 15)
+        check("the clock is put %d h %s: the timer goes on for as long as it would have" % (abs(hours), "forward" if hours > 0 else "back"), ok, left())
+    subprocess.run(["date", "-s", "@%d" % (time.time() + 3600)], stdout=subprocess.DEVNULL)
+    wait(right, 15)
+    user("sh", "-c", "systemctl --user stop 'kite-clock-timer-*.timer'")
 
 
 def test_locks():

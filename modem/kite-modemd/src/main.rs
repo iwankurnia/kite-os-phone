@@ -45,7 +45,8 @@ fn open_dev(name: &str) -> io::Result<File> {
 
 /// Programs that want to know about calls, first of all the sound service.
 /// They get a line per event and may say `route`, `volume` or `mute`; and `emergency
-/// 112` and `hangup` when there is no SIM card ModemManager could call with.
+/// 112` and `hangup` when there is no SIM card ModemManager could call with; or `sim
+/// contacts`, which ModemManager does not give out either.
 struct Events {
     listener: UnixListener,
     clients: Vec<(UnixStream, Vec<u8>)>,

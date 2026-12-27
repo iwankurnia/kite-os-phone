@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] backlight: a panel's white point
+
+Some panels can change colours by themselves behind a display controller that
+has no gamma table: the Galaxy A8 (2018), for one. The display driver already
+finds its panel over the backlight device, and all that is said to such a panel
+goes under that device's lock. An optional operation there lets the display
+driver hand on what a gamma table makes of white, which is what night light is.
+
+---
+diff --git a/include/linux/backlight.h b/include/linux/backlight.h
+index f29a9ef..6fbc94f 100644
+--- a/include/linux/backlight.h
++++ b/include/linux/backlight.h
+@@ -125,6 +125,21 @@ struct backlight_ops {
+ 	 */
+ 	int (*update_status)(struct backlight_device *);
+ 
++	/**
++	 * @set_white_point: Colour the panel shows for white.
++	 *
++	 * Optional, for panels that change colours by themselves behind a
++	 * display controller that cannot. @white has red, green and blue; 255
++	 * for each is the panel's own white. The panel comes as close as it
++	 * can, and keeps it when it is blanked and lit again. The operation is
++	 * protected by the update_lock.
++	 *
++	 * RETURNS:
++	 *
++	 * 0 on success, negative error code if any failure occurred.
++	 */
++	int (*set_white_point)(struct backlight_device *, const u8 white[3]);
++
+ 	/**
+ 	 * @get_brightness: Return the current backlight brightness.
+ 	 *
+@@ -338,6 +353,24 @@ static inline int backlight_disable(struct backlight_device *bd)
+ 	return backlight_update_status(bd);
+ }
+ 
++/**
++ * backlight_set_white_point - Colour the panel shows for white
++ * @bd: the backlight device
++ * @white: red, green and blue; 255 for each is the panel's own white
++ */
++static inline int backlight_set_white_point(struct backlight_device *bd,
++					    const u8 white[3])
++{
++	int ret = -EOPNOTSUPP;
++
++	mutex_lock(&bd->update_lock);
++	if (bd->ops && bd->ops->set_white_point)
++		ret = bd->ops->set_white_point(bd, white);
++	mutex_unlock(&bd->update_lock);
++
++	return ret;
++}
++
+ /**
+  * backlight_is_blank - Return true if display is expected to be blank
+  * @bd: the backlight device

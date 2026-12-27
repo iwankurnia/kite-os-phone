@@ -70,7 +70,5 @@ Sleep must have passed `POWER.md` 1 to 4 first, then remove the mask. Unplugged,
 8. A night at the sign-in, unplugged: per cent used; compare with a night in a session.
 
 ## Open
-- **Two people with accounts on one phone:** both have a kite-powerd before a sign-in, and each sets the one clock chip for its own alarm. Clock's timers also ask the kernel themselves (`WakeSystem=true`), which keeps
-  the earliest; that has not been tried. In a session the other person's alarms hang on the same thread. KiteOS on the phone makes one account.
-- NetworkManager takes the mobile data down at each sleep, here as in a session (its own doing, read, not seen).
+- Two people and one clock chip, and NetworkManager that takes mobile data down at each sleep: mended, [calls-rest.md](calls-rest.md).
 - A page of the first start sleeps never (nobody has an account then).
