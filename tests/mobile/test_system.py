@@ -405,6 +405,7 @@ def test_night_light_says_when(monkeypatch):
     import datetime
     night = importlib.import_module("phonesettings.night")
     jakarta = (-6.1667, 106.8)
+    monkeypatch.setattr(night.kitetime, "_twelve", False)
     monkeypatch.setattr(night.nightlight, "sun_times", lambda lat, lon, day=None: ("05:37", "18:02") if lat < 60 else None)
 
     def at(hour, minute=0):
@@ -416,6 +417,8 @@ def test_night_light_says_when(monkeypatch):
     assert night.words(choices, (78, 16), at(22)) == "Until 07:00"                  # a sun that does not come up
     hours = dict(choices, SCHEDULE="hours", FROM="13:00", TO="14:00")
     assert [night.words(hours, jakarta, at(h)) for h in (12, 13, 14)] == ["At 13:00", "Until 14:00", "At 13:00"]
+    monkeypatch.setattr(night.kitetime, "_twelve", True)                            # who chose a clock of 12 hours
+    assert [night.words(choices, jakarta, at(h)) for h in (12, 22)] == ["At 6:02 pm", "Until 5:37 am"]
     assert night.words(dict(hours, TO="13:00"), jakarta, at(5)) == night.words(dict(choices, SCHEDULE="always"), None, at(5)) == "Night light"
 
 

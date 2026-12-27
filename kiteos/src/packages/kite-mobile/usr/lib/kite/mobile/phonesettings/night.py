@@ -2,6 +2,7 @@
 (wlsunset) are the laptop's: kitesettings/nightlight.py. No GTK."""
 import datetime
 
+import kitetime                 # /usr/lib/kite/ui
 from kitesettings import nightlight
 
 _place = {}                     # time zone -> (latitude, longitude) or None: read from tzdata once
@@ -32,9 +33,10 @@ def words(choices, coords, now=None):
     if times is None:
         return "Night light"
     start, end = times
-    clock = now.strftime("%H:%M")
+    clock = "%02d:%02d" % (now.hour, now.minute)
     warm = start <= clock < end if start < end else clock >= start or clock < end
-    return "Until %s" % end if warm else "At %s" % start
+    hour, minute = (end if warm else start).split(":")
+    return ("Until %s" if warm else "At %s") % kitetime.clock(now.replace(hour=int(hour), minute=int(minute)))
 
 
 def switch(run):
