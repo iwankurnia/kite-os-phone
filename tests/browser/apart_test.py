@@ -65,7 +65,7 @@ def inside():
     log = open("/tmp/sound.log", "w", encoding="utf-8")
     os.environ.update(GST_DEBUG="webkitpipewire*:5,webkit*capture*:4", GST_DEBUG_NO_COLOR="1")
     for program in ("pipewire", "wireplumber", "pipewire-pulse"):
-        subprocess.Popen([program], stdout=log, stderr=log)
+        subprocess.Popen([program], stdout=log, stderr=log, env=dict(os.environ, WIREPLUMBER_DEBUG="3,s-client:4,m-portal*:4"))
         time.sleep(1)
     subprocess.run(["pactl", "load-module", "module-null-sink", "sink_name=out"], check=True, stdout=log)
     subprocess.run(["pactl", "load-module", "module-null-sink", "media.class=Audio/Source/Virtual", "sink_name=mic", "channel_map=front-left,front-right"], check=True, stdout=log)
@@ -210,9 +210,7 @@ def inside():
     check("one that was touched is asked about, once, and sees with a yes", got == (["camera"], "sees live"), got)
     if got[1] != "sees live":
         subprocess.run("gdbus call --session -d org.freedesktop.portal.Desktop -o /org/freedesktop/portal/desktop -m org.freedesktop.DBus.Properties.Get org.freedesktop.portal.Camera IsCameraPresent;"
-                       "pw-dump | grep -E 'media.role|media.class|testcam'; ps -eo args | grep [p]ortal", shell=True, check=False)
-    until(lambda: portal_says() == ["ask"], 5)
-    check("the portal goes on asking", portal_says() == ["ask"], portal_says())
+                       "pw-dump | grep -E 'media.role|media.class|testcam'; grep -a 's-client\\|portal' /tmp/sound.log | tail -n 20", shell=True, check=False)
     stack.set_visible_child(page.view)
     got = wishes(page, True, False)
     check("another page is asked about by itself, and a no is one", got[0] == ["camera"] and got[1].startswith("no"), got)
@@ -224,6 +222,8 @@ def inside():
     until(lambda: False, 2)
     got = wishes(films, False)
     check("not when it has gone on", got[0] == [] and got[1].startswith("no"), got)
+    until(lambda: portal_says() == ["ask"], 5)
+    check("and the portal asks again", portal_says() == ["ask"], portal_says())
     films.close()
     page.close()
 

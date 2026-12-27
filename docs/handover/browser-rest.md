@@ -48,6 +48,7 @@ What the browser is and why: [BROWSER.md](../BROWSER.md), brought up to date wit
   down. Whether a film then runs: `tests/browser/probe/player.py` from a line at home, or the phone.
 - YouTube's page for a computer ("Desktop site") falls with WebKitGTK 2.54.6 on the test machine, also without anything of ours in it (BROWSER.md, "Video and drawing").
 - Scripts of the blockers' lists stay out, and with them adverts in films of other sites (BROWSER.md, "Why the lists bring no scripts").
+- While one page films with somebody's consent, another page that has taken over its process can film as well: the portal and WirePlumber know only "the browser's pages".
 - A page that opens the camera by itself as soon as it is there, before anybody has touched it, hears of none; a tap on its "try again" asks. (Fraud scripts look at the devices of everybody who comes by, in the same words to WebKit.)
 - Frames of other sites inside a page share its process: WebKit's own gap, as before.
 

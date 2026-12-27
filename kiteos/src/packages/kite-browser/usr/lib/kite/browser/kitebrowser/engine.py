@@ -220,7 +220,6 @@ class Engine:
         self.tabs = []
         self.on_download = None
         self.hidden = False
-        self.camera_turn = 0
         self.named = False                      # the first process for pages has begun, see shut.named_for_pages
         self.passed = set()                     # hosts whose wrong certificate somebody has let pass
         self.private_sites = {}                 # what private tabs have set, gone with the last of them
@@ -334,20 +333,19 @@ class Engine:
         tab = next((t for t in self.tabs if t.visible and running.get(t.process) and shut.speaks_for(door, running[t.process])), None)
 
         def answered(yes):
-            self.camera_turn += 1
-            turn = self.camera_turn
             self.store.set("camera answered", True)
-
-            def written(_good):
-                answer(yes)                     # (the portal opens the camera within milliseconds, or writes a first no down)
-                GLib.timeout_add(1500, lambda: turn == self.camera_turn and self.camera_asks() and False)
-            shut.portal_keeps("yes", written) if yes else written(True)
+            if yes:                             # (PipeWire's own guard goes by the same note, for as long as the camera runs)
+                return shut.portal_keeps("yes", lambda _good: answer(True))
+            answer(False)
+            GLib.timeout_add(1000, lambda: self.camera_asks() and False)       # (it writes a first no down)
+            return None
         if tab is None:
             return answered(False)
         return tab.may_film(answered)
 
     def camera_asks(self):
-        if self.store.get("camera answered", True):                 # (the very first start, too)
+        """No page films, or none any more: the portal has to ask again. (The very first start, too.)"""
+        if self.store.get("camera answered", True) and not any(t.films for t in self.tabs):
             shut.portal_keeps("ask", lambda good: good and self.store.set("camera answered", False))
 
     # --- memory ---------------------------------------------------------------------
@@ -1353,7 +1351,9 @@ class Tab:
 
     def _shut(self):
         """The page that was let near them has gone. (Tabs of one site can share a process.)"""
-        (listens, self.listens), self.films = (self.listens, None), False
+        (listens, self.listens), (films, self.films) = (self.listens, None), (self.films, False)
+        if films:
+            self.engine.camera_asks()
         if listens and not any(t.listens == listens for t in self.engine.tabs):
             self.engine.sound.refuse(listens)
 

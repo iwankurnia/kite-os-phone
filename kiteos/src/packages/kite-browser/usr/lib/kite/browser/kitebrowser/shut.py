@@ -212,7 +212,7 @@ def speaks_for(door, page):
 
 def portal_keeps(word, done):
     """What the portal has written down for PAGES and the camera: "ask", so that it asks each time (the first answer it gets it
-    keeps for good); "yes" for the moment after a yes, because it looks there once more before it opens the camera.
+    keeps for good); "yes" while a page films: it looks there once more before it opens the camera, and so does PipeWire's session manager.
     DONE(whether it is written)."""
     def answered(bus, result):
         try:

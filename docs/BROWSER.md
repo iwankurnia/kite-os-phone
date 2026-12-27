@@ -175,9 +175,10 @@ place on the page and form text, never passwords. Coming back, the picture stand
   - **Cameras and chips:** the part inside the process gives up the right to open them before the first page is in it (Landlock, which no process can take back). The chip's film decoder is a "video device" as well: the browser asks each what it is and
     lets that one stay. On the phone this needs `CONFIG_SECURITY_LANDLOCK` (`kernel/config/base.config`); with a kernel that has none it says so in the log and is as before.
   - **The portal**, by which a page gets the camera, remembers one answer for each app, for good, and WebKit's part in the page's own process asks it before anybody has asked us (`UserMediaPermissionRequestManagerProxyGLib.cpp`: devices are looked for
-    there). So pages go by a name of their own at the portal (`org.kiteos.Browser.Pages`), which it has to ask about each time (but for a second and a half after a yes: it looks at its own note once more before it opens the camera); the shell hands that question to the browser (`phoneshell/ask.py`, `org.kiteos.Browser1`), and the browser finds out which page it
+    there). So pages go by a name of their own at the portal (`org.kiteos.Browser.Pages`), which it has to ask about each time; the shell hands that question to the browser (`phoneshell/ask.py`, `org.kiteos.Browser1`), and the browser finds out which page it
     is by the page's own door to the bus, and asks "news.test wants to use the camera". One question, not two. Whoever has not touched the page yet is not asked, and the page hears of no camera: scripts that only want to know what a device has look for
-    cameras as well. A page out of sight gets none. A yes lasts until the page goes.
+    cameras as well. A page out of sight gets none. A yes lasts until the page goes, and
+    stands with the portal as long, because PipeWire's session manager goes by the same note: while one page films, another that has taken over its process could film as well.
 - **What such a page still gets:** the graphics chip; the film decoder; a window of its own on the screen. Of the compositor's protocols only those an app in a sandbox may have (kite-wayfire knows it by `/.flatpak-info`): no pictures of the screen, no
   keyboard, no clipboard in the background.
 - **Which sites may send notifications** every process for pages is told when it begins, all of them: WebKit keeps one ready before anybody knows for which site, and a page that is not told finds its permission gone. A page that has taken over
