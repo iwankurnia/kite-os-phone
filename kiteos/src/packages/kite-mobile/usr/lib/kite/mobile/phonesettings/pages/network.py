@@ -64,7 +64,8 @@ class Page(desk.Page):
 
     # -- one row for each network
     listed = None
-    joined = "", 0.0                            # the network the phone is on, and since when that is known here
+    joined = "", 0.0                            # the access point the phone is on, and since when that is known here
+    found = ""
 
     def queue_refresh(self, *_):
         """A search brings a dozen signals at once: one look for all of them."""
@@ -82,8 +83,9 @@ class Page(desk.Page):
     def show_wifi(self, wifi):
         """The list is made anew only when it would look or act differently: a row that is replaced under a finger
         does not feel the tap."""
+        self.found = self.behind(wifi, self.active_network(wifi)[1]) if wifi is not None else ""
         seen = wifi is not None and (
-            self.client.wireless_get_enabled(), self.behind(wifi, self.active_network(wifi)[0]), self.client.wireless_hardware_get_enabled(),
+            self.client.wireless_get_enabled(), self.found, self.client.wireless_hardware_get_enabled(),
             self.active_network(wifi),
             self.active_hotspot(wifi) is not None, self.busy_ssid, self.all_shown,
             frozenset(desk.connection_ssid(c) for c in self.client.get_connections()),
@@ -110,18 +112,21 @@ class Page(desk.Page):
         if new:
             internet.look(self.client)
 
-    def behind(self, wifi, ssid):
+    def behind(self, wifi, point):
         """Connected; and what NetworkManager found behind it. It has not looked yet when a network was joined just now, and
         says "limited" until then."""
-        if not ssid:
+        if not point:
             self.joined = "", 0.0
             return ""
-        if self.joined[0] != ssid:
-            self.joined = ssid, GLib.get_monotonic_time() / 1e6
+        if self.joined[0] != point:
+            self.joined = point, GLib.get_monotonic_time() / 1e6
             GLib.timeout_add_seconds(LOOKS, lambda: self.queue_refresh() and False)
         found = internet.level(wifi)
         early = GLib.get_monotonic_time() / 1e6 - self.joined[1] < LOOKS - 0.5
         return "Connected" if early and found != internet.PORTAL else internet.words(found)
+
+    def looks(self, point):
+        return super().looks(point) + ((self.found,) if point["active"] else ())
 
     def show_all(self):
         self.all_shown = True
@@ -131,7 +136,7 @@ class Page(desk.Page):
         ssid, ap = point["ssid"], point["ap"]
         busy = self.busy_ssid == ssid
         if point["active"]:
-            words, act = self.behind(wifi, ssid), lambda: self.open_network(wifi, ssid)
+            words, act = self.found or "Connected", lambda: self.open_network(wifi, ssid)
         elif busy:
             words, act = "Connecting…", lambda: self.disconnect(wifi)
         else:
