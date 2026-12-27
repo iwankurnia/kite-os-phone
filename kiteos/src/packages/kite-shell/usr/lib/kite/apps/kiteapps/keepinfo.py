@@ -15,12 +15,34 @@ import base64
 import os
 import struct
 
-from . import place
 
 TURN, SIZES0, CAMERA = 0x0112, {0x0100: 0, 0x0101: 1}, 0x8769
 SIZES1, MAKER = {0xA002: 0, 0xA003: 1}, 0x927C
 THUMB = ((0x0201, 0x0202), (0x0111, 0x0117))        # where the small picture is, and how long
 PROFILED = ("jpeg", "png", "tiff", "webp")
+
+
+SIZES = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8}          # bytes of each kind of number in an Exif part
+
+
+def _segments(f):
+    """(marker, where it begins, its bytes) of a JPEG's head."""
+    f.seek(0)
+    if f.read(2) != b"\xff\xd8":
+        return
+    while True:
+        at = f.tell()
+        head = f.read(4)
+        while head[:2] == b"\xff\xff" and len(head) == 4:       # the standard allows FFs to fill up before a part
+            head = head[1:] + f.read(1)
+            at += 1
+        if len(head) < 4 or head[0] != 0xff or head[1] in (0xd9, 0xda):
+            return
+        size = struct.unpack(">H", head[2:])[0]
+        body = f.read(size - 2) if size >= 2 else b""
+        if len(body) != size - 2:
+            return
+        yield head[1], at, body
 
 
 def _for_rgb(profile):
@@ -82,7 +104,7 @@ class _Tiff:
         """Entry ENTRY of the list at AT goes; those after it and the way to the next list move up."""
         count = self.get("H", at)
         end = at + 2 + 12 * count + 4
-        size = place.SIZES.get(self.get("H", entry + 2), 1) * self.get("I", entry + 4)
+        size = SIZES.get(self.get("H", entry + 2), 1) * self.get("I", entry + 4)
         if size > 4:
             self.empty(self.get("I", entry + 8), size)
         self.data[entry:end - 12] = self.data[entry + 12:end]
@@ -133,7 +155,7 @@ def read(original):
     """The Exif segment of the JPEG ORIGINAL, or None. Read before it is written over."""
     try:
         with open(original, "rb") as f:
-            for marker, _at, body in place._segments(f):
+            for marker, _at, body in _segments(f):
                 if marker == 0xe1 and body.startswith(b"Exif\0\0"):
                     return body
     except OSError:
@@ -149,7 +171,7 @@ def exif(body, written, width, height, touched=False):
         body = _right(body, width, height, touched)
         with open(written, "rb") as f:
             at = 2
-            for marker, start, segment in place._segments(f):
+            for marker, start, segment in _segments(f):
                 if marker == 0xe0:                      # behind the JFIF part, as cameras' own programs do
                     at = start + 4 + len(segment)
                 break

@@ -6,6 +6,8 @@ Description: A request over IPC with a value of the wrong kind gets an error, no
  shell standing still, some 130 events) is disconnected, and looks at everything
  anew when it has connected again. Until now it missed what did not fit, and
  after a part of a message took all that followed for something else.
+ (On phones only this half of the laptops' patch: a client that does not read
+ is seen to by patch 39, which keeps for it what it has not read yet.)
 Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
 Forwarded: not-needed
 Last-Update: 2026-12-27
@@ -33,42 +35,3 @@ Last-Update: 2026-12-27
  }
  
  /* --------------------------- Per-client code ------------------------------*/
-@@ -297,6 +309,11 @@
- 
- void wf::ipc::client_t::send_json(nlohmann::json json)
- {
-+    if (cut_off)
-+    {
-+        return;
-+    }
-+
-     std::string serialized = json.dump(-1, ' ', false, nlohmann::detail::error_handler_t::ignore);
-     if (serialized.length() > MAX_MESSAGE_LEN)
-     {
-@@ -306,9 +323,14 @@
-     }
- 
-     uint32_t len = serialized.length();
--    if (write_exact(fd, (char*)&len, 4))
-+    if (!write_exact(fd, (char*)&len, 4) || !write_exact(fd, serialized.data(), len))
-     {
--        write_exact(fd, serialized.data(), len);
-+        // It has not read for a long time (a program that stands still), and the socket is full. What it does not
-+        // hear now it would never know of, and after a part of a message it would take all that follows for
-+        // something else. So the connection ends: it makes a new one, and looks at everything anew.
-+        LOGW("IPC client ", this, " does not read what it asked for: its connection is ended");
-+        cut_off = true;
-+        shutdown(fd, SHUT_RDWR);
-     }
- }
- 
---- a/plugins/ipc/ipc.hpp
-+++ b/plugins/ipc/ipc.hpp
-@@ -26,6 +26,7 @@ class client_t : public client_interface_t
-     int fd;
-     wl_event_source *source;
-     server_t *ipc;
-+    bool cut_off = false; // it did not read
- 
-     int current_buffer_valid = 0;
-     std::vector<char> buffer;

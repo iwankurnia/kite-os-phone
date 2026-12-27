@@ -10,15 +10,15 @@ Last-Update: 2026-12-27
 
 --- a/src/core/core.cpp
 +++ b/src/core/core.cpp
-@@ -29,6 +29,7 @@
+@@ -27,6 +27,7 @@
+ #include <wayfire/output.hpp>
  #include <wayfire/util/log.hpp>
  #include <wayfire/output-layout.hpp>
- #include <wayfire/toplevel-view.hpp>
 +#include <wayfire/view-helpers.hpp>
- #include <wayfire/idle.hpp>
  #include <wayfire/workspace-set.hpp>
  #include <wayfire/signal-definitions.hpp>
-@@ -566,9 +567,19 @@ void wf::start_move_view_to_wset(wayfire_toplevel_view v, std::shared_ptr<wf::wo
+ #include <wayfire/nonstd/wlroots-full.hpp>
+@@ -564,9 +565,19 @@ void wf::start_move_view_to_wset(wayfire_toplevel_view v, std::shared_ptr<wf::wo
  
  void wf::move_view_to_output(wayfire_toplevel_view v, wf::output_t *new_output, bool reconfigure)
  {

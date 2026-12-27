@@ -588,7 +588,7 @@ class Shell(Gtk.Application):
 
     def tell(self, title, words, icon="dialog-information-symbolic"):
         hints = {"transient": GLib.Variant("b", True), "urgency": GLib.Variant("y", 1)}
-        self.notes.server.notify(GLib.Variant("(susssasa{sv}i)", ("KiteOS", 0, icon, title, words, [], hints, -1)))
+        self.notes.server.notify(GLib.Variant("(susssasa{sv}i)", ("KiteOS", 0, icon, title, GLib.markup_escape_text(words), [], hints, -1)))
 
     # -- how apps live (org.kiteos.Life1)
     to_ask = ()

@@ -101,7 +101,7 @@ class Notes:
                 self.show(tag, **newer)
         self.busy.add(tag)
         self.bus.call(NAME, PATH, NAME, "Notify", GLib.Variant("(susssasa{sv}i)", (
-            {"kite-messages": "Messages", "kite-clock": "Clock"}.get(desktop, "Phone"), self.ids.get(tag, 0), icon, title, _escape(body), buttons, hints,
+            {"kite-messages": "Messages", "kite-clock": "Clock"}.get(desktop, "Phone"), self.ids.get(tag, 0), icon, title, GLib.markup_escape_text(body), buttons, hints,
             0 if resident else -1)), GLib.VariantType.new("(u)"), Gio.DBusCallFlags.NONE, 5000, None, sent)
 
     def drop(self, tag):
@@ -125,7 +125,3 @@ class Notes:
             self.acted(tag, values[1], None)
         elif signal == "NotificationReplied":
             self.acted(tag, "reply", values[1])
-
-
-def _escape(text):
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")

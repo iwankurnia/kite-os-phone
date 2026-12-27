@@ -43,7 +43,7 @@ class Line:
             self.again = (title, text, value, actions, quiet, file)
             return
         from kitefiles import names
-        title, text = names.shown(title), GLib.markup_escape_text("\n".join(names.shown(t) for t in text.split("\n")))
+        title, text = names.shown(title), "\n".join(names.shown(t) for t in text.split("\n"))
         # (escaped: the shade understands markup, and a file may be called "<a href=...>")
         self.actions = {key: callback for key, _words, callback in actions}
         words = ["default", "Open"] if self.on_open else []
@@ -60,7 +60,7 @@ class Line:
             hints["x-kite-file"] = GLib.Variant("s", file)
         self.asked = True
         self.bus.call(NAME, PATH, NAME, "Notify",
-                      GLib.Variant("(susssasa{sv}i)", (self.app_name, self.id, self.icon, title, text, words, hints,
+                      GLib.Variant("(susssasa{sv}i)", (self.app_name, self.id, self.icon, title, GLib.markup_escape_text(text), words, hints,
                                                        0 if value is not None else -1)),
                       GLib.VariantType.new("(u)"), Gio.DBusCallFlags.NONE, 3000, None, self._shown)
 
