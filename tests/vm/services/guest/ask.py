@@ -146,7 +146,8 @@ def main():
         return found or {"error": "nothing on the screen is called %r; there is: %s" % (rest, ", ".join(dict.fromkeys(controls(program, views))))}
     if what == "words":
         program.ask("quiet")
-        out = []
+        # what was said over the foot in the last 20 seconds is there for four seconds only: too short for a test in emulation
+        out = ["(said) " + words for ago, words in program.ask("tree")["said"] if ago < 20]
         for window in windows(program, views):
             for w in window["widgets"]:
                 if w.get("text") and not w.get("unseen") and w["text"] not in out[-1:]:

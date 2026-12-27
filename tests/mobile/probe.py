@@ -136,7 +136,25 @@ def stands(window):
     return place if isinstance(place, (tuple, list)) else (0, 0)
 
 
+said = []                       # [when, words]: what was said over a page's foot, for tests that look too slowly to read it
+
+
+def listen():
+    widgets = sys.modules.get("kitemobile.widgets")
+    bar = getattr(widgets, "Snackbar", None)
+    if bar is None or hasattr(bar, "kite_heard"):
+        return
+    made, bar.kite_heard = bar.__init__, True
+
+    def init(self, text, *args, **how):
+        said.append([time.monotonic(), text])
+        del said[:-20]
+        made(self, text, *args, **how)
+    bar.__init__ = init
+
+
 def tree():
+    listen()
     windows = []
     for window in Gtk.Window.list_toplevels():
         if not window.get_mapped() or window.get_window() is None:
@@ -154,7 +172,8 @@ def tree():
                         "of": getattr(window, "kite_sheet_of", None),               # whose sheet it is
                         "active": window.is_active(), "focus": rect, "widgets": out,
                         "type": window.get_window_type().value_nick})
-    return {"pid": os.getpid(), "windows": windows}
+    now = time.monotonic()
+    return {"pid": os.getpid(), "windows": windows, "said": [[round(now - when, 1), words] for when, words in said]}
 
 
 # -- frames
