@@ -37,7 +37,7 @@ def locked(phone):
     phone.tap("Unlock", 4)
     said = phone.see("was not right", "could not", "did not", limit=40)
     phone.shot("sim-pin-wrong")
-    phone.check("a wrong PIN is said to be one", "not right" in said, said + phone.out(STATE + " | grep -iE 'lock|state'; journalctl -b --no-pager -u ModemManager -u kite-modem | tail -n 12"))
+    phone.check("a wrong PIN is said to be one", "not right" in said, said + str(phone.ask("said")) + phone.out("loginctl list-sessions --no-legend; loginctl show-session $(loginctl list-sessions --no-legend | awk '/robin/ {print $1; exit}') | grep -E 'Active|Remote|Seat'; pkcheck --action-id org.freedesktop.ModemManager1.Device.Control --process $(pgrep -u robin -f 'kite-settings|apphost' | head -n 1); echo polkit $?; " + STATE + " | grep -iE 'lock|state'; journalctl -b --no-pager -u ModemManager -u kite-modem | tail -n 12"))
     phone.tap("Enter the PIN", 2)
     phone.check("and how many tries are left", phone.see("2 tries left", limit=20), " | ".join(phone.words())[:300] + phone.out(STATE + " | grep -i retr"))
     phone.type("1234")
