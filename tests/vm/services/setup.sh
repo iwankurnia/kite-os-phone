@@ -43,8 +43,10 @@ cat > "$W/modules/older.h" <<'X'
 #endif
 X
 base=$(echo "$release" | cut -d+ -f1)
-curl -fsSL --retry 3 -o "$W/modules/test_power.c" \
-	"https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/plain/drivers/power/supply/test_power.c?h=v$base"
+# kernel.org refuses a runner now and then
+curl -fsSL --retry 3 -o "$W/modules/test_power.c" "https://raw.githubusercontent.com/gregkh/linux/v$base/drivers/power/supply/test_power.c" ||
+	curl -fsSL --retry 3 -o "$W/modules/test_power.c" \
+		"https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/plain/drivers/power/supply/test_power.c?h=v$base"
 cat > "$W/modules/Makefile" <<'X'
 obj-m := samsung-sipc.o test_power.o
 samsung-sipc-y := sipc-core.o sipc-sbd.o sipc-chan.o sipc-net.o sipc-tty.o sipc-ect.o sipc-sim-dev.o sipc-sim.o
