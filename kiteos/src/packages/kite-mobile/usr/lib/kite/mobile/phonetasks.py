@@ -585,7 +585,7 @@ class TaskManager(km.PhoneWindow):
                 needed.add_row(km.Row(entry["name"], entry["comment"] or None, icon=icon, value="Needed"))
             else:
                 row = km.SwitchRow(entry["name"], entry["comment"] or None, entry["enabled"], icon=icon, lines=4)
-                row.switch.connect("notify::active", self.on_startup, entry["file"])
+                row.switch.kite_link = row.switch.connect("notify::active", self.on_startup, entry["file"])
                 own.add_row(row)
         page.add(note("They start with the phone and then pause. Fewer leaves more memory free."))
         if own.get_children():
@@ -601,9 +601,9 @@ class TaskManager(km.PhoneWindow):
             self.data.set_startup(file, switch.get_active())
         except OSError as e:
             self.snack("Not saved: %s" % (e.strerror or e))
-            switch.handler_block_by_func(self.on_startup)
+            switch.handler_block(switch.kite_link)
             switch.set_active(not switch.get_active())
-            switch.handler_unblock_by_func(self.on_startup)
+            switch.handler_unblock(switch.kite_link)
 
 
 def plumbing(entry):

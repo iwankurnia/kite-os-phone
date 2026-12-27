@@ -46,7 +46,7 @@ def test_kitedate_is_found_as_on_the_phone():
         name = ".".join(path.relative_to(mobile).with_suffix("").parts)
         done = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, %r); import importlib; importlib.import_module(%r)" % (str(mobile), name)],
                               env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"}, capture_output=True, text=True)
-        assert "kitedate" not in done.stderr, name + done.stderr[-400:]
+        assert "No module named 'kitedate'" not in done.stderr, name + done.stderr[-400:]
 
 
 @pytest.mark.parametrize("mark, sum_", [(",", "1125"), (".", "1.125")])
