@@ -10,7 +10,7 @@ state() { s=$(busctl get-property $N "$1" $N.Device State 2>/dev/null) && echo "
 case ${1:-} in
 pre)
 	# (what a sleep that was broken off has left let go stays on the list: nobody else takes it up again)
-	: >> $kept
+	: >> "$kept"
 	# somebody wants to stay connected and be woken over Wi-Fi (docs/POWER.md)
 	grep -rqsE '^[[:space:]]*(connection\.)?wifi\.wake-on-wlan[[:space:]]*=[[:space:]]*[^0[:space:]]' \
 		/etc/NetworkManager/conf.d /etc/NetworkManager/NetworkManager.conf /run/NetworkManager/conf.d /usr/lib/NetworkManager/conf.d && exit 0
@@ -24,7 +24,7 @@ pre)
 		# network go: taken up again it would join that one by itself after the next sleep, some minutes later
 		[ "${s:-0}" -ne 30 ] || [ "$(busctl get-property $N "$device" $N.Device Autoconnect 2>/dev/null)" != "b false" ] || continue
 		if [ "${s:-0}" -ge 30 ] && [ "$s" -le 100 ]; then
-			busctl set-property $N "$device" $N.Device Managed b false && echo "$device" >> $kept
+			busctl set-property $N "$device" $N.Device Managed b false && echo "$device" >> "$kept"
 		fi
 	done
 	while read -r device; do
@@ -33,17 +33,17 @@ pre)
 			[ "${s:-10}" -gt 10 ] || break
 			sleep 0.2
 		done
-	done < $kept
+	done < "$kept"
 	;;
 post)
-	[ -e $kept ] || exit 0
+	[ -e "$kept" ] || exit 0
 	while read -r device; do
 		busctl set-property $N "$device" $N.Device Managed b true && continue
 		# NetworkManager does not answer: once more after the next sleep, or it would be let go for ever. (Else the device has gone.)
 		busctl get-property $N /org/freedesktop/NetworkManager $N State > /dev/null 2>&1 || left="$left$device
 "
-	done < $kept
-	if [ -n "$left" ]; then printf %s "$left" > $kept; else rm -f $kept; fi
+	done < "$kept"
+	if [ -n "$left" ]; then printf %s "$left" > "$kept"; else rm -f "$kept"; fi
 	;;
 esac
 exit 0
