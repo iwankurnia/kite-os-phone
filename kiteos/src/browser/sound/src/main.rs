@@ -562,7 +562,7 @@ mod tests {
                     let command = number(body, 0).unwrap();
                     assert!(harmless(command) || command == CREATE_RECORD && may, "{command}");
                     let text = String::from_utf8_lossy(body);
-                    assert!(!text.contains("process.id\0L\0\0\0\x02x\0\0\0\x027"), "{text:?}");
+                    assert!(!text.contains("application.process.id\0") || matches!(command, SET_CLIENT_NAME | UPDATE_CLIENT) && text.ends_with("org.kiteos.Browser\0N"), "{text:?}");
                 }
                 at += HEAD + length;
             }
