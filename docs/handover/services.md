@@ -57,6 +57,16 @@ first day of an account no password can be kept.
   same cause and mended it at both ends (`SetOpening`). That one is kept: `wip/slow` is merged into `wip/services`, and this track's smaller mend (`still_answers`) is gone.
 - **Home late after the new PIN:** not seen here. In `keys` the new PIN was typed at the sign-in and Home came, in both of its runs.
 
+## Open: the compositor died once
+Image run 52092111093 (`wifi`, 27 December): as the first password sheet and the first keyboard after a sign-in came, Wayfire went, and with it the session; the login page came back.
+Nothing had kept its trace: the test read only the last lines of the journal, and none was written to the kernel's log. The desktop knows one of the same kind (a stress run, 26 December, log lost,
+never seen again in 60 runs). Not explained, and nothing was changed on a guess. This track had made one change to the compositor (`geometry_changed`: an app *lower* than its place is asked again,
+too), which runs at such a moment; the address sanitiser's films of it are green. What was done:
+- compared with what KiteOS 2026.12.23 mended ("the desktop session could end", patches 27 to 38 of `patches/wayfire`, not in the image that crashed): 34 (what is told of a
+  touch takes itself away over it) and the text-input one fit the moment; neither can be proved without a trace. Patch 33 writes one from now on, and the test collects it, too;
+- the services' tests keep a core, gdb's trace, Wayfire's own words and the journal from now on, and end the group (`phone.py` `alive`);
+- `only=services:stress` repeats just that moment, sign-in after sign-in. Results under "Runs".
+
 ## Left, with the reason
 - The proxy for updates and App Centre is asked for with the PIN each time it changes: a rule of polkit's, meant so.
 - GVfs opens nothing by itself that it needed longer than five seconds for; the shell does it now for a minute after the card came. A card slower than that is opened by a tap.
@@ -69,3 +79,16 @@ first day of an account no password can be kept.
 - A pairing that the **other** device begins: the emulated air tells it "authenticated" and never asks this phone. That the page asks BlueZ for these questions is tested; that they come is not.
 - Everything of its Bluetooth chip: `btvirt` has no air, no strength, and one code (000000) for every pairing.
 - How long a real server, printer or card takes to answer: times here are of an emulated processor.
+
+## Runs
+| | |
+|---|---|
+| Image, `services:`, the merged state (eb3963ae) | hotspot 52099866723, rest 52099873219, wifi 52099850835, mobile 52099853807, vpn 52099870001: green. BLUETOOTH |
+| Image, `services:`, before the merge (c5a87574) | keys 52092123149, cards 52092120127, shares 52092117149: green; the merge touched none of their code, so they were not run again |
+| stress | STRESS |
+| on eb3963ae | Phone screens 52098233565, Background apps 52098236230, KiteOS tests 52098239172, Motion with the sanitiser 52098242045, Browser 52098245828: green |
+| on c5a87574 | Modem daemon 52092190882, Shell and motion 52092197135, Phone apps 52092200101, Mobile data by app 52092202879: green |
+| red, and why | Phone screens 52092180002: one new test of this track asked for a call that the page makes before the test listens; mended. Background apps 52092187371: `kite-splash-draw` once, green when run again |
+| on the laptop | ROUND |
+
+Two image runs with the same `only=` end each other (`concurrency`): "cancelled" is that, not a time limit.

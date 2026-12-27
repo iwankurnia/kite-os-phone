@@ -263,7 +263,7 @@ def alive(phone):
     phone.check("the compositor lives", False, "it was process %s" % phone.compositor)
     phone.r.note("The compositor died", phone.out(
         "for f in /var/tmp/core.*; do [ -e $f ] && gdb -nx -batch -ex 'bt 40' -ex 'info sharedlibrary' -ex 'thread apply all bt 12' /usr/bin/wayfire $f 2>&1 | tail -n 200; done", 300))
-    phone.r.note("Its own words", phone.out("d={0}/.local/state/kite; for f in $d/session.log.old $d/session.log; do echo \"== $f\"; tail -n 90 $f; done".format(phone.home), 60))
+    phone.r.note("Its own words", phone.out("d={0}/.local/state/kite; for f in $d/wayfire-crash-*.log $d/session.log.old $d/session.log; do [ -e $f ] || continue; echo \"== $f\"; tail -n 90 $f; done".format(phone.home), 60))
     phone.r.note("The journal then", phone.out("journalctl -b --no-pager -o short-monotonic | grep -vE 'supplicant|NetworkManager' | tail -n 160", 60))
     return False
 
