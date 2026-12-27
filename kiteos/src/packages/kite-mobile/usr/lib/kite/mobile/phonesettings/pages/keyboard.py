@@ -25,14 +25,14 @@ class Page(desk.Page):
         now, self.word_rows = typist.settings(), {}
 
         def row(key, title, text, change):
-            made = self.word_rows[key] = self.keep(key, km.SwitchRow(title, text, on_change=change))
+            made = self.word_rows[key] = self.anchor(key, km.SwitchRow(title, text, on_change=change))
             return made
         out = [km.Section("Words"), km.Card(
             row("words", "Suggest words", "Three over the keys. Not in passwords, and no word leaves this phone", self.on_words("suggest")),
             row("words-correct", "Correct slips", "With the space after the word. Backspace brings back what you typed", self.on_words("correct")),
             row("words-learn", "Learn my words", "Names and words it does not know, once you wrote them twice", self.on_words("learn"))), km.Card(
             row("words-id", "Indonesian", None, self.on_language("id")), row("words-en", "English", None, self.on_language("en")))]
-        self.forget = self.keep("words-forget", km.Row("Forget learned words", icon="edit-clear-all-symbolic", on_activate=self.on_forget))
+        self.forget = self.anchor("words-forget", km.Row("Forget learned words", icon="edit-clear-all-symbolic", on_activate=self.on_forget))
         out += [km.Card(self.forget), host.note("Both languages at once are fine: it follows the one you are writing. For other languages there are no "
                                                 "words yet. Switch both off then, or good words are taken for slips.")]
         self.quiet_words = True

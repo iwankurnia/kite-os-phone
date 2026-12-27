@@ -91,11 +91,12 @@ case $what in
 		;;
 	plugins)
 		turn
-		mkdir -p "$MINE.new"; rm -f "$MINE.new"/*.deb
-		box -v "$REPO/kiteos/src:/src:ro" -v "$MINE.new:/out" docker.io/library/debian:trixie \
+		mkdir -p "$MINE.new"; rm -f "$MINE.new"/*.deb "$MINE.new"/*.so
+		# KITE_FILM: the camera of the films (--film, --fluid) and Wayfire's idle plug-in with KiteOS's patch (--power), too
+		box -e KITE_FILM=1 -v "$REPO/kiteos/src:/src:ro" -v "$MINE.new:/out" docker.io/library/debian:trixie \
 			bash -c 'cp -r /src /work && printf "#!/bin/sh\nexec /usr/bin/ninja -j2 \"\$@\"\n" > /usr/local/bin/ninja &&
 				chmod 755 /usr/local/bin/ninja && bash /work/scripts/build-compositor.sh /out'
-		mkdir -p "$MINE"; rm -f "$MINE"/*.deb; mv "$MINE.new"/*.deb "$MINE/"; rmdir "$MINE.new"
+		mkdir -p "$MINE"; rm -f "$MINE"/*.deb "$MINE"/*.so; mv "$MINE.new"/*.deb "$MINE.new"/*.so "$MINE/"; rmdir "$MINE.new"
 		ls -l "$MINE"
 		;;
 	screens|run)

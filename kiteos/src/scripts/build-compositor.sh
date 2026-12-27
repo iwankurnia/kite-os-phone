@@ -47,6 +47,22 @@ if [ -n "${KITE_FILM:-}" ]; then
     g++ -shared -fPIC -O2 -std=c++17 -DWLR_USE_UNSTABLE -DWAYFIRE_PLUGIN $(pkg-config --cflags wayfire wlroots-0.18 pixman-1) \
         -o "$OUT/libidle.so" "$WORK/wayfire-0.9.0/plugins/single_plugins/idle.cpp"
 fi
+# ... and the plug-in between keyboards and text fields, whose words are taken back in the middle of a text, too
+if [ -n "${KITE_FILM:-}" ]; then
+    (
+        cd "$WORK/wayfire-0.9.0"
+        patch -p1 < "$REPO/patches/wayfire/26-only-before-the-cursor.patch"
+        cd plugins/protocols
+        for xml in input-method/input-method-unstable-v1 text-input/text-input-unstable-v1; do
+            wayland-scanner server-header "/usr/share/wayland-protocols/unstable/$xml.xml" "$(basename "$xml")-protocol.h"
+            wayland-scanner private-code "/usr/share/wayland-protocols/unstable/$xml.xml" "$(basename "$xml")-protocol.c"
+            gcc -c -fPIC -O2 -o "$(basename "$xml").o" "$(basename "$xml")-protocol.c"
+        done
+        # shellcheck disable=SC2046
+        g++ -shared -fPIC -O2 -std=c++17 -DWLR_USE_UNSTABLE -DWAYFIRE_PLUGIN $(pkg-config --cflags wayfire wlroots-0.18 pixman-1) \
+            -o "$OUT/libinput-method-v1.so" input-method-v1.cpp ./*.o
+    )
+fi
 root=$WORK/root
 DESTDIR=$root meson install -C "$WORK/build" --no-rebuild >/dev/null
 # The test programs are not shipped.

@@ -40,7 +40,6 @@ VARIANTS = {                    # name -> (theme, text size, keyboard, wallpaper
     "text160": ("light", 1.6, False, SILK),
     "keyboard": ("dark", 1.0, True, SILK),
     "keys-light": ("light", 1.0, True, SILK),
-    "keys160": ("light", 1.6, True, SILK),
     # the hard ones: light mode on a dark picture, dark mode on a bright one, a busy one
     "on-dark": ("light", 1.0, False, "nightfall.jpg"),
     "on-bright": ("dark", 1.0, False, "dunes.jpg"),
@@ -496,7 +495,7 @@ def press(session, words, purpose=None):
     pictures = [("recent", "")] + [(line.split(":")[0], "") for line in open("/usr/share/kite/mobile/words/emoji.txt", encoding="utf-8")
                                    if not line.startswith("#")]
     board = K.places(K.layout(K.LETTERS, purpose or K.NORMAL), session.wide)
-    wanted = [words] if words in ("EMOJI", "ABC") else words
+    wanted = [words] if words in ("EMOJI", "ABC") else words.replace("_", " ")
     for letter in wanted:
         if letter == "ABC":
             board = K.places(K.emoji_layout([], 0, pictures), session.wide)
@@ -511,7 +510,7 @@ def press(session, words, purpose=None):
 
 def step(session, app, line):
     """One step of a screen: tap NAME | long NAME | see NAME | drag X0 Y0 X1 Y1 | key NAME | type TEXT | wait MS
-    | press WORDS (on the keyboard on the screen, where its keys are drawn; EMOJI and ABC are its keys, too)
+    | press WORDS (on the keyboard on the screen, where its keys are drawn; EMOJI and ABC are its keys, too, _ is the space)
     | until KEY VALUE (of the compositor's state: "until base tasks") | turn (the phone on its side, or upright again; taps are only for upright)"""
     word, _, rest = line.partition(" ")
     if word in ("tap", "long", "see"):

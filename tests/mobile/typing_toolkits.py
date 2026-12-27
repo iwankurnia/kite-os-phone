@@ -33,7 +33,9 @@ class Phone:
             print("     displays: %s" % answer, flush=True)
             self.session.env["DISPLAY"] = str(answer.get("xwayland"))
         self.session.env["KITE_KEYBOARD_LOG"] = "1"
-        self.session.env["LANG"] = "id_ID.UTF-8"                # Indonesian and English words
+        os.makedirs(os.path.join(self.session.home, ".config", "kite"), exist_ok=True)
+        with open(os.path.join(self.session.home, ".config", "kite", "keyboard.json"), "w", encoding="utf-8") as f:
+            json.dump({"languages": ["id", "en"]}, f)
         self.board, self.top = self.session.keyboard(), 0
 
     def cost(self):
@@ -92,6 +94,16 @@ class Phone:
                         time.sleep(0.05)
         time.sleep(0.35)
 
+    def along_the_space(self, dx):
+        """The cursor goes one letter every ten."""
+        x, y = 180, self.session.keyboard_top() + K.STRIP + 3 * (K.KEY + K.ROW_GAP) + K.KEY / 2
+        self.session.touch(x, y)
+        for i in range(1, 9):
+            time.sleep(0.02)
+            self.session.touch(x + dx * i / 8, y)
+        self.session.lift()
+        time.sleep(0.4)
+
     def picture(self, what):
         self.session.picture(os.path.join(self.out, "%s-%s.png" % (self.name, what)))
 
@@ -134,6 +146,14 @@ def toolkit(out, name, *command, xwayland=False, **env):
             time.sleep(0.3)
             check("%s: a word of the strip is put there" % name, phone.fields().get("first", "").lower() == "besol terima kasih ",
                   phone.fields())
+            phone.type("\b" * 20)
+            # between two words: what stands behind the cursor is nobody's business (kite-wayfire's patch 26)
+            phone.type("satu dua")
+            phone.along_the_space(-34)
+            phone.type(" besol ")
+            check("%s: a slip in the middle, and nothing behind it goes" % name, phone.fields().get("first", "").lower() == "satu besok  dua",
+                  phone.fields())
+            phone.along_the_space(54)
             phone.type("\b" * 20)
             top = phone.session.keyboard_top()
             phone.session.tap(330, top + 20)
