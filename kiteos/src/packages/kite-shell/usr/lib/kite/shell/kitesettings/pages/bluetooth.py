@@ -516,6 +516,9 @@ class Page(BasePage):
         self.bus.call(BLUEZ, "/org/bluez", "org.bluez.AgentManager1", "RegisterAgent",
                       GLib.Variant("(os)", (AGENT_PATH, "KeyboardDisplay")), None,
                       Gio.DBusCallFlags.NONE, 5000, None, lambda c, r: self.swallow(c, r))
+        # A pairing that the other device begins belongs to no program: BlueZ asks the default agent, and refuses when there is none.
+        self.bus.call(BLUEZ, "/org/bluez", "org.bluez.AgentManager1", "RequestDefaultAgent",
+                      GLib.Variant("(o)", (AGENT_PATH,)), None, Gio.DBusCallFlags.NONE, 5000, None, lambda c, r: self.swallow(c, r))
 
     def unregister_agent(self):
         if self.bus is None or not self.agent_id:

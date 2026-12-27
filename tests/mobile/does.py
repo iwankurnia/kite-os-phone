@@ -47,6 +47,8 @@ CASES = (                       # (name, screen whose data and program it has, s
     ("no light for what was missed", "set-page-notifications", ["tap Blinking light"], [r"missed_light *= *false"]),
     ("how often apps check", "set-battery-sleep", ["tap Rarely"], [r"SetSetting \('checkins', 'rarely'\)"]),
     ("an app's background", "set-app-info-drive", ["tap Paused"], [r"SetPolicy \('org.example.Drive', 'paused'\)"]),
+    ("a device that begins the pairing itself is asked about", "set-page-bluetooth", ["wait 500"],
+     [r"RegisterAgent \(", r"RequestDefaultAgent \("]),
     ("the phone is found while Bluetooth is open, not after", "set-page-bluetooth", ["wait 500", "tap Back", "wait 800"],
      [r"set Discoverable True", r"set Discoverable False"]),
     ("a sensor measures only while it is tested", "set-sensors-test",

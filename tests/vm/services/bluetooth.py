@@ -219,7 +219,19 @@ def asked_by_the_other(phone):
     phone.check("another device that wants to pair: the phone asks", said, " | ".join(phone.words())[:300] + phone.out("cat /run/kite-test/asked") + log(phone, "phone"))
     if said:
         phone.tap("Pair", 4)
-    phone.check("and pairs when one agrees", phone.until("bluetoothctl devices Paired | grep -q Rina", "paired", 30), log(phone, "phone") + phone.out("cat /run/kite-test/asked"))
+    phone.check("and pairs when one agrees", phone.until("bluetoothctl devices Paired | grep -q Rina", "paired", 30), phone.out("bluetoothctl devices Paired; bluetoothctl show | grep -i pairable") + log(phone, "phone") + phone.out("cat /run/kite-test/asked"))
+
+
+def by_nobody(phone):
+    """Somebody else's device wants to pair while no page of the phone's is open for that: nothing comes of it, and nobody is asked."""
+    phone.run("a=$(bluetoothctl devices | awk '/Rina/ {print $2}'); [ -z \"$a\" ] || bluetoothctl remove $a")
+    phone.go_home()
+    time.sleep(3 * SLOW)
+    before = phone.out("bluetoothctl devices Paired")
+    phone.run("timeout 60 /usr/share/kite-test/world.sh tell phone 'pair %s' > /run/kite-test/unasked 2>&1" % address(phone), 90)
+    after = phone.out("bluetoothctl devices Paired; bluetoothctl devices Bonded")
+    phone.check("with no page open nobody can pair", len(after.splitlines()) == 2 * len(before.splitlines()),
+                "%s | %s | %s" % (before, after, phone.out("cat /run/kite-test/unasked; bluetoothctl show | grep -E 'Pairable|Discoverable:'")))
 
 
 def from_the_shade(phone):
@@ -246,7 +258,7 @@ def from_the_shade(phone):
     phone.check("another phone: its code is asked about there, too", re.search(r"\d{6}", said), " | ".join(phone.words())[:300])
     if said:
         phone.tap("Pair", 4)
-    phone.check("and paired", phone.until("bluetoothctl devices Paired | grep -q Rina", "paired", 30), log(phone, "phone"))
+    phone.check("and paired", phone.until("bluetoothctl devices Paired | grep -q Rina", "paired", 30), phone.out("bluetoothctl devices Paired; bluetoothctl show | grep -i pairable") + log(phone, "phone"))
     phone.run(phone.user("kite-shell-action close-popups"), 20)
 
 
@@ -259,4 +271,4 @@ def switched_off(phone):
     phone.check("and on again, with what was paired", phone.until("bluetoothctl show | grep -q 'Powered: yes'", "on", 20) and phone.see(HEADPHONES, limit=20))
 
 
-TESTS = (the_page, paired, files_sent, files_received, from_files, headphones, music, out_of_reach, from_the_shade, switched_off, asked_by_the_other, refused_pairing)
+TESTS = (the_page, paired, files_sent, files_received, from_files, headphones, music, out_of_reach, from_the_shade, switched_off, asked_by_the_other, by_nobody, refused_pairing)
