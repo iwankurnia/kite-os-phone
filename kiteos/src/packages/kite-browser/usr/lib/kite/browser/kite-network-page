@@ -46,7 +46,7 @@ def settings():
 
 class Window(km.PhoneWindow):
     def __init__(self, app):
-        super().__init__(application=app, title="Network sign-in")
+        super().__init__(application=app, title="Sign in")
         data = WebKit2.WebsiteDataManager.new_ephemeral()
         data.set_network_proxy_settings(WebKit2.NetworkProxyMode.NO_PROXY, None)
         data.set_tls_errors_policy(WebKit2.TLSErrorsPolicy.FAIL)
@@ -61,7 +61,7 @@ class Window(km.PhoneWindow):
                               ("load-failed", self.failed), ("load-failed-with-tls-errors", self.not_trusted),
                               ("web-process-terminated", lambda *_: self.trouble("The page ended", "Load it again."))):
             self.view.connect(name, handler)
-        self.page = km.Page("Network sign-in", subtitle="Loading…", scroll=False, actions=[
+        self.page = km.Page("Sign in", subtitle="Loading…", scroll=False, actions=[
             km.IconButton("view-refresh-symbolic", "Load it again", self.again), km.IconButton("window-close-symbolic", "Done", self.close)])
         self.page.fill(self.view)
         self.push(self.page)
