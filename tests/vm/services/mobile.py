@@ -174,7 +174,7 @@ def all_at_once(phone):
         phone.r.note("Wi-Fi after the hotspot", phone.out(
             "nmcli dev; d=$(busctl call org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager GetDeviceByIpIface s wlan0 | cut -d '\"' -f 2); "
             "busctl get-property org.freedesktop.NetworkManager $d org.freedesktop.NetworkManager.Device Autoconnect; iw dev wlan0 info; nmcli -f SSID,SIGNAL,FREQ dev wifi list --rescan no; "
-            "journalctl -b --no-pager -o short-monotonic -u NetworkManager -u wpa_supplicant | grep -v 'set-hw\|SIPC' | tail -n 60; iw dev wlan0 scan | grep SSID; "
+            "journalctl -b --no-pager -o short-monotonic -u NetworkManager -u wpa_supplicant | grep -vE 'set-hw|SIPC' | tail -n 60; iw dev wlan0 scan | grep SSID; "
             "nmcli dev wifi rescan; sleep 20; nmcli -f SSID,SIGNAL,FREQ dev wifi list --rescan no; nmcli dev", 120))
     phone.check("mobile data stays ready beside it", phone.ok(DATA + " | grep -q ':activated'"), phone.out(DATA))
 
