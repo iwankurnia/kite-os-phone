@@ -11,6 +11,9 @@ kmod
 procps
 iproute2
 iputils-ping
+# the kernel's settings as Debian means them (systemd only recommends it): without it nobody but root can ping, answers on the
+# wrong one of two networks are taken, and there is no protection of links in /tmp
+linux-sysctl-defaults
 netbase
 nftables
 logrotate

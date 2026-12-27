@@ -57,6 +57,7 @@ class Device:
         self.torch_on = bool(self.led and tiles.read_number(self.led + "/brightness"))
         self._due = 0
         self.spot = None                        # the hotspot, once it is listened to
+        self.on_client = None                   # ON_CLIENT(NetworkManager's client), once it answers
         self.told = ""                          # why it did not start, as it was said last
         self.sorry = lambda words: log(words)   # SORRY(a sentence): what a tile could not do
         shellconf.watch(lambda _keys: self.tell())
@@ -70,6 +71,9 @@ class Device:
     def _tell(self):
         self._due = 0
         self._hear_hotspot()
+        if self.status.client is not None and self.on_client is not None:
+            there, self.on_client = self.on_client, None
+            there(self.status.client)
         for callback in list(self.listeners):
             try:
                 callback()

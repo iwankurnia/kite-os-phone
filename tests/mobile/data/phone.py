@@ -101,7 +101,9 @@ def network_manager():
                      "Ip4Config": V("o", "/"), "Ip6Config": V("o", "/"), "Managed": V("b", True), "Autoconnect": V("b", True),
                      "DeviceType": V("u", kind), "AvailableConnections": V("ao", []), "Real": V("b", True),
                      "Metered": V("u", 4), "Capabilities": V("u", 3)}, **more)
+    behind = 2 if "portal" in WORDS else 3 if "no-internet" in WORDS else 4         # what NetworkManager found behind the Wi-Fi
     nm.object(wifi, {device: common("wlan0", 2, 100 if on else 30, **({
+        "Ip4Connectivity": V("u", behind), "Ip6Connectivity": V("u", 1 if behind != 4 else 4),
         "ActiveConnection": V("o", active), "Ip4Config": V("o", v4), "Ip6Config": V("o", v6),
         "AvailableConnections": V("ao", [connections["home"]])} if on else {})),
         device + ".Wireless": {"HwAddress": V("s", "02:00:00:00:00:10"), "PermHwAddress": V("s", "02:00:00:00:00:10"),
@@ -472,6 +474,7 @@ def sound():
 """)
     program("pactl", """here=$HOME/fake
 case "$*" in
+set-*) echo "pactl $*" >> "$here/asked.log" ;;
 *info*) echo '{"default_sink_name": "alsa_output.phone.speaker", "default_source_name": "alsa_input.phone.mic"}' ;;
 *"list sinks"*) cat "$here/pactl.sinks" ;;
 *"list sources"*) cat "$here/pactl.sources" ;;

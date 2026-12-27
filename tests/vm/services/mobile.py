@@ -168,6 +168,22 @@ def all_at_once(phone):
     phone.check("mobile data stays ready beside it", phone.ok(DATA + " | grep -q ':activated'"), phone.out(DATA))
 
 
+def wifi_without(phone):
+    """The phone is on a Wi-Fi network that has no internet: mobile data takes over, and gives way again."""
+    way = "ip route get 8.8.8.8 | grep -q %s"
+    phone.until(way % "wlan0", "Wi-Fi first", 60)
+    phone.world("internet off")
+    phone.run("nmcli networking connectivity check", 60)
+    phone.check("a Wi-Fi without internet stops being the way out: mobile data is", phone.until(way % "rmnet0", "the modem first", 60), phone.out("ip route"))
+    phone.check("and what costs money is known to do so", phone.until("nmcli -t -f METERED general 2>/dev/null | grep -q yes || busctl get-property "
+                "org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager Metered | grep -qE 'u [13]'", "metered", 30))
+    phone.go_home()
+    phone.shot("wifi-without-status-bar")
+    phone.world("internet on")
+    phone.run("nmcli networking connectivity check", 60)
+    phone.check("when it has one again, it is the way out", phone.until(way % "wlan0", "Wi-Fi first", 60), phone.out("ip route"))
+
+
 def kept_off(phone):
     """An app that waits for Wi-Fi, with the real networks: on Wi-Fi it may, on mobile data it may not, by a VPN neither."""
     app = "org.kiteos.Terminal"
@@ -228,4 +244,4 @@ def blocked(phone):
     phone.check("which opens it with a new PIN", phone.see("Sim Net", limit=120), " | ".join(phone.words())[:300])
 
 
-TESTS = (locked, the_lock, data, no_network, networks, fallen, all_at_once, kept_off, tile, blocked)
+TESTS = (locked, the_lock, data, no_network, networks, fallen, all_at_once, wifi_without, kept_off, tile, blocked)

@@ -1415,6 +1415,31 @@ def kiteui_colour(text):
 
 
 # ------------------------------------------------------------- snackbar --
+SHADOW = 24                     # as far as the style sheets' shadows reach, and more
+
+
+def takes_its_shadow(widget):
+    """For what floats over a page and goes again: GTK repaints the place of a child of an overlay when it goes, and not what
+    its shadow has painted around it. The shadow stayed on the page, around nothing, until something else was drawn there."""
+    place = []
+
+    def stands(*_):
+        # (an overlay gives each of its children a window of its own, and that is gone already when the child is unmapped)
+        parent, size = widget.get_parent(), widget.get_allocation()
+        at = widget.translate_coordinates(parent, 0, 0) if parent is not None and widget.get_realized() else None
+        if at:
+            of = parent.get_allocation() if not parent.get_has_window() else Gdk.Rectangle()
+            place[:] = (of.x + at[0] - SHADOW, of.y + at[1] - SHADOW, size.width + 2 * SHADOW, size.height + 2 * SHADOW)
+
+    def gone(_widget):
+        if place and widget.get_parent() is not None:
+            widget.get_parent().queue_draw_area(*place)
+    widget.connect_after("size-allocate", stands)
+    widget.connect_after("map", stands)
+    widget.connect("unmap", gone)
+    return widget
+
+
 class Snackbar(Gtk.EventBox):
     """A short word over the foot of a page, with Undo (or one other action)
     in it; gone after a while. A window shows it: window.snack(...)."""
@@ -1436,14 +1461,8 @@ class Snackbar(Gtk.EventBox):
         set_name(self, text)
         # long enough to read and reach: 4 s, 7 s with something to press
         self.timer = GLib.timeout_add(7000 if action else 4000, self._time)
+        takes_its_shadow(self)
         self.show_all()
-
-    def do_size_allocate(self, allocation):
-        """What is painted reaches beyond the box: its shadow. GTK repaints the clip of a widget that goes, and an event box says
-        that it is as large as its allocation: the shadow stayed on the page, around nothing."""
-        Gtk.EventBox.do_size_allocate(self, allocation)
-        clip = self.get_child().get_clip()
-        self.set_clip(Gdk.rectangle_union(allocation, clip))
 
     def _time(self):
         self.timer = 0

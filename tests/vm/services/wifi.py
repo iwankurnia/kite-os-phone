@@ -177,16 +177,39 @@ def a_proxy(phone):
     phone.check("and off again", phone.out(phone.user("gsettings get org.gnome.system.proxy mode")) == "'none'")
 
 
+CONNECTIVITY = "nmcli -t -f GENERAL.IP4-CONNECTIVITY dev show wlan0"
+
+
 def without_internet(phone):
-    """The router works and the way behind it is cut."""
+    """The router works and the way behind it is cut; then it wants a page to be filled in first."""
+    phone.go_home()
     phone.world("internet off")
-    time.sleep(10 * SLOW)
-    phone.settings("network")
-    text = " | ".join(phone.words())
+    phone.settings("network")                   # which asks at once, not in half an hour
+    phone.check("Wi-Fi without internet: the page says so", phone.see("Connected, no internet", limit=90), " | ".join(phone.words())[:300] + phone.out(CONNECTIVITY))
     phone.shot("wifi-no-internet")
-    phone.r.note("Wi-Fi without internet: what the page says", text + "\n" + phone.out("nmcli -t networking connectivity check; nmcli -t general"))
     phone.check("the house can still be reached", "the house itself" in phone.out(HOUSE))
+    phone.go_home()
+    phone.world("internet door")
+    phone.run("nmcli networking connectivity check", 60)
+    phone.check("a network with a page of its own: the phone says so by itself", phone.until(CONNECTIVITY + " | grep -q '(portal)'", "the page found", 60) and
+        phone.see("Sign in to Harbour", limit=30), " | ".join(phone.words())[:300] + phone.out(CONNECTIVITY))
+    phone.shot("wifi-door-card")
+    phone.settings("network")
+    phone.check("and in Settings", phone.see("Sign in to use it", limit=40), " | ".join(phone.words())[:300])
+    phone.tap("Harbour", 3)
+    phone.shot("wifi-door-page")
+    phone.tap("Sign in", 3)
+    phone.check("a tap opens the network's page in the browser", phone.until("grep -q '/welcome' /run/kite-test/door.log", "its page asked for", 120),
+                phone.out("cat /run/kite-test/door.log"))
+    time.sleep(5 * SLOW)
+    phone.shot("wifi-door-browser")
+    phone.go_home()
     phone.world("internet on")
+    phone.run("nmcli networking connectivity check", 60)
+    phone.settings("network")
+    phone.check("let through, everything is as before", phone.until(CONNECTIVITY + " | grep -q '(full)'", "the internet", 90) and
+                not phone.here("Sign in to use it", 5), " | ".join(phone.words())[:300])
+    phone.check("and the card is gone", phone.gone("Sign in to Harbour", 10))
 
 
 TESTS = (the_list, a_wrong_password, the_right_password, the_network_in_use, the_router_goes, disconnected_and_forgotten, a_hidden_one,

@@ -652,3 +652,66 @@ def test_quick_settings_tell_what_failed_and_leave_the_modem_alone(monkeypatch):
     assert asked[-1] == (False, "00102")
     monkeypatch.setattr(device.flight, "is_on", lambda: True)
     assert made._face_data() == {"on": False, "words": "Mobile data", "icon": "network-transmit-receive-symbolic", "here": False, "locked": False}
+
+
+def test_a_wifi_that_wants_to_be_signed_in_to():
+    import types
+
+    from phonesettings import internet
+    from phoneshell import weblogin
+    assert internet.words(internet.LIMITED) == "Connected, no internet" and internet.words(internet.FULL) == "Connected"
+
+    class Wifi:
+        levels, name = (4, 1), "Harbour"
+
+        def get_connectivity(self, kind):
+            import socket
+            return self.levels[kind == socket.AF_INET6]
+
+        def get_active_connection(self):
+            return types.SimpleNamespace(get_id=lambda: self.name) if self.name else None
+
+    wifi, happened = Wifi(), []
+    assert internet.level(wifi) == internet.FULL                # IPv4 alone is enough
+    mobile = types.SimpleNamespace(get_connection_type=lambda: "gsm", get_id=lambda: "Mobile data",
+                                   get_setting_connection=lambda: types.SimpleNamespace(get_autoconnect=lambda: True))
+    modem = type("Modem", (), {})()
+    running = [mobile]
+
+    class Client:
+        get_devices = staticmethod(lambda: [wifi, modem])
+        get_connections = staticmethod(lambda: [mobile])
+        get_active_connections = staticmethod(lambda: running)
+
+        def deactivate_connection_async(self, active, _cancel, done, _data):
+            running.remove(active)
+            done(self, None)
+
+        def activate_connection_async(self, conn, *_):
+            running.append(conn)
+
+    asks = weblogin.WebLogin.__new__(weblogin.WebLogin)
+    asks.client, asks.asks, asks.NM = Client(), "", types.SimpleNamespace(DeviceWifi=Wifi)
+    asks.say, asks.take_back = lambda name: happened.append("ask " + name), lambda: happened.append("away")
+    from phonesettings import celldata
+    was, celldata.device = celldata.device, lambda _client: modem
+    try:
+        asks.changed()
+        assert happened == []
+        wifi.levels = (2, 1)
+        asks.changed()
+        asks.changed()
+        assert happened == ["ask Harbour"]                      # once
+        internet.sign_in(asks.client, happened.append)          # mobile data waits: the page is the Wi-Fi's
+        assert not running and happened[-1] == internet.PAGE
+        wifi.levels = (4, 1)
+        asks.changed()
+        assert happened[-1] == "away" and running == [mobile]
+        wifi.levels = (2, 1)
+        asks.changed()
+        running.clear()
+        wifi.name = ""                                          # left without having signed in
+        asks.changed()
+        assert running == [mobile]
+    finally:
+        celldata.device = was

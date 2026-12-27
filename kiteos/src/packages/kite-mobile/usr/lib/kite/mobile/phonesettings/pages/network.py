@@ -3,9 +3,9 @@ proxy. All of it is the laptop's page; here a network is a row to tap, and what
 can be changed about the one in use is a page of its own."""
 import kitemobile as km
 import kiteui
-from gi.repository import GLib, GObject, Gtk
+from gi.repository import Gio, GLib, GObject, Gtk
 
-from .. import desktop, host
+from .. import desktop, host, internet
 
 net = desktop.module("net")
 widgets = desktop.module("widgets")
@@ -81,7 +81,7 @@ class Page(desk.Page):
         """The list is made anew only when it would look or act differently: a row that is replaced under a finger
         does not feel the tap."""
         seen = wifi is not None and (
-            self.client.wireless_get_enabled(), self.client.wireless_hardware_get_enabled(), self.active_network(wifi),
+            self.client.wireless_get_enabled(), internet.level(wifi), self.client.wireless_hardware_get_enabled(), self.active_network(wifi),
             self.active_hotspot(wifi) is not None, self.busy_ssid, self.all_shown,
             frozenset(desk.connection_ssid(c) for c in self.client.get_connections()),
             frozenset((ap.get_path(), desk.ssid_text(ap), net.strength_words(ap.get_strength()), desk.is_secure(ap))
@@ -98,6 +98,15 @@ class Page(desk.Page):
                                          on_activate=self.show_all, chevron=False))
         self.networks.show_all()
 
+    def watch_devices(self):
+        new = [d for d in self.client.get_devices() if isinstance(d, desk.NM.DeviceWifi) and not getattr(d, "kite_watched", False)]
+        super().watch_devices()
+        for dev in new:
+            for signal in ("notify::ip4-connectivity", "notify::ip6-connectivity"):
+                self.watch(dev, signal, self.queue_refresh)
+        if new:
+            internet.look(self.client)
+
     def show_all(self):
         self.all_shown = True
         self.queue_refresh()
@@ -106,7 +115,7 @@ class Page(desk.Page):
         ssid, ap = point["ssid"], point["ap"]
         busy = self.busy_ssid == ssid
         if point["active"]:
-            words, act = "Connected", lambda: self.open_network(wifi, ssid)
+            words, act = internet.words(internet.level(wifi)), lambda: self.open_network(wifi, ssid)
         elif busy:
             words, act = "Connecting…", lambda: self.disconnect(wifi)
         else:
@@ -153,11 +162,14 @@ class Network(host.PhonePage):
                                chevron=False),
                         km.Row("Forget this network", icon="user-trash-symbolic", on_activate=self.forget,
                                chevron=False, destructive=True))
-        return host.body(km.Card(self.state), self.settings, km.Section("Connection"), self.details,
+        self.door = km.Card(km.Row("Sign in", "The network has a page to fill in before it gives internet", icon="web-browser-symbolic",
+                                   on_activate=self.sign_in))
+        widgets.show(self.door, False)
+        return host.body(km.Card(self.state), self.door, self.settings, km.Section("Connection"), self.details,
                          host.note("Tap a line to copy it."), leave)
 
     def shown(self):
-        for signal in ("notify::ip4-config", "notify::active-access-point"):
+        for signal in ("notify::ip4-config", "notify::active-access-point", "notify::ip4-connectivity", "notify::ip6-connectivity"):
             self.handlers.append(self.wifi.connect(signal, lambda *_: self.fill()))
         self.fill()
 
@@ -165,6 +177,14 @@ class Network(host.PhonePage):
         for handler in self.handlers:
             GObject.signal_handler_disconnect(self.wifi, handler)       # .disconnect() of a device leaves its network
         self.handlers = []
+
+    def sign_in(self):
+        def show(uri):
+            try:
+                Gio.AppInfo.launch_default_for_uri(uri, None)
+            except GLib.Error as e:
+                self.snack("The page could not be opened: %s." % e.message)
+        internet.sign_in(self.client, show)
 
     def connection(self):
         active = self.wifi.get_active_connection()
@@ -175,7 +195,9 @@ class Network(host.PhonePage):
         if ap is not None:
             strength = ap.get_strength()
             band = "5 GHz" if ap.get_frequency() > 4000 else "2.4 GHz"
-            self.state.set_subtitle("Connected, %s, %s" % (net.strength_words(strength).lower(), band))
+            found = internet.level(self.wifi)
+            widgets.show(self.door, found == internet.PORTAL)
+            self.state.set_subtitle("%s, %s, %s" % (internet.words(found) if found != internet.PORTAL else "Connected", net.strength_words(strength).lower(), band))
         self.settings.clear()
         if conn is not None:
             form = desk.nmconn.ip_form(conn)

@@ -34,7 +34,8 @@ LISTS = {
     "cookies": ("https://secure.fanboy.co.nz/fanboy-cookiemonster.txt", "EasyList Cookie List", False),
 }
 HTTP_STAYS = ("^http://localhost[:/]", "^http://[^/]*\\.localhost[:/]", "^http://[^/]*\\.local[:/]", "^http://[^/]*\\.lan[:/]",
-              "^http://[^/]*\\.home\\.arpa[:/]", "^http://[^/]*\\.internal[:/]", "^http://[0-9.]+[:/]", "^http://\\[", "^http://[^./:]+[:/]")
+              "^http://[^/]*\\.home\\.arpa[:/]", "^http://[^/]*\\.internal[:/]", "^http://[0-9.]+[:/]", "^http://\\[", "^http://[^./:]+[:/]",
+              "^http://network-test\\.debian\\.org[:/]")       # a hotel's Wi-Fi answers it with its own page (phonesettings/internet.py)
 # Hosts in the house, whatever the scheme: this phone itself, and the router, printer and disks around it.
 HOUSE = ["^[a-z]+://" + place for place in (
     "localhost[:/]", "[^/:]*\\.localhost[:/]", "127\\.[0-9.]+[:/]", "0\\.0\\.0\\.0[:/]", "10\\.[0-9.]+[:/]", "192\\.168\\.[0-9.]+[:/]",

@@ -2,7 +2,7 @@
 # The world around the phone, in the same machine: a router with its Wi-Fi networks and the way to the internet, and a
 # stranger's device, each in a network namespace with a radio of its own (mac80211_hwsim). The phone keeps wlan0, and its
 # "cable" (the machine's own network) belongs to the router: what the phone reaches, it reaches over the air.
-#   world.sh air | internet on|off | router on|off | guest join NAME PASSWORD | guest leave | guest get URL | vpn FOLDER OWNER | ovpn on|off | proxy | house |
+#   world.sh air | internet on|off|door | router on|off | guest join NAME PASSWORD | guest leave | guest get URL | vpn FOLDER OWNER | ovpn on|off | proxy | house |
 #   modem [locked] | sim WORD (sipc-sim-dev.c) | bluetooth | tell phone|headphones ORDER (peer.py)
 set -eu
 trap 'echo "world.sh, line $LINENO: $BASH_COMMAND"' ERR
@@ -47,7 +47,12 @@ air() {
 
 internet() {
 	in_router nft flush ruleset
-	if [ "$1" = off ]; then
+	systemctl stop kite-test-door 2>/dev/null || true
+	if [ "$1" = door ]; then        # as in a hotel: nothing goes through but names, and any page asked for is the hotel's
+		later door -p NetworkNamespacePath=/run/netns/router python3 "$S/door.py"
+		in_router nft 'add table ip shut; add chain ip shut f { type filter hook forward priority 0; }; add rule ip shut f oifname "cable" drop'
+		in_router nft 'add chain ip shut d { type nat hook prerouting priority -100; }; add rule ip shut d iifname "home" tcp dport 80 redirect to :8081'
+	elif [ "$1" = off ]; then
 		in_router nft 'add table ip shut; add chain ip shut f { type filter hook forward priority 0; }; add rule ip shut f oifname "cable" drop'
 	else
 		in_router nft 'add table ip out; add chain ip out p { type nat hook postrouting priority 100; }; add rule ip out p oifname "cable" masquerade'
