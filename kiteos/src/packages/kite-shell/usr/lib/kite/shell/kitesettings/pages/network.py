@@ -644,8 +644,10 @@ class Page(BasePage):
                                                            if wrong else ""), "error")
             elif new == NM.DeviceState.DISCONNECTED and reason in (NM.DeviceStateReason.USER_REQUESTED,
                                                                    NM.DeviceStateReason.CONNECTION_REMOVED):
-                self.pending = None             # stopped elsewhere (Quick settings)
-                self.busy_ssid = None
+                self.pending = None             # stopped elsewhere (Quick settings), or no other password was typed
+                self.busy_ssid = None           # after the first was refused: one that never worked is not kept
+                if made_here and connection is not None and reason == NM.DeviceStateReason.USER_REQUESTED:
+                    connection.delete_async(None, None, None)
         self.queue_refresh()
 
     def disconnect(self, wifi):

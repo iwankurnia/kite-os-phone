@@ -251,4 +251,4 @@ def switched_off(phone):
     phone.check("and on again, with what was paired", phone.until("bluetoothctl show | grep -q 'Powered: yes'", "on", 20) and phone.see(HEADPHONES, limit=20))
 
 
-TESTS = (the_page, paired, files_sent, files_received, from_files, headphones, music, out_of_reach, asked_by_the_other, from_the_shade, switched_off, refused_pairing)
+TESTS = (the_page, paired, files_sent, files_received, from_files, headphones, music, out_of_reach, from_the_shade, switched_off, asked_by_the_other, refused_pairing)

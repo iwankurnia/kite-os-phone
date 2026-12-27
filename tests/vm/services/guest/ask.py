@@ -92,6 +92,11 @@ def windows(program, views):
         for view in mine:
             if window["title"] in (view["title"], view.get("app-id")) and view["geometry"]["width"] == window["width"]:
                 window["at"] = [view["geometry"]["x"], view["geometry"]["y"]]
+                break
+        else:                                   # a sheet of the shell's: its surface has the name of its kind, and stands on the keyboard
+            for view in mine:
+                if view.get("app-id") == "kite-sheet" and view["geometry"]["height"] == window.get("height"):
+                    window["at"] = [view["geometry"]["x"], view["geometry"]["y"]]
     if any(w["active"] for w in tree["windows"]):
         titles = {w["title"] for w in tree["windows"] if w["active"]} | {w.get("of") for w in tree["windows"] if w["active"]}
         return [w for w in tree["windows"] if w["active"] or w.get("of") in titles and w.get("of")]

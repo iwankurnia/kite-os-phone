@@ -838,8 +838,13 @@ fn pin() {
     assert_eq!(p.at("AT+CPIN=\"1111\""), "");
     assert_eq!(p.later(10_000), "+CME ERROR: 31");
     p.cp.mute.clear();
+    // ModemManager writes a PIN as it is, also after it has chosen UCS2 for what is text
+    p.at("AT+CSCS=\"UCS2\"");
+    assert_eq!(p.at("AT+CPIN=\"9999\""), "+CME ERROR: 16");
+    p.cp.tries = 3;
     assert_eq!(p.at("AT+CPIN=\"1234\""), "OK");
     assert_eq!(p.at("AT+CPIN?"), "+CPIN: READY|OK");
+    p.at("AT+CSCS=\"IRA\"");
     // never a second time by accident
     assert_eq!(p.at("AT+CPIN=\"1234\""), "+CME ERROR: 3");
     // no card
@@ -868,6 +873,9 @@ fn the_cards_lock() {
     assert_eq!(p.at("AT+CLCK=\"SC\",1,\"12a4\""), "+CME ERROR: 16");
     assert_eq!(p.at("AT+CLCK=\"FD\",2"), "+CME ERROR: 3");
     assert_eq!(p.sent(SEC_PHONE_LOCK).len(), asked);
+    p.at("AT+CSCS=\"UCS2\"");
+    assert_eq!(p.at("AT+CLCK=\"SC\",2"), "+CLCK: 0|OK");
+    assert_eq!(p.at("AT+CPWD=\"SC\",\"1234\",\"4321\""), "+CME ERROR: 16");
     // a modem that does not know the question
     p.cp.mute.push(SEC_PHONE_LOCK);
     assert_eq!(p.at("AT+CLCK=\"SC\",2"), "");

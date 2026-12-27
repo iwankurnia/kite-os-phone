@@ -618,7 +618,7 @@ impl Modem {
     /// Only what is wanted, and never twice: each wrong one counts, and after ten
     /// wrong PUKs the card is of no use to anybody.
     fn cpin(&mut self, args: &[String]) -> Reply {
-        let codes: Vec<String> = args.iter().map(|a| self.decode_at(a).unwrap_or_default()).collect();
+        let codes: Vec<String> = args.iter().map(|a| self.code_at(a).unwrap_or_default()).collect();
         let good = |c: &String, least: usize| (least..=8).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_digit());
         // {type, lengths, two fields}: struct ipc_sec_pin_status_request_data. The new PIN
         // comes first, the PUK second: Replicant's samsung-ril (sim.c), oFono's
@@ -641,7 +641,7 @@ impl Modem {
     /// 3GPP TS 27.007, 7.4: {what, 0 off, 1 on, 2 how is it, the PIN}
     fn clck(&mut self, args: &[String]) -> Reply {
         let arg = |i: usize| args.get(i).map_or("", String::as_str);
-        if self.decode_at(arg(0)).as_deref() != Some("SC") || self.sim() != Ok("READY") {
+        if self.code_at(arg(0)).as_deref() != Some("SC") || self.sim() != Ok("READY") {
             return Reply::Err(NOT_ALLOWED);
         }
         let on = match arg(1) {
@@ -653,7 +653,7 @@ impl Modem {
             "1" => 1,
             _ => return Reply::Err(NOT_SUPPORTED),
         };
-        let Some(pin) = self.decode_at(arg(2)).filter(|p| is_pin(p)) else { return Reply::Err(16) };
+        let Some(pin) = self.code_at(arg(2)).filter(|p| is_pin(p)) else { return Reply::Err(16) };
         // {lock, on, length, PIN[39]}
         let mut m = vec![LOCK_SC, on, pin.len() as u8];
         m.extend(field(pin.as_bytes(), 39));
@@ -662,7 +662,7 @@ impl Modem {
     }
 
     fn cpwd(&mut self, args: &[String]) -> Reply {
-        let codes: Vec<String> = args.iter().map(|a| self.decode_at(a).unwrap_or_default()).collect();
+        let codes: Vec<String> = args.iter().map(|a| self.code_at(a).unwrap_or_default()).collect();
         match &codes[..] {
             [what, old, new] if what == "SC" && is_pin(old) && is_pin(new) && self.sim() == Ok("READY") => {
                 // {lock, lengths, the old PIN[39], the new one[39]}
@@ -811,6 +811,16 @@ impl Modem {
             unhex(s).map(|b| ucs2_to_string(&b))
         } else {
             Some(s.to_string())
+        }
+    }
+
+    /// A PIN, or what a lock is called. ModemManager writes both as they are, whatever character set it has chosen;
+    /// as UCS2 the PIN 9999 would be one Chinese character.
+    fn code_at(&self, s: &str) -> Option<String> {
+        if s == "SC" || is_pin(s) {
+            Some(s.to_string())
+        } else {
+            self.decode_at(s)
         }
     }
 

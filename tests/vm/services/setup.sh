@@ -42,6 +42,10 @@ cat > "$W/modules/older.h" <<'X'
 #define hrtimer_setup(t, f, c, m) do { hrtimer_init(t, c, m); (t)->function = (f); } while (0)
 #endif
 X
+# what the daemon and ModemManager say to each other, for when a page says "did not"
+mkdir -p "$MNT/etc/systemd/system/kite-modem.service.d"
+printf '[Service]\nExecStart=\nExecStart=%s --debug\n' "$(sed -n 's/^ExecStart=//p' "$MNT/usr/lib/systemd/system/kite-modem.service")" \
+	> "$MNT/etc/systemd/system/kite-modem.service.d/said.conf"
 base=$(echo "$release" | cut -d+ -f1)
 # kernel.org refuses a runner now and then
 curl -fsSL --retry 3 -o "$W/modules/test_power.c" "https://raw.githubusercontent.com/gregkh/linux/v$base/drivers/power/supply/test_power.c" ||

@@ -27,6 +27,7 @@ import encryption  # noqa: E402
 import film  # noqa: E402
 import otherwise  # noqa: E402
 import nap  # noqa: E402
+import keyring  # noqa: E402
 import services  # noqa: E402
 
 WIDTH, HEIGHT, SCALE = 1080, 2220, 3
@@ -719,6 +720,7 @@ def second_start(folder, out, r):
     r.check("the PIN signs in and starts the phone's shell", ok)
     settled(vm)
     encryption.after_the_pin(vm, r, ACCOUNT)
+    keyring.check(vm, r, ACCOUNT)
     _code, text = vm.run("journalctl -b --no-pager -o short-monotonic -t kite-login -t kite-greeter | tail -n 40; tail -n 40 /home/%s/.cache/kite/shell.log" % ACCOUNT)
     r.note("From the PIN to Home: %d s" % (time.time() - began), text)
     _w, _h, colours = vm.shot("03-home")

@@ -20,8 +20,17 @@ def pull_out(phone):
     phone.until("[ ! -e /sys/class/block/mmcblk0 ]", "the empty slot", 30)
 
 
-def plug_in(phone, path, name):
-    phone.vm.command("blockdev-add", **{"driver": "raw", "node-name": name, "file": {"driver": "file", "filename": path}})
+def stick(phone):
+    return "/dev/" + phone.out("ls /sys/class/block | grep -E '^sd[a-z]$' | tail -n 1")
+
+
+def plug_in(phone, path, name, rate=0):
+    """RATE: bytes a second that it takes, or as many as come."""
+    disk = {"driver": "raw", "file": {"driver": "file", "filename": path}}
+    if rate:
+        phone.vm.command("object-add", **{"qom-type": "throttle-group", "id": "slowly", "limits": {"bps-write": rate}})
+        disk = {"driver": "throttle", "throttle-group": "slowly", "file": disk}
+    phone.vm.command("blockdev-add", **dict(disk, **{"node-name": name}))
     phone.vm.command("device_add", driver="usb-storage", id="usb-" + name, bus="usb.0", drive=name, removable=True)
     phone.until("ls /dev/disk/by-id | grep -q usb-QEMU", "the stick", 30)
     time.sleep(4 * SLOW)
@@ -29,7 +38,10 @@ def plug_in(phone, path, name):
 
 
 def unplug(phone, name):
-    phone.vm.command("device_del", id="usb-" + name)
+    try:
+        phone.vm.command("device_del", id="usb-" + name)
+    except RuntimeError:                        # pulled out already
+        pass
     time.sleep(4 * SLOW)
     for _again in range(5):
         try:
@@ -37,6 +49,10 @@ def unplug(phone, name):
             break
         except RuntimeError:                    # the machine has not let go of it yet
             time.sleep(3)
+    try:
+        phone.vm.command("object-del", id="slowly")
+    except RuntimeError:                        # there was none
+        pass
 
 
 def opened(phone, device, limit=40):
@@ -63,7 +79,7 @@ def from_a_camera(phone):
     phone.tap("CANON", 2)
     phone.tap("DCIM", 2)
     phone.tap("100CANON", 2)
-    phone.check("its photos can be seen", phone.see("IMG_0001.JPG", limit=20), " | ".join(phone.words()))
+    phone.check("its photos can be seen", phone.here("IMG_0001.JPG", 20), " | ".join(phone.words()))
     phone.shot("files-photos")
     phone.tap("IMG_0001.JPG", 6)
     phone.check("and opened", "review" in phone.state().get("app_id", ""), phone.state().get("app_id"))
@@ -77,7 +93,7 @@ def from_a_camera(phone):
 
 def files_home(phone):
     phone.go_home()
-    phone.run(phone.user("pkill -f kite-apphost; true"))            # Files at its first page
+    phone.run(phone.user("pkill -KILL -f kite-apphost; true"))            # Files at its first page
     time.sleep(2)
     phone.files()
 
@@ -126,7 +142,7 @@ def formatted(phone):
         text = phone.out("blkid -p -s TYPE -s LABEL -o value /dev/mmcblk0p1 | sort | tr '\\n' ' '")
         phone.check("a card is formatted as %s, with its new name" % kind, wanted in text and new in text, said + " | " + text)
         phone.check("%s: it is open again, and the person may write on it" % kind, opened(phone, "/dev/mmcblk0p1") and
-                    phone.ok(phone.user("touch '%s/mine' && rm '%s/mine'" % (AT % "/dev/mmcblk0p1", AT % "/dev/mmcblk0p1"))),
+                    phone.ok(phone.user("touch \"%s/mine\"" % phone.out("echo \"%s\"" % (AT % "/dev/mmcblk0p1")))),
                     phone.out(OPEN + "; ls -ld " + "\"%s\"" % (AT % "/dev/mmcblk0p1")))
         name = new
     phone.shot("formatted")
@@ -186,33 +202,47 @@ def full(phone):
 
 
 def pulled_out(phone):
-    """In the middle of a copy, to a card that is slow enough to have a middle."""
-    phone.vm.command("block_set_io_throttle", device="sd0", bps=0, bps_rd=0, bps_wr=300000, iops=0, iops_rd=0, iops_wr=0)
-    carried(phone, "Film.mkv", 120, "CANON")
-    time.sleep(4 * SLOW)
+    """In the middle of a copy, to one that is slow enough to have a middle. (A stick: QEMU's card holds the whole machine up while it writes.)"""
+    pull_out(phone)
+    path = card(phone.vm, phone.vm.folder, "slow", 256)
+    plug_in(phone, path, "slow")
+    dev = stick(phone)
+    phone.run("printf 'label: dos\\n,,c\\n' | sfdisk -q %s; udevadm settle; mkfs.vfat -F 32 -n FERRY %s1" % (dev, dev), 90)
+    unplug(phone, "slow")
+    plug_in(phone, path, "slow", 400000)
+    dev = stick(phone) + "1"
+    if not opened(phone, dev, 20):
+        files_home(phone)
+        phone.tap("FERRY", 4)
+    carried(phone, "Film.mkv", 120, "FERRY")
+    time.sleep(8 * SLOW)
     running = " | ".join(phone.words())
-    half = phone.out("ls -la --time-style=+ \"%s\"" % (AT % "/dev/mmcblk0p1"))
-    phone.vm.command("eject", device="sd0", force=True)
-    said = phone.see("taken out", limit=120)
+    half = phone.out("ls -la --time-style=+ \"%s\"" % (AT % dev))
+    phone.shot("copy-running")
+    phone.vm.command("device_del", id="usb-slow")
+    said = phone.see("no longer connected", limit=120)
     phone.shot("copy-pulled-out")
-    phone.check("a card pulled out in the middle of a copy: one sentence that says so", said, "%s; before: %s; %s" % (said, running[:200], half))
+    phone.check("pulled out in the middle of a copy: one sentence that says so", said, "%s; before: %s; %s" % (said, running[:200], half))
     phone.check("the original is whole", phone.out("stat -c %%s '%s/Documents/Film.mkv'" % phone.home) == str(120 << 20))
-    phone.until("! findmnt -S /dev/mmcblk0p1", "nothing left of it", 60)
-    phone.check("nothing of it stays mounted", not phone.ok("findmnt -S /dev/mmcblk0p1"), phone.out(OPEN))
-    for button in ("OK", "Close"):
-        if phone.here(button):
-            phone.tap(button, 1)
-            break
-    put_in(phone, os.path.join(phone.vm.folder, "camera.img"))
-    phone.vm.command("block_set_io_throttle", device="sd0", bps=0, bps_rd=0, bps_wr=0, iops=0, iops_rd=0, iops_wr=0)
-    opened(phone, "/dev/mmcblk0p1", 40)
+    phone.until("! findmnt -S %s" % dev, "nothing left of it", 60)
+    phone.check("nothing of it stays mounted", not phone.ok("findmnt -S %s" % dev), phone.out(OPEN))
+    if phone.here("Close"):
+        phone.tap("Close", 1)
+    unplug(phone, "slow")
+    plug_in(phone, path, "slow")
+    dev = stick(phone) + "1"
+    opened(phone, dev, 20)
     files_home(phone)
+    if not phone.ok("findmnt -S %s" % dev):
+        phone.tap("FERRY", 4)
+        files_home(phone)
     phone.shot("copy-offered")
-    phone.check("back in the slot Files offers to go on", phone.see("was not finished", limit=20), " | ".join(phone.words())[:400])
+    phone.check("back again, Files offers to go on", phone.see("was not finished", limit=20), " | ".join(phone.words())[:400])
     phone.tap("Go on", 3)
-    there = phone.until("cmp '%s/Documents/Film.mkv' \"%s/Film.mkv\"" % (phone.home, AT % "/dev/mmcblk0p1"), "the whole film", 120)
-    phone.check("and then the copy is whole", there, phone.out("ls -la \"%s\"" % (AT % "/dev/mmcblk0p1")))
+    there = phone.until("cmp '%s/Documents/Film.mkv' \"%s/Film.mkv\"" % (phone.home, AT % dev), "the whole film", 120)
+    phone.check("and then the copy is whole", there, phone.out("ls -la \"%s\"" % (AT % dev)))
     phone.run("rm -f '%s/Documents/Film.mkv'" % phone.home)
+    unplug(phone, "slow")
 
 
 def several_parts(phone):
@@ -297,8 +327,8 @@ def for_apps(phone):
     phone.check("and sets it up for apps", ok and "ext4" in options and "nosuid,nodev" in options, options)
     phone.see("The card is ready", limit=30)
     phone.shot("store-card")
-    phone.run("kite-storage move-app galculator", 60)
-    where = phone.out("kite-storage status")
+    _code, moved = phone.run("kite-storage move-app galculator", 120)
+    where = moved[-300:] + phone.out("kite-storage status")
     phone.check("an app lies on the card", "galculator" in where and "[ok]" in where, where)
     phone.run("kite-storage restore-app galculator", 60)
 

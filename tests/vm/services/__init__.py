@@ -12,7 +12,7 @@ import time
 from .phone import Phone, SLOW, each
 
 ACCOUNT, PIN = "robin", "730518"
-GROUPS = ("wifi", "vpn", "hotspot", "bluetooth", "cards", "mobile", "shares", "rest")
+GROUPS = ("wifi", "vpn", "hotspot", "bluetooth", "cards", "mobile", "shares", "rest", "keys")
 
 
 def ready(vm, r):

@@ -110,6 +110,7 @@ CASES = (                       # (name, screen whose data and program it has, s
      ["see Memory", "wait 800", "remember", "tap Memory", "read copied", "wait 5500", "as before"], []),
     ("a form that grows shows what has come", "dialog-grows", ["read Harbour 3.jpg", "read out of reach"], []),
     ("a Wi-Fi with a page to fill in", "set-network-door", ["read Sign in", "read before it gives internet"], []),
+    ("a Wi-Fi without internet says so, once that is known", "set-network-lost", ["read Connected", "read Connected, no internet"], []),
     ("a form that is saved while the keyboard is up: the page has the whole screen again", "set-page-network",
      ["keyboard", "tap Proxy", "wait 600", "tap Use a proxy", "wait 500", "tap Manual", "wait 500", "tap Proxy server", "keyboard up",
       "type proxy.example", "wait 300", "tap Save", "whole"], [r"host='proxy.example'"]),
