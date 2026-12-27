@@ -45,6 +45,11 @@ if [ "$WHAT" != native ]; then
 		if [[ $keep != *" $name "* ]]; then rm -rf "$p"; continue; fi
 		sed -i "s/^Version: .*/&+phone$PHONE_REVISION/" "$p/DEBIAN/control"
 	done
+	# Web Apps: the laptops' window and what starts Brave stay off a phone; the module kitewebapps (what is
+	# known of a web app) is there for the phone's own browser
+	for f in bin/kite-webapps lib/kite/apps/kite-webapps lib/kite/webapps/kite-webapp share/applications/kite-webapps.desktop share/kite/apps/webapps.css; do
+		rm "$SRC/packages/kite-shell/usr/$f"
+	done
 	# The browser: its compiled parts, and the ad-blocking lists of today
 	for f in kite-browser-filters kite-browser-sound kite-web.so; do
 		[ -f "$PARTS/$f" ] || { echo "kiteos/build.sh: no $f in $PARTS (kiteos/build.sh native makes it)" >&2; exit 1; }

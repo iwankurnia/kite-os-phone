@@ -1,6 +1,6 @@
 Name: KiteOS phone: wait after wrong PINs
 Default: yes
-Conflicts: kite-password-wait, kite-password-count, kite-password-right
+Conflicts: kite-password-wait, kite-password-ask, kite-password-count, kite-password-right
 Priority: 1000
 Auth-Type: Primary
 Auth:
