@@ -31,7 +31,8 @@ def in_country(operator):
     return [number for number, _what in emergency.known(numbers.region_of(operator))]
 
 
-NO_RADIO = "There may be no way to call: no mobile radio answers. Use another phone if one is near."
+NO_RADIO = "No mobile radio answers. Use another phone if one is near."
+NO_SIM = "Without a SIM card the call may fail. Use another phone if one is near."
 
 
 def past_mm(told):
@@ -87,8 +88,7 @@ class Caller:
             return ""
         if past_mm(None) is None:
             return NO_RADIO
-        from kitecalls.emergency import NO_SIM_HELP
-        return NO_SIM_HELP
+        return NO_SIM
 
     def call_past_mm(self, number, said, over):
         """No SIM card, a locked one, or the radio is off. The daemon switches the radio on for it."""
@@ -183,12 +183,19 @@ class Pad(Gtk.Box):
         head.pack_start(km.IconButton("go-previous-symbolic", "Back", on_done, side="start"), False, False, 0)
         head.pack_start(km.Label("Emergency call", "ms-page-title"), True, True, 0)
         self.pack_start(head, False, False, 0)
+        # The number and the words share what is free above the digits, and never push Call off the screen: no room is kept
+        # for a number nobody has begun
+        top = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, valign=Gtk.Align.CENTER)
         self.shown = km.Label("", "ms-number", xalign=0.5)
-        self.pack_start(self.shown, True, False, 0)
-        self.said = km.Label("Only emergency numbers can be called.", "ms-quiet", xalign=0.5, lines=5)
+        self.shown.set_no_show_all(True)
+        top.pack_start(self.shown, False, False, 0)
+        self.said = km.Label("Only emergency numbers can be called.", "ms-quiet", xalign=0.5, lines=4)
         self.said.set_justify(Gtk.Justification.CENTER)
-        self.pack_start(self.said, False, False, 0)
-        digits = Digits(self.press, self.delete, 72)
+        top.pack_start(self.said, False, False, 0)
+        for side in ("start", "end"):
+            getattr(top, "set_margin_" + side)(16)
+        self.pack_start(top, True, True, 0)
+        digits = Digits(self.press, self.delete, 72 if km.text_scale() < 1.3 else 60)
         digits.set_halign(Gtk.Align.CENTER)
         self.pack_start(digits, False, False, 0)
         self.button = Gtk.Button()
@@ -209,12 +216,16 @@ class Pad(Gtk.Box):
     def press(self, digit):
         if len(self.number) < 8:
             self.number += digit
-            self.shown.set_text(self.number)
+            self._number()
             self.said.set_text("")
 
     def delete(self):
         self.number = self.number[:-1]
+        self._number()
+
+    def _number(self):
         self.shown.set_text(self.number)
+        self.shown.set_visible(bool(self.number))
 
     def go(self):
         if self.busy:

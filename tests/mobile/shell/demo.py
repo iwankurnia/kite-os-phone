@@ -263,6 +263,11 @@ def lock(what):
         view.show_emergency()
         view.other.caller.path = None
         view.other._looked()
+    elif what == "login-emergency-failed":      # as much as ever stands there: the number and what became of it
+        view.show_emergency()
+        for digit in "112":
+            view.other.press(digit)
+        view.other.said.set_text("No network took the call. Use another phone.")
     elif what in ("login-ringing", "login-talking"):
         from kitecalls import mm
         call = mm.Call("/c")

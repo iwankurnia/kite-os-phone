@@ -635,11 +635,11 @@ def test_the_emergency_pad_calls_past_modem_manager(monkeypatch, tmp_path):
     monkeypatch.setattr(direct, "EVENTS", str(tmp_path / "events"))
     caller = emergency.Caller.__new__(emergency.Caller)
     caller.numbers, caller.path, caller.bus = [], None, None
-    assert "no mobile radio" in caller.note()
+    assert "No mobile radio" in caller.note()
     daemon = socket.socket(socket.AF_UNIX)
     daemon.bind(str(tmp_path / "events"))
     daemon.listen()
-    assert "any network" in caller.note()
+    assert "may fail" in caller.note()
     said, over = [], []
 
     def call():
