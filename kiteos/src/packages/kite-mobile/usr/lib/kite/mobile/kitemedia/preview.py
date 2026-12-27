@@ -30,6 +30,7 @@ from . import away, called, photo, share, space, under  # noqa: E402
 from .files import data  # noqa: E402
 from .form import Form, Nothing, focus_soon, light  # noqa: E402
 from .kept import Kept, as_it_was, unsaved  # noqa: E402
+from .sealed import Seal  # noqa: E402
 from .longlist import PHOTOS, Look, LongList  # noqa: E402
 from .parts import FootPage, Note, OverTop, ToolBar, fit_words, on_night, symbol_surface  # noqa: E402
 from .pictures import Pictures  # noqa: E402
@@ -53,7 +54,10 @@ class PhotosPage(FootPage):
     """The photos on the phone, by month."""
 
     def __init__(self, window):
-        super().__init__("Photos", order=("choose",), on_refresh=self.reload,
+        self.found, self.album, self.albums = [], "", []      # every photo; the folder of Pictures that is shown, "" for all
+        self.holder = Gtk.Box(no_show_all=True)
+        self.holder.kite_bleeds = True          # the chips bring their own margins
+        super().__init__("Photos", order=("choose",), on_refresh=self.reload, top=self.holder,
                          actions=[km.IconButton("document-open-symbolic", "Open another file", window.open_dialog)])
         self.viewer = window
         self.choosing = False
@@ -71,13 +75,46 @@ class PhotosPage(FootPage):
         def done(found):
             if self.scroller.refreshing:
                 self.refreshed()
-            self.longs.set_sections(found)
+            self.found = found
+            self._make_albums(folder)
+            self._show_album()
             if found:
                 self.set_state("ready")
             else:
                 self.set_state("empty", "No photos yet", "What Camera takes and what you copy into Pictures shows up here.",
                                "camera-photo-symbolic", ("Open a file", self.viewer.open_dialog))
-        kiteui.run_async(lambda: data.by_month(data.pictures_below(folder)), done)
+        kiteui.run_async(lambda: data.pictures_below(folder), done)
+
+    def _make_albums(self, folder):
+        """Camera, Screenshots and whatever else is a folder in Pictures, the fullest first; nothing where there is none."""
+        self.folder = folder
+        count = {}
+        for item in self.found:
+            name = data.album_of(item.path, folder)
+            count[name] = count.get(name, 0) + 1
+        albums = sorted((name for name in count if name), key=lambda name: (-count[name], name.lower()))[:12]
+        if self.album not in albums:
+            self.album = ""
+        if albums != self.albums:
+            self.albums = albums
+            for child in self.holder.get_children():
+                child.destroy()
+            if albums:
+                self.chips = km.Chips([("", "All")] + [(name, called(name)) for name in albums], self.choose_album, self.album, name="Albums")
+                self.holder.pack_start(self.chips, True, True, 0)
+                self.chips.show()
+            self.holder.set_visible(bool(albums))
+
+    def choose_album(self, name):
+        if self.choosing:
+            self.choose(False)
+        self.album = name
+        self.chips.set_active_id(name)
+        self._show_album()
+        self.scroller.get_vadjustment().set_value(0)
+
+    def _show_album(self):
+        self.longs.set_sections(data.by_month(i for i in self.found if not self.album or data.album_of(i.path, self.folder) == self.album))
 
     def describe(self, item):
         from kitefiles import thumbs
@@ -284,6 +321,9 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                         self.start = (x, y)
                         self.drag_mode = ("handle", handle, self.win.selection)
                         return
+                    if rect:                    # beside the frame: it stays (a mouse begins a new one there)
+                        self.drag_mode = None
+                        return
                 super()._begin(gesture, x, y)
                 return
             self._halt()
@@ -294,6 +334,12 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
 
         def _update(self, gesture, dx, dy):
             if self.win.editing:
+                mode = self.drag_mode
+                if self.win.crop_shape and isinstance(mode, tuple) and mode[0] == "handle":
+                    self.win.selection = pv.drag_shaped(mode[2], mode[1], dx / self.zoom, dy / self.zoom, self.pic_w, self.pic_h,
+                                                        self.win.crop_shape, 16)
+                    self.queue_draw()
+                    return
                 super()._update(gesture, dx, dy)
                 return
             if self.pinched or self.pixbuf is None:
@@ -435,6 +481,11 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                 self._pan_to(self.ox, self.oy)
                 self.win.need_sharp(self.zoom * self.get_scale_factor())
                 self._moved()
+                self._say_size()
+
+        def _say_size(self):
+            """For who does not see it."""
+            km.set_name(self, "The photo, %d %%" % round(100 * self.zoom / (self.fit_value() or 1)))
 
         def zoom_to(self, goal, point=None):
             from kiteapps import imglist
@@ -450,6 +501,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             def over():
                 self.fit = abs(goal - self.fit_value()) < 1e-6
                 self.win.need_sharp(self.zoom * self.get_scale_factor())
+                self._say_size()
             self._run(0.22, move, over)
 
         def _tapped(self, _gesture, count, x, y):
@@ -487,12 +539,43 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             self.pinch.connect("end", self._pinched)
             self.pinch.connect("cancel", self._pinched)
             self.held = None
+            tap = self.tap = Gtk.GestureMultiPress.new(self.area)
+            tap.connect("released", self._tapped)
+            self.closer = 0                     # the movement after two taps
             km.on_long_press(self.area, self._long)
             self.long = self.area.kite_long_press
             self.curtain = None                 # PdfPage's: the hole over the pages
 
-        def _pinch_begins(self, *_):
-            _ok, x, y = self.pinch.get_bounding_box_center()
+        def _tapped(self, _gesture, count, x, y):
+            """Two taps: twice as large where they were, and back, as a photo does."""
+            if count != 2 or self.win.tool is not None or self.held is not None or self.closer:
+                return
+            self.win.set_text_selection(None)
+            goal = ZOOM_TAP if self.mode == "width" else self._width_scale() / self.scale
+            self._pinch_begins((x, y))
+            began, seconds = [None], 0.0 if metrics.reduced_motion() else 0.22
+
+            def tick(_w, clock):
+                now = clock.get_frame_time() / 1e6
+                began[0] = began[0] or now
+                part = min(1.0, (now - began[0]) / seconds) if seconds else 1.0
+                self._pinches(None, 1.0 + (goal - 1.0) * (1.0 - (1.0 - part) ** 3.2))
+                if part < 1.0 and self.held is not None:
+                    return True
+                self.closer = 0
+                self._pinched()
+                return False
+            self.closer = self.add_tick_callback(tick)
+
+        def _width_scale(self):
+            return max(0.05, (self.get_allocated_width() - 2 * space.HEAD_GAP) / float(max(1.0, self.page_dims(
+                self.current_page())[0])))
+
+        def _pinch_begins(self, spot=None, *_):
+            if self.closer:
+                self.remove_tick_callback(self.closer)
+                self.closer = 0
+            x, y = spot if isinstance(spot, tuple) else self.pinch.get_bounding_box_center()[1:]
             spot = self.area.translate_coordinates(self, x, y)
             self.held = {"scale": self.scale, "at": spot, "factor": 1.0, "centre": spot, "h": self.get_hadjustment().get_value(),
                          "v": self.get_vadjustment().get_value(), "photo": False}
@@ -537,14 +620,14 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             if held is None:
                 return
             f = held["factor"]
-            wide = max(0.05, (self.get_allocated_width() - 2 * space.HEAD_GAP) / float(max(1.0, self.page_dims(
-                self.current_page())[0])))
+            wide = self._width_scale()
             # near the width it snaps to it: that is what one reads at
             if abs(held["scale"] * f / wide - 1.0) < 0.06 or held["scale"] * f < wide:
                 self.set_mode("width")
             else:
                 self.set_mode(None, held["scale"] * f)
             self.anchor = None
+            km.set_name(self, "The pages, %d %%" % round(100 * self.scale / wide))
 
             def go():
                 self.get_hadjustment().set_value((held["h"] + held["at"][0]) * f - held["centre"][0])
@@ -598,7 +681,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
         def __init__(self):
             super().__init__()
             self.set_no_show_all(True)
-            self.layer = photo.Layer(self, black=False)
+            self.layer = photo.Layer(self, colour=None)
             self.connect("draw", self._clear)
 
         def _clear(self, _w, cr):
@@ -630,7 +713,8 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             self.photos = PhotosPage(self)
             # edits are on the disk a second after they were made, and offered again when the app was ended before
             # they were saved (no memory left, an empty battery)
-            self.kept = Kept("preview", {"path": None, "stamp": None, "kind": None, "state": None})
+            self.kept = Kept("preview", {"path": None, "stamp": None, "kind": None, "state": None, "sealed": None})
+            self.seal = self.sealing = None         # what closes the edits of a PDF with a password (sealed.py)
             self.seen_stamp, self.edited, self.offered = None, False, False
             self.connect("notify::is-active", lambda *_: self.is_active() or not self.kept.timer or self.kept.now())
 
@@ -665,30 +749,58 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             path = self.kept["path"]
             if path is None or self.edited or self.offered:
                 return False
-            if self.kept["state"] is None or textio.stamp(path) != self.kept["stamp"]:
+            if (self.kept["state"] is None and self.kept["sealed"] is None) or textio.stamp(path) != self.kept["stamp"]:
                 self._forget_edits()
                 return False
             return True
 
         def _forget_edits(self):
             self.edited = False
-            for key in ("path", "stamp", "kind", "state"):
+            for key in ("path", "stamp", "kind", "state", "sealed"):
                 self.kept[key] = None
             self.kept.now()
 
         def _keep_edits(self):
             if self.dirty():
-                if self.kind == "pdf" and (len(self.sources) != 1 or self.sources[0]["password"]):
-                    return                      # words from a locked PDF do not go to the disk in the open
+                if self.kind == "pdf" and len(self.sources) != 1:
+                    return
+                state, sealed = (self.img_hist if self.kind == "image" else self.pdf_hist).state, None
+                password = self.sources[0]["password"] if self.kind == "pdf" else None
+                if password:                    # words from a locked PDF do not go to the disk in the open
+                    if self.seal is None or self.seal.password != password:
+                        self._make_seal(password)
+                        return
+                    if state == getattr(self, "sealed_state", None) and self.kept["sealed"] is not None:
+                        return                  # (each time it is closed it looks otherwise)
+                    self.sealed_state = state
+                    state, sealed = None, self.seal.close(state)
                 self.edited = True
-                state = (self.img_hist if self.kind == "image" else self.pdf_hist).state
-                for key, value in (("path", self.path), ("stamp", self.seen_stamp), ("kind", self.kind), ("state", state)):
+                for key, value in (("path", self.path), ("stamp", self.seen_stamp), ("kind", self.kind), ("state", state),
+                                   ("sealed", sealed)):
                     self.kept[key] = value
             elif self.edited:                   # saved, thrown away or all undone
                 self._forget_edits()
             elif self.kept["path"] is not None and self.kept["path"] == self.path and self._there() and self._waiting():
                 self.offered = True
                 GLib.idle_add(lambda: self._offer() and False)
+
+        def _make_seal(self, password, words=None, then=None):
+            """The key takes a moment, on another thread; then the edits are kept, or THEN has it."""
+            if self.sealing == password and then is None:
+                return
+            self.sealing = password
+
+            def done(seal):
+                self.sealing = None
+                self.seal = seal
+                (then or self._keep_edits)()
+
+            def failed(e):                      # no python3-cryptography, no memory: in memory only, as before
+                print("kite-preview: the changes are not kept: %s" % e, flush=True)
+                if then is not None:
+                    self.sealing = None
+                    self._forget_edits()
+            kiteui.run_async(lambda: Seal(password, words), done, failed)
 
         def _there(self):
             return self.base is not None if self.kind == "image" else self.kind == "pdf" and bool(self.sources)
@@ -699,7 +811,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
 
             def go_on():
                 if self.path == path and self._there():
-                    self._put_back(state)
+                    self._unseal() if self.kept["sealed"] else self._put_back(state)
                     return
                 self.put_back = (path, state)
                 self.open_images([path], path) if kind == "image" else self.open_pdf(path)
@@ -707,6 +819,21 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                 ("document-edit-symbolic", "Go on with the changes", go_on),
                 ("edit-delete-symbolic", "Throw them away", self._forget_edits, "danger")],
                 text="Preview was ended before the changes were saved.").open()
+
+        def _unseal(self):
+            """The edits of a PDF with a password: it was asked for when the PDF was opened."""
+            words, password = self.kept["sealed"], self.sources[0]["password"] or ""
+
+            def then():
+                try:
+                    state = as_it_was(self.seal.open(words))
+                except ValueError as e:
+                    print("kite-preview: %s" % e, flush=True)
+                    self._forget_edits()
+                    km.message(self, "The changes cannot be put back", "The PDF has another password than it had then.")
+                    return
+                self._put_back(state)
+            self._make_seal(password, words, then)
 
         def _put_back(self, state):
             try:
@@ -1012,9 +1139,17 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                 return
             self.panel(None)
             self.set_tool("select")
-            w, h = self.image_size()
-            self.selection = (int(w * 0.08), int(h * 0.08), int(w * 0.84), int(h * 0.84))
             self.panel("crop")
+            self.shape_crop("free")
+
+        crop_shape = None                       # width to height of the frame, or None: any
+
+        def shape_crop(self, name):
+            w, h = self.image_size()
+            long = {"free": None, "square": 1.0, "4:3": 4 / 3.0, "16:9": 16 / 9.0}[name]
+            self.crop_shape = long and (long if w >= h else 1 / long)
+            self.selection = tuple(int(v) for v in pv.frame_of(w, h, self.crop_shape)) if long else \
+                (int(w * 0.08), int(h * 0.08), int(w * 0.84), int(h * 0.84))
             self.image_view.queue_draw()
 
         def panel(self, name):
@@ -1024,8 +1159,10 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                 self._straighten_closed()
             elif before in ("adjust", "filters"):
                 self._colour_closed()
-            elif before == "crop" and self.tool == "select":
-                self.set_tool(None)
+            elif before == "crop":
+                self.crop_shape = None
+                if self.tool == "select":
+                    self.set_tool(None)
             for child in self.panel_box.get_children():
                 for held in (*self.adjust_scales, self.straighten_scale, *self.filter_buttons.values()):
                     if held.get_parent() is not None and held.is_ancestor(child):
@@ -1043,7 +1180,11 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             done = ("Done", lambda: self.panel(None))
             other = None
             if name == "crop":
-                box.pack_start(km.Label("Drag the corners and the edges", use="second", lines=2, xalign=0.5), False, False, 0)
+                w, h = self.image_size()
+                shapes = km.Segmented([("free", "Free"), ("square", "1:1"), ("4:3", "4:3" if w >= h else "3:4"),
+                                       ("16:9", "16:9" if w >= h else "9:16")], self.shape_crop, "free", name="Shape")
+                kiteui.add_class(shapes, "kk-inside")
+                box.pack_start(shapes, False, False, 0)
                 done, other = ("Crop", self._crop_now), ("Cancel", lambda: self.panel(None))
             elif name == "straighten":
                 box.pack_start(self.straighten_scale, False, False, 0)
@@ -1100,7 +1241,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             unsaved(self.dirty())
             if self.put_back and self.put_back[0] == self.path and self._there():
                 state, self.put_back = self.put_back[1], None
-                GLib.idle_add(lambda: self._put_back(state) and False)
+                GLib.idle_add(lambda: (self._unseal() if self.kept["sealed"] else self._put_back(state)) and False)
                 return
             self._keep_edits()
             if self.photo_page is not None and self.kind == "image" and self.path:

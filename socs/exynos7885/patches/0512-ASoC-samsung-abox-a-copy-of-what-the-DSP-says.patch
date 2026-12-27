@@ -1,0 +1,112 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] ASoC: samsung: abox: a copy of what the DSP says about its
+ controls
+
+Parts of the DSP's software announce themselves with a list of controls. Since
+"check what the DSP says before following it" that list has to lie in the DSP's
+memory, but it stayed there, and was read again each time a control was used:
+name, limits and number are whatever the DSP writes there later. Copy it when it
+is announced, in one go, and use the copy only. More than 128 controls of one
+part are refused.
+
+An "offload" message for a stream that does not exist followed a NULL pointer.
+
+---
+diff --git a/sound/soc/samsung/abox/abox.c b/sound/soc/samsung/abox/abox.c
+index 9163876..65e49e8 100644
+--- a/sound/soc/samsung/abox/abox.c
++++ b/sound/soc/samsung/abox/abox.c
+@@ -4509,30 +4509,53 @@ static void abox_register_component_work_func(struct work_struct *work)
+ }
+ 
+ 
++/*
++ * SOURCE lies in the DSP's memory, all COUNT controls of it (abox_msg_addr()).
++ * Its controls stay for as long as the card, and so does what they say: a copy
++ * of our own, as the DSP can write over its memory whenever it likes. The same
++ * comes again with each start of the DSP. Called from its interrupt.
++ */
+ static int abox_register_component(struct device *dev,
+-		struct ABOX_COMPONENT_DESCRIPTIOR *desc, unsigned int count)
++		const struct ABOX_COMPONENT_DESCRIPTIOR *source,
++		unsigned int count)
+ {
+ 	struct abox_data *data = dev_get_drvdata(dev);
+ 	struct abox_component *component;
+-
+-	dev_info(dev, "%s(%d, %.*s)\n", __func__, desc->id,
+-			(int)sizeof(desc->name), desc->name);
++	struct ABOX_COMPONENT_DESCRIPTIOR *desc;
+ 
+ 	for (component = data->components;
+ 			((component - data->components) <
+ 			ARRAY_SIZE(data->components)) &&
+-			component->desc && component->desc != desc;
++			component->desc && component->source != source;
+ 			component++) {
+ 	}
+ 
+ 	if (component - data->components >= ARRAY_SIZE(data->components))
+ 		return -ENOSPC;
+ 
+-	if (component->desc == NULL) {
+-		component->control_count = count;
+-		component->desc = desc;
+-		schedule_work(&data->register_component_work);
++	if (component->desc)
++		return 0;
++
++	if (count > ABOX_COMPONENT_CONTROLS_MAX) {
++		dev_err(dev, "the DSP names a part with %u controls\n", count);
++		return -EINVAL;
+ 	}
++	desc = devm_kzalloc(dev, struct_size(desc, controls, count), GFP_ATOMIC);
++	if (!desc)
++		return -ENOMEM;
++	/* it may lie in the DSP's SRAM, which memcpy() must not read */
++	memcpy_fromio(desc, (const void __iomem *)source,
++			struct_size(desc, controls, count));
++	desc->control_count = count;
++
++	dev_info(dev, "%s(%d, %.*s)\n", __func__, desc->id,
++			(int)sizeof(desc->name), desc->name);
++
++	component->source = source;
++	component->control_count = count;
++	smp_wmb(); /* the work takes desc for the sign that all is there */
++	component->desc = desc;
++	schedule_work(&data->register_component_work);
+ 
+ 	return 0;
+ }
+@@ -4929,8 +4952,9 @@ static void abox_offload_ipc_handler(struct device *dev,
+ 		id = 5;
+ 	}
+ 
+-	platform_data = platform_get_drvdata(data->pdev_rdma[id]);
+-	if (platform_data->compr_data.isr_handler)
++	platform_data = data->pdev_rdma[id] ?
++			platform_get_drvdata(data->pdev_rdma[id]) : NULL;
++	if (platform_data && platform_data->compr_data.isr_handler)
+ 		platform_data->compr_data.isr_handler(data->pdev_rdma[id]);
+ 	else
+ 		dev_warn(dev, "Redundant offload message on rdma[%d]", id);
+diff --git a/sound/soc/samsung/abox/abox.h b/sound/soc/samsung/abox/abox.h
+index 71444c5..c2863d2 100644
+--- a/sound/soc/samsung/abox/abox.h
++++ b/sound/soc/samsung/abox/abox.h
+@@ -554,8 +554,12 @@ struct abox_extra_firmware {
+ 	u32 offset;
+ };
+ 
++/* what one part of the DSP's software may offer; more is taken for nonsense */
++#define ABOX_COMPONENT_CONTROLS_MAX 128
++
+ struct abox_component {
+-	struct ABOX_COMPONENT_DESCRIPTIOR *desc;
++	const void *source;		/* where the DSP has it: to know it again */
++	struct ABOX_COMPONENT_DESCRIPTIOR *desc;	/* our copy */
+ 	unsigned int control_count;	/* as it was checked */
+ 	bool registered;
+ };

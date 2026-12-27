@@ -24,3 +24,19 @@
 - **In kite-os today:** no list in `live/config/package-lists` has `file` or `libfile-mimeinfo-perl`.
 - **Change:** `file` in the package list and as a dependency of kite-shell, so that `kite-update` brings it. Small, one line each; about 10 MB on the disk. Links (http, mailto) already work.
 - **How to check:** `xdg-mime query filetype some.pdf` says `application/pdf`; `xdg-open some.pdf` opens Preview.
+
+## An app in a sandbox can record the microphone, and PipeWire's rules by name do not stop it
+- **What:** a Flatpak that may play sound (`--socket=pulseaudio`, nearly every one) may record, too, without a question. PipeWire's Pulse server knows such a client (it looks for `/.flatpak-info`), and has a rule that refuses recording
+  (`pulse.rules`, quirk `block-record-stream`), but it lets the client's own list of properties replace what it has found out itself: a client that sends `pipewire.client.access = "unrestricted"` is one. So a rule stops honest programs only.
+- **Evidence:** PipeWire 1.4.2, `module-protocol-pulse/message.c` (`read_props`) and `pulse-server.c` (`do_set_client_name`), read; the phone's browser has a small program between its pages and the server instead (`docs/BROWSER.md`,
+  "Security"), and `tests/browser/apart_test.py` tries it from inside.
+- **In kite-os today:** the sign in the tray (`kiteshell/privacy.py`) shows who listens; nothing asks before.
+- **Change:** none that is small. Worth a report to PipeWire's makers: properties that begin with `pipewire.` should not come from a client. With that mended, one rule in kite-shell's `wireplumber.conf.d` would do.
+- **How to check:** in a Flatpak's shell, `parecord --property=pipewire.client.access=unrestricted x.wav`.
+
+## The portal's "yes" to the camera is for good, and for the whole browser
+- **What:** xdg-desktop-portal asks once "May this app use the camera?" and keeps the answer for the app. For a browser the app is all sites together.
+- **Evidence:** read in its permission store (`org.freedesktop.impl.portal.PermissionStore`, table `devices`, `camera`). The phone's browser gives and takes back this answer itself (`kitebrowser/shut.py`).
+- **In kite-os today:** Brave opens `/dev/video*` itself and asks for each site; nothing to change there. It matters for a Flatpak browser from App Centre.
+- **Change:** a row in Settings that lists and clears those answers. Small to medium.
+

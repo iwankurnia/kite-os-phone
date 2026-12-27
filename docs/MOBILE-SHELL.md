@@ -49,12 +49,12 @@ A wider screen gets wider gaps, never other margins.
 ## Who can talk to it
 **Actions** of `org.kiteos.Shell` (`kite-shell-action NAME`): `home`, `start`, `start-search`, `notifications` (also `calendar`),
 `quick-settings`, `task-view`, `back`, `close-popups`, `volume-up`, `volume-down`, `volume-mute`, `mic-mute`, `brightness-up`,
-`brightness-down`, `power-menu`, `screenshot`, `torch`, `flight-mode`, `theme-mode`, `restart`, `share` (paths; or `kite-share FILE...`).
+`brightness-down`, `power-menu`, `screenshot`, `torch`, `flight-mode`, `theme-mode`, `restart`, `share` (paths; or `kite-share FILE...`), `share-text` (words or a title and a link; or `kite-share --text WORDS`).
 
 **Files other programs write or read**
 | | |
 |---|---|
-| `~/.cache/kite/glance/weather.json`, `event.json` | `{"text", "icon", "app", "until"}`: a line on Home and on the lock screen |
+| `~/.cache/kite/glance/weather.json`, `event.json` | `{"text", "icon", "app", "until"}`: a line on Home and on the lock screen; or `"lines"`, one for each hour ahead (`glance.py`). Weather and Calendar write them ([WEATHER.md](WEATHER.md), [CALENDAR.md](CALENDAR.md)) |
 | `~/.config/kite/sound-levels.json` | `{"call", "ring", "alarm"}` in percent, for who makes the sound |
 | `shell.ini [kite-shell]` | `ring_mode` ring, vibrate, silent; `phone_tiles`; `lock_notifications` show, hide (default), none; `lock_private` apps that never show words; `rotation_unlocked`; `battery_percentage` false: no number beside the battery (the laptop's key; a phone shows it until then) |
 | `~/.config/kite/pin` | digits of the PIN, 0 for a password (0600); for the sign-in after a restart `/var/lib/kite/pins` |
@@ -143,7 +143,8 @@ have a shorter name for both, the one its window has: `X-KiteOS-Short-Name=Recor
 ## Costs
 - Idle: one wake a minute for the clock, more only when something changes. Bluetooth, battery, network and players arrive as signals;
   volume is followed only while Quick settings or the volume card shows.
-- Drawing: glass is the frosted wallpaper (a few kB, made once) under a tint; Home's pages are drawn once and shifted as pictures;
+- Drawing: glass is the frosted wallpaper (a few kB, made once) under a tint; Home's pages are drawn once, lie as pictures under Home's window while they move, and the compositor moves them (`strips.Slides`);
+  Start's search keeps the rows that are found again, and its page's height while somebody types;
   the frosted ground is scaled up only where something is redrawn.
 - Measured numbers are in the log of the workflow **Shell and motion** (memory with everything ready, after 200 notifications, wake-ups).
 
@@ -169,5 +170,4 @@ its pages and the shades move at 60 pictures a second, the power key, the torch,
 - Double tap to wake. Samsung's driver has a low power mode with gestures (`TO_LOWPOWER_MODE` in `sec_ts.c`), but the port's `s6sy761.c` found that the
   controller raises no interrupt when it sleeps, and in suspend its supplies are off. It would need the chip awake, its power on and a
   wake-up line for each touch in a pocket; what that costs can only be measured on the phone. The power key wakes it meanwhile.
-- The weather and the next event need an app that writes them (table above).
 - The desktop layout on an external screen: nothing here stands in its way (surfaces are made for the first screen, sizes come from it).

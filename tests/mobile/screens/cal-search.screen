@@ -1,0 +1,7 @@
+run = kite-calendar
+env = PATH=$HOME/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin
+setup = python3 /repo/tests/mobile/data/agenda.py
+variants = light keyboard
+step = tap Search
+step = wait 300
+step = type din

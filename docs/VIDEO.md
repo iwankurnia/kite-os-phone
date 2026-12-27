@@ -80,10 +80,22 @@ readable when a program first opens the decoder, not at boot. It must report ver
   - whether the firmware accepts all buffers being announced at once ("static"), as mainline does for versions 10 and
     12. Samsung's own driver only used the "dynamic" way with this firmware. Sign of trouble: header parsed, then no
     frame, or errors from the first frame;
-  - whether the clocks are fast enough. Bus and codec speed belong to the ACPM firmware, and no driver asks it for more
-    yet. Samsung asked for 267 MHz up to about 250,000 macroblocks a second (1080p30 is 245,000), 333 MHz up to
-    511,000 and 533 MHz above;
+  - that the clocks are as fast as we think ("Speed", below);
   - what it saves on the battery.
+
+## Speed: will a film stutter for want of bus clock?
+Not up to 1080p at 60 pictures a second, by the numbers. What Samsung asks for while decoding (`mfc_qos_table` in `exynos7885.dtsi`, the same in the
+device tree of the stock kernel of March 2026), and what is there without anybody asking:
+
+| Macroblocks a second | For example | Buses (INT) | Memory (MIF) | Here, screen on |
+|---|---|---|---|---|
+| up to 250,519 | 1080p30: 245,000 | 267 MHz | 420 MHz | 533 and at least 676 MHz |
+| up to 511,481 | 1080p60: 490,000 | 333 MHz | 546 MHz | 533 and at least 676 MHz |
+| more | 4K30: 972,000 | 533 MHz | 1352 MHz | 533, but memory only as processors and graphics chip ask |
+
+`exynos7885-bus.c` leaves the INT domain at 533 MHz whenever the phone is awake, its highest level, and the display holds the memory at 676. So nothing is built for this.
+Only a film larger than the screen could want more memory clock than it gets; for that the codec would ask for 1352 MHz on `mif_bus` as the display does (`decon_add_qos()`).
+Step 9 below says whether it is needed: 4K is the thing to measure.
 
 ## Test plan on the phone
 Do these in order over SSH with a second window on `dmesg -w`; stop at the first surprise. After a hang: hold Volume
@@ -128,4 +140,4 @@ the driver unbound: `echo identity > /sys/kernel/iommu_groups/<n>/type`.
 **When all is well:** in patch 0307 set the nodes to `okay` and drop `kite,switch`; set `idle_ms` in the image.
 
 ## Not done
-Encoder, scaler and JPEG; HEVC 10 bit; asking the ACPM firmware for bus speed while decoding.
+Encoder, scaler and JPEG; HEVC 10 bit; more memory clock for films larger than 1080p60 ("Speed").

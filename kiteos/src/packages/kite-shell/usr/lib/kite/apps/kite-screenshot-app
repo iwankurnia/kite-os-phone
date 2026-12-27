@@ -306,6 +306,7 @@ def make_app():
             self.own_height = 0       # the height this window gave itself (fit_page)
             # the recording
             self.session = screenrec.Session(self._spawn)
+            self.safe = lambda: None        # ends what writes the recording out while it runs
             self.notice = RecordingNotice(self.stop_recording, self.present)
             self.rec_plan = None      # what is being recorded (geometry, sound, chip)
             self.rec_log = None       # wf-recorder's messages, in XDG_RUNTIME_DIR
@@ -601,6 +602,7 @@ def make_app():
             # The app or its host is ending: wf-recorder hears SIGINT and
             # finishes the file on its own; nothing of ours keeps running.
             self.closed = True
+            self.safe()
             self.hide_tray()
             where = self.session.abandon()
             if where:
@@ -845,8 +847,10 @@ def make_app():
             os.close(fd)
             launcher = Gio.SubprocessLauncher.new(Gio.SubprocessFlags.STDOUT_SILENCE)
             launcher.set_stderr_file_path(self.rec_log)   # a file, never a pipe that could fill up
-            proc = launcher.spawnv(screenrec.guarded(argv))
+            proc = launcher.spawnv(screenrec.guarded(screenrec.piped(argv)))
             proc.wait_async(None, self._recorder_ended)   # the child watch: no polling
+            self.safe()
+            self.safe = common.safe_meanwhile(lambda: self.session.piece)
             return proc
 
         def drop_log(self):
@@ -983,6 +987,10 @@ def make_app():
             if self.overdue:
                 GLib.source_remove(self.overdue)
                 self.overdue = 0
+            self.safe()
+            self.safe = lambda: None
+            if self.session.piece:
+                screenrec.settled(self.session.piece)
             status = proc.get_exit_status() if proc.get_if_exited() else None
             log = self._read_log()
             self.drop_log()
@@ -1014,8 +1022,7 @@ def make_app():
         def _joined(self, result):
             if self.closed:
                 return
-            ok, message = result
-            outcome = self.session.joined(ok, message)
+            outcome = self.session.joined(*result)
             if outcome.kind != "saved":
                 self._failed_recording(outcome.message)
                 return

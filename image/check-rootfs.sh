@@ -106,7 +106,7 @@ for f in "$R"/etc/pam.d/*; do
 		if [ "$word" = @include ] && [ ! -f "$R/etc/pam.d/$file" ]; then fault "${f#"$R"} includes $file, which is not there"; fi
 	done < "$f"
 done
-for f in kite-browser-filters extension/kite-web.so; do
+for f in kite-browser-filters kite-browser-sound extension/kite-web.so; do
 	[ -s "$R/usr/lib/kite/browser/$f" ] || fault "the browser has no $f"
 done
 [ -s "$R/usr/share/kite/browser/lists/easylist.txt" ] || fault "the browser has no ad-blocking lists"
@@ -114,6 +114,25 @@ for kind in x-scheme-handler/https x-scheme-handler/http text/html; do
 	default=$(chroot "$R" /usr/bin/env -i PATH=/usr/bin HOME=/nonexistent XDG_CURRENT_DESKTOP=KiteOS LC_ALL=C gio mime "$kind" | head -n 1)
 	[[ $default == *org.kiteos.Browser.desktop* ]] || fault "$kind does not open in the browser: $default"
 done
+# What the browser saves is opened by an app that is really there. (Nobody here for Word's, Excel's and e-books: App Centre has
+# them, and the browser leads there; archives go to Files.)
+opens() { # APP KIND...
+	local app=$1 kind default program; shift
+	program=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "$R/usr/share/applications/$app.desktop" 2>/dev/null | head -n 1)
+	[ -n "$program" ] && [ -x "$R/usr/bin/${program##*/}" ] || fault "$app has no program: ${program:-none}"
+	for kind in "$@"; do
+		default=$(chroot "$R" /usr/bin/env -i PATH=/usr/bin HOME=/nonexistent XDG_CURRENT_DESKTOP=KiteOS LC_ALL=C gio mime "$kind" | head -n 1)
+		[[ $default == *": $app.desktop" ]] || fault "$kind does not open with $app: $default"
+	done
+}
+opens kite-preview application/pdf image/jpeg image/png image/gif image/webp image/avif image/heic image/heif image/bmp image/tiff image/svg+xml image/x-icon
+opens kite-video video/mp4 video/webm video/x-matroska video/quicktime video/x-msvideo video/3gpp video/mpeg video/ogg
+opens kite-music audio/mpeg audio/mp4 audio/x-m4a audio/aac audio/flac audio/ogg audio/x-vorbis+ogg audio/x-opus+ogg audio/x-wav
+opens kite-text text/plain text/markdown application/json application/xml text/css
+opens kite-contacts text/vcard
+opens kite-calls x-scheme-handler/tel
+opens kite-messages x-scheme-handler/sms x-scheme-handler/smsto
+opens kite-fonts font/ttf font/otf
 [ "$(chroot "$R" readlink -f /usr/bin/x-www-browser)" = /usr/bin/kite-browser ] || fault "x-www-browser is not the phone's browser"
 # App Centre's two sources, and what Preview, Files and the share sheet need for what they offer
 grep -q '^\[remote "flathub"\]' "$R/var/lib/flatpak/repo/config" 2>/dev/null || fault "Flathub is not set up"

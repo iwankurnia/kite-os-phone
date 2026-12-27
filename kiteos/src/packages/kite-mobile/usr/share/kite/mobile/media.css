@@ -83,6 +83,9 @@ label.kk-answer.error { color: @kite_danger_text; }
 .km-window .kk-night button.kk-filter.chosen { background-color: alpha(white, 0.92); color: #1b1b1b; }
 .km-window .kk-night button.kk-tool:checked label, .km-window .kk-night button.kk-round.on label,
 .km-window .kk-night button.kk-filter.chosen label { color: #1b1b1b; }
+.km-window .kk-night .km-segments { background-color: alpha(white, 0.14); }
+.km-window .kk-night button.km-segment:checked { background-color: alpha(white, 0.92); }
+.km-window .kk-night button.km-segment:checked label { color: #1b1b1b; }
 .km-window .kk-night button:disabled { opacity: 0.4; }
 .km-window .kk-night scale trough { background-color: alpha(white, 0.26); }
 .km-window .kk-night button.km-big:not(.suggested-action) { background-color: alpha(white, 0.14); }

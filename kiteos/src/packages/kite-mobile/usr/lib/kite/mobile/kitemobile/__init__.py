@@ -40,6 +40,7 @@ _WHERE = {
                "MINOR ICON APP PICTURE TILE ROUND_INNER ROUND ROUND_TILE ROUND_SHEET text_scale reduced_motion",
     "chooser": "FileChooser",
     "keyboard": "EntryKeyboard Keys",
+    "wheel": "Wheel wheels",
 }
 _FILE_OF = {name: module for module, names in _WHERE.items() for name in names.split()}
 __all__ = ["active", "LEFT_OUT", *_FILE_OF]

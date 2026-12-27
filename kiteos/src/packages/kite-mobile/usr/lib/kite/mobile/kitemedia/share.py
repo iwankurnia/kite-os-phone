@@ -7,7 +7,7 @@ The phone's shell has a sheet for the whole phone (people, apps, actions):
 `kite-share FILE ...` or `kite-share --text WORDS`. Where it is not installed a
 sheet of our own offers the apps that open the file, Copy and Send by Bluetooth.
 
-A photo or video that says where it was taken (place.py) is not handed on
+A photo or video that says where it was taken (kiteapps/place.py) is not handed on
 without a word: the person chooses whether the copy says so too.
 """
 import os
@@ -20,7 +20,9 @@ from gi.repository import Gdk, Gio, GLib, Gtk
 import kitemobile as km
 import kiteui
 
-from . import called, launch, place, plural
+from kiteapps import place
+
+from . import called, launch, plural
 
 PROGRAM = os.environ.get("KITE_SHARE", "kite-share")
 
@@ -48,7 +50,16 @@ def files(window, paths):
                    "Make an archive of it first (More, then Make an archive), and share that.")
         return
 
-    def looked(placed):
+    def looked(answer):
+        placed, unsure = answer
+        if unsure:
+            some = len(unsure) < len(paths)
+            km.ActionSheet(window, "%s may say where" % ("Some of them" if some else "It" if len(paths) == 1 else "They"), [
+                ("mark-location-symbolic", "Share anyway", lambda: _hand_over(window, paths)),
+                *([("location-services-disabled-symbolic", "Share only the others",
+                    lambda: files(window, [p for p in paths if p not in unsure]))] if some else [])],
+                text="Some cameras write the place into a film second by second, and drones do. It cannot be taken out here.").open()
+            return
         if not placed:
             _hand_over(window, paths)
             return
@@ -58,7 +69,8 @@ def files(window, paths):
             ("location-services-disabled-symbolic", "Share without the place", lambda: _without_place(window, paths, placed)),
             ("mark-location-symbolic", "Share with the place", lambda: _hand_over(window, paths))],
             text="Photos and videos from many phones and cameras hold the place to a few metres. Whoever gets the file can read it.").open()
-    kiteui.run_async(lambda: [p for p in paths if place.found(p)], looked, lambda _e: _hand_over(window, paths))
+    kiteui.run_async(lambda: ([p for p in paths if place.found(p)], [p for p in paths if place.unsure(p)]), looked,
+                     lambda e: km.message(window, "Nothing was shared", str(e)))
 
 
 def _without_place(window, paths, placed):
@@ -97,7 +109,8 @@ def _hand_over(window, paths):
 def folder_for_now():
     """Where a file is made that only exists to be shared; what is older than a
     day is thrown away then."""
-    folder = os.path.join(GLib.get_user_cache_dir(), "kite", "share")
+    # (the browser keeps GLib's idea of the cache folder away from its pages, and has none)
+    folder = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "kite", "share")
     os.makedirs(folder, mode=0o700, exist_ok=True)
     for name in os.listdir(folder):
         path = os.path.join(folder, name)

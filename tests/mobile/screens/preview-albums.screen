@@ -1,0 +1,7 @@
+run = kite-preview
+setup = python3 /repo/tests/mobile/data/media.py folders photos document; mkdir -p "$HOME/Pictures/Screenshots" && cp "$HOME/Pictures/Kite festival.jpg" "$HOME/Pictures/Screenshots/One.jpg" && cp "$HOME/Pictures/Kite festival.jpg" "$HOME/Pictures/Screenshots/Two.jpg"
+settle = 1500
+variants = light dark text160
+step = tap Screenshots
+step = wait 900
+group = media

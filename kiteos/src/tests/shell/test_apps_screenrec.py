@@ -2,8 +2,10 @@
 VA-API devices, file names and one recording's life (no GTK, nothing run)."""
 import os
 import signal
+import types
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -66,6 +68,21 @@ def test_guarded_runs_under_setpriv():
     assert screenrec.guarded(argv, which=lambda n: "/usr/bin/setpriv") == \
         ["/usr/bin/setpriv", "--pdeathsig", "INT", "--", "wf-recorder", "-f", "x.mp4"]
     assert screenrec.guarded(argv, which=lambda n: None) == argv
+
+
+def test_everything_is_in_the_piece_at_once_and_signals_arrive(tmp_path):
+    """A stand-in writes a word into the pipe and waits: the word is in the file although it does not end."""
+    piece = str(tmp_path / "a 'piece' $1.ts")
+    stand_in = ["python3", "-c", "import os, sys, time; os.write(int(sys.argv[-1].split(':')[1]), b'word'); print(sys.argv[1:]); time.sleep(20)"]
+    run = subprocess.Popen(screenrec.piped([*stand_in, "-c", "libx264", "-f", piece]), stdout=subprocess.PIPE, text=True)
+    end = time.monotonic() + 10
+    while not (os.path.exists(piece) and os.path.getsize(piece)) and time.monotonic() < end:
+        time.sleep(0.02)
+    assert open(piece, "rb").read() == b"word" and run.poll() is None
+    run.kill()
+    assert run.wait(5) == -signal.SIGKILL
+    screenrec.settled(piece)
+    assert not screenrec.in_use([piece]) and os.listdir(tmp_path) == [os.path.basename(piece)]
 
 
 def test_power_mode(tmp_path):
@@ -224,18 +241,31 @@ def mp4(path, complete=True, extra=b""):
         f.write(data + extra)
 
 
+def ts(path, begun=True):
+    """A tiny file shaped like a piece: packets of a transport stream (BEGUN: more than its head)."""
+    with open(path, "wb") as f:
+        f.write((b"\x47" + b"\0" * 187) * (30 if begun else 3))
+
+
 def test_parts_and_piece_names(tmp_path):
     target = str(tmp_path / "Screen recording 2026-12-09 10-30-00.mp4")
     parts = screenrec.parts_dir(target)
     assert parts == str(tmp_path / ".Screen recording 2026-12-09 10-30-00.parts")      # hidden, same disk
-    assert screenrec.piece_name(parts, 1) == os.path.join(parts, "piece-001.mp4")
-    assert screenrec.piece_name(parts, 12) == os.path.join(parts, "piece-012.mp4")
+    assert screenrec.piece_name(parts, 1) == os.path.join(parts, "piece-001.ts")
+    assert screenrec.piece_name(parts, 12) == os.path.join(parts, "piece-012.ts")
     names = [os.path.basename(screenrec.piece_name(parts, n)) for n in (1, 2, 10, 100)]
     assert names == sorted(names)                                     # the join reads them in this order
     import fnmatch
     assert all(fnmatch.fnmatch(n, screenrec.PIECE_GLOB) for n in names)
     assert not fnmatch.fnmatch(screenrec.JOINED, screenrec.PIECE_GLOB)
     assert screenrec.kept_dir(target) == str(tmp_path / "Screen recording 2026-12-09 10-30-00 (pieces)")
+
+
+def test_what_can_be_played_of_a_piece(tmp_path):
+    good, bare = str(tmp_path / "a.ts"), str(tmp_path / "b.ts")
+    ts(good)
+    ts(bare, begun=False)
+    assert screenrec.piece_plays(good) and not screenrec.piece_plays(bare) and not screenrec.piece_plays(str(tmp_path / "none.ts"))
 
 
 def test_mp4_complete(tmp_path):
@@ -297,7 +327,7 @@ class Rig:
     def finish_piece(self, status=0, log="", complete=True, seconds=0):
         self.clock.t += seconds
         if complete is not None:
-            mp4(self.piece(), complete)
+            ts(self.piece(), complete)
         return self.session.ended(status, log)
 
 
@@ -323,10 +353,11 @@ def test_one_piece_stop_then_saved(tmp_path):
     out = rig.finish_piece()
     assert out.kind == "join" and out.path == rig.target and len(out.pieces) == 1 and int(out.seconds) == 42
     assert rig.session.state == screenrec.SAVING
-    ok, msg = screenrec.join_now(out.pieces, out.path, audio=False)          # one piece: renamed
-    assert ok and os.path.exists(rig.target)
-    done = rig.session.joined(ok, msg)
-    assert done.kind == "saved" and done.path == rig.target
+    result = screenrec.join_now(out.pieces, out.path, audio=False)
+    plain = rig.target[:-4] + ".ts"                         # (no player's file, this one: it stays what it is)
+    assert result == (True, "", plain) and os.path.exists(plain)
+    done = rig.session.joined(*result)
+    assert done.kind == "saved" and done.path == plain
     assert not os.path.exists(screenrec.parts_dir(rig.target))               # nothing left behind
     assert not rig.session.active and rig.session.stop() is None
 
@@ -345,13 +376,13 @@ def test_pause_resume_elapsed_leaves_pauses_out(tmp_path):
     assert rig.session.pause() is False                      # already paused
     assert rig.session.resume() is True
     assert rig.session.state == screenrec.RECORDING and len(rig.procs) == 2
-    assert rig.piece().endswith("piece-002.mp4")
+    assert rig.piece().endswith("piece-002.ts")
     assert rig.procs[1].argv[:3] == rig.procs[0].argv[:3]    # the same command, the next piece
     rig.clock.t += 5
     assert int(rig.session.elapsed()) == 15
     rig.session.stop()
     out = rig.finish_piece()
-    assert out.kind == "join" and [os.path.basename(p) for p in out.pieces] == ["piece-001.mp4", "piece-002.mp4"]
+    assert out.kind == "join" and [os.path.basename(p) for p in out.pieces] == ["piece-001.ts", "piece-002.ts"]
     assert int(out.seconds) == 15
 
 
@@ -399,10 +430,10 @@ def test_a_cut_off_piece_is_dropped(tmp_path):
     rig = Rig(tmp_path)
     rig.start()
     rig.session.pause()
-    out = rig.finish_piece(complete=False)                   # no moov: no player can open it
+    out = rig.finish_piece(complete=False)                   # nothing in it to be played
     assert out.kind == "paused" and not os.path.exists(screenrec.piece_name(screenrec.parts_dir(rig.target), 1))
     rig.session.resume()
-    assert rig.piece().endswith("piece-001.mp4")             # its name is used again
+    assert rig.piece().endswith("piece-001.ts")             # its name is used again
     rig.session.stop()
     assert len(rig.finish_piece().pieces) == 1
 
@@ -433,7 +464,7 @@ def test_va_failure_in_the_first_piece_retries_in_software(tmp_path):
     rig.start()
     out = rig.finish_piece(1, "Failed to map vaapi frame", complete=None, seconds=1)
     assert out.kind == "retry" and rig.session.va_broken and rig.session.state == screenrec.RECORDING
-    assert rig.procs[-1].argv[2] == "libx264" and rig.piece().endswith("piece-001.mp4")
+    assert rig.procs[-1].argv[2] == "libx264" and rig.piece().endswith("piece-001.ts")
     rig.session.pause()
     rig.finish_piece()
     rig.session.resume()
@@ -478,7 +509,7 @@ def test_join_failure_keeps_the_pieces_visible(tmp_path):
     done = rig.session.joined(False, "Internal data stream error")
     kept = screenrec.kept_dir(rig.target)
     assert done.kind == "failed" and kept in done.message and "Internal data stream error" in done.message
-    assert sorted(os.listdir(kept)) == ["piece-001.mp4", "piece-002.mp4"]  # the half join is gone
+    assert sorted(os.listdir(kept)) == ["piece-001.ts", "piece-002.ts"]  # the half join is gone
     assert not os.path.exists(screenrec.parts_dir(rig.target)) and not rig.session.active
     assert len(out.pieces) == 2
 
@@ -486,10 +517,11 @@ def test_join_failure_keeps_the_pieces_visible(tmp_path):
 def test_abandon_while_recording_the_only_piece(tmp_path):
     rig = Rig(tmp_path)
     rig.start()
-    mp4(rig.piece(), complete=False)                         # being written
-    assert rig.session.abandon() == rig.target               # renamed under the video's name
+    ts(rig.piece())                                         # being written
+    where = rig.target[:-4] + ".ts"
+    assert rig.session.abandon() == where                    # renamed under the video's name
     assert rig.procs[0].signals == [signal.SIGINT]           # wf-recorder finishes it there
-    assert os.path.exists(rig.target) and not os.path.exists(screenrec.parts_dir(rig.target))
+    assert os.path.exists(where) and not os.path.exists(screenrec.parts_dir(rig.target))
     assert not rig.session.active and rig.session.abandon() is None
 
 
@@ -498,7 +530,7 @@ def test_abandon_while_paused(tmp_path):
     rig.start()
     rig.session.pause()
     rig.finish_piece()
-    assert rig.session.abandon() == rig.target               # one piece: it is the video
+    assert rig.session.abandon() == rig.target[:-4] + ".ts"        # one piece: it is the video
     assert len(rig.procs) == 1 and rig.procs[0].signals == [signal.SIGINT]        # nothing else signalled
 
 
@@ -512,7 +544,7 @@ def test_abandon_while_paused_with_several_pieces(tmp_path):
     rig.finish_piece()
     kept = rig.session.abandon()
     assert kept == screenrec.kept_dir(rig.target)
-    assert sorted(os.listdir(kept)) == ["piece-001.mp4", "piece-002.mp4"]
+    assert sorted(os.listdir(kept)) == ["piece-001.ts", "piece-002.ts"]
     assert not os.path.exists(rig.target)
 
 
@@ -558,11 +590,12 @@ def test_ended_without_a_process_is_ignored(tmp_path):
 def test_join_description():
     desc = screenrec.join_description("/v/.Screen recording x.parts", "/v/.Screen recording x.parts/joined.mp4",
                                       True)
-    assert desc == ('splitmuxsrc name=src location="/v/.Screen recording x.parts/piece-*.mp4" '
+    assert desc == ('splitmuxsrc name=src location="/v/.Screen recording x.parts/whole-*.mp4" '
                     'mp4mux name=mux ! filesink location="/v/.Screen recording x.parts/joined.mp4" '
                     'src.video_0 ! queue ! h264parse ! mux.video_0 '
                     'src.audio_0 ! queue ! aacparse ! mux.audio_0')
     assert "aacparse" not in screenrec.join_description("/p", "/p/joined.mp4", False)
+    assert "aacparse" not in screenrec.whole_description("/p/piece-001.ts", "/p/joined.mp4", False)
     assert "avdec" not in desc and "enc" not in desc                     # nothing decoded or encoded
 
 
@@ -574,29 +607,34 @@ def test_join_nothing_or_missing():
     assert screenrec.join_now([], "/x.mp4", False)[0] is False
 
 
+def aac(Gst):
+    return next((name for name in ("avenc_aac", "voaacenc", "fdkaacenc") if Gst.ElementFactory.find(name)), None)
+
+
 def gst():
     gi = pytest.importorskip("gi")
     try:
         gi.require_version("Gst", "1.0")
-        gi.require_version("GstPbutils", "1.0")
     except ValueError:
         pytest.skip("no GStreamer")
-    from gi.repository import Gst, GstPbutils
+    from gi.repository import Gst
     Gst.init(None)
-    for name in ("x264enc", "avenc_aac", "mp4mux", "splitmuxsrc", "h264parse", "aacparse"):
+    if aac(Gst) is None:
+        pytest.skip("no AAC encoder")
+    for name in ("x264enc", "mpegtsmux", "tsdemux", "mp4mux", "splitmuxsrc", "h264parse", "aacparse"):
         if Gst.ElementFactory.find(name) is None:
             pytest.skip("no %s" % name)
-    return Gst, GstPbutils
+    return Gst
 
 
 def make_piece(Gst, path, seconds, audio=True, pattern=0):
-    """An MP4 like wf-recorder's (H.264 + AAC), made from test patterns: no screen is captured."""
+    """A transport stream like wf-recorder's (H.264 + AAC), made from test patterns: no screen is captured."""
     desc = ('videotestsrc num-buffers=%d pattern=%d ! video/x-raw,width=320,height=240,framerate=30/1 '
-            '! x264enc speed-preset=ultrafast ! h264parse ! mp4mux name=m ! filesink location=%s'
+            '! x264enc speed-preset=ultrafast ! h264parse ! mpegtsmux name=m ! filesink location=%s'
             % (int(seconds * 30), pattern, screenrec.gst_quote(path)))
     if audio:
-        desc += (' audiotestsrc num-buffers=%d ! audio/x-raw,rate=48000,channels=2 ! avenc_aac ! aacparse ! m.'
-                 % int(seconds * 48000 / 1024))
+        desc += (' audiotestsrc num-buffers=%d ! audio/x-raw,rate=48000,channels=2 ! %s ! aacparse ! m.'
+                 % (int(seconds * 48000 / 1024), aac(Gst)))
     p = Gst.parse_launch(desc)
     p.set_state(Gst.State.PLAYING)
     msg = p.get_bus().timed_pop_filtered(30 * Gst.SECOND, Gst.MessageType.EOS | Gst.MessageType.ERROR)
@@ -604,32 +642,51 @@ def make_piece(Gst, path, seconds, audio=True, pattern=0):
     assert msg is not None and msg.type == Gst.MessageType.EOS
 
 
-def probe(Gst, GstPbutils, path):
-    info = GstPbutils.Discoverer.new(10 * Gst.SECOND).discover_uri(Gst.filename_to_uri(path))
-    return info.get_duration() / Gst.SECOND, sorted(s.get_stream_type_nick() for s in info.get_stream_list())
+def probe(Gst, path):
+    """(seconds, ["audio", "video"]) of what a player gets out of PATH; nothing is decoded."""
+    pipe = Gst.parse_launch("filesrc location=%s ! %s name=d" % (screenrec.gst_quote(path), "tsdemux" if path.endswith(".ts") else "qtdemux"))
+    kinds, end = [], [0]
+
+    def seen(_sink, buffer, _pad):
+        end[0] = max(end[0], buffer.pts + (0 if buffer.duration == Gst.CLOCK_TIME_NONE else buffer.duration))
+
+    def added(_demux, pad):
+        kinds.append(pad.get_name().split("_")[0])
+        sink = Gst.ElementFactory.make("fakesink", None)
+        for name, value in (("signal-handoffs", True), ("sync", False), ("async", False)):
+            sink.set_property(name, value)
+        sink.connect("handoff", seen)
+        pipe.add(sink)
+        sink.sync_state_with_parent()
+        pad.link(sink.get_static_pad("sink"))
+    pipe.get_by_name("d").connect("pad-added", added)
+    pipe.set_state(Gst.State.PLAYING)
+    message = pipe.get_bus().timed_pop_filtered(20 * Gst.SECOND, Gst.MessageType.EOS | Gst.MessageType.ERROR)
+    pipe.set_state(Gst.State.NULL)
+    assert message is not None and message.type == Gst.MessageType.EOS, message and message.parse_error()
+    return end[0] / Gst.SECOND, sorted(kinds)
 
 
 @pytest.mark.parametrize("audio", [True, False])
 def test_join_for_real(tmp_path, audio):
-    Gst, GstPbutils = gst()
+    Gst = gst()
     target = str(tmp_path / "Screen recording [x] 2026.mp4")          # spaces and glob signs in the name
     parts = screenrec.parts_dir(target)
     os.makedirs(parts)
     pieces = [screenrec.piece_name(parts, 1), screenrec.piece_name(parts, 2)]
     make_piece(Gst, pieces[0], 2.0, audio, 0)
     make_piece(Gst, pieces[1], 1.5, audio, 18)
-    lengths = [probe(Gst, GstPbutils, p)[0] for p in pieces]
-    ok, msg = screenrec.join_now(pieces, target, audio)
-    assert ok, msg
-    length, streams = probe(Gst, GstPbutils, target)
-    assert abs(length - sum(lengths)) < 0.1, (length, lengths)
+    ok, msg, made = screenrec.join_now(pieces, target, audio)
+    assert ok and made == target, msg
+    length, streams = probe(Gst, target)
+    assert abs(length - 3.5) < 0.05, length
     assert streams == (["audio", "video"] if audio else ["video"])
     assert not os.path.exists(os.path.join(parts, screenrec.JOINED))    # renamed into place
     assert screenrec.mp4_complete(target)
 
 
 def test_join_failure_for_real(tmp_path):
-    Gst, _GstPbutils = gst()
+    Gst = gst()
     target = str(tmp_path / "v.mp4")
     parts = screenrec.parts_dir(target)
     os.makedirs(parts)
@@ -637,8 +694,39 @@ def test_join_failure_for_real(tmp_path):
     for p in pieces:
         with open(p, "wb") as f:
             f.write(b"not a video at all" * 10)
-    ok, msg = screenrec.join_now(pieces, target, True)
+    ok, msg, _made = screenrec.join_now(pieces, target, True)
     assert not ok and msg and not os.path.exists(target)
+
+
+def test_a_power_cut_costs_the_last_seconds_only(tmp_path):
+    """The last piece ends in the middle of something: found again, all that is there is an MP4 with its sound."""
+    Gst = gst()
+    parts = screenrec.parts_dir(str(tmp_path / "Screen recording 9.mp4"))
+    os.makedirs(parts)
+    pieces = [screenrec.piece_name(parts, 1), screenrec.piece_name(parts, 2)]
+    make_piece(Gst, pieces[0], 2.0)
+    make_piece(Gst, pieces[1], 6.0)
+    whole = os.path.getsize(pieces[1])
+    os.truncate(pieces[1], whole * 2 // 3)
+    for path in (*pieces, parts):
+        os.utime(path, (1000000000, 1000000000))
+    assert screenrec.rescue(str(tmp_path)) == [str(tmp_path / "Screen recording 9.mp4")]
+    length, streams = probe(Gst, str(tmp_path / "Screen recording 9.mp4"))
+    assert 4.5 < length < 7 and streams == ["audio", "video"], (length, streams)
+    assert os.listdir(tmp_path) == ["Screen recording 9.mp4"]
+
+
+def test_without_room_one_piece_stays_what_it_is(tmp_path, monkeypatch):
+    target = str(tmp_path / "v.mp4")
+    piece = str(tmp_path / "piece-001.ts")
+    ts(piece)
+    monkeypatch.setattr(screenrec.shutil, "disk_usage", lambda _path: types.SimpleNamespace(free=1000))
+    assert screenrec.join_now([piece], target, False) == (True, "", str(tmp_path / "v.ts"))
+    two = [str(tmp_path / n) for n in ("piece-001.ts", "piece-002.ts")]
+    for path in two:
+        ts(path)
+    ok, words, _made = screenrec.join_now(two, target, False)
+    assert not ok and "room" in words and all(map(os.path.exists, two))
 
 
 # ------------------------------------------------------ the tray buttons --
@@ -781,7 +869,7 @@ def test_app_keeps_recording_when_closed_and_stops_cleanly():
     assert "self.session.active" in delete and "self.hide()" in delete and "return True" in delete
     destroy = code[code.index("def on_destroy"):code.index("def on_window_state")]
     assert "self.session.abandon()" in destroy
-    assert "screenrec.guarded(argv)" in code                # the parent-death signal
+    assert "screenrec.guarded(screenrec.piped(argv))" in code                # the parent-death signal
     assert "self.hide_tray()" in destroy                     # the taskbar buttons go with it
     assert "set_stderr_file_path" in code                    # never a pipe that can fill
     assert "wait_async" in code                              # the child watch, no polling

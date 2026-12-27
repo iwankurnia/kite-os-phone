@@ -626,6 +626,82 @@ def test_the_emergency_pad_follows_the_call():
     assert "No mobile radio" in said[-1] and len(over) == 2
 
 
+def test_the_light_for_what_was_missed(tmp_path):
+    """On once when something comes in the dark, off once when somebody looks, or when it is taken back."""
+    from phoneshell import missed
+    assert missed.light(str(tmp_path)) is None
+    (tmp_path / "s2mu004:missed").mkdir()
+    path = missed.light(str(tmp_path))
+    said, wanted = [], [True]
+    lamp = missed.Missed(path, lambda name, value: said.append((name, value)), lambda: wanted[0])
+
+    def note(number, ringing=False):
+        return type("Note", (), {"id": number, "ringing": ringing})()
+    lamp.came(note(1), False, False)
+    assert said == []                                           # the screen is lit: it is seen
+    lamp.screen(False)
+    lamp.came(note(2), True, False)                             # Do not disturb
+    lamp.came(note(3), False, True)                             # nothing that matters
+    lamp.came(note(4, ringing=True), False, False)
+    assert said == []
+    lamp.came(note(5), False, False)
+    lamp.came(note(6), False, False)
+    assert said == [("s2mu004:missed", 1)]
+    lamp.there([1, 6])
+    assert len(said) == 1
+    lamp.there([1])                                             # read on another device
+    assert said[1:] == [("s2mu004:missed", 0)]
+    lamp.came(note(7), False, False)
+    lamp.screen(True)
+    lamp.there([])
+    assert said[2:] == [("s2mu004:missed", 1), ("s2mu004:missed", 0)]
+    wanted[0] = False
+    lamp.screen(False)
+    lamp.came(note(8), False, False)
+    assert len(said) == 4
+
+
+def test_the_emergency_pad_calls_past_modem_manager(monkeypatch, tmp_path):
+    """No SIM card, or one that is locked after a restart: the modem's daemon is asked itself."""
+    import socket
+    from gi.repository import GLib
+    from kitecalls import direct
+    from phoneshell import emergency
+    monkeypatch.setattr(direct, "EVENTS", str(tmp_path / "events"))
+    caller = emergency.Caller.__new__(emergency.Caller)
+    caller.numbers, caller.path, caller.bus = [], None, None
+    assert "No mobile radio" in caller.note()
+    daemon = socket.socket(socket.AF_UNIX)
+    daemon.bind(str(tmp_path / "events"))
+    daemon.listen()
+    assert "may fail" in caller.note()
+    said, over = [], []
+
+    def call():
+        caller.call("112", said.append, lambda: over.append(True))
+        peer = daemon.accept()[0]
+        assert peer.recv(99) == b"emergency 112\n" and said[-1].startswith("Calling 112")
+        return peer
+
+    def tell(peer, words):
+        peer.sendall(words)
+        for _ in range(20):
+            GLib.MainContext.default().iteration(False)
+    peer = call()
+    tell(peer, b"modem online\ncall end 4\n")                   # the end of another one
+    assert not over
+    tell(peer, b"call start 5 out\ncall active 5\n")
+    assert said[-1] == "Connected to 112" and not over
+    tell(peer, b"call end 5\n")
+    assert said[-1] == "Call ended" and over == [True] and caller.past is None
+    peer = call()
+    tell(peer, b"emergency no\n")
+    assert "No network took" in said[-1] and len(over) == 2
+    peer = call()
+    caller.hang_up()
+    assert peer.recv(99) == b"hangup\n" and peer.recv(99) == b"" and caller.past is None
+
+
 def test_quick_settings_tell_what_failed_and_leave_the_modem_alone(monkeypatch):
     from phoneshell import device
     asked = []

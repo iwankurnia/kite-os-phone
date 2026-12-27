@@ -50,6 +50,7 @@ Import it as `import kitemobile as km` or `from kitemobile import Page`, never f
 | Page | `Page(title, actions, top, foot, on_refresh, scroll, subtitle)`: `add`, `fill` (with `scroll=False`), `clear`, `set_state`, `refreshed`, `to_top`; hooks `on_shown`, `on_left`, `on_back`, `quiet_back` |
 | Sheets | `Sheet`, `ActionSheet`, `choose`, `confirm`, `message`, `ask_text`, `menu_sheet` (a `Gtk.Menu`) |
 | Rows | `Card`, `Row` (value, control, menu), `SwitchRow`, `SliderRow`, `SwipeRow`, `Section`, `Panel`, `Column`, `Tiles`, `Tile`, `Avatar`, `Meter` |
+| Wheels | `Wheel`, `wheels`: a time of day, a duration |
 | Controls | `BigButton`, `TextButton`, `IconButton`, `Fab`, `Segmented`, `Chips`, `TabPill`, `Switch`, `Slider`, `SearchField`, `Field` |
 | Touch | `Scroller`, `Kinetic` (for a `Gtk.ScrolledWindow` of your own), `on_long_press`, `haptic` |
 | Words | `Label` (wraps to `lines`, then "…"), `Number`, `set_name` (what the screen reader says) |
@@ -87,9 +88,22 @@ field is for:
   `kitelock.keyboard.Panel` (`set_reveal_child`, `keys_height`), and `board.type_into(other_entry)`.
 
 **For the shell:** it starts `/usr/lib/kite/mobile/kite-mobile-keyboard` with the session (not on the lock screen) and keeps it running.
-`org.kiteos.Keyboard` on the session bus has `Show`, `Hide`, `Toggle`, `Action(words)` and the properties `Shown` and `Deaf`. Deaf is
+`org.kiteos.Keyboard` on the session bus has `Show`, `Hide`, `Toggle`, `Action(words)`, `Private` and the properties `Shown` and `Deaf`. Deaf is
 true while an X11 program is in front, which cannot say when a field has the focus: show a keyboard button on the gesture bar
 then, which calls `Toggle`. The compositor needs the plug-ins `input-method-v1` and `kite-keyboard`.
+
+**Words** (`typist.py`, `wordlist.py`; Settings > Keyboard > Words). In ordinary text fields three words stand over the keys, and a slip is put right with the space after it; the next Backspace
+brings back what was typed, and the word is known from then on. In a search field words are offered and nothing is changed. Indonesian and English at once: 47,600 words in one file of 1 MB that is read where it lies (`scripts/make-words.py`, licence beside
+it), weighed by how common they are, by where the finger was beside the keys, and by the language of the last words. A word it knows is never changed, nor one with a capital set by hand or a digit in it.
+- **An app has to say what stands before the cursor** (GTK and Qt do by themselves). Then the word is taken back with `delete_surrounding_text`, never with key presses. In a field of your own that is nobody's
+  business use the purpose `password` or `pin`; for text nobody should learn from, `oskclient.ask("Private")` as the field gets the focus (the browser's private tabs do).
+- **What is kept:** `~/.local/share/kite/keyboard/words.json`, words it did not know that were typed twice, and which word followed which; 1,500 and 3,000 at most, for the owner only. Names from Contacts are known.
+- **Needs kite-wayfire +kite7**: Wayfire's own bridge took as many letters away behind the cursor as before it, and twice (patch 26).
+- **Cost:** after a letter is out about 2 ms of one laptop core for the next words, five to eight times that on the phone's small cores; nothing between letters, 5 MB more memory (measured on the laptop). `test_words.py` types 157 words with a thumb
+  that scatters by 10 px: 119 arrive right without the words, 148 with them.
+- On a screen that lies on its side there is no strip, so nothing is offered and nothing put right.
+
+**Emoji** are a page of the keyboard (`words/emoji.txt`, 560 of them, the commoner first); not where there is no room for them: addresses, numbers, the lock screen, the first start.
 
 The compositor's half says the same as Deaf in `kite-mobile/state` (`keyboard_button`).
 
@@ -121,6 +135,8 @@ names, **never a number of its own**:
   in the middle (`km.visual(name, size)` gives the numbers). A bar that holds things gets the CSS class `km-bar`; the harness then
   measures the same room, 12 at least, on all four sides, and no less between things than at the ends.
 - Debian's Inter has fixed weights, so the 650 of the table is 600 (SemiBold), the nearest.
+- `set_tabs(..., ahead=True)` makes the pages beside the one in front while the app is in front and nobody does anything (1.2 s after the last tab, then one each 0.4 s): the first visit to a tab took a
+  tenth of a second. Only for pages that begin nothing by being made. A paused or hidden app makes none; Clock, Music and Phone use it.
 - The tab pill (`set_tabs`) has 12 beside the words of the chosen tab, 4 from it to the edge all round and equal gaps, always. Names that
   need more: first it takes the page's whole width, then the gaps close, then the words go down the sizes 14, 13, 12. With large text they grow to
   130 %, but only as far as every name stays whole ("World clock" in 13 says more than "World …" in 18, and the page's title has the

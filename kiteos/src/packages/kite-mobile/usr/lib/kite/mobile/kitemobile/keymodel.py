@@ -8,7 +8,7 @@ little above where the finger came down (people aim with the nail and land
 lower), and between two keys the letter that is likelier after the last one.
 """
 
-CHAR, SPACE, SHIFT, BACK, ENTER, PAGE, WORD = "char", "space", "shift", "back", "enter", "page", "word"
+CHAR, SPACE, SHIFT, BACK, ENTER, PAGE, WORD, GAP_KEY = "char", "space", "shift", "back", "enter", "page", "word", "gap"
 
 # zwp_text_input_v3's content purposes. (v1 has date 9, time 10; a field of the
 # old protocol asking for a date gets a digits pad, which serves as well.)
@@ -17,7 +17,7 @@ HINT_CAPS = 0x4                 # a capital at the start of a sentence
 HINT_LOWER, HINT_UPPER, HINT_TITLE = 0x8, 0x10, 0x20
 HINT_HIDDEN, HINT_SENSITIVE, HINT_LINES = 0x40, 0x80, 0x200
 
-LETTERS, NUMBERS, SYMBOLS, PAD = "letters", "numbers", "symbols", "pad"
+LETTERS, NUMBERS, SYMBOLS, PAD, EMOJI = "letters", "numbers", "symbols", "pad", "emoji"
 
 
 class Key:
@@ -64,6 +64,8 @@ def _row(text, width=1.0, digits=""):
 
 def _foot(first, page, purpose):
     head = [Key(PAGE, label=first, width=1.5, page=page)]
+    if page == NUMBERS and purpose in (NORMAL, ALPHA, NAME):
+        head.append(Key(PAGE, label=EMOJI, page=EMOJI))
     tail = [Key(ENTER, width=1.5)]
     if purpose == EMAIL:
         middle = (Key(CHAR, "@"), Key(CHAR, ".", more=MORE["."]))
@@ -74,6 +76,37 @@ def _foot(first, page, purpose):
         middle = (Key(CHAR, ",", more=MORE[","]), Key(CHAR, ".", more=MORE["."]))
     used = sum(k.width for k in [*head, *tail, *middle])
     return [*head, middle[0], Key(SPACE, width=10.0 - used), middle[1], *tail]
+
+
+# The page of pictures: three rows of eight, the groups and Backspace under them
+EMOJI_ROWS, EMOJI_COLUMNS = 3, 8
+RECENT = "recent"
+
+
+def emoji_pages(pictures):
+    """How many pages a group of PICTURES has."""
+    return max(1, -(-len(pictures) // (EMOJI_ROWS * EMOJI_COLUMNS)))
+
+
+def emoji_layout(pictures, page, groups):
+    """The rows of the page number PAGE of PICTURES; GROUPS: [(name, its picture)], six and the ones used last."""
+    size = EMOJI_ROWS * EMOJI_COLUMNS
+    here = pictures[page * size:(page + 1) * size]
+    here += [""] * (size - len(here))
+    rows = [[Key(CHAR if c else GAP_KEY, c, width=10.0 / EMOJI_COLUMNS) for c in here[r * EMOJI_COLUMNS:(r + 1) * EMOJI_COLUMNS]]
+            for r in range(EMOJI_ROWS)]
+    wide = 7.0 / len(groups)
+    return [*rows, [Key(PAGE, label="ABC", width=1.5, page=LETTERS), *(Key(PAGE, name, label, wide, EMOJI) for name, label in groups),
+                    Key(BACK, width=1.5)]]
+
+
+def without_pictures(rows):
+    """ROWS without the key that leads to them; the space bar has its room."""
+    foot = rows[-1]
+    gone = next((k for k in foot if k.kind == PAGE and k.page == EMOJI and k.label == EMOJI), None)
+    if gone is None:
+        return rows
+    return [*rows[:-1], [Key(SPACE, width=k.width + gone.width) if k.kind == SPACE else k for k in foot if k is not gone]]
 
 
 def is_pad(purpose):
@@ -160,6 +193,28 @@ def tool_places(count, width, low=False):
         return [(width - SIDE, LOW_TOP + i * (LOW_KEY + LOW_GAP), SIDE - GAP, LOW_KEY) for i in range(count)]
     side, high = 48, STRIP - ROW_GAP / 2.0
     return [(GAP + i * side, 0, side, high) for i in range(count - 1)] + [(width - side - GAP, 0, side, high)]
+
+
+def offer_places(wide, width, left=0.0):
+    """[(x, y, w, h)] for the words offered over the keys, WIDE: how wide each is written. They share the strip between LEFT and
+    its last tool evenly while they fit, else each gets its own width; those that do not fit are left out, from the end."""
+    room = width - left - 48 - GAP
+    wide = [max(48.0, w + 24) for w in wide]
+    while wide and sum(wide) > room:
+        wide.pop()
+    if not wide:
+        return []
+    even = room / len(wide)
+    if max(wide) <= even:
+        wide = [even] * len(wide)
+    else:
+        spare = (room - sum(wide)) / len(wide)
+        wide = [w + spare for w in wide]
+    out, x = [], left
+    for w in wide:
+        out.append((x, 0, w, STRIP - ROW_GAP / 2.0))
+        x += w
+    return out
 
 
 def tool_at(boxes, x, y):

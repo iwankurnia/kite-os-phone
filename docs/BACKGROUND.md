@@ -83,7 +83,7 @@ A paused program answers nothing. Each case found, and what is done:
 | a server it started for others (adb, tmux) | hang | moved to a scope of its own |
 | `SIGTERM` at sign-out | wait 90 s | the service lets all go on as it stops |
 | anything not foreseen | hang | when an app stops answering, all paused ones go on for 10 s |
-| **kitelife itself**, cut off from the compositor's news (it was too slow to read, the compositor waits for nobody) | pause the app in front | all go on, nothing is paused until it hears again **and has been told how things stand**: a compositor that cuts one off is a busy one |
+| **kitelife itself**, cut off from the compositor's news (more than 4 MB unread: `patches/wayfire/25`) | pause the app in front | all go on, nothing is paused until it hears again **and has been told how things stand**: a compositor that cuts one off is a busy one |
 
 Not covered: the middle button of a mouse (the "primary" selection) with the app it was marked in paused; a program outside D-Bus and the list above that talks to a paused app over a
 socket of its own while nothing on the screen hangs. HTTP/3 uploads are not counted as a transfer (UDP has no counters);
@@ -118,6 +118,18 @@ It holds for Sleep in the power menu, too. (Nothing else may write the count: a 
 ended: systemd says that the ring's service runs or is about to, long before that program can ask for anything itself. When systemd does not say when
 the next alarm is, or the clock chip does not take it, the phone stays awake and tries again after a minute. That costs battery, and an
 alarm is worth more. Who says "sleep" from outside (`systemctl suspend`) gets the alarm read and set before logind goes on.
+**There is one clock chip and there may be several people**, each with a kite-powerd (lingering) for their own alarms: each writes when it wants to be awake to `/run/kite-wakes/UID`, and whoever sets the chip
+takes the first of all. Woken for its own alarm, each holds a lock at logind until the ring has begun, for the one that decides about sleep knows only its own alarms.
+
+**Timers and snoozes and a clock that is set.** They are systemd's by the clock on the wall. systemd's other kind (`OnActiveSec=` with `WakeSystem=true`) uses the clock that goes on in sleep and that nobody can set, and rings
+on time after a sleep; but at each `daemon-reload`, which Clock causes with every alarm that is changed, systemd 257 works out its end anew from a moment kept in the clock that stands still in sleep (`src/core/timer.c`,
+`timer_enter_waiting`): after 53 s of sleep and a reload it rang 70 s late in the test machine (Debian 13, run 52008379120). In the source it does the same when the clock is set. So the wall's timers stay, and when the clock was
+really set kitelife has Clock make them anew: it hears of it from the kernel, as before, and compares the wall's time with the time since the start, so that no program starts after an ordinary sleep.
+
+**Mobile data stays, too.** NetworkManager takes every network down before each sleep and builds it anew after it (`nm-manager.c`, `do_sleep_wake`; Wake-on-LAN only moves that to after the sleep), without a setting against it: no
+message could have woken the phone, and each check-in would begin with a new connection. `kite-modem`'s policy for the system bus (`60-kite-modem-sleep.conf`) keeps the word of logind from it, and its lock, for which
+logind would wait 5 s each time. Wi-Fi is let go and taken up again as before, by a hook of systemd's (`system-sleep/kite-wifi`), unless wake on WLAN is set: left to the kernel, a sleep that comes while the phone
+joins a network would look like a wrong password to NetworkManager. To have it all as it was, take both files away.
 
 **The modem is not forgotten.** ModemManager by itself takes every modem out when the computer sleeps, and looks for it anew when it wakes: a call would have
 rung half a minute late, mostly not at all. `kite-modem` tells it to leave the modem alone (`ModemManager.service.d/60-kite-modem.conf`). While the modem starts, up to three
@@ -279,7 +291,8 @@ shades and a lock screen. Everything in the table of "With the phone's gestures"
 | | The app goes on | Its first new frame | Finger up |
 |---|---|---|---|
 | Icon tapped (from the request) | 1 to 2 | 8 to 9 | |
-| Finger sideways along the bottom | 18 in most runs, 104 in one | 21, 110 | 253 to 258 |
+| Finger sideways along the bottom | 8 (it was 17 to 104: the app was called at the finger's second word, which waited behind the first frame) | 21 | 253 to 260 |
+| The same as the very first movement after a start | 232 (it was 494 to 526). This machine has no sign-in picture, under which the rest is used beforehand: MOTION.md, "The first movement" | | |
 | Card tapped | 0 to 1 | 2 to 3 | 80 |
 | Back out of Task view | 17 | 23 to 57 | 164 to 167 |
 | Unlocked (from the unlock) | 1 | 3 to 6 | |

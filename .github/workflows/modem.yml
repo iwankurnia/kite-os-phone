@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Scripts
-        run: shellcheck modem/build-deb.sh modem/files/kite-modem-import
+        run: shellcheck modem/build-deb.sh modem/files/kite-modem-import modem/files/kite-wifi-sleep
       - name: Tests, against a modem in software
         run: |
           cd modem/kite-modemd

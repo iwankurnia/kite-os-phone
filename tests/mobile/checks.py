@@ -80,6 +80,8 @@ def look(tree, picture, scale, size, variant, allow, lines=None, front=None):
         widgets, (ox, oy) = window["widgets"], window["at"]
         if window["width"] > size[0]:
             findings.append("the window is %d wide, the screen %d" % (window["width"], size[0]))
+        if "km-sheet-window" in widgets[0]["classes"] and window["height"] >= size[1] - 1:
+            findings.append("the sheet is as high as the screen: it came as a page")
         layers = {w["layer"] for w in widgets if "km-sheet" in w["classes"]}
         for i, w in enumerate(widgets):
             x, y, width, height = w["rect"]
@@ -132,7 +134,7 @@ def look(tree, picture, scale, size, variant, allow, lines=None, front=None):
 
 def unsaid(tree, wanted):
     """What has to stand on the screen and does not (`says =`): a page can be whole, and say nothing of what is chosen."""
-    words = [w["text"] for window in tree["windows"] for w in window["widgets"] if w.get("text") and visible(w)]
+    words = [w[k] for window in tree["windows"] for w in window["widgets"] for k in ("text", "name") if w.get(k) and visible(w)]
     return ["it does not say '%s'" % one for one in wanted if not any(one in text for text in words)]
 
 
@@ -287,7 +289,7 @@ def rows(widgets, findings, marks, off):
             first = starts[0][0]
             for start, title in starts[1:]:
                 off(title, "starts its words at", start, first)
-            symbols = [w for w in children(widgets, c) if w["type"] in ("Image", "Avatar") and w["rect"][0] - cx < 24 and w["rect"][2] > 8]
+            symbols = [w for w in children(widgets, c) if w["type"] in ("Image", "Avatar", "Dot") and w["rect"][0] - cx < 24 and w["rect"][2] > 8]
             if not symbols:
                 off(starts[0][1], "starts, from the card's edge,", first - cx, MARGIN)
 

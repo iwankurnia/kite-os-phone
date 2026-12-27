@@ -1,0 +1,7 @@
+run = kite-calendar
+env = PATH=$HOME/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin
+setup = python3 /repo/tests/mobile/data/agenda.py
+variants = light dark
+step = tap Dinner with Rina
+step = tap Edit
+step = tap Day

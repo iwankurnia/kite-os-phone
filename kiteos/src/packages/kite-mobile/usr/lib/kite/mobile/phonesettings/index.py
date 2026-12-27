@@ -36,7 +36,7 @@ GROUPS = (
         _e("battery", "Battery", "battery-symbolic",
            "power battery saver balanced performance charge limit sleep screen off health use usage lock"),
         _e("keyboard", "Keyboard", "input-keyboard-symbolic",
-           "typing on-screen layout connected"),
+           "typing on-screen layout connected words suggestions correction spelling emoji"),
         _e("gestures", "Gestures", "input-touchpad-symbolic", "swipe back home edge navigation"),
         _e("sensors", "Rotation and sensors", "rotation-allowed-symbolic",
            "rotate turn landscape light nearby proximity compass motion auto brightness"))),

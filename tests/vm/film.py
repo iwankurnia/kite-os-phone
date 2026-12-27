@@ -51,6 +51,9 @@ class Look:
             return "no screen yet", "", b""
         if not any(body):
             return "black", "", b""
+        drawn = len(body.rstrip(b"\0"))
+        if drawn < len(self.still.rstrip(b"\0")) and body[:drawn] == self.still[:drawn]:
+            return "half drawn", "", b""        # the machine was looked at while the picture was written, from the top down
         row = 3 * self.w
         for top, bottom in ((0, self.y), (self.y + self.wh, self.sy), (self.sy + self.sh, self.h)):
             if body[top * row:bottom * row] != self.still[top * row:bottom * row]:

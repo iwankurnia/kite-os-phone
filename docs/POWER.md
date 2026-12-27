@@ -140,6 +140,19 @@ There: panel sleep in and out with Samsung's commands, brightness 0 to 255, fram
 - "Off" is the panel asleep and no frames. Panel supplies, DECON, DSIM and their power domain stay on; switching those
   off needs both drivers to start from nothing. `kite-power-check drain` says what that would be worth.
 
+## Warmer colours in the evening
+DECON has no gamma table. The panel's own chip can tint what it shows: Samsung's colour engine (mDNIe), with a night mode of eleven levels made for this
+panel (`s6e3fa7_jackpot_mdnie.h`, `night_mode_data`). `chips/s6e3fa7` sends those tables and no others, byte for byte (`tests/drivers`; the same bytes are in the
+stock kernel of March 2026).
+
+- **How it is asked for:** the CRTC has a `GAMMA_LUT` of 256 entries ("samsung,panel-white-point" in the device tree). What the table makes of white goes to the panel, which takes the
+  nearest level, by colour; wlsunset's 2500 to 6500 K land one after the other on Samsung's. A table with a bend in it is shown as a straight one. Nothing in KiteOS knows that this display is special.
+- **What is sent:** three commands between the keys of level 2, under the lock that brightness uses, when the level changes and after each waking of the panel, after "display on", as
+  Samsung does. The panel goes over to a new level in soft steps by itself. Off again: Samsung's "bypass", once.
+- **Never switched on, not one byte more goes to the panel than before** (tested against a record of the former driver). A command that fails is not repeated with every picture.
+- **Cost:** none while the colour stays; wlsunset sleeps between evening and morning. Screenshots and recordings do not show the tint.
+- Only the phone can tell: how it looks, and whether a frame of cold white is to be seen when the screen comes on at night (the chip's supplies stay on in its sleep, so it should have kept the level).
+
 ## Not solved
 - Full SLEEP: needs DECON, DSIM and the panel to be set up from nothing.
 - Camera runtime PM; temperature sensor interrupts; whether USB may use `power/control=auto`.

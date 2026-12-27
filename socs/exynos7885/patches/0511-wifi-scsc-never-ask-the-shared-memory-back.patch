@@ -1,0 +1,234 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] wifi: scsc: never ask the shared memory back where a frame goes
+
+A frame that is sent is copied into memory shared with the radio chip, behind a
+descriptor for the firmware. The driver read its own descriptor again to find
+out where the data belongs. The chip can write there: with another "head" the
+frame, up to 64 KB of it, went where the chip wanted, also behind the shared
+memory. The place is worked out from our own numbers now; the descriptor is only
+written.
+
+The same for the checksum of such a frame: the length of the IP header came from
+the copy, and a longer one than the frame made a length of 4 GB of it. It
+comes from the skb, and has to fit.
+
+- A frame that the firmware gives back is looked at only when it is one of ours:
+  the last descriptor before the end of the memory read past it.
+- The interface was used after the RCU lock that keeps it had been let go: a
+  frame given back while a hotspot ends.
+- A segment got lost when its head did not fit.
+- One error path of the interrupt table unlocked twice.
+
+---
+diff --git a/drivers/misc/samsung/scsc/mifintrbit.c b/drivers/misc/samsung/scsc/mifintrbit.c
+index da1a2a0..6c1875f 100644
+--- a/drivers/misc/samsung/scsc/mifintrbit.c
++++ b/drivers/misc/samsung/scsc/mifintrbit.c
+@@ -71,10 +71,8 @@ int mifintrbit_alloc_tohost(struct mifintrbit *intr, mifintrbit_handler handler,
+ 	if (which_bit >= MIFINTRBIT_NUM_INT)
+ 		goto error;
+ 
+-	if (intr->mifintrbit_irq_handler[which_bit] != mifintrbit_default_handler) {
+-		spin_unlock_irqrestore(&intr->spinlock, flags);
++	if (intr->mifintrbit_irq_handler[which_bit] != mifintrbit_default_handler)
+ 		goto error;
+-	}
+ 
+ 	/* Get abs implementation */
+ 	mif = intr->mif;
+diff --git a/drivers/net/wireless/scsc/hip4.c b/drivers/net/wireless/scsc/hip4.c
+index aa8193d..677abec 100755
+--- a/drivers/net/wireless/scsc/hip4.c
++++ b/drivers/net/wireless/scsc/hip4.c
+@@ -454,6 +454,12 @@ static struct mbulk *hip4_skb_to_mbulk(struct hip4_priv *hip, struct sk_buff *sk
+ 	size_t              payload = 0;
+ 	u8                  pool_id = ctrl_packet ? MBULK_CLASS_FROM_HOST_CTL : MBULK_CLASS_FROM_HOST_DAT;
+ 	u8                  headroom = 0, tailroom = 0;
++	/*
++	 * As mbulk_with_signal_alloc_by_pool() lays it out. What the descriptor
++	 * says is for the firmware, and could be changed by it: never ask it back
++	 */
++	size_t              sig_bufsz = MBULK_SIG_BUFSZ_ROUNDUP(sizeof(struct mbulk) + slsi_skb_cb_get(skb)->sig_length + 4) -
++					sizeof(struct mbulk);
+ 	enum mbulk_class    clas = ctrl_packet ? MBULK_CLASS_FROM_HOST_CTL : MBULK_CLASS_FROM_HOST_DAT;
+ 	struct slsi_skb_cb *cb = slsi_skb_cb_get(skb);
+ #ifdef CONFIG_SCSC_WLAN_SG
+@@ -475,8 +481,8 @@ static struct mbulk *hip4_skb_to_mbulk(struct hip4_priv *hip, struct sk_buff *sk
+ 						    payload + headroom + tailroom);
+ 		if (!m)
+ 			return NULL;
+-		if (!mbulk_reserve_head(m, headroom))
+-			return NULL;
++		m->head = sig_bufsz + headroom;
++		m->len = payload;
+ 	} else {
+ 		/* If it is only a signal do not add headroom */
+ 		m = mbulk_with_signal_alloc_by_pool(pool_id, cb->colour, clas, cb->sig_length + 4, 0);
+@@ -484,12 +490,7 @@ static struct mbulk *hip4_skb_to_mbulk(struct hip4_priv *hip, struct sk_buff *sk
+ 			return NULL;
+ 	}
+ 
+-	/* Get signal handler */
+-	sig = mbulk_get_signal(m);
+-	if (!sig) {
+-		mbulk_free_virt_host(m);
+-		return NULL;
+-	}
++	sig = mbulk_get_seg(m);
+ 
+ 	/* Copy signal */
+ 	/* 4Bytes offset is required for FW fapi header */
+@@ -499,11 +500,7 @@ static struct mbulk *hip4_skb_to_mbulk(struct hip4_priv *hip, struct sk_buff *sk
+ 	/* If the signal has payload memcpy the data */
+ 	if (payload > 0) {
+ 		/* Get head pointer */
+-		b_data = mbulk_dat_rw(m);
+-		if (!b_data) {
+-			mbulk_free_virt_host(m);
+-			return NULL;
+-		}
++		b_data = sig + sig_bufsz + headroom;
+ 
+ #ifdef CONFIG_SCSC_WLAN_SG
+ 		/* The amount of non-paged data at skb->data can be calculated as skb->len - skb->data_len.
+@@ -542,22 +539,22 @@ static struct mbulk *hip4_skb_to_mbulk(struct hip4_priv *hip, struct sk_buff *sk
+ 		/* Check whether the driver should perform the checksum */
+ 		if (skb->ip_summed == CHECKSUM_PARTIAL) {
+ 			SLSI_DBG3_NODEV(SLSI_HIP, "CHECKSUM_PARTIAL. Driver performing checksum\n");
+-			if (skb->protocol == htons(ETH_P_IP)) {
+-				struct ethhdr *mach = (struct ethhdr *)b_data;
+-				struct iphdr *iph = (struct iphdr *)((char *)b_data + sizeof(*mach));
+-				unsigned int len = payload - sizeof(*mach) - (iph->ihl << 2);
+-
+-				if (iph->protocol == IPPROTO_TCP) {
+-					struct tcphdr *th = (struct tcphdr *)((char *)b_data + sizeof(*mach) +
+-							    (iph->ihl << 2));
++			/* the headers from the skb, where nobody changes them meanwhile */
++			if (skb->protocol == htons(ETH_P_IP) &&
++			    linear_data >= sizeof(struct ethhdr) + sizeof(struct iphdr)) {
++				struct iphdr *iph = (struct iphdr *)(skb->data + cb->sig_length + sizeof(struct ethhdr));
++				size_t hdrs = sizeof(struct ethhdr) + (iph->ihl << 2);
++				unsigned int len = payload - hdrs;
++
++				if (iph->protocol == IPPROTO_TCP && payload >= hdrs + sizeof(struct tcphdr)) {
++					struct tcphdr *th = (struct tcphdr *)((char *)b_data + hdrs);
+ 					th->check = 0;
+ 					th->check = csum_tcpudp_magic(iph->saddr, iph->daddr, len,
+ 						IPPROTO_TCP,
+ 						csum_partial((char *)th, len, 0));
+ 					SLSI_DBG3_NODEV(SLSI_HIP, "th->check 0x%x\n", ntohs(th->check));
+-				} else if (iph->protocol == IPPROTO_UDP) {
+-					struct udphdr *uh = (struct udphdr *)((char *)b_data + sizeof(*mach) +
+-							    (iph->ihl << 2));
++				} else if (iph->protocol == IPPROTO_UDP && payload >= hdrs + sizeof(struct udphdr)) {
++					struct udphdr *uh = (struct udphdr *)((char *)b_data + hdrs);
+ 					uh->check = 0;
+ 					uh->check = csum_tcpudp_magic(iph->saddr, iph->daddr, len,
+ 						IPPROTO_UDP,
+@@ -570,7 +567,6 @@ static struct mbulk *hip4_skb_to_mbulk(struct hip4_priv *hip, struct sk_buff *sk
+ 		/* Copy payload skipping the signal data */
+ 		memcpy(b_data, skb->data + cb->sig_length, payload);
+ #endif
+-		mbulk_append_tail(m, payload);
+ 	}
+ 	m->flag |= MBULK_F_OBOUND;
+ 
+@@ -930,6 +926,11 @@ static void hip4_wq(struct work_struct *data)
+ 			SLSI_ERR_NODEV("FB: Mbulk is NULL 0x%x\n", ref);
+ 			goto consume_fb_mbulk;
+ 		}
++		/* one of ours, or there is nothing to count and nothing to free */
++		if (!mbulk_is_from_host(m)) {
++			SLSI_ERR_NODEV("FB: 0x%x is no frame of ours\n", ref);
++			goto consume_fb_mbulk;
++		}
+ 		/* colour is defined as: */
+ 		/* u16 register bits:
+ 		 * 0      - do not use
+diff --git a/drivers/net/wireless/scsc/mbulk.c b/drivers/net/wireless/scsc/mbulk.c
+index 824af86..137903b 100644
+--- a/drivers/net/wireless/scsc/mbulk.c
++++ b/drivers/net/wireless/scsc/mbulk.c
+@@ -457,6 +457,16 @@ void mbulk_pool_dump(u8 pool_id, int max_cnt)
+ 		    (struct mbulk *)(pool->base_addr + m->next_offset);
+ }
+ 
++bool mbulk_is_from_host(const struct mbulk *m)
++{
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(mbulk_pools); i++)
++		if (mbulk_pools[i].valid && mbulk_in_pool(&mbulk_pools[i], m))
++			return true;
++	return false;
++}
++
+ /**
+  * free a mbulk in the virtual host
+  */
+diff --git a/drivers/net/wireless/scsc/mbulk.h b/drivers/net/wireless/scsc/mbulk.h
+index c4e0a79..9a6b5cd 100644
+--- a/drivers/net/wireless/scsc/mbulk.h
++++ b/drivers/net/wireless/scsc/mbulk.h
+@@ -523,6 +523,8 @@ void mbulk_set_handler_return_host_mbulk(void (*free_host_buf)(struct mbulk *m))
+  * free a mbulk in the virtual host
+  */
+ void mbulk_free_virt_host(struct mbulk *m);
++/* does the firmware give back something that lies in one of the host's pools? */
++bool mbulk_is_from_host(const struct mbulk *m);
+ void mbulk_pool_dump(u8 pool_id, int max_cnt);
+ 
+ #endif /*__MBULK_H__*/
+diff --git a/drivers/net/wireless/scsc/sap_ma.c b/drivers/net/wireless/scsc/sap_ma.c
+index 46658fc..fc819b3 100755
+--- a/drivers/net/wireless/scsc/sap_ma.c
++++ b/drivers/net/wireless/scsc/sap_ma.c
+@@ -670,6 +670,7 @@ static int sap_ma_txdone(struct slsi_dev *sdev, u16 colour)
+ 	struct net_device *dev;
+ 	struct slsi_peer *peer;
+ 	u16 vif, peer_index, ac;
++	int ret = -EINVAL;
+ 
+ 	/* Extract information from the coloured mbulk */
+ 	/* colour is defined as: */
+@@ -691,27 +692,33 @@ static int sap_ma_txdone(struct slsi_dev *sdev, u16 colour)
+ 		rcu_read_unlock();
+ 		return -EINVAL;
+ 	}
+-	rcu_read_unlock();
+ 
++	/* the interface can go (the end of a hotspot) as soon as the lock is let go */
+ 	if (peer_index <= SLSI_PEER_INDEX_MAX) {
+ 		/* peer_index = 0 for Multicast queues */
+ 		if (peer_index == 0) {
+ 			struct netdev_vif *ndev_vif = netdev_priv(dev);
+ 
+-			return scsc_wifi_fcq_receive_data(dev, &ndev_vif->ap.group_data_qs, ac, sdev, vif, peer_index);
++			ret = scsc_wifi_fcq_receive_data(dev, &ndev_vif->ap.group_data_qs, ac, sdev, vif, peer_index);
++			goto out;
+ 		}
+ 		peer = slsi_get_peer_from_qs(sdev, dev, MAP_AID_TO_QS(peer_index));
+-		if (peer)
+-			return scsc_wifi_fcq_receive_data(dev, &peer->data_qs, ac, sdev, vif, peer_index);
++		if (peer) {
++			ret = scsc_wifi_fcq_receive_data(dev, &peer->data_qs, ac, sdev, vif, peer_index);
++			goto out;
++		}
+ 
+ 		SLSI_DBG3(sdev, SLSI_RX, "peer record NOT found for peer_index=%d\n", peer_index);
+ 		/* We need to handle this case as special. Peer disappeared bug hip4
+ 		 * is sending back the colours to free.
+ 		 */
+-		return scsc_wifi_fcq_receive_data_no_peer(dev, ac, sdev, vif, peer_index);
++		ret = scsc_wifi_fcq_receive_data_no_peer(dev, ac, sdev, vif, peer_index);
++		goto out;
+ 	}
+ 	SLSI_ERR(sdev, "illegal peer_index vif=%d peer_index=%d\n", vif, peer_index);
+-	return -EINVAL;
++out:
++	rcu_read_unlock();
++	return ret;
+ }
+ 
+ int sap_ma_init(void)

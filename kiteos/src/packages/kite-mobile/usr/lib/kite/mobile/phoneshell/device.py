@@ -311,6 +311,22 @@ class Device:
         from kiteshell import thememode
         thememode.switch("toggle", lambda _mode: self.tell())
 
+    warmer = None                               # whether the display can show warmer colours: asked once
+
+    def _face_night(self):
+        from kitesettings import nightlight
+        from phonesettings import gamma, night
+        if self.warmer is None:
+            self.warmer = nightlight.available() and gamma.there()
+        choices = nightlight.read()
+        on = self.warmer and choices["ENABLED"] == "1"
+        return {"on": on, "words": night.words(choices, night.place() if on else None) if on else "Night light",
+                "icon": "night-light-symbolic", "here": self.warmer}
+
+    def _press_night(self):
+        from phonesettings import night
+        night.switch(run)
+
     # -- sound and light
     @staticmethod
     def volume():

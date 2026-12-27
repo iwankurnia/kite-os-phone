@@ -25,6 +25,7 @@ follows each thread.
 asks apt whether App Centre could install Brave either way.
 
 ## Open
+(All but the first three are mended or answered since: [browser-rest.md](browser-rest.md), 27 December 2026.)
 - The compositor's graphics memory (18 to 1218 MB while one page loaded, drawn in memory) is explained and mended: `docs/handover/audit-kit.md`, "Graphics memory". It was the test's own surroundings, Wayfire without
   `kite-damage` on a headless screen. With the phone's plug-ins it is steady; `tools/local run OUT --chip` watches over it.
 - `tools/local browser OUT`: `engine` and `fields` are good on the laptop; `screens` ran out of the container's 1.5 GB for that reason. The cause is gone from `wayfire.py`; the 35 screens have not been tried there since.

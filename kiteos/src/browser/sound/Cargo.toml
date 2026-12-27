@@ -1,0 +1,16 @@
+[package]
+name = "kite-browser-sound"
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Between a page's process and the sound server: playing yes, listening only when somebody has said so"
+
+[dependencies]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

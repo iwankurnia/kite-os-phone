@@ -1,11 +1,14 @@
 """Numbers, words, vCards and the two files: no bus, no clock of its own."""
+import array
 import json
+import math
 import os
 import sqlite3
 import time
+import wave
 
 import pytest
-from kitecalls import conf, contacts, emergency, numbers, store, texts, vcard
+from kitecalls import conf, contacts, emergency, numbers, simcard, store, texts, tones, vcard
 
 
 # ---------------------------------------------------------------- numbers --
@@ -39,6 +42,28 @@ def test_shown():
     assert numbers.hidden("+6281200004417", "ID") == "0812 ···· 4417"
     assert numbers.pretty("BANK KITE", "ID") == "BANK KITE"
     assert all(numbers.pretty("+62812000044171"[:n], "ID") for n in range(2, 16))
+
+
+@pytest.mark.parametrize("line", ["محمد, %s", "%s · محمد", "רינה (%s)", "Text to محمد, %s", "%s"])
+@pytest.mark.parametrize("rtl", [False, True])
+def test_a_number_beside_an_arabic_name(line, rtl):
+    """The digits as they are laid out, from left to right on the screen."""
+    import gi
+    gi.require_version("PangoCairo", "1.0")
+    from gi.repository import Pango, PangoCairo
+    number = "+62 812 0000 4417"
+    context = PangoCairo.FontMap.get_default().create_context()
+    context.set_base_dir(Pango.Direction.RTL if rtl else Pango.Direction.LTR)
+    layout = Pango.Layout(context)
+
+    def seen(words):
+        layout.set_text(words, -1)
+        places = [(layout.index_to_pos(len(words[:i].encode())).x, c) for i, c in enumerate(words) if c.isdigit() or c == "+"]
+        return "".join(c for _x, c in sorted(places))
+    assert seen(line % numbers.apart(number)) == number.replace(" ", "")
+    if line == "محمد, %s":
+        assert seen(line % number) != number.replace(" ", "")           # what it is good for
+    assert numbers.plain(numbers.apart(number)) == number and numbers.apart("") == ""
 
 
 def test_dialable():
@@ -475,3 +500,200 @@ def test_the_calls_window_comes_to_the_front_and_gives_it_back(monkeypatch):
     front.comes()
     front.goes()
     assert not front.timer
+
+
+# ----------------------------------------------------- sounds of one's own --
+@pytest.fixture
+def song(tmp_path, monkeypatch):
+    """A quiet song of 40 s with 3 s of silence before it."""
+    gi = pytest.importorskip("gi")
+    gi.require_version("Gst", "1.0")
+    from gi.repository import Gst
+    Gst.init(None)
+    if Gst.ElementFactory.find("flacenc") is None or Gst.ElementFactory.find("flacdec") is None:
+        pytest.skip("GStreamer without FLAC")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    raw, path = tmp_path / "raw", tmp_path / "03 - My song.flac"
+    tune = [int(2000 * math.sin(i * 0.06)) for i in range(8000)]
+    raw.write_bytes(bytes(2 * 8000 * 3) + array.array("h", tune).tobytes() * 40)
+    line = Gst.parse_launch("filesrc location=%s ! rawaudioparse sample-rate=8000 num-channels=1 ! audioconvert ! flacenc ! filesink location=\"%s\"" % (raw, path))
+    line.set_state(Gst.State.PLAYING)
+    line.get_bus().timed_pop_filtered(20 * Gst.SECOND, Gst.MessageType.EOS | Gst.MessageType.ERROR)
+    line.set_state(Gst.State.NULL)
+    return path
+
+
+def samples(path):
+    with wave.open(path, "rb") as f:
+        assert (f.getnchannels(), f.getsampwidth(), f.getframerate()) == (1, 2, tones.RATE)
+        return array.array("h", f.readframes(f.getnframes()))
+
+
+def test_a_song_becomes_a_ringtone(song):
+    path = tones.take(str(song), "My/song \u2067", "ring")
+    assert tones.own("ring") == [(path, "My song")] and tones.title(path, tones.RINGTONES) == "My song"
+    sound_ = samples(path)
+    assert len(sound_) == 30 * tones.RATE
+    assert tones.loudest(sound_[:tones.RATE // 10]) > 5000                      # it begins at once, and four times as loud
+    assert abs(sound_[-1]) < 100                                                # and does not break off
+    assert tones.take(str(song), "My song", "ring") == path                     # once is enough
+    short = tones.take(str(song), "My song", "text")
+    assert len(samples(short)) == 5 * tones.RATE and tones.own("text") == [(short, "My song")]
+    assert os.stat(path).st_mode & 0o777 == 0o600 or os.stat(os.path.dirname(path)).st_mode & 0o77 == 0
+    from kitecalls import sound
+    assert sound.tone(path) == path and sound.text_tone(short) == short
+    os.unlink(path)
+    assert sound.tone(path).endswith("ring-breeze.wav") and tones.title(path, tones.RINGTONES) == "My song (gone)"
+    assert all(os.path.isfile(sound.text_tone(name)) for name, _t in tones.TEXTS) and all(os.path.isfile(sound.tone(n)) for n, _t in tones.RINGTONES)
+
+
+def test_what_is_no_song(song, tmp_path):
+    (tmp_path / "x.mp3").write_bytes(b"no music at all " * 400)
+    (tmp_path / "raw").write_bytes(bytes(100))
+    for name in ("x.mp3", "raw"):
+        with pytest.raises(tones.Unplayable):
+            tones.take(str(tmp_path / name), "x", "ring")
+    with pytest.raises(FileNotFoundError):
+        tones.take(str(tmp_path / "gone"), "x", "ring")
+    with pytest.raises(tones.Unplayable):
+        tones.cut(array.array("h", bytes(2 * tones.RATE)), 30)
+    assert tones.own("ring") == []
+    assert tones.file_name("../../etc/passwd") == "etc passwd" and tones.file_name("...") == "My sound" and len(tones.file_name("ü" * 300).encode()) <= 120
+
+
+def test_music_of_the_phone(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("KITE_CONFIG_DIR", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    (tmp_path / "Music/Best").mkdir(parents=True)
+    for name in ("Best/02 - Zebra.mp3", "apple.ogg", "cover.jpg"):
+        (tmp_path / "Music" / name).touch()
+    assert [s[1:] for s in tones.songs()] == [("apple", ""), ("Zebra", "")]
+    from kiteapps import music
+    path = str(tmp_path / "Music/apple.ogg")
+    music.save_library({path: {"title": "Kite", "artist": "Wind", "album": "x"}})
+    assert (path, "Kite", "Wind") in tones.songs()
+
+
+def test_settings_for_tones(tmp_path):
+    file = str(tmp_path / "calls.json")
+    conf.write_json(file, {"tones": {"a": "dawn", "b": 3}, "text_tone": 5})
+    found = conf.load(file)
+    assert found["tones"] == {"a": "dawn"} and found["text_tone"] == "text"
+    assert conf.DEFAULTS["tones"] == {}
+
+
+# ------------------------------------------------------------ the SIM card --
+def record(name, number, room=20):
+    return bytes(name).ljust(room, b"\xff") + bytes(number).ljust(14, b"\xff")
+
+
+@pytest.mark.parametrize("raw, who, number", [
+    (record(b"Ada", b"\x05\x91\x99\x00\x00\x10"), "Ada", "+99000001"),
+    (record(b"Bob \x1b\x65", b"\x04\x81\x21\x43\xf5"), "Bob €", "12345"),
+    (record(b"\x00\x02 A", b"\x03\x81\x1a\xfb"), "@$ A", "*1#"),
+    (record(b"\x80\x67\x4e\x5c\x0f", b"\x03\x81\x11\xc2"), b"\x67\x4e\x5c\x0f".decode("utf-16-be"), "112"),
+    (record(b"\x81\x04\x08\x90\x91A\x92", b"\x02\x81\xf5"), "\u0410\u0411A\u0412", "5"),
+    (record(b"\x82\x02\x06\x20\xa7\xa8", b"\xff"), "\u0647\u0648", ""),
+    (record(b"", b"\x03\x81\x21\x43"), "", "1234"),
+])
+def test_a_contact_on_a_sim_card(raw, who, number):
+    found = simcard.person(raw)
+    assert (found.name, found.phones) == (who, [["Mobile", number]] if number else [])
+
+
+def test_a_sim_card_that_makes_no_sense():
+    import random
+    assert simcard.person(record(b"", b"")) is None and simcard.person(b"") is None and simcard.person(b"\x81" + b"\xff" * 13) is None
+    chance = random.Random(3)
+    for _ in range(4000):
+        raw = bytes(chance.choice((0x80, 0x81, 0x82, 0xff, 0, chance.randrange(256))) for _ in range(chance.randrange(40)))
+        found = simcard.person(raw)
+        assert found is None or vcard.read(vcard.write(found).encode())
+
+
+def test_reading_a_sim_card(tmp_path, monkeypatch):
+    import socket
+    from gi.repository import GLib
+    from kitecalls import direct
+    monkeypatch.setattr(direct, "EVENTS", str(tmp_path / "events"))
+    got = []
+
+    def wait(count):
+        end = time.monotonic() + 3
+        while len(got) < count and time.monotonic() < end:
+            GLib.MainContext.default().iteration(False)
+    simcard.Reader(got.append)
+    wait(1)
+    assert got == [None]                                            # no daemon
+    daemon = socket.socket(socket.AF_UNIX)
+    daemon.bind(str(tmp_path / "events"))
+    daemon.listen()
+    for lines, count in ((b"sim no\n", None), (b"sim end\n", 0), (b"call end 1\nsim contact %s\nsim contact zz\nsim contact 00\nsim end\n"
+                                                               % record(b"Ada", b"\x03\x81\x21\x43").hex().encode(), 1)):
+        del got[:]
+        simcard.Reader(got.append)
+        peer = daemon.accept()[0]
+        assert peer.recv(99) == b"sim contacts\n"
+        peer.sendall(b"modem online\n" + lines)
+        wait(1)
+        assert len(got) == 1 and (got[0] is None if count is None else len(got[0]) == count)
+        assert peer.recv(99) == b""                                 # it does not stay connected
+
+
+# ------------------------------------------------------------ the SIM card --
+def record(name, number, room=20):
+    return bytes(name).ljust(room, b"\xff") + bytes(number).ljust(14, b"\xff")
+
+
+@pytest.mark.parametrize("raw, who, number", [
+    (record(b"Ada", b"\x05\x91\x99\x00\x00\x10"), "Ada", "+99000001"),
+    (record(b"Bob \x1b\x65", b"\x04\x81\x21\x43\xf5"), "Bob €", "12345"),
+    (record(b"\x00\x02 A", b"\x03\x81\x1a\xfb"), "@$ A", "*1#"),
+    (record(b"\x80\x67\x4e\x5c\x0f", b"\x03\x81\x11\xc2"), b"\x67\x4e\x5c\x0f".decode("utf-16-be"), "112"),
+    (record(b"\x81\x04\x08\x90\x91A\x92", b"\x02\x81\xf5"), "\u0410\u0411A\u0412", "5"),
+    (record(b"\x82\x02\x06\x20\xa7\xa8", b"\xff"), "\u0647\u0648", ""),
+    (record(b"", b"\x03\x81\x21\x43"), "", "1234"),
+])
+def test_a_contact_on_a_sim_card(raw, who, number):
+    found = simcard.person(raw)
+    assert (found.name, found.phones) == (who, [["Mobile", number]] if number else [])
+
+
+def test_a_sim_card_that_makes_no_sense():
+    import random
+    assert simcard.person(record(b"", b"")) is None and simcard.person(b"") is None and simcard.person(b"\x81" + b"\xff" * 13) is None
+    chance = random.Random(3)
+    for _ in range(4000):
+        raw = bytes(chance.choice((0x80, 0x81, 0x82, 0xff, 0, chance.randrange(256))) for _ in range(chance.randrange(40)))
+        found = simcard.person(raw)
+        assert found is None or vcard.read(vcard.write(found).encode("utf-8"))
+
+
+def test_reading_a_sim_card(tmp_path, monkeypatch):
+    import socket
+    from gi.repository import GLib
+    from kitecalls import direct
+    monkeypatch.setattr(direct, "EVENTS", str(tmp_path / "events"))
+    got = []
+
+    def wait():
+        end = time.monotonic() + 3
+        while not got and time.monotonic() < end:
+            GLib.MainContext.default().iteration(False)
+    simcard.Reader(got.append)
+    wait()
+    assert got == [None]                                            # no daemon
+    daemon = socket.socket(socket.AF_UNIX)
+    daemon.bind(str(tmp_path / "events"))
+    daemon.listen()
+    one = record(b"Ada", b"\x03\x81\x21\x43").hex().encode()
+    for lines, count in ((b"sim no\n", None), (b"sim end\n", 0), (b"call end 1\nsim contact %s\nsim contact zz\nsim contact 00\nsim end\n" % one, 1)):
+        del got[:]
+        simcard.Reader(got.append)
+        peer = daemon.accept()[0]
+        assert peer.recv(99) == b"sim contacts\n"
+        peer.sendall(b"modem online\n" + lines)
+        wait()
+        assert len(got) == 1 and (got[0] is None if count is None else len(got[0]) == count)
+        assert peer.recv(99) == b""                                 # it does not stay connected

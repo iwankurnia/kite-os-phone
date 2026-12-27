@@ -27,7 +27,7 @@ IN_BROWSER=$SRC/packages/kite-browser/usr/lib/kite/browser
 if [ "$WHAT" != apps ]; then
 	"$SRC/scripts/build-browser.sh"
 	mkdir -p "$OUT/browser"
-	cp "$IN_BROWSER/kite-browser-filters" "$IN_BROWSER/extension/kite-web.so" "$OUT/browser/"
+	cp "$IN_BROWSER/kite-browser-filters" "$IN_BROWSER/kite-browser-sound" "$IN_BROWSER/extension/kite-web.so" "$OUT/browser/"
 	PARTS=$OUT/browser
 else
 	PARTS=${KITE_BROWSER_PARTS:-$OUT-native/browser}
@@ -46,10 +46,10 @@ if [ "$WHAT" != native ]; then
 		sed -i "s/^Version: .*/&+phone$PHONE_REVISION/" "$p/DEBIAN/control"
 	done
 	# The browser: its compiled parts, and the ad-blocking lists of today
-	for f in kite-browser-filters kite-web.so; do
+	for f in kite-browser-filters kite-browser-sound kite-web.so; do
 		[ -f "$PARTS/$f" ] || { echo "kiteos/build.sh: no $f in $PARTS (kiteos/build.sh native makes it)" >&2; exit 1; }
 	done
-	install -Dm755 "$PARTS/kite-browser-filters" "$IN_BROWSER/kite-browser-filters"
+	install -Dm755 -t "$IN_BROWSER" "$PARTS/kite-browser-filters" "$PARTS/kite-browser-sound"
 	install -Dm644 "$PARTS/kite-web.so" "$IN_BROWSER/extension/kite-web.so"
 	"$SRC/scripts/fetch-browser-lists.sh"
 	KITE_NO_DOWNLOADS=1 "$SRC/scripts/build-packages.sh" "$OUT"

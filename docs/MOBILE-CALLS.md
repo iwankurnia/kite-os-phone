@@ -16,7 +16,8 @@ systemd timer --> kite-clock --ring ----> org.kiteos.Calls1.AlarmBegin --> whoev
 | The resident service, 1 process, no GTK, no window | `kite-callsd`, `kitecalls/service.py`; user unit `kite-calls.service` |
 | ModemManager; sound; sensors; screen; notifications | `kitecalls/mm.py`, `sound.py` + `voicestreams.py`, `sensors.py`, `screen.py`, `notes.py` |
 | Calls and texts; people; numbers; emergency numbers; codes and links | `store.py`, `contacts.py` + `vcard.py`, `numbers.py`, `emergency.py`, `texts.py` |
-| Screens | `callscreens.py`, `phoneapp.py`, `pad.py`, `simui.py`, `emergencyui.py`, `messages.py`, `contactsui.py`; Clock: `kiteclock/` |
+| Sounds of one's own; contacts on the SIM card | `tones.py`; `simcard.py` |
+| Screens | `callscreens.py`, `phoneapp.py`, `pad.py`, `simui.py`, `emergencyui.py`, `messages.py`, `contactsui.py`, `tonesui.py`; Clock: `kiteclock/` |
 
 ## For the shell and the lock screen
 ### Whoever shows calls
@@ -103,6 +104,8 @@ as read), `im.error` (Try again), `x-kite.reminder`. The hint `x-kite-private` s
 | ModemManager or the modem goes | The call is closed in the log, texts wait; both start over by themselves |
 | A text is to be sent without a network | It waits and goes when there is one. Refused: tried again after 5, 20, 60 s, then "Not sent" with Try again |
 | The service dies while a text is on its way | "Perhaps not sent": it is not sent twice behind anybody's back |
+| Somebody sets the clock, or the network does, while a timer or a snooze runs | It goes on for as long as it would have: it knows its end by the time since the start (`clockdata.hold`), and kite-powerd has systemd's timers made anew (`kite-clock --clock-set`). The stopwatch does not jump either. One from before a restart has only the wall's time |
+| Two people with accounts each have an alarm | The clock chip gets the first of all (`/run/kite-wakes`), and a lock at logind keeps the phone awake until the ring has begun |
 | An alarm is due while the phone sleeps | The timer has `WakeSystem=true`, and kite-powerd sets the clock chip for the same timer: either is enough |
 | systemd may not set the clock chip | The timer is made without it, so that it exists |
 | The storage is full when an alarm is due | It rings; what changes is kept in memory (`$XDG_RUNTIME_DIR/kite/clock.json`) until there is room |
@@ -137,8 +140,19 @@ as read), `im.error` (Try again), `x-kite.reminder`. The hint `x-kite-private` s
 - **Do not disturb:** favourites, and who calls twice within three minutes. Blocked callers are refused; their texts are kept, read and unannounced.
 - **Codes** (`*123#`) are sent as such, with an answer field if the network asks back.
 
+### Sounds of one's own
+Phone's and Settings' "Ringtone" and "Text sound", an alarm's "Sound" and "Ringtone" on a person's page open the same page (`tonesui.py`): KiteOS's sounds, one's own, and "Add a song from Music";
+every row has a button to listen. A song that is chosen is **copied**: its first 30 seconds (5 for texts) without the silence before them, as a WAV file in `~/.local/share/kite/sounds`,
+some 3 MB. So it rings at once, with the song deleted or its card taken out, and it was played through once before anybody relies on it. A copy that is gone or cannot be played: the usual sound.
+`ringtone`, `text_tone` and an alarm's `sound` hold a name of KiteOS's or the copy's path; `tones` has whose calls sound otherwise, by the contact's UID.
+**Before the first sign-in** a second copy of what is in use lies in the clear ([ENCRYPTION.md](ENCRYPTION.md)); a person's own ringtone is not used there, as nobody has a name yet.
+
+### Numbers beside Arabic and Hebrew names
+A number's groups would turn round there ("4417 0000 0812"), in an English KiteOS as well. On the screen each stands between two marks of Unicode's that keep it as it is (`numbers.apart`); what is copied, dialled
+or said by the screen reader has none.
+
 ### Not there, and said so on the screen
-MMS and group texts; delivery reports (`kite-modemd` passes none on); contacts from the SIM card (neither ModemManager nor `kite-modemd` gives them out: move them as a `.vcf` file); knowing whether
+MMS and group texts; delivery reports, choice of the operator, warnings by cell broadcast (`MODEM.md`, "Limits", says why); knowing whether
 there is voicemail (it is a number to call); video calls; VoLTE, so **no call without 2G** (`MODEM.md`); two SIM cards; CardDAV (the store is ready for it: whole vCards with their UIDs).
 
 ### Privacy
@@ -198,11 +212,12 @@ After `MODEM.md` up to step 8, `AUDIO.md` up to step 5 and `SENSORS.md` step 4. 
 9. **Break it:** `systemctl --user kill -s KILL kite-calls` in a call: the call and its sound go on. `sudo systemctl restart ModemManager` at rest: calls and texts work again.
 10. **Alarms:** in 3 minutes with the phone asleep; on silent; during a call; `systemctl --user show kite-clock-alarm-*.timer -p WakeSystem`: `yes`. Restart the phone at two minutes before
     one and leave it at the sign-in. Change the time zone. Snooze by the volume key. A night with a real one, and a second alarm clock beside it until ten have rung.
+    Then set the clock by hand while a timer runs, with a sleep in between: it must ring on time. And a song as the ringtone, also after a restart at the sign-in.
 11. **Emergency page:** open it from the lock, press a number, look at the question, press "Not now". Nothing more.
-12. **Contacts** from the old phone as a `.vcf`; the caller's name for `+62…` and `0…`; how fast the list opens and scrolls with all of them.
+12. **Contacts** from the SIM card (Manage; `sim no` in the daemon's journal with `--debug`: keep the lines `0505`), and from the old phone as a `.vcf`; the caller's name for `+62…` and `0…`; how fast the list opens and scrolls with all of them.
 
 ## Open
 - Everything above that only the phone can show, above all: whether hold, waiting calls, the PUK and a call for help without a SIM card work as read from other people's work; how long the call's screen needs to start on
   the slow cores (the lock program has it ready; the unlocked phone starts a program, during which it already rings).
-- `kite-power-key/screen-on` does not exist yet: the service falls back to `wlr-randr`, tested. The method would be a few lines beside `screen-off`.
+- The screen is lit by `kite-power-key/screen-on`; `wlr-randr` only where the plug-in is older than the service.
 - The feedback daemon's theme decides the vibration's pattern; whether this phone's motor can do more than buzz is not known.

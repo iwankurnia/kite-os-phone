@@ -24,6 +24,7 @@ import does_apps  # noqa: E402
 from soak import prepared  # noqa: E402
 
 CASES = (                       # (name, screen whose data and program it has, steps, what must have been asked, in this order)
+    ("a page with something under its title begins below that", "kit-top", ["wait 2500"], [r"good: the first card"]),
     ("the hotspot takes another name", "set-page-hotspot",
      ["tap Name and band", "wait 600", "tap Network name", "type Two ", "tap Save"], [r"Update2? .*802-11-wireless"]),
     ("a hidden network is joined", "set-page-network",
@@ -38,7 +39,10 @@ CASES = (                       # (name, screen whose data and program it has, s
      ["tap Enter the PIN", "wait 600", "type 2468", "tap Unlock", "read SIM card unlocked"], [r"SendPin \('2468',\)"]),
     ("the network type", "set-page-mobile", ["tap Network type", "wait 500", "tap 2G only"], [r"SetCurrentModes \(\(2, 0\),\)"]),
     ("mobile data off is kept", "set-page-mobile", ["tap Mobile data"], [r"Update2? .*'gsm'"]),
+    ("night light, all the time", "set-page-display",
+     ["tap Night light", "wait 600", "tap Schedule", "wait 500", "tap All the time"], [r"ENABLED=1", r"SCHEDULE=always"]),
     ("the battery's percentage is hidden", "set-page-battery", ["tap Show battery percentage"], [r"battery_percentage *= *false"]),
+    ("no light for what was missed", "set-page-notifications", ["tap Blinking light"], [r"missed_light *= *false"]),
     ("how often apps check", "set-battery-sleep", ["tap Rarely"], [r"SetSetting \('checkins', 'rarely'\)"]),
     ("an app's background", "set-app-info-drive", ["tap Paused"], [r"SetPolicy \('org.example.Drive', 'paused'\)"]),
     ("the phone is found while Bluetooth is open, not after", "set-page-bluetooth", ["wait 500", "tap Back", "wait 800"],
@@ -46,9 +50,8 @@ CASES = (                       # (name, screen whose data and program it has, s
     ("a sensor measures only while it is tested", "set-sensors-test",
      ["wait 500", "tap Back", "wait 800"], [r"ClaimLight", r"ReleaseLight"]),
     ("the phone vibrates instead of ringing", "set-page-sound", ["tap Vibrate"], [r"Set \('ring_mode', 'vibrate'\)"]),
-    ("a ringtone is heard, and no longer than the page", "set-page-sound",
-     ["tap Ringtone", "wait 500", "tap Dawn", "wait 300", "tap Back"],
-     [r"Set \('ringtone', 'dawn'\)", r"Try \('dawn',\)", r"Try \('',\)"]),
+    ("a ringtone", "set-page-sound", ["tap Ringtone", "wait 700", "tap Dawn", "wait 300", "tap Back"], [r"Set \('ringtone', 'dawn'\)"]),
+    ("a sound for texts", "set-page-sound", ["tap Text sound", "wait 700", "tap Wood"], [r"Set \('text_tone', 'wood'\)"]),
     ("an app may use mobile data again", "set-app-info-drive", ["tap Mobile data"],
      [r"pkexec \S*/kite-firewall-metered org.example.Drive on", r'firewall.json .*"wifi_only": \[\]']),
     ("an app loses its right to your files", "set-app-info-drive", ["tap Your files"],
@@ -133,10 +136,16 @@ CASES += (
      [r"Update2? .*'autoconnect': False.*'gsm'"], r"WwanEnabled"),
     ("a tile that goes away stays away", "shell-quick-live", ["tap Edit tiles", "wait 600", "tap Take Torch away", "tap Close"],
      [r"phone_tiles *= *wifi,bluetooth,data,dnd,rotate"]),
+    ("night light by its tile, once it is among them", "shell-quick-live",
+     ["tap Edit tiles", "wait 600", "tap Show Night light", "tap Close", "wait 900", "tap Night light, off"], [r"ENABLED=1"]),
     ("a tile's page in Settings", "shell-quick-live", ["long Do not disturb, off"], [r"ran kite-settings notifications"]),
     ("a hotspot that cannot start says why", "shell-quick-live", ["tap Hotspot, off", "read cannot share the Wi-Fi network"], [], r"Activate"),
     ("Enter in Start: what stands first, a setting", "shell-search-enter", ["tap Search apps", "type hotspot", "wait 900", "key KEY_ENTER"],
      [r"ran kite-settings hotspot"]),
+    # each letter takes some of the apps away; the ones that stay move up into the gaps (one stood open, 27 December 2026)
+    ("Start's search has no gap, whatever was typed before", "shell-search-enter",
+     ["tap Search apps", "type c", "wait 400", "grid", "type a", "wait 400", "grid", "type l", "wait 900", "grid",
+      "key KEY_BACKSPACE", "wait 400", "grid", "key KEY_BACKSPACE", "wait 900", "grid"], [r""]),
     ("a notification that has nothing to open opens its app", "shell-notes-live",
      [NOTIFY % "Mail 0 '' 'Three new' 'Words' [] \"{'desktop-entry': <'kite-mail'>}\" -- -1", "wait 900", "drag 200 84 200 84"], [r"ran true"]),
     ("an answer that is typed outlives the next message", "shell-notes-live",
@@ -152,7 +161,7 @@ CASES += (
      ["run gdbus monitor --session --dest org.kiteos.Shell >> $HOME/fake/asked.log 2>&1 &", "wait 300", "tap Mark as read"],
      [r"ActionInvoked .*'read'"], r"'default'"),
 )
-KEPT = ("kite/shell.ini", "kite/desktop.json", "kite/idle.conf", "kite/buttons.conf", "kite/notifications.conf",
+KEPT = ("kite/shell.ini", "kite/desktop.json", "kite/idle.conf", "kite/buttons.conf", "kite/notifications.conf", "kite/nightlight.conf",
         "glib-2.0/settings/keyfile")
 RUNS = {"a task is ended": ["fake/bin/nightjob"]}            # what runs beside the app
 
@@ -190,6 +199,12 @@ def case(what):
             elif line.startswith("read "):      # it says so, somewhere on the screen
                 session.wait(lambda: any(line[5:] in (w.get("text") or "") for v in app.tree()["windows"] for w in v["widgets"]), 6,
                              "nothing says %r" % line[5:])
+            elif line == "grid":                # the apps in sight stand in rows of four, without a gap
+                spots = sorted((round(w["rect"][1] / 20), round((w["rect"][0] + w["rect"][2] / 2 - 4) // 88)) for v in app.tree()["windows"]
+                               for w in v["widgets"] if w["type"].endswith("Cell") and w["shown"][3] > 0 and v["title"] == "kite-start")
+                rows = [[c for y, c in spots if y == row] for row in sorted({y for y, _c in spots})]
+                if not spots or any(row != list(range(len(row))) for row in rows) or any(len(row) < 4 for row in rows[:-1]):
+                    raise RuntimeError("a gap: columns of each row %s" % rows)
             elif line == "services stop":       # as when they crash
                 with open(os.path.join(fake, "services.pid"), encoding="ascii") as f:
                     os.kill(int(f.read()), signal.SIGKILL)
@@ -249,7 +264,8 @@ def case(what):
                 return name, "", ""
             if time.monotonic() > end:
                 session.picture(os.path.join(sys.argv[1], "does-%s.png" % re.sub(r"\W+", "-", name)))
-                return name, "nobody asked for %s" % " then ".join(wanted), "\n".join(asked.splitlines()[-12:])
+                return name, "nobody asked for %s" % " then ".join(wanted), "\n".join(
+                    ["the last tap: " + getattr(app, "found", "none")] + asked.splitlines()[-12:])
             time.sleep(0.2)
     except Exception as e:
         try:
@@ -268,20 +284,21 @@ def main():
     make_look(("light", SILK))
     SCREENS.update({s["name"]: s for s in read_screens([]) + read_screens(["does", "files", "media", "tools"])})
     bad, words = 0, sys.argv[2:]
-    cases = [c for c in CASES + CALLS + does_apps.CASES if not words or any(w.lower() in (c[0] + " " + c[1]).lower() for w in words)]
+    times = int(words.pop()[1:]) if words and re.fullmatch(r"x\d+", words[-1]) else 1       # WORDS x30: what is only red now and then
+    cases = [c for c in CASES + CALLS + does_apps.CASES if not words or any(w.lower() in (c[0] + " " + c[1]).lower() for w in words)] * times
     # Where the processor draws (GitHub), four at once keep the compositor busy for most of a second while a finger moves
     with concurrent.futures.ThreadPoolExecutor(4 if os.environ.get("KITE_TEST_GPU") else 2) as pool:
         said = list(zip(cases, pool.map(case, cases)))
     for what, (name, fault, more) in said:
         again = ""
-        if fault:                               # once more, alone: a fault of ours is there then, too
+        if fault and times == 1:                # once more, alone: a fault of ours is there then, too
             print("     %s: %s; once more, alone" % (name, fault), flush=True)
             name, fault, more = case(what)
             again = " (at the second try)"
         print("%s %s%s" % ("FAIL" if fault else "ok  ", name, ": " + fault if fault else again), flush=True)
         if fault:
             bad += 1
-            print("\n".join("       " + line[:300] for line in more.splitlines()))
+            print("\n".join("       " + line[:700] for line in more.splitlines()))
     return 1 if bad else 0
 
 

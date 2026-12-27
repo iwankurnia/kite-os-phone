@@ -28,6 +28,8 @@ SAMPLE = 3                      # seconds over which a transfer is measured
 AGAIN = 15                      # a transfer, a camera: looked at again this often while it goes on
 PWDUMP = os.environ.get("KITE_PWDUMP", "pw-dump")
 PACTL = os.environ.get("KITE_PACTL", "pactl")
+CLOCK = os.environ.get("KITE_CLOCK_PROGRAM", "/usr/lib/kite/apps/kite-clock")
+SET = 1.5                       # s: by less the clock is only corrected
 HOST = "apphost"                # kiteshell's scope for the apps that share one process
 STALL = b"some 100000 2000000\0"        # memory: work stood still for 100 ms within 2 s (no rights needed for 2 s)
 END_GRACE_MS = 2000
@@ -1174,18 +1176,42 @@ class Life:
     def watch_clock(self):
         """The clock was set (by the network after a start with an empty battery,
         by hand): everything planned by it is planned again."""
+        self.offset = device.wall_offset()
         fd = device.clock_changes()
         if fd is not None:
             self.add_source(fd, GLib.IOCondition.IN, self.clock_changed)
 
     def clock_changed(self, fd, _condition):
         if device.clock_was_set(fd):
-            debug("the clock was set")
+            before, self.offset = self.offset, device.wall_offset()
+            if abs(self.offset - before) >= SET:        # else only awake again: that can be read here, too
+                debug("the clock was set")
+                self.sleeper.clock_alarm = None         # as the old clock had it: asked anew before a sleep
+                self.countdowns()
             scheduler = getattr(self.daemon, "scheduler", None)
             if scheduler is not None:
                 scheduler.check()
             self.sleeper.clock_changed()
         return True
+
+    def countdowns(self):
+        """Clock's timers and snoozes are systemd's by the time on the wall: they are made anew
+        (kiteapps/clockdata.py says why). The phone stays awake that long."""
+        try:
+            work = Gio.Subprocess.new([CLOCK, "--clock-set"], Gio.SubprocessFlags.NONE)
+        except GLib.Error as e:
+            log("Clock: %s" % e.message)
+            return
+        self.sleeper.planning += 1
+
+        def done(process, result):
+            try:
+                process.wait_finish(result)
+            except GLib.Error as e:
+                log("Clock: %s" % e.message)
+            self.sleeper.planning -= 1
+            self.sleeper.look()
+        work.wait_async(None, done)
 
     # ----------------------------------------------------------- memory --
     def watch_memory(self):

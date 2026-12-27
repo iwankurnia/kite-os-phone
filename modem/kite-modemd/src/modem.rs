@@ -7,10 +7,11 @@
 //! texts, USSD, calls without sound). Where they differ it says so here.
 
 use crate::at::AtPort;
+use crate::card::{Answer, Card};
 use crate::config::{valid_apn, Config, Layout};
 use crate::ipc::*;
 use crate::sms::{valid_pdu, Texts};
-use crate::text::decode_dcs;
+use crate::text::{decode_dcs, hex};
 use crate::{debug, info};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -52,6 +53,8 @@ pub(crate) enum Why {
     Sms { tpdu: Vec<u8>, retried: bool },
     DefinePdp { retried: bool },
     ActivatePdp { retried: bool },
+    /// a file of the SIM card
+    Card,
 }
 
 /// What can be done with several calls: the types of SS_MANAGE_CALL
@@ -87,6 +90,8 @@ pub(crate) enum Timer {
     UrgentTry,
     /// the radio was on for a call for help only
     RadioOff,
+    /// the SIM card does not answer
+    CardLost,
 }
 
 pub const REGISTRATION_HOLD: u64 = 4_000;
@@ -97,6 +102,7 @@ const DATA_TIMEOUT: u64 = 60_000;
 /// time, it is.
 const LEAVING: u64 = 3_000;
 const DIAL_LOST: u64 = 40_000;
+const CARD_LOST: u64 = 10_000;
 /// After this a call for help is given up, and somebody has to find another phone.
 const URGENT_FOR: u64 = 45_000;
 /// 3GPP TS 22.101, 10.1.1: emergency numbers everywhere, and those that are when
@@ -208,6 +214,8 @@ pub struct Modem {
     pub(crate) apn: String,
     pub(crate) auth: Option<(String, String)>,
     attached_apn: String,
+    /// its contacts are being read
+    card: Option<Card>,
 }
 
 /// 3GPP TS 27.007 <stat> from the modem's own. 1 to 6 are Samsung's; 7 and 10
@@ -288,6 +296,7 @@ impl Modem {
             apn: cfg.apn.clone(),
             auth: None,
             attached_apn: String::new(),
+            card: None,
             cfg,
         }
     }
@@ -308,6 +317,7 @@ impl Modem {
         if !self.urgent.is_empty() {
             self.event("emergency no".into());
         }
+        self.card_end(false);
         let out = self.take_out();
         let mut new = Modem::new(self.cfg.clone(), self.texts.take());
         new.sms_layout = self.sms_layout;
@@ -369,6 +379,7 @@ impl Modem {
                         self.send(PWR_PHONE_STATE, EXEC, &[1, 0], Why::Nothing);
                     }
                 }
+                Timer::CardLost => self.card_end(false),
                 Timer::DataTimeout => {
                     info!("data: no address from the network");
                     self.data_off();
@@ -430,6 +441,7 @@ impl Modem {
             // for a phone without a usable SIM card, for which ModemManager has no calls
             ["emergency", n] if (2..=6).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()) => self.urgent_call(n),
             ["hangup"] => self.urgent_end(),
+            ["sim", "contacts"] => self.card_read(),
             _ => {}
         }
         self.take_out()
@@ -509,6 +521,7 @@ impl Modem {
             // {lock, on}
             SEC_PHONE_LOCK if m.kind == RESP => self.at_sim_lock(d.get(1).map(|on| *on != 0)),
             NET_PLMN_LIST if m.kind == RESP => self.networks(d),
+            SEC_RSIM_ACCESS if m.kind == RESP => self.card_answer(d),
             CALL_ECC_LIST => self.emergency_numbers(d),
             SEC_SIM_ICCID => {
                 if let Some((&10, id)) = d.split_first() {
@@ -599,7 +612,8 @@ impl Modem {
 
     fn result(&mut self, why: Why, ok: bool) {
         match (why, ok) {
-            (Why::Nothing, _) => {}
+            (Why::Nothing, _) | (Why::Card, true) => {}
+            (Why::Card, false) => self.card_end(false),
             (Why::Sms { tpdu, retried: false }, false) => {
                 self.sms_layout = self.sms_layout.other();
                 info!("sms: trying the other layout, {:?}", self.sms_layout);
@@ -735,6 +749,49 @@ impl Modem {
             }
         }
         self.at_pin_refused();
+    }
+
+    /// "sim contact HEX" for each contact on the card, as it lies there, then "sim end";
+    /// "sim no" if it cannot be read. Twice at once is once, and everybody hears it.
+    fn card_read(&mut self) {
+        if self.card.is_some() {
+            return;
+        }
+        let (card, first) = Card::new();
+        self.card = Some(card);
+        if self.ready && self.sim() == Ok("READY") {
+            self.card_ask(&first);
+        } else {
+            self.card_end(false);
+        }
+    }
+
+    fn card_ask(&mut self, request: &[u8]) {
+        self.send(SEC_RSIM_ACCESS, GET, request, Why::Card);
+        self.set_timer(Timer::CardLost, CARD_LOST);
+    }
+
+    fn card_answer(&mut self, d: &[u8]) {
+        let Some(card) = &mut self.card else { return };
+        let (next, found) = match card.answer(d) {
+            Answer::Next(request, found) => (Some(request), found),
+            Answer::End(found) => (None, found),
+            Answer::No => return self.card_end(false),
+        };
+        if let Some(contact) = found {
+            self.event(format!("sim contact {}", hex(&contact)));
+        }
+        match next {
+            Some(request) => self.card_ask(&request),
+            None => self.card_end(true),
+        }
+    }
+
+    fn card_end(&mut self, whole: bool) {
+        if self.card.take().is_some() {
+            self.stop_timer(Timer::CardLost);
+            self.event(if whole { "sim end" } else { "sim no" }.into());
+        }
     }
 
     // ---- network

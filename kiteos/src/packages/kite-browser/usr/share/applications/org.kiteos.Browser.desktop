@@ -11,7 +11,7 @@ StartupNotify=true
 StartupWMClass=org.kiteos.Browser
 Categories=Network;WebBrowser;
 Keywords=web;internet;site;page;search;
-MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;application/xhtml+xml;
+MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;application/xhtml+xml;application/x-mimearchive;
 Actions=new-tab;private;
 
 [Desktop Action new-tab]

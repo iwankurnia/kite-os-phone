@@ -599,7 +599,7 @@ impl Modem {
     }
 
     /// What +CPIN? says
-    fn sim(&self) -> Result<&'static str, u16> {
+    pub(crate) fn sim(&self) -> Result<&'static str, u16> {
         match self.pin {
             Some((0x00 | 0x04 | 0x82 | 0x83, _)) => Ok("READY"),
             Some((0x01 | 0x03, 2)) => Ok("SIM PUK"),

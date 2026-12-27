@@ -428,6 +428,10 @@ def answer(request):
             if window.get_mapped():
                 walk(window)
         return {"values": found}
+    if do == "tabs":                            # which tabs' pages are made, and which somebody has been to
+        frame = next(w.kite_phone for w in Gtk.Window.list_toplevels() if getattr(getattr(w, "kite_phone", None), "tabs", None))
+        return {"made": list(frame.tab_pages), "seen": sorted(frame.tabs_seen), "mapped": [i for i, p in frame.tab_pages.items() if p.get_mapped()],
+                "laid": [i for i, p in frame.tab_pages.items() if p.get_allocated_height() > 100]}
     raise RuntimeError("unknown question %s" % do)
 
 

@@ -1,0 +1,12 @@
+#!/usr/bin/python3
+"""KiteOS Weather for the phone (kiteweather/app.py). --fetch comes from Home when somebody looks, and loads no GTK."""
+import os
+import sys
+
+sys.path.insert(0, os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile"))
+if sys.argv[1:2] == ["--fetch"]:
+    from kiteweather import data
+    sys.exit(0 if data.refresh() else 1)
+from kiteweather import app  # noqa: E402
+
+sys.exit(app.main(sys.argv))

@@ -18,6 +18,7 @@ ALARM_LEAD = 10         # the clock chip wakes the phone so long before an alarm
 AFTER_WAKE = {"power key": 5, "modem": 5, "network": 2, "check-in": 1, "alarm": ALARM_LEAD + 15, "charger": 3}
 AFTER_WAKE_OTHER = 5    # nobody knows what for: perhaps a call
 SOON = 20               # no sleep when something is due this soon (more than ALARM_LEAD, or it would sleep again before the alarm)
+RING_STARTS = 20        # s: from an alarm's time until its ring holds the phone awake itself, on a slow processor
 CLOCK_WAIT = 300        # s after a start without anybody who knows the time (the battery was empty, the clock chip has forgotten it)
 RADIO_STARTS = 180      # s that a modem may take to start; then there is none
 

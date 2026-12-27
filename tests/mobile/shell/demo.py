@@ -116,7 +116,7 @@ def pretend(shell, what):
                                  "detail": "Home Wi-Fi", "tooltip": "Wi-Fi: Home Wi-Fi"}
         device.status.battery = {"icon": "battery-level-80-symbolic", "percent": 82, "text": "82 % · 9 h 40 min left"}
         device.modem.state = {"path": "/m", "sim": "ready", "sim_path": "/s", "registered": True, "operator": "Nusantara",
-                              "strength": 80, "technology": "4G", "off": False, "tries": {}}
+                              "strength": 80, "technology": "4G", "off": False, "tries": {}, "code": "51010"}
         device._data_on = lambda: True
         device.bluetooth.state = {"adapters": ["/a"], "powered": True, "connected": ["Buds Pro"]}
         device.led = "/sys/class/leds/none"
@@ -258,6 +258,16 @@ def lock(what):
         view.show_emergency()
         for digit in "112":
             view.other.press(digit)
+    elif what == "login-emergency-nosim":       # the modem's daemon is there, ModemManager has no calls: said before anybody relies on it
+        os.environ["KITE_MODEM_EVENTS"] = "/etc/hostname"
+        view.show_emergency()
+        view.other.caller.path = None
+        view.other._looked()
+    elif what == "login-emergency-failed":      # as much as ever stands there: the number and what became of it
+        view.show_emergency()
+        for digit in "112":
+            view.other.press(digit)
+        view.other.said.set_text("No network took the call. Use another phone.")
     elif what in ("login-ringing", "login-talking"):
         from kitecalls import mm
         call = mm.Call("/c")
@@ -542,6 +552,8 @@ def open_at(shell, what):
             with open(path, "w", encoding="utf-8") as f:
                 f.write("Take the string.\n")
         shell.share([path])
+    elif what == "share-link":
+        shell.share_text("Kite Festival 2027\nhttps://kitefestival.example/programme/saturday?day=6&place=beach")
     elif what == "zoom":
         shell.zoom.follow({"fitted": True, "base": "app", "keyboard": False, "panel": "", "app_id": "kite-paint",
                            "actual": False})

@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 import tempfile
 import time
 
@@ -22,7 +23,7 @@ gi.require_version("WebKit2", "4.1")
 gi.require_version("Soup", "3.0")
 from gi.repository import Gio, GLib, Soup, WebKit2  # noqa: E402
 
-from . import LIB, SHARE, address  # noqa: E402
+from . import LIB, SHARE, address, fraud  # noqa: E402
 
 DAY = 86400
 MOST_BYTES = 12 << 20
@@ -33,6 +34,7 @@ LISTS = {
     "abpindo": ("https://raw.githubusercontent.com/ABPindo/indonesianadblockrules/master/subscriptions/abpindo.txt", "ABPindo", True),
     "cookies": ("https://secure.fanboy.co.nz/fanboy-cookiemonster.txt", "EasyList Cookie List", False),
 }
+FRAUD = "fraud"
 HTTP_STAYS = ("^http://localhost[:/]", "^http://[^/]*\\.localhost[:/]", "^http://[^/]*\\.local[:/]", "^http://[^/]*\\.lan[:/]",
               "^http://[^/]*\\.home\\.arpa[:/]", "^http://[^/]*\\.internal[:/]", "^http://[0-9.]+[:/]", "^http://\\[", "^http://[^./:]+[:/]",
               "^http://network-test\\.debian\\.org[:/]")       # a hotel's Wi-Fi answers it with its own page (phonesettings/internet.py)
@@ -102,6 +104,7 @@ class Filters:
         self.building = False
         self.waiting = []                               # who asked for new rules while others were being made
         self.problem = None                             # words for the Shields page
+        self.fraud = fraud.Fraud(folder)
 
     # --- what a tab gets -------------------------------------------------------------
     def for_page(self, shields=True, private=False):
@@ -352,10 +355,14 @@ class Filters:
             self.problem = None
         session = Soup.Session(timeout=30, user_agent="KiteOS", max_conns=2)
         waiting, news = list(self.wanted()), []
+        rest = [FRAUD] if not self.settings or self.settings.get("warn of fraud", True) else []
 
         def next_one():
             if waiting:
                 self._fetch(session, waiting.pop(0), news, next_one)
+            elif FRAUD in rest:
+                rest.remove(FRAUD)
+                self._fetch_fraud(session, next_one)
             elif news:
                 self.build(lambda: done and done(True))
             elif done:
@@ -364,56 +371,86 @@ class Filters:
 
     def _fetch(self, session, name, news, done):
         url, title, _ = LISTS[name]
+
+        def end(problem, new):
+            if problem:
+                self.problem = "%s: %s" % (title, problem)
+                print("kite-browser:", self.problem, flush=True)
+            elif new:
+                news.append(name)
+            done()
+        self._get(session, url, os.path.join(self.folder, "lists", name + ".txt"), self.path(name), lambda text, old: check(text, title, old), end)
+
+    def _fetch_fraud(self, session, done):
+        """The addresses known for fraud. (Not compiled by WebKit: fraud.py looks them up.)"""
+        def made(process, result):
+            try:
+                process.communicate_utf8_finish(result)
+            except GLib.Error:
+                pass
+            self.fraud.load()
+            done()
+
+        def end(problem, new):
+            if problem:
+                print("kite-browser: %s: %s" % (fraud.TITLE, problem), flush=True)
+            if not new:
+                return done()
+            try:
+                return Gio.Subprocess.new(["nice", "-n", "10", sys.executable, "-I", fraud.__file__, self.fraud.source, self.fraud.path],
+                                          Gio.SubprocessFlags.STDOUT_PIPE).communicate_utf8_async(None, None, made)
+            except GLib.Error as why:
+                print("kite-browser:", why.message, flush=True)
+                return done()
+        here = self.fraud.source
+        self._get(session, fraud.ADDRESS, here, here if os.path.exists(here) and self.fraud.count else None, fraud.check, end)
+
+    def _get(self, session, url, here, current, examine, end):
+        """The list at URL into the file HERE, when it is another than CURRENT and EXAMINE(text, the old one) has nothing against it.
+        END(what is wrong or None, is it new)."""
         message = Soup.Message.new("GET", url)
         message.set_flags(Soup.MessageFlags.NO_REDIRECT)            # from this place or not at all
-        current = self.path(name)
-        here = os.path.join(self.folder, "lists", name + ".txt")
         if current == here:
             message.get_request_headers().append("If-Modified-Since", Soup.date_time_to_string(
                 GLib.DateTime.new_from_unix_utc(int(os.stat(here).st_mtime)), Soup.DateFormat.HTTP))
         chunks, size = [], [0]
 
-        def end(problem=None):
-            if problem:
-                self.problem = "%s: %s" % (title, problem)
-                print("kite-browser:", self.problem, flush=True)
-            done()
-
         def read(stream, result):
             try:
                 data = stream.read_bytes_finish(result).get_data()
             except GLib.Error as why:
-                return end(why.message)
+                return end(why.message, False)
             if data:
                 size[0] += len(data)
                 if size[0] > MOST_BYTES:
                     stream.close_async(GLib.PRIORITY_LOW, None, None)
-                    return end("too large")
+                    return end("too large", False)
                 chunks.append(data)
                 return stream.read_bytes_async(1 << 18, GLib.PRIORITY_LOW, None, read)
             text = b"".join(chunks).decode("utf-8", "replace")
             old = self._read(current) if current else ""
-            wrong = check(text, title, old)
-            if wrong:
-                return end(wrong)
-            if text != old:
+            wrong = examine(text, old)
+            if wrong or text == old:
+                return end(wrong, False)
+            try:
                 with open(here + ".new", "w", encoding="utf-8") as f:
                     f.write(text)
                 os.replace(here + ".new", here)
-                news.append(name)
-            end()
+            except OSError as why:
+                return end(why.strerror, False)
+            return end(None, True)
 
         def answered(session, result):
             try:
                 stream = session.send_finish(result)
             except GLib.Error as why:
-                return end(why.message)
+                return end(why.message, False)
             status = message.get_status()
             if status == Soup.Status.NOT_MODIFIED:
-                return end()
+                return end(None, False)
             if status != Soup.Status.OK:
-                return end("the server answered %d" % int(status))
-            stream.read_bytes_async(1 << 18, GLib.PRIORITY_LOW, None, read)
+                return end("the server answered %d" % int(status), False)
+            return stream.read_bytes_async(1 << 18, GLib.PRIORITY_LOW, None, read)
         session.send_async(message, GLib.PRIORITY_LOW, None, answered)
 
 

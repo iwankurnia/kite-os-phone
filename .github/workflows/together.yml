@@ -22,7 +22,7 @@ env:
 jobs:
   together:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - run: cp kiteos/src/live/config/hooks/normal/0600-kite-layout-themes.hook.chroot tests/mobile/themes.hook
@@ -38,10 +38,10 @@ jobs:
         id: plugins
         with:
           path: plugins
-          key: plugins-${{ runner.arch }}-${{ hashFiles('kiteos/src/compositor/**', 'kiteos/src/scripts/build-compositor.sh') }}
+          key: plugins-film-${{ runner.arch }}-${{ hashFiles('kiteos/src/compositor/**', 'kiteos/src/scripts/build-compositor.sh') }}
       - name: KiteOS's plug-ins for Wayfire
         run: |
-          ls plugins/*.deb 2>/dev/null || docker run --rm -v "$PWD:/repo" -w /repo debian:trixie \
+          ls plugins/*.deb 2>/dev/null || docker run --rm -e KITE_FILM=1 -v "$PWD:/repo" -w /repo debian:trixie \
             bash -c 'bash kiteos/src/scripts/build-compositor.sh /repo/plugins'
       - uses: actions/cache/save@v4
         if: steps.plugins.outputs.cache-hit != 'true'
@@ -57,6 +57,17 @@ jobs:
           node=$(ls /dev/dri/card* | head -n1)
           docker run --rm --shm-size=1g --cap-add SYS_NICE $(printf -- '--device %s ' /dev/dri/*) -e "WLR_RENDER_DRM_DEVICE=$node" \
             -v "$PWD:/repo:ro" -v "$PWD/out:/out" kite-mobile-ci /repo/tests/mobile/lay-over.sh --together
+      # What only software drawing shows: a drawing program used for the first time costs a tenth of a second there
+      - name: The first movements after a start, a turn, slow listeners, the lock of a busy phone
+        if: ${{ !cancelled() }}
+        run: |
+          node=$(ls /dev/dri/card* | head -n1); bad=0
+          for what in first turns deaf "lock-busy quick"; do
+            mkdir -p "out/${what% *}" && chmod 777 "out/${what% *}"
+            docker run --rm --shm-size=1g --cap-add SYS_NICE $(printf -- '--device %s ' /dev/dri/*) -e "WLR_RENDER_DRM_DEVICE=$node" \
+              -v "$PWD:/repo:ro" -v "$PWD/plugins:/plugins:ro" -v "$PWD/out/${what% *}:/out" kite-mobile-ci /repo/tests/mobile/lay-over.sh --$what || bad=1
+          done
+          exit $bad
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: together, path: out, retention-days: 7, if-no-files-found: ignore}

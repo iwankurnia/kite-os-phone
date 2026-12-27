@@ -9,7 +9,7 @@ REPO=$(cd "$(dirname "$0")/.." && pwd)
 TO=$REPO/packages/kite-browser/usr/share/kite/browser/lists
 mkdir -p "$TO"
 fetch() { # name address title
-    curl -fsS --proto '=https' --max-time 120 --max-filesize 12582912 -o "$TO/$1.txt" "$2"
+    curl -fsS --proto '=https' --retry 5 --retry-delay 5 --max-time 120 --max-filesize 12582912 -o "$TO/$1.txt" "$2"
     head -c 4000 "$TO/$1.txt" | grep -q '^\[Adblock' || { echo "$1: not a filter list" >&2; exit 1; }
     head -c 4000 "$TO/$1.txt" | grep -q "^! Title: *$3 *\$" || { echo "$1: another title" >&2; exit 1; }
     [ "$(grep -c '^[^![]' "$TO/$1.txt")" -gt 100 ] || { echo "$1: nearly empty" >&2; exit 1; }

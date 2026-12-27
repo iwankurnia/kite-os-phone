@@ -59,7 +59,7 @@ def _keep_to_the_proxy():
     return before
 
 
-FOR_PAGES = ("GST_REGISTRY", "GST_REGISTRY_1_0", "GST_REGISTRY_UPDATE")        # nothing for other programs
+FOR_PAGES = ("GST_REGISTRY", "GST_REGISTRY_1_0", "GST_REGISTRY_UPDATE", "PULSE_SERVER")        # nothing for other programs
 
 
 NOWHERE = "/run/kite-browser-has-none"

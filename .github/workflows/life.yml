@@ -10,7 +10,8 @@ on:
             'kiteos/src/packages/kite-mobile/usr/bin/kite-life', 'kiteos/src/packages/kite-shell/usr/lib/kite/shell/kite-powerd',
             'kiteos/src/packages/kite-shell/usr/lib/kite/shell/kiteshell/p*.py', 'kiteos/src/packages/kite-shell/usr/lib/kite/shell/kiteshell/appscope.py',
             'kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kitecalls/s*.py', 'kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kiteclock/ring.py',
-            'kiteos/src/tests/calls/vm.py', 'kiteos/src/compositor/**', 'kiteos/src/tests/life/**', '.github/workflows/life.yml']
+            'kiteos/src/tests/calls/vm.py', 'kiteos/src/compositor/**', 'kiteos/src/tests/life/**', '.github/workflows/life.yml',
+            'kiteos/src/packages/kite-browser/usr/lib/kite/browser/kitebrowser/app.py', 'kiteos/src/packages/kite-shell/usr/lib/kite/shell/kiteshell/notify.py']
   workflow_dispatch:
     inputs:
       only: {description: 'Tests in the machine, by name with commas (all when empty)'}
@@ -65,6 +66,7 @@ jobs:
 
   machine:
     needs: plugins
+    if: ${{ inputs.only != 'test_web_chat' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -103,3 +105,33 @@ jobs:
             kiteos/src/tests/life/vm/run.py vm life=$t || rc=1
           done
           exit $rc
+
+  # A chat as a web app in the real browser: paused, a message, the check-in, its notification, a finger on that
+  chat:
+    needs: plugins
+    if: ${{ !inputs.only || inputs.only == 'test_web_chat' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: plugins, path: plugins}
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-system-modules-opengl ipxe-qemu seabios
+          sudo chmod 666 /dev/kvm
+      - name: The browser's compiled parts
+        run: |
+          docker run --rm -v "$PWD:/src" rust:1-trixie bash -c 'apt-get update -q && apt-get install -y -q --no-install-recommends libwebkit2gtk-4.1-dev > /dev/null && /src/kiteos/src/scripts/build-browser.sh'
+          sudo chown -R "$USER" kiteos/src
+      - uses: actions/cache@v4
+        with:
+          path: rootfs.tar
+          key: life-rootfs-browser-${{ hashFiles('kiteos/src/tests/life/vm/prepare.sh') }}
+      - name: Prepare
+        run: |
+          sudo BROWSER=1 kiteos/src/tests/life/vm/prepare.sh "$PWD/rootfs.tar" plugins/*.deb "$PWD/vm"
+          sudo chown -R "$USER" vm rootfs.tar
+      - name: Test
+        run: kiteos/src/tests/life/vm/run.py vm life=phone life=test_web_chat

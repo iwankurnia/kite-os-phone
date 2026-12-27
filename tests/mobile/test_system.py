@@ -429,6 +429,39 @@ def test_night_light_only_with_a_gamma_table():
     assert gamma.there(["/nowhere"]) and gamma.there([os.devnull], lambda _fd: [])      # nobody to ask
 
 
+def test_night_light_says_when(monkeypatch):
+    """The tile's words: its name, or the time at which it changes by itself. The sun by day and place, hours over midnight."""
+    import datetime
+    night = importlib.import_module("phonesettings.night")
+    jakarta = (-6.1667, 106.8)
+    monkeypatch.setattr(night.kitetime, "_twelve", False)
+    monkeypatch.setattr(night.nightlight, "sun_times", lambda lat, lon, day=None: ("05:37", "18:02") if lat < 60 else None)
+
+    def at(hour, minute=0):
+        return datetime.datetime(2026, 12, 27, hour, minute)
+    choices = {"ENABLED": "1", "SCHEDULE": "sun", "FROM": "21:00", "TO": "07:00", "WARMTH": "50"}
+    assert night.words(dict(choices, ENABLED="0"), jakarta, at(22)) == "Night light"
+    assert [night.words(choices, jakarta, at(h)) for h in (3, 12, 22)] == ["Until 05:37", "At 18:02", "Until 05:37"]
+    assert night.words(choices, None, at(20)) == "At 21:00"                         # a time zone without a place
+    assert night.words(choices, (78, 16), at(22)) == "Until 07:00"                  # a sun that does not come up
+    hours = dict(choices, SCHEDULE="hours", FROM="13:00", TO="14:00")
+    assert [night.words(hours, jakarta, at(h)) for h in (12, 13, 14)] == ["At 13:00", "Until 14:00", "At 13:00"]
+    monkeypatch.setattr(night.kitetime, "_twelve", True)                            # who chose a clock of 12 hours
+    assert [night.words(choices, jakarta, at(h)) for h in (12, 22)] == ["At 6:02 pm", "Until 5:37 am"]
+    assert night.words(dict(hours, TO="13:00"), jakarta, at(5)) == night.words(dict(choices, SCHEDULE="always"), None, at(5)) == "Night light"
+
+
+def test_night_lights_switch(monkeypatch, tmp_path):
+    night = importlib.import_module("phonesettings.night")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("KITE_NIGHTLIGHT", "/there/kite-nightlight")
+    started = []
+    night.switch(started.append)
+    assert night.nightlight.read()["ENABLED"] == "1" and started == [["/there/kite-nightlight", "--restart"]]
+    night.switch(started.append)
+    assert night.nightlight.read()["ENABLED"] == "0" and len(started) == 2
+
+
 def test_the_phones_own_chip_is_no_card(tmp_path):
     own = importlib.import_module("ownstorage")
     blocks = tmp_path / "devices" / "mmc" / "block"
@@ -470,11 +503,18 @@ def test_a_card_opens_by_itself_unless_the_phone_is_locked(monkeypatch):
     here.consider(chip)
     assert not opened
     here.app.locked = False
-    here.unlocked()
+    here.phone_unlocked()
     assert opened == [card]                     # and never the phone's own partitions
     here.consider(chip)
-    here.unlocked()                             # ejected meanwhile, or not: nothing is opened a second time
+    here.phone_unlocked()                             # ejected meanwhile, or not: nothing is opened a second time
     assert opened == [card]
+
+
+def test_a_card_slot_leaves_the_laptops_own_names_alone():
+    """KiteOS 2026.12.21 has a method of the same name, called by the bus with three words: an exception at each start of the shell."""
+    pytest.importorskip("gi")
+    slot = importlib.import_module("phoneshell.cardslot")
+    assert {n for n in vars(slot.CardSlot) if n in vars(slot.drives.Drives) and not n.startswith("__")} == {"consider"}
 
 
 def test_printers_that_only_say_that_they_are_there():

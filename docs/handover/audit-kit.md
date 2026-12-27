@@ -72,7 +72,7 @@ gives freed memory back after one to two seconds, or at once when the kernel ask
 - Programs from packages can use every protocol and write to the shell's files; X11 programs see each other. Only a sandbox is a wall.
 - An app may still come to the front when nobody has typed for a second: links and files that open another app need that.
 - The keyboard is one picture to a screen reader. Telephone numbers in rows turn round in right-to-left languages; KiteOS has none yet.
-- Wayfire's IPC sends without waiting: a listener that does not read loses words, or half of one (Wayfire's own; ours are never paused).
+- Wayfire's IPC sent without waiting, and a slow listener lost words: mended on `wip/smooth` (`patches/wayfire/25`).
 
 ## Only the phone can tell
 - Whether Panfrost takes the shaders, and frame times: `kite-mobile/frames`, with and without `KITE_STRIPS=0`.

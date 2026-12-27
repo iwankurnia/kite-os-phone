@@ -196,7 +196,7 @@ USB, the volume buttons in the start-up image, sizes on the real screen, and tha
 
 ## Where KiteOS comes from
 
-From our own copy, `kiteos/src`: KiteOS 2026.12.21 (git subtree) with the eight patches of `kite-os-patches/` in it and the
+From our own copy, `kiteos/src`: KiteOS 2026.12.22 (git subtree) with the eight patches of `kite-os-patches/` in it and the
 phone's shell and apps in `packages/kite-mobile`. `kiteos/build.sh native` builds what is compiled (the compositor, its
 plug-ins, Qt's look), `kiteos/build.sh apps` the programs; the workflow keeps the two apart, so a changed page does not
 compile the compositor again. Both work on a copy in `work/`, because they delete packages and raise versions.
@@ -207,4 +207,8 @@ faults there. The first image made for the test of the hardware (49f8167) was st
 ## Not done
 
 - The system itself is not encrypted, only the owner's home: [ENCRYPTION.md](ENCRYPTION.md) lists what stays readable.
-- The notification light, and sleep (off until the kernel's part is ready: `sleep.conf.d` in the device package).
+- Sleep (off until the kernel's part is ready: `sleep.conf.d` in the device package).
+
+The notification light: this phone has one, red, green and blue, in the upper edge beside the front cameras. Samsung's user manual for the SM-A530F draws it ("LED indicator", device layout) and says what it is for: "when you charge the battery, when you have notifications" (Settings > Display). In its kernel it is there, too (`s2mu004_led` in Samsung's device tree of every A530F, also in the stock kernel of March 2026,
+with currents of its own). The charger's chip drives it. It blinks blue for what came while the screen was dark (`phoneshell/missed.py`, the LED `s2mu004:missed`, Samsung's own
+rhythm: half a second in five and a half), by itself, also asleep; off with Settings > Notifications.

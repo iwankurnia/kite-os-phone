@@ -1,0 +1,11 @@
+# smaller than the screen is not left so: it goes back to its place
+run = kite-preview "$HOME/Pictures/Kite festival.jpg"
+setup = python3 /repo/tests/mobile/data/media.py folders photos document broken
+settle = 1500
+variants = light
+step = pinch 180 380 50 150
+step = wait 900
+step = pinch 180 380 150 30
+step = wait 1200
+says = The photo, 100 %
+group = media

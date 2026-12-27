@@ -285,7 +285,7 @@ def inside():
     check("the page itself stays", js(news, "getComputedStyle(document.getElementById('text')).display") == "block")
     rows = requests("news.test")
     check("Sec-GPC is sent", all(r["gpc"] == "1" for r in rows if r["path"] == "/"), rows[:1])
-    check("one language, one name", rows[0]["language"].count(",") == 0 and "Mobile" in rows[0]["agent"], rows[0])
+    check("one language, one name", rows[0]["language"].count(",") == 0 and "Mobile" in rows[0]["agent"] and "X11" not in rows[0]["agent"], rows[0])
 
     js(news, "for(const u of ['https://localhost/house1','https://127.0.0.1/house2','https://10.1.2.3/x','https://printer.lan/x'])new Image().src=u;"
        "fetch('https://127.0.0.1/house3',{mode:'no-cors'}).catch(()=>{});''")
@@ -430,6 +430,33 @@ def inside():
           and "/report?state=granted" not in [r["path"] for r in requests("other.test", "/report?state")],
           requests("news.test", "/report?state"), requests("other.test", "/report?state"))
     remembered.set_site("news.test", "place", None)
+    # A site that was allowed to send notifications on an earlier day: it looks, and does not ask again
+    remembered.set_site("chat.test", "notifications", True)
+    tells = new("https://chat.test/tells")
+    loaded(tells)
+    until(lambda: js(tells, "Notification.permission") == "granted", 3)
+    check("a site that may send notifications knows it after a start", js(tells, "Notification.permission") == "granted", js(tells, "Notification.permission"))
+    events.clear()
+    js(tells, "new Notification('Ben',{body:'x'});''")
+    until(lambda: [v for v in events if v[0] == "notification"], 5)
+    check("and sends one", [v for v in events if v[0] == "notification"], events[-3:])
+    check("another does not", js(news, "Notification.permission") == "default", js(news, "Notification.permission"))
+    # WebKit keeps a process ready for the next site: that one was made before anybody knew which
+    for place in ("other.test", "shop.test"):
+        if place == "shop.test":
+            remembered.set_site(place, "notifications", True)       # and before this was allowed
+        tells.go("https://%s/tells" % place)
+        until(lambda: tells.there == "https://%s/tells" % place and not tells.loading, 20)
+        spend(1)
+    until(lambda: js(tells, "Notification.permission") == "granted", 3)
+    check("also one that was allowed a moment ago", js(tells, "Notification.permission") == "granted", js(tells, "Notification.permission"))
+    remembered.set_site("shop.test", "notifications", None)
+    tells.go("https://chat.test/tells")
+    until(lambda: tells.there == "https://chat.test/tells" and not tells.loading, 20)
+    check("and when one comes back to the site", js(tells, "Notification.permission") == "granted", js(tells, "Notification.permission"))
+    remembered.set_site("chat.test", "notifications", None)
+    tells.close()
+    show(news)
     hush = new("https://chat.test/quiet", private=True)
     loaded(hush)
     events.clear()

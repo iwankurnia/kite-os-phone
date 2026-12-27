@@ -10,6 +10,7 @@ import os
 from . import numbers
 
 ALWAYS = ("112",)
+NO_SIM_HELP = "Without a SIM card that works the phone tries any network in reach, but not every network takes such a call. Use another phone if one is near."
 BY_COUNTRY = {
     "ID": (("112", "Emergency"), ("110", "Police"), ("118", "Ambulance"), ("119", "Ambulance, health"), ("113", "Fire"),
            ("115", "Search and rescue")),

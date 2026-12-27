@@ -28,7 +28,7 @@ usage limit; their lists and commits were complete but for a second look at the 
 ## Left, and why
 - About one row in five of the lists was only read. With a service behind it that no machine has here: UDisks' formatting and checking, a real VPN, the hotspot, Bluetooth's file sending, ModemManager's own refusals.
 - `kite-lock` has no check for a lock that hangs when the compositor is busy just as it locks (that lock only).
-- Not there, and said so where one would look: night light (the display driver has no gamma table), printing from the browser, reading aloud what a finger touches, other alphabets on the keyboard, KiteOS in other languages.
+- Not there, and said so where one would look: night light (the display driver had no gamma table; it has one now, `kernel-rest.md`), printing from the browser, reading aloud what a finger touches, other alphabets on the keyboard, KiteOS in other languages.
 - `tests/vm/otherwise.py` cannot show the udev rule that hides the phone's own partitions: QEMU's disk is no MMC. FIRST-DAY.md, step 30.
 
 ## Runs

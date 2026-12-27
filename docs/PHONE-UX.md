@@ -4,7 +4,7 @@ The owner, 25 December 2026: not KiteOS's shell and apps as they are, but a shel
 app adapted to it, as designed (`docs/design`), with good UX and good animation. This page is the rule for all of it.
 
 ## Where things live
-- `kiteos/src` is KiteOS 2026.12.21, imported with git subtree. It is ours to change here; kite-os itself is not touched.
+- `kiteos/src` is KiteOS 2026.12.22, imported with git subtree. It is ours to change here; kite-os itself is not touched.
 - New phone code goes into **new files and packages** (`kiteos/src/packages/kite-mobile`: shell, phone apps, the phone
   half of kiteui). Existing apps are changed **in place, in small steps, behind `kitemobile.active()`**: on a laptop they
   must look and work as before, and a later KiteOS release must still merge.
@@ -202,6 +202,7 @@ frame will stutter on this phone. So:
 | Sheets, shades, Start | spring, damping 1.0 (no overshoot), response 0.30 s |
 | Page forward / back | 240 ms in, new page from the right by 30 % with a fade; back 200 ms. Leaving is always quicker than arriving [4] |
 | App opens | grows out of its icon; a plain page in the app's colour with its icon shows **at once**, and the app's first frame fades in over 120 ms |
+| App that comes by itself (a call, a link) | up from the foot like Start, the whole width; the app before gets darker behind it |
 | App closes to Home | shrinks into its icon if that is on the page, else to the middle and fades |
 | Small states (switch, chip) | 150 ms, `cubic-bezier(.2,0,0,1)` |
 | Press | feedback within one frame: 97 % size or a tint; release 180 ms |

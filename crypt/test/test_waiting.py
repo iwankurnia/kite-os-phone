@@ -85,6 +85,35 @@ def test_nothing_private_lies_in_the_clear(phone):
     assert phone.clear.stat().st_mode & 0o77 == 0
 
 
+def test_a_sound_of_ones_own_rings_while_waiting(phone):
+    """The home is shut then: a copy, whose name says nothing, and no more copies than are used."""
+    own = phone.folder / "home/.local/share/kite/sounds/ring" / (SECRET + ".wav")
+    own.parent.mkdir(parents=True)
+    own.write_bytes(b"RIFF a song")
+    conf.save(dict(conf.load(), ringtone=str(own), text_tone="drop"))
+    data = cd.load()
+    data["alarms"][0]["sound"] = str(own)
+    cd.save(data)
+    waiting.main(["keep"])
+    text = phone.clear.read_text()
+    assert SECRET not in text and "kite/sounds" not in text
+    copies = list(phone.clear.parent.glob("*.wav*"))
+    assert len(copies) == 1 and copies[0].read_bytes() == b"RIFF a song" and copies[0].stat().st_mode & 0o77 == 0
+    before = copies[0].stat().st_ino
+    waiting.main(["keep"])
+    assert copies[0].stat().st_ino == before
+    phone.restart()
+    from kitecalls import sound
+    settings = conf.load()
+    assert sound.tone(settings["ringtone"]) == str(copies[0]) == cd.sound_file(cd.load()["alarms"][0]["sound"]) and settings["text_tone"] == "drop"
+    phone.sign_in()
+    assert conf.load()["ringtone"] == str(own) == cd.load()["alarms"][0]["sound"]
+    own.unlink()
+    waiting.main(["keep"])
+    assert not list(phone.clear.parent.glob("*.wav*"))                          # it is gone: the usual one
+    assert json.loads(phone.clear.read_text())["calls"]["ringtone"] == "breeze"
+
+
 def test_only_written_when_something_is_new(phone):
     before = phone.clear.stat().st_ino
     waiting.main(["keep"])

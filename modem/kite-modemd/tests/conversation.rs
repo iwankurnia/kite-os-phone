@@ -24,6 +24,8 @@ struct Cp {
     /// the SIM card asks for its PIN when it starts, and what that is
     lock: bool,
     code: &'static str,
+    /// the records of the SIM card's contacts
+    contacts: Vec<Vec<u8>>,
     seen: Vec<(u16, u8, Vec<u8>)>,
 }
 
@@ -54,6 +56,11 @@ impl Cp {
                 let n = if new { 2 } else { 3 };
                 usize::from(d[n]) == d.len() - n - 1 && d[n + 1] <= 11
             }
+            (SEC_RSIM_ACCESS, _) => {
+                // nothing but reading, of this file only
+                assert!(m.kind == GET && d.len() == 6 && matches!(d[0], 0xc0 | 0xb2) && d[1..3] == [0x3a, 0x6f], "{d:x?}");
+                !self.refuse.contains(&m.cmd)
+            }
             _ if self.refuse.contains(&m.cmd) => false,
             (CALL_OUTGOING, EXEC) => d.len() == 92,
             (SS_MANAGE_CALL, SET) => d.len() == 85 && (1..=4).contains(&d[0]) && (d[0] == 3) == (d[1] != 0xff),
@@ -71,7 +78,7 @@ impl Cp {
             _ => true,
         };
         let mut out = vec![];
-        if m.kind != GET {
+        if m.kind != GET || (!fits && m.cmd == SEC_RSIM_ACCESS) {
             let code = if fits { RES_OK } else { 0x8001 };
             let [group, index] = m.cmd.to_be_bytes();
             let [lo, hi] = code.to_le_bytes();
@@ -136,6 +143,16 @@ impl Cp {
                 let net = [&[0, 0, 2][..], b"00101#", &[0x34, 0x12, 0, 0x78, 0x56, 0x34, 2, 0xcd, 0xab]].concat();
                 out.push(self.say(q, m.cmd, RESP, &net));
             }
+            (SEC_RSIM_ACCESS, GET) => {
+                let mut a = match (d[0], self.contacts.get(usize::from(d[3].wrapping_sub(1)))) {
+                    _ if self.contacts.is_empty() => vec![0x6a, 0x82, 0],
+                    (0xc0, _) => vec![0x90, 0, 11, 0x62, 9, 0x82, 5, 0x42, 0x21, 0, 28, self.contacts.len() as u8, 0x80, 0],
+                    (_, Some(r)) if d[4..] == [4, 28] => [&[0x90, 0, 28][..], r].concat(),
+                    _ => vec![0x6a, 0x83, 0],
+                };
+                a.resize(259, 0); // the real ones have a field of one length
+                out.push(self.say(q, m.cmd, RESP, &a));
+            }
             (SMS_SVC_CENTER_ADDR, GET) => {
                 out.push(self.say(q, m.cmd, RESP, &[7, 0x91, 0x99, 0, 0, 0, 0, 0]));
             }
@@ -182,7 +199,7 @@ impl Phone {
         };
         Phone {
             m: Modem::new(cfg, Texts::open(dir).unwrap()),
-            cp: Cp { layout, mseq: 0, radio: false, pin: false, data: false, mute: vec![], refuse: vec![], puk: false, tries: 3, lock: false, code: "1234", seen: vec![] },
+            cp: Cp { layout, mseq: 0, radio: false, pin: false, data: false, mute: vec![], refuse: vec![], puk: false, tries: 3, lock: false, code: "1234", contacts: vec![], seen: vec![] },
             now: 0,
             events: vec![],
             good: 0,
@@ -313,6 +330,47 @@ fn modemmanager_finds_a_modem() {
         assert_eq!(p.at(ask), want, "{ask}");
     }
     assert_eq!(p.sent(PWR_PHONE_STATE).iter().filter(|s| s.1 == EXEC).count(), 1);
+}
+
+#[test]
+fn contacts_on_the_sim_card() {
+    let mut p = Phone::registered(Layout::J4);
+    let record = |name: &[u8], number: &[u8]| {
+        let mut r = vec![0xff; 28];
+        r[..name.len()].copy_from_slice(name);
+        r[14..14 + number.len()].copy_from_slice(number);
+        r
+    };
+    let ask = |p: &mut Phone| {
+        p.events.clear();
+        let o = p.m.command(p.now, "sim contacts");
+        p.settle(o);
+        p.events.clone()
+    };
+    // a card without that file
+    assert_eq!(ask(&mut p), ["sim no"]);
+    let (ada, bob) = (record(b"Ada", &[5, 0x91, 0x99, 0, 0, 0x10]), record(b"Bob", &[3, 0x81, 0x21, 0xf3]));
+    p.cp.contacts = vec![ada.clone(), vec![0xff; 28], bob.clone()];
+    let hex = |r: &[u8]| r.iter().map(|b| format!("{b:02X}")).collect::<String>();
+    let want = [format!("sim contact {}", hex(&ada)), format!("sim contact {}", hex(&bob)), "sim end".into()];
+    assert_eq!(ask(&mut p), want);
+    assert_eq!(p.sent(SEC_RSIM_ACCESS).len(), 1 + 4);
+    assert_eq!(p.m.next_timer(), None);
+    // refused, silent, locked, or gone with the modem: always a word at the end
+    p.cp.refuse = vec![SEC_RSIM_ACCESS];
+    assert_eq!(ask(&mut p), ["sim no"]);
+    p.cp.refuse.clear();
+    p.cp.mute = vec![SEC_RSIM_ACCESS];
+    assert!(ask(&mut p).is_empty());
+    assert!(ask(&mut p).is_empty()); // twice is once
+    p.later(10_000);
+    assert_eq!(p.events, ["sim no"]);
+    assert!(ask(&mut p).is_empty());
+    let o = p.m.stopped(p.now);
+    assert!(o.contains(&Out::Event("sim no".into())));
+    let mut p = Phone::with(Layout::J4);
+    assert_eq!(ask(&mut p), ["sim no"]);
+    assert!(p.sent(SEC_RSIM_ACCESS).is_empty());
 }
 
 #[test]

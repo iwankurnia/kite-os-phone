@@ -71,18 +71,12 @@ signs came back late; full-screen cards grew with a bright edge; a sheet of the 
 ## Tests that would catch it again
 Films by number in `tests/film/scenes.py`: `shell_sheet`, `note_in_hand`, `pages_in_a_shade`, `start_typing`, `head_stays`, `many_tasks`; the springs' last step in `motion-spring.cpp`; a list between two
 pixels and a fling's end in `test_strips.py`, `test_curves.py`; the lowest field under the keyboard in `typing_toolkits.py`; and `LIMITS` in `tests/mobile/fluid/ways.py`, which found one of this
-audit's own faults (a field that was led under the keyboard). **Without a test:** the direction of the turn's picture, the lock screen's page in the hand but for "ends where it began".
+audit's own faults (a field that was led under the keyboard). The turn's direction: `--turns` (`wip/smooth`). **Without a test:** the lock screen's page in the hand but for "ends where it began".
 
 ## Left, and why
-- An app that comes by itself (a call over another app) grows from 92 % and shows the app below around it for a quarter of a second.
-- **Notes** paints its whole window in each frame of a scroll: 14 ms of processor time on the laptop (41 before), so perhaps 25 frames a second on the phone. The pages would have to
-  become pictures under the window as Photos' are (`kitemedia/under.py`, `Sprite`), with ink, lasso and typing over them: a day's work and a risk for what somebody writes.
-- **The lock screen's page in the hand** is painted by GTK, 10 ms a frame here: no program can hand the compositor pictures to move over a lock. If it stutters on the phone, `RISE` smaller, or
-  no fade (`phonelock/screen.py`, `_draw_ground`).
-- **Home's pages** send a third of the screen in each frame: 3 to 4 ms of the shell here. Good enough on the laptop; strips sideways if the phone says otherwise.
-- A letter in Start's search takes 26 ms of the shell for each picture (44 before): what is found is laid out anew.
-- Clock's, Music's and Phone's tabs take 90 ms the first time, when their page is made. Never empty, but late.
-- With reduced motion the search field is away for two frames until Start has drawn it above the keyboard.
+**Mended since, on `wip/smooth` ([smooth.md](smooth.md)):** the app that comes by itself, Home's pages, a letter in Start's search, the first visit to a tab, the search field with reduced motion, the two tests that were missing, and the
+first swipe after a start. The lock screen's page in the hand costs half of it now with the clock alone, and as much as before with notifications on it.
+- **Notes: mended, [media-rest.md](media-rest.md).**
 
 ## Only the phone can tell: on the first day
 1. `kite-wf call kite-mobile/frames '{"clear": true}'` after each of these, ten times: Start up and thrown, a card to Home, the shade, a list in Settings, the keyboard in Messages. *Late* above 1 in 20 is a finding; *work* above
@@ -92,6 +86,5 @@ audit's own faults (a field that was led under the keyboard). **Without a test:*
 4. Lock and pull up slowly; scroll a full page in Notes; turn the phone with a list, a photo and Home in front.
 5. After five minutes in the hand, warm: once more 1.
 
-**For the first day, from the main session (26 December):** the very first swipe along the bottom after a start stood still for half a second in the virtual machine (the compositor compiles
-what it draws with; software drawing). On the phone: restart, sign in, open two apps, swipe between them once, then `kite-wf call kite-mobile/frames`. If that first one is late by more
-than 50 ms, the drawing programs have to be used once, unseen, while the sign-in's Welcome picture stands.
+**The very first swipe along the bottom after a start** stood still for half a second in the virtual machine (the compositor made its drawing programs). They are used once, unseen, under the sign-in's picture now. To
+be sure on the phone: restart, sign in, open two apps, swipe between them once, then `kite-wf call kite-mobile/frames`: `rehearsal` says what that took, `worst_ms` of the swipe stays under 50.

@@ -25,8 +25,8 @@ Samsung's firmware and TWRP lie in `~/a8-tools`. **Next, only with the owner:** 
 **Before the owner's image, all of these:** main's Image run green; the Kernel run on main green with `CONFIG_FS_ENCRYPTION` and that very kernel in the image (Debian's, which the image
 test starts, does not prove ours); the Release workflow once with `kite-crypt` in it (a trial on a branch `wip/updates-…`, nothing published); both final audits passed. The first
 day's steps for the encryption are in `docs/handover/encryption.md`: before anything of value is on the phone.
-**The owner, 26 December 2026:** saved passwords in the browser: yes. Reporting WebKitGTK's fault to WebKit: no. **An idea for later:** a small weather and a calendar app; Home has
-lines for both and shows none as long as nobody writes them.
+**The owner, 26 December 2026:** saved passwords in the browser: yes. Reporting WebKitGTK's fault to WebKit: no. **Weather and Calendar** came on 27 December ([ENHANCE.md](ENHANCE.md),
+[CALENDAR.md](CALENDAR.md), [WEATHER.md](WEATHER.md)), with words and emoji on the keyboard. Each September the next year's holidays: `share/kite/mobile/holidays/ID.json`.
 
 | Branch, last commit | Hand-over | State and next step |
 |---|---|---|
@@ -104,7 +104,7 @@ steps with the phone. Lessons for laptops: `desktop-lessons/`.
 - Use several sub-agents (Opus or lower) and fix every bug found on the way.
 
 ## How KiteOS comes in
-As a copy in `kiteos/src` (git subtree of release 2026.12.21), changed here for the phone; later releases are merged with
+As a copy in `kiteos/src` (git subtree of release 2026.12.22), changed here for the phone; later releases are merged with
 `git subtree pull`. The image is built from it (`IMAGE.md`); only the first one, for the test of the hardware, came from the pinned release.
 
 ## Facts, read from sources and not tried on the phone
@@ -144,8 +144,7 @@ As a copy in `kiteos/src` (git subtree of release 2026.12.21), changed here for 
     our `modem_voice` area) and an NV part of 1 MiB. So the voice software that call sound needs is there.
 
 ## To do after the merges
-1. Independent review of the merged tree (also not read by anyone yet: the SCSC Wi-Fi code, e.g. the array on the stack
-   sized by `num_rings` in `nl80211_vendor.c`; most of ABOX; the USB PHY).
+1. Done: independent reviews of the merged tree, five rounds (`SECURITY-REVIEW.md`). `nl80211_vendor.c` with the array on the stack is not built.
 2. Full image from main, QEMU test, sizes.
 3. `PREPARE-PHONE.md` checked by the main session, then the owner backs up EFS, modem and PARAM **before anything else
    changes**, and follows it.

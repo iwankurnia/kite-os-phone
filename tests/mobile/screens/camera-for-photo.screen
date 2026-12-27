@@ -1,0 +1,7 @@
+# a photo for a page of the browser (kite-camera --for): the question, with the photo in it
+run = /repo/tests/mobile/data/with.py KITE_CAMERA_TEST=1 kite-camera --for photo /tmp
+setup = python3 /repo/tests/mobile/data/media.py folders
+settle = 1500
+step = tap Take a photo
+step = wait 1800
+group = media

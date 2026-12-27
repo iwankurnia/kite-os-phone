@@ -1,0 +1,7 @@
+run = kite-messages --to 081200004417
+setup = python3 /repo/kiteos/src/tests/calls/scene.py; mkdir -p ~/.config/kite; echo '{"languages": ["id", "en"]}' > ~/.config/kite/keyboard.json
+settle = 300
+allow = Button 'Open kite.example' takes
+variants = keys-light keyboard
+step = tap Message to
+step = press EMOJI

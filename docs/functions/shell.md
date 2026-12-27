@@ -7,7 +7,7 @@ tests/mobile/test_shell_rules.py; `engine`, `app_test` = tests/browser. "read" n
 ## Home
 | Where | What it offers and promises | How it was tried | Where its effect was seen | Result |
 |---|---|---|---|---|
-| Date, weather, event | a tap opens Clock, or the app that wrote the line | read `home.Head._open`, `glance.py` | Shell.launch | ok; nothing in KiteOS writes weather or event yet (known) |
+| Date, weather, event | a tap opens Clock, or the app that wrote the line; Weather and Calendar write them, for a day and two weeks ahead | read `home.Head._open`; rules, test_weather, test_calendar (the line) | Shell.launch, `glance/*.json` | ok |
 | An app's tile, the dock's four | opens it; an open one comes forward | touch: together "opened", locks | compositor's state, a new scope | ok |
 | Start's sign in the dock | Start | together, read `home.fill` | panel `start` | ok |
 | A folder | its apps in a sheet; Rename | rules (folders), read `open_folder` | home.json | ok |
@@ -137,7 +137,8 @@ tests/mobile/test_shell_rules.py; `engine`, `app_test` = tests/browser. "read" n
 | Held letters: digits, accents; Shift, twice: locked; Backspace held; along the space bar | | test_keys, typing_toolkits | | ok |
 | Strip: Paste, left, right, away; pulled down; Back | | typing_toolkits | | ok |
 | Opens by itself; the button on the gesture bar | Settings' switch counts | together (keyboard by button) | osk_auto | ok |
-| Emoji, suggestions | not offered anywhere | read | | nothing to mend; worth having |
+| Emoji: seven groups, those used last, sideways to the next page | | screens keys-emoji | what is typed arrives as other letters do | ok |
+| Words over the keys; a slip put right with the space, Backspace brings it back; two spaces for a full stop | in ordinary text, nowhere else | test_words (typed, late apps, private tabs), typing_toolkits (GTK 3, GTK 4, Qt 6, in the middle of a text too) | the field's words, `keyboard/words.json` | ok; needs kite-wayfire +kite7; not on a screen that lies on its side |
 
 ## Browser
 | Where | What it offers and promises | How it was tried | Where its effect was seen | Result |
@@ -146,10 +147,12 @@ tests/mobile/test_shell_rules.py; `engine`, `app_test` = tests/browser. "read" n
 | Reload, stop, back, forward, tabs, new, close, Undo, Close all, private tabs | | engine, app_test, drag_test | tabs in the store | ok |
 | Shields, what was blocked, Forget this site, permissions of a site | | engine | store, WebKit | ok |
 | Menu: Bookmark, Share, Downloads, Find, Reader, Zoom, Desktop site, Install as an app | | engine, screens, app_test (web app) | store, .desktop file | ok |
-| Share | copy, mail, message, another browser | read `sheets.share` | default apps | ok; the shell offers no `org.kiteos.Share1`, so it is always its own sheet |
+| Share | the shell's sheet: message, mail, other browsers, Copy | phone_test (share), screen `shell-share-link` | `kite-share --text` | ok |
 | A page's questions (8), alert, confirm, prompt, sign-in, files, colours, lists | | engine, screens | | ok |
-| A page's own Print button | | read `engine` "print" | | mended: did nothing in silence; now says that pages cannot be printed yet. Left: printing |
-| Downloads: open, stop, off the list, to the bin | | engine (downloads), read `downloads.py` | Downloads folder | mended: a failed one (no room, no folder) was silent; the bin was offered for a file that never came |
+| Print (menu, a page's own button) | a printer, a PDF in Downloads | phone_test (print), screens `browser-print*` | a printer that is a program, `pdftotext` | ok; a real printer: only the phone |
+| A page wants a photo | Camera, photos, files | phone_test (a photo), screens `browser-photo-*`, `camera-for-photo` | the page has the file | ok |
+| A page known for fraud | a warning, Go back, open it all the same | phone_test (known fraud), test_kept | | ok |
+| Downloads: open, try again, stop, off the list, to the bin; there after a restart | | engine, phone_test (downloads), test_kept | Downloads folder | mended: a failed one (no room, no folder) was silent; the bin was offered for a file that never came |
 | History, Clear (4 spans), Bookmarks, import, export | | engine (forgotten), test_address | store | mended: times in 24 hours whatever was chosen |
 | Settings: search with, default browser, text size, keep tabs, lists, cookie questions, web apps | | screens, read `pages.Settings` | store, mimeapps.list | mended: a default that could not be set was silent |
 | Video calls, films with Widevine | not offered | docs/BROWSER.md | | known |

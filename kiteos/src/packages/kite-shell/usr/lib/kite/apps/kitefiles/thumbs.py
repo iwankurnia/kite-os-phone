@@ -6,7 +6,7 @@ import hashlib
 import os
 import tempfile
 
-from . import names
+from . import heif, names
 
 SIZES = (("normal", 128), ("large", 256), ("x-large", 512))
 PICTURE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/tiff",
@@ -28,14 +28,23 @@ def most_pixels():
         return 40_000_000
 
 
+def info(path):
+    """(the kind's name or None, width, height), without unpacking the picture."""
+    known = heif.size(path)
+    if known:
+        return ("heif", *known)
+    from gi.repository import GdkPixbuf
+    found = GdkPixbuf.Pixbuf.get_file_info(path)
+    return (found[0].get_name(), found[1], found[2]) if found and len(found) == 3 and found[0] is not None else (None, 0, 0)
+
+
 def too_large(path, reduced=False):
     """Would reading the picture PATH take too much memory? REDUCED: it is
     read at a smaller size, which a JPEG does without unpacking all of it."""
-    from gi.repository import GdkPixbuf
-    info = GdkPixbuf.Pixbuf.get_file_info(path)
-    if not info or len(info) != 3 or info[0] is None or info[0].get_name() == "svg":
+    kind, width, height = info(path)
+    if kind in (None, "svg"):
         return False                # not a picture, or one without pixels: the reader says so
-    return info[1] * info[2] > most_pixels() * (3 if reduced and info[0].get_name() == "jpeg" else 1)
+    return width * height > most_pixels() * (3 if reduced and kind == "jpeg" else 1)
 
 
 def cache_root():
@@ -107,7 +116,7 @@ def load(path, size, root=None):
         _touch_fail(uri, mtime, root)
         return None
     try:
-        pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, px, px, True)
+        pix = heif.small(path, px) or GdkPixbuf.Pixbuf.new_from_file_at_scale(path, px, px, True)
         pix = pix.apply_embedded_orientation() or pix
     except GLib.Error:
         _touch_fail(uri, mtime, root)

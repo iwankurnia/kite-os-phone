@@ -39,6 +39,7 @@ VARIANTS = {                    # name -> (theme, text size, keyboard, wallpaper
     "end160": ("light", 1.6, False, SILK),      # the same with large text
     "text160": ("light", 1.6, False, SILK),
     "keyboard": ("dark", 1.0, True, SILK),
+    "keys-light": ("light", 1.0, True, SILK),
     # the hard ones: light mode on a dark picture, dark mode on a bright one, a busy one
     "on-dark": ("light", 1.0, False, "nightfall.jpg"),
     "on-bright": ("dark", 1.0, False, "dunes.jpg"),
@@ -139,7 +140,7 @@ class Session:
 
     def __init__(self, width=WIDTH, height=HEIGHT, env=None, xwayland=False, motion=True, without=(), extra=""):
         self.motion = motion and os.path.exists(PHONE_INI)
-        self.high = height // SCALE
+        self.wide, self.high = width // SCALE, height // SCALE
         self.dir = tempfile.mkdtemp(prefix="kite-")
         self.home, run = os.path.join(self.dir, "home"), os.path.join(self.dir, "run")
         os.makedirs(self.home)
@@ -471,6 +472,10 @@ class App:
                         rank = (window["active"], near, bool(w.get("target")))      # a field, and not its name over it
                         if best is None or rank > best[1]:
                             best = (spot, rank)
+                            self.found = "%r at %d, %d in %r, %d x %d at %s; the compositor has %s" % (
+                                w.get("name") or w.get("text"), *spot, window["title"], window["width"], window["height"], window["at"],
+                                [(v["title"], v["geometry"], v.get("role")) for v in self.session.call("window-rules/list-views")
+                                 if v.get("mapped") and v.get("type") == "toplevel"])
         if best is None:
             raise RuntimeError("nothing on the screen is called %r; there is: %s" % (words, ", ".join(
                 sorted({w.get("name") or w.get("text") or "" for v in self.tree()["windows"] for w in v["widgets"]
@@ -484,8 +489,32 @@ class App:
         self.session.still()
 
 
+def press(session, words, purpose=None):
+    """Types WORDS with a finger on the keyboard on the screen."""
+    sys.path.insert(0, os.environ.get("KITE_UI_KIT", "/usr/lib/kite/mobile/kitemobile"))
+    import keymodel as K
+    session.wait(session.keyboard_top, 4, "no keyboard")
+    time.sleep(0.4)
+    top = session.keyboard_top()
+    pictures = [("recent", "")] + [(line.split(":")[0], "") for line in open("/usr/share/kite/mobile/words/emoji.txt", encoding="utf-8")
+                                   if not line.startswith("#")]
+    board = K.places(K.layout(K.LETTERS, purpose or K.NORMAL), session.wide)
+    wanted = [words] if words in ("EMOJI", "ABC") else words.replace("_", " ")
+    for letter in wanted:
+        if letter == "ABC":
+            board = K.places(K.emoji_layout([], 0, pictures), session.wide)
+        for line in board:
+            for key, x, y, w, h in line:
+                if letter in (key.text or None, {K.BACK: "\b", K.ENTER: "\n", K.SPACE: " "}.get(key.kind)) or \
+                        key.kind == K.PAGE and key.label == {"EMOJI": K.EMOJI}.get(letter, letter):
+                    session.tap(x + w / 2, top + y + h / 2)
+                    time.sleep(0.06)
+    time.sleep(0.4)
+
+
 def step(session, app, line):
-    """One step of a screen: tap NAME | long NAME | see NAME | drag X0 Y0 X1 Y1 | key NAME | type TEXT | wait MS
+    """One step of a screen: tap NAME | long NAME | see NAME | drag X0 Y0 X1 Y1 | twice X Y | pinch X Y FROM TO | key NAME | type TEXT | wait MS
+    | press WORDS (on the keyboard on the screen, where its keys are drawn; EMOJI and ABC are its keys, too, _ is the space)
     | until KEY VALUE (of the compositor's state: "until base tasks") | turn (the phone on its side, or upright again; taps are only for upright)"""
     word, _, rest = line.partition(" ")
     if word in ("tap", "long", "see"):
@@ -502,6 +531,20 @@ def step(session, app, line):
         session.lift()
     elif word == "drag":
         session.swipe(*(float(v) for v in rest.split()))
+    elif word == "twice":                       # two quick taps
+        x, y = (float(v) for v in rest.split())
+        for _n in (1, 2):
+            session.tap(x, y)
+            time.sleep(0.09)
+    elif word == "pinch":                       # two fingers around X Y, FROM to TO px from it
+        x, y, near, far = (float(v) for v in rest.split())
+        for n in range(31):
+            d = near + (far - near) * n / 30
+            session.touch(x - d, y, 0)
+            session.touch(x + d, y, 1)
+            time.sleep(0.012)
+        session.lift(0)
+        session.lift(1)
     elif word == "key":
         session.key(rest)
     elif word == "type":
@@ -514,6 +557,8 @@ def step(session, app, line):
                 if "no field has the focus" not in str(e) or time.time() > until:
                     raise
                 time.sleep(0.1)
+    elif word == "press":
+        press(session, rest)
     elif word == "wait":
         time.sleep(int(rest) / 1000.0)
     elif word == "until":                       # not a guess in ms: a slow machine takes three times as long

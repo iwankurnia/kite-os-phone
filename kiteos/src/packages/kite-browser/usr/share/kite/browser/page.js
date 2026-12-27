@@ -66,6 +66,12 @@
     });
   }, { passive: true });
 
+  // --- a field for a picture that wants it from the camera ---
+  addEventListener("click", (event) => {
+    const e = event.composedPath()[0];
+    if (e instanceof HTMLInputElement && e.type === "file" && e.hasAttribute("capture")) say("capture", true);
+  }, { capture: true, passive: true });
+
   // --- a finger that stays: the link, the picture or the words under it ---
   let hold = 0, from = null;
   const drop = () => { clearTimeout(hold); hold = 0; };

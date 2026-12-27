@@ -1,11 +1,11 @@
 #!/bin/bash
 # The browser's tests in its container, as root, one after the other (tools/local browser; the workflow does the
-# same in steps of its own).   all.sh OUT [build] [engine] [screens[=NAME,NAME]] [passwords[=PART]] [pin] [fields]      without a word: all of them
+# same in steps of its own).   all.sh OUT [build] [engine] [apart] [phone[=PART]] [screens[=NAME,NAME]] [passwords[=PART]] [pin] [fields]      without a word: all of them
 set -uo pipefail
 cd /repo || exit 1
 out=$1
 shift
-[ $# -gt 0 ] || set -- engine screens passwords fields pin
+[ $# -gt 0 ] || set -- engine apart phone screens passwords fields pin
 export KITE_BROWSER_SOFTWARE=${KITE_BROWSER_SOFTWARE-1}
 IN=kiteos/src/packages/kite-browser/usr
 bad=0
@@ -20,6 +20,7 @@ for part in "$@"; do
     case $part in
         build) ;;
         engine) timeout 1700 python3 tests/browser/engine_test.py "$out" || bad=1 ;;
+        apart) python3 -u tests/browser/apart_test.py "$out" || bad=1 ;;
         screens) mkdir -p "$out/screens"; chmod 777 "$out/screens"; bash tests/browser/screens.sh "$out/screens" || bad=1 ;;
         screens=*) mkdir -p "$out/screens"; chmod 777 "$out/screens"          # some of them: screens=held,across
                    IFS=, read -ra names <<< "${part#screens=}"; bash tests/browser/screens.sh "$out/screens" "${names[@]}" || bad=1 ;;
@@ -29,6 +30,10 @@ for part in "$@"; do
                 install -d -o kite -g kite /home/kite
                 setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite GDK_BACKEND=x11 python3 -B tests/browser/prepare.py /home/kite
                 only=${part#passwords}; python3 -u tests/browser/passwords_test.py "$out" ${only:+"${only#=}"} || bad=1 ;;
+        phone|phone=*) for p in kite-system kite-shell kite-mobile kite-browser; do cp -a --no-preserve=ownership "kiteos/src/packages/$p/usr/." /usr/; done
+                install -d -o kite -g kite /home/kite
+                setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite GDK_BACKEND=x11 python3 -B tests/browser/prepare.py /home/kite
+                only=${part#phone}; python3 -u tests/browser/phone_test.py "$out" ${only:+"${only#=}"} || bad=1 ;;
         pin) bash tests/browser/pin_test.sh || bad=1 ;;
         ways) mkdir -p "$out/ways"; chmod 777 "$out/ways"; bash tests/browser/screens.sh "$out/ways" ways || bad=1 ;;     # every movement on film
         fields) for p in kite-shell kite-mobile kite-browser; do cp -a --no-preserve=ownership "kiteos/src/packages/$p/usr/." /usr/; done
@@ -36,7 +41,9 @@ for part in "$@"; do
                 install -d -o kite -g kite /home/kite
                 setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite GDK_BACKEND=x11 python3 -B tests/browser/prepare.py /home/kite
                 python3 -u tests/browser/ime.py kite "$out" || bad=1 ;;
+        drag) bash tests/browser/screens.sh "$out" drag || bad=1 ;;
         film) python3 -u tests/browser/probe/film.py "$out" || bad=1 ;;
+        player) python3 -u tests/browser/probe/player.py "$out" ;;           # the real YouTube; by hand
         flash) python3 -u tests/browser/probe/flash.py "$out" || bad=1 ;;
         hiding) python3 -u tests/browser/probe/hiding.py "$out" || bad=1 ;;
         *) echo "all.sh: what is $part?" >&2; bad=1 ;;

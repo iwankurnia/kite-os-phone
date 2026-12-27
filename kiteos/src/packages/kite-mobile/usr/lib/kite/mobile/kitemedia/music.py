@@ -95,7 +95,7 @@ class MusicWindow(km.PhoneWindow):
         self.player = None
         self.shuffle_button = self
         self.set_tabs(TABS, {"songs": lambda: SongsPage(self), "albums": lambda: AlbumsPage(self),
-                             "artists": lambda: ArtistsPage(self), "queue": lambda: QueuePage(self)}, on_change=self._tab)
+                             "artists": lambda: ArtistsPage(self), "queue": lambda: QueuePage(self)}, on_change=self._tab, ahead=True)
         self.sight = Sight(self, self._front)
         snack_over_foot(self.kite_phone)
         self.connect("delete-event", lambda *_: app.window_closing())
@@ -420,8 +420,8 @@ class MusicPage(FootPage):
             return self._group(item)
         t = item.track
         playing = self.music.track is not None and t["path"] == self.music.track["path"]
-        second = " · ".join(p for p in (artist_of(t), "" if self.numbered else t.get("album") if t.get("album") !=
-                                        music.UNKNOWN_ALBUM else "", music.fmt_time(t.get("duration"))) if p)
+        # (the album is its picture, and one tap away: with it the length, which people look for, was cut off)
+        second = " · ".join(p for p in (artist_of(t), music.fmt_time(t.get("duration"))) if p)
         picture = self.music.cover(t.get("art"), metrics.PICTURE, lambda: self.longs.update(item)) if not self.numbered else None
         symbol = number_surface(self, t["track"]) if self.numbered and t.get("track") else \
             symbol_surface(self, "audio-x-generic-symbolic", metrics.ICON)

@@ -1,0 +1,38 @@
+{
+ "country": "Indonesia",
+ "source": "Joint decree (SKB) of the ministers of Religious Affairs 1205/2026, Manpower 3/2026 and Administrative Reform 2/2026, 15 September 2026, as published by setneg.go.id and setkab.go.id",
+ "note": "The first of Ramadan, Eid al-Fitr and Eid al-Adha are confirmed by the Ministry of Religious Affairs shortly before.",
+ "until": 2027,
+ "every_year": [
+  ["01-01", "New Year's Day", "Tahun Baru Masehi"],
+  ["05-01", "Labour Day", "Hari Buruh Internasional"],
+  ["06-01", "Pancasila Day", "Hari Lahir Pancasila"],
+  ["08-17", "Independence Day", "Proklamasi Kemerdekaan"],
+  ["12-25", "Christmas Day", "Kelahiran Yesus Kristus"]
+ ],
+ "days": [
+  ["2027-01-05", "Ascension of the Prophet", "Isra Mikraj 1448 H"],
+  ["2027-02-06", "Chinese New Year", "Tahun Baru Imlek 2578"],
+  ["2027-03-08", "Nyepi, Day of Silence", "Tahun Baru Saka 1949"],
+  ["2027-03-10", "Eid al-Fitr", "Idulfitri 1448 H"],
+  ["2027-03-11", "Eid al-Fitr, second day", "Idulfitri 1448 H"],
+  ["2027-03-26", "Good Friday", "Wafat Yesus Kristus"],
+  ["2027-03-28", "Easter Sunday", "Kebangkitan Yesus Kristus"],
+  ["2027-05-06", "Ascension Day", "Kenaikan Yesus Kristus"],
+  ["2027-05-17", "Eid al-Adha", "Iduladha 1448 H"],
+  ["2027-05-20", "Vesak", "Waisak 2571 BE"],
+  ["2027-06-06", "Islamic New Year", "1 Muharam 1449 H"],
+  ["2027-08-15", "Birthday of the Prophet", "Maulid Nabi Muhammad"],
+  ["2027-12-26", "Ascension of the Prophet", "Isra Mikraj 1449 H"]
+ ],
+ "leave": [
+  ["2027-02-05", "Joint leave, Chinese New Year", "Cuti bersama"],
+  ["2027-03-09", "Joint leave, Eid al-Fitr", "Cuti bersama"],
+  ["2027-03-12", "Joint leave, Eid al-Fitr", "Cuti bersama"],
+  ["2027-03-15", "Joint leave, Eid al-Fitr", "Cuti bersama"],
+  ["2027-03-25", "Joint leave, Good Friday", "Cuti bersama"],
+  ["2027-05-18", "Joint leave, Eid al-Adha", "Cuti bersama"],
+  ["2027-05-19", "Joint leave, Vesak", "Cuti bersama"],
+  ["2027-12-24", "Joint leave, Christmas", "Cuti bersama"]
+ ]
+}

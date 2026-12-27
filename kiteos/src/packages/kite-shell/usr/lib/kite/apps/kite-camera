@@ -2,6 +2,8 @@
 """KiteOS Camera: photos and videos with the computer's camera.
 
     kite-camera
+    kite-camera --for photo|video|both FOLDER      on a phone: one picture or video for another app (the browser). It is
+                    saved in FOLDER, its path is printed when somebody has said "Use it"; nothing is printed otherwise
 
 Photos go to ~/Pictures/Camera (JPEG), videos to ~/Videos/Camera (MP4:
 H.264 and AAC), named "Photo 2026-12-03 14-05-33.jpg" and so on. The
@@ -65,14 +67,18 @@ def main(argv):
     if any(a in ("-h", "--help") for a in argv[1:]):
         print(__doc__.strip())
         return 0
-    app = make_app()
+    handing = argv[2:4] if argv[1:2] == ["--for"] else None
+    if handing is not None and (len(handing) != 2 or handing[0] not in ("photo", "video", "both") or not os.path.isdir(handing[1])):
+        print("usage: kite-camera --for photo|video|both FOLDER", file=sys.stderr)
+        return 2
+    app = make_app(handing)
     from gi.repository import GLib
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (app.quit(), False)[1])
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: (app.quit(), False)[1])
-    return app.run(argv)
+    return app.run(argv[:1] if handing else argv)
 
 
-def make_app():
+def make_app(handing=None):
     import gi
     gi.require_version("Gtk", "3.0")
     gi.require_version("Gdk", "3.0")
@@ -329,6 +335,7 @@ def make_app():
             self.mode = None
             self.pipeline = None
             self.bus_id = 0
+            self.safe = lambda: None              # ends what writes a video out while it is made
             self.recording = None                 # {"path", "start", "sound", "thumb"} while one is made
             self.finish_id = 0
             self.watch_id = self.tick_id = self.count_id = self.note_id = 0
@@ -874,6 +881,8 @@ def make_app():
                 GLib.source_remove(self.finish_id)
                 self.finish_id = 0
             rec, self.recording = self.recording, None
+            self.safe()
+            self.safe = lambda: None
             self._drop_pipeline()
             self._stop_tick()
             self.awake.release()
@@ -881,6 +890,7 @@ def make_app():
             if rec:
                 path = rec["path"]
                 if os.path.exists(path) and os.path.getsize(path) > 0:
+                    common.written_out(path)
                     self._set_last(path, rec.get("thumb"))
                     self._write_thumbnail(path, rec.get("thumb"))
                     if rec.get("want_sound") and not rec.get("sound"):
@@ -1021,6 +1031,8 @@ def make_app():
             want = bool(self.prefs.get("sound"))
             self.recording = {"path": cd.capture_path(folder, cd.VIDEO), "start": 0, "thumb": None,
                               "want_sound": want, "mic": want and microphone_present(), "sound": False}
+            self.safe()
+            self.safe = common.safe_meanwhile(lambda: (self.recording or {}).get("path"))
             self.rec_label.set_text("0:00")
             self._act(self.machine.record())
 
@@ -1756,11 +1768,15 @@ def make_app():
         return GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(data), GdkPixbuf.Colorspace.RGB, False, 8, w, h, stride)
 
     if phone:
-        CameraWindow = phone.window(CameraWindow, cd, Gst)
+        CameraWindow = phone.window(CameraWindow, cd, Gst, handing) if handing else phone.window(CameraWindow, cd, Gst)
+    elif handing:
+        sys.exit("kite-camera: --for is for phones")
 
     class App(kiteui.Application):
         def __init__(self):
-            super().__init__(application_id=cd.APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+            # (for another app: a window of its own, whatever Camera itself is doing)
+            super().__init__(application_id=cd.APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE | (
+                Gio.ApplicationFlags.NON_UNIQUE if handing else 0))
             self.window = None
 
         def do_shutdown(self):

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Two printers, for the pictures: nobody has one in a test
+case " $* " in
+    *" -e "*) echo "Kite_Office network ipp://kite-office.local:631/ipp/print"; echo "Epson_ET_2850_Series network ipp://epson.local/ipp/print" ;;
+    *) echo "system default destination: Kite_Office"; echo "printer Kite_Office is idle.  enabled since Sun Dec 27 10:00:00 2026" ;;
+esac

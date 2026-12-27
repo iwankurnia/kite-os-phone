@@ -5,7 +5,7 @@
 #   scripts/build-compositor.sh [OUT_DIR]
 # The plug-ins are built against Debian's Wayfire 0.9 and only load into a
 # Wayfire of the same ABI, hence the exact Depends below.
-# KITE_FILM=1: beside it libkite-reel.so (the camera of tests/mobile/together/film_lock.py) and libidle.so.
+# KITE_FILM=1: beside it libkite-reel.so (the camera of tests/mobile/together/film_lock.py), libidle.so and libipc.so.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${1:-$REPO/out/debs}
@@ -36,16 +36,36 @@ meson setup "$WORK/build" "$WORK/src" --prefix=/usr --buildtype=release ${KITE_F
     || { tail -n 40 "$WORK/meson.log" >&2; exit 1; }
 ninja -C "$WORK/build" >"$WORK/ninja.log" 2>&1 || { tail -n 40 "$WORK/ninja.log" >&2; exit 1; }
 meson test -C "$WORK/build" --print-errorlogs
-# For the tests, which run Debian's Wayfire: the camera, and Wayfire's own idle plug-in with KiteOS's patch
+# For the tests, which run Debian's Wayfire: the camera, and Wayfire's own idle and ipc plug-ins with KiteOS's patches
 if [ -n "${KITE_FILM:-}" ]; then
     cp "$WORK/build/libkite-reel.so" "$OUT/"
     sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources
     apt-get update -q
     (cd "$WORK" && apt-get source -q --only-source wayfire=0.9.0-5 >/dev/null 2>&1 && cd wayfire-0.9.0 \
-        && patch -p1 < "$REPO/patches/wayfire/17-dark-screen-lit-by-input.patch")
+        && patch -p1 < "$REPO/patches/wayfire/17-dark-screen-lit-by-input.patch" \
+        && patch -p1 < "$REPO/patches/wayfire/25-ipc-waits-for-slow-readers.patch")
     # shellcheck disable=SC2046  # several words on purpose
     g++ -shared -fPIC -O2 -std=c++17 -DWLR_USE_UNSTABLE -DWAYFIRE_PLUGIN $(pkg-config --cflags wayfire wlroots-0.18 pixman-1) \
         -o "$OUT/libidle.so" "$WORK/wayfire-0.9.0/plugins/single_plugins/idle.cpp"
+    # shellcheck disable=SC2046
+    g++ -shared -fPIC -O2 -std=c++17 -DWLR_USE_UNSTABLE -DWAYFIRE_PLUGIN $(pkg-config --cflags wayfire wlroots-0.18 pixman-1) \
+        -o "$OUT/libipc.so" "$WORK/wayfire-0.9.0/plugins/ipc/ipc.cpp"
+fi
+# ... and the plug-in between keyboards and text fields, whose words are taken back in the middle of a text, too
+if [ -n "${KITE_FILM:-}" ]; then
+    (
+        cd "$WORK/wayfire-0.9.0"
+        patch -p1 < "$REPO/patches/wayfire/26-only-before-the-cursor.patch"
+        cd plugins/protocols
+        for xml in input-method/input-method-unstable-v1 text-input/text-input-unstable-v1; do
+            wayland-scanner server-header "/usr/share/wayland-protocols/unstable/$xml.xml" "$(basename "$xml")-protocol.h"
+            wayland-scanner private-code "/usr/share/wayland-protocols/unstable/$xml.xml" "$(basename "$xml")-protocol.c"
+            gcc -c -fPIC -O2 -o "$(basename "$xml").o" "$(basename "$xml")-protocol.c"
+        done
+        # shellcheck disable=SC2046
+        g++ -shared -fPIC -O2 -std=c++17 -DWLR_USE_UNSTABLE -DWAYFIRE_PLUGIN $(pkg-config --cflags wayfire wlroots-0.18 pixman-1) \
+            -o "$OUT/libinput-method-v1.so" input-method-v1.cpp ./*.o
+    )
 fi
 root=$WORK/root
 DESTDIR=$root meson install -C "$WORK/build" --no-rebuild >/dev/null

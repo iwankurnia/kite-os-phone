@@ -1,0 +1,6 @@
+run = kite-calls --settings
+setup = python3 /repo/tests/mobile/data/media.py folders music && python3 /repo/kiteos/src/tests/calls/scene.py
+step = tap Ringtone
+step = wait 600
+step = tap Add a song
+step = wait 1200

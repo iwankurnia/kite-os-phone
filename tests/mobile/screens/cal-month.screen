@@ -1,0 +1,5 @@
+run = kite-calendar
+env = PATH=$HOME/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin
+setup = python3 /repo/tests/mobile/data/agenda.py
+says = Team sync
+says = Dinner with Rina

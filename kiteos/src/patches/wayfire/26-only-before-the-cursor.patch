@@ -1,0 +1,21 @@
+Description: A keyboard that takes back a word takes nothing behind the cursor
+ An input method of the first protocol asks for LENGTH letters from INDEX (before
+ the cursor, so below nought) to be deleted; the third protocol, which apps
+ speak, wants how many before and how many after the cursor. Wayfire said
+ "-index + length" for those after it: with five letters taken back before the
+ cursor, ten behind it went as well. It is what is left of LENGTH: index + length.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: no
+Last-Update: 2026-12-27
+
+--- a/plugins/protocols/text-input-v1-v3.hpp
++++ b/plugins/protocols/text-input-v1-v3.hpp
+@@ -236,7 +236,7 @@
+             return;
+         }
+ 
+-        wlr_text_input_v3_send_delete_surrounding_text(text_input_v3, -index, -index + length);
++        wlr_text_input_v3_send_delete_surrounding_text(text_input_v3, -index, index + (int32_t)length);
+         wlr_text_input_v3_send_done(text_input_v3);
+     }
+ };

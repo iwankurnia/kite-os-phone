@@ -13,7 +13,7 @@ find /usr/lib/kite /usr/bin -name '*.py' -newer /etc/debian_version -exec chmod 
 for deb in /repo/plugins/*.deb /plugins/*.deb; do                          # KiteOS's own Wayfire plug-ins, built from the checkout
     if [ -f "$deb" ]; then dpkg-deb -x "$deb" /; fi
 done
-for film in /plugins/*.so; do                          # the camera of together/film_lock.py (tools/local plugins)
+for film in /repo/plugins/*.so /plugins/*.so; do        # with KITE_FILM: the camera of the films, Wayfire's own plug-ins with our patches
     if [ -f "$film" ]; then install -m 644 "$film" "/usr/lib/$(uname -m)-linux-gnu/wayfire/"; fi
 done
 glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || true
@@ -25,7 +25,7 @@ mkdir -p /run/kite /var/lib/kite          # a KiteOS has them; what waits for a 
 usermod -c 'Alex Morgan' kite          # a made-up person
 echo v2026.12.16 > /var/lib/kite/release
 program=inside.py
-if [ "${1:-}" = --together ] || [ "${1:-}" = --film ] || [ "${1:-}" = --locks ] || [ "${1:-}" = --fluid ] || [ "${1:-}" = --power ]; then echo kite:204118 | chpasswd; echo "kite 6" > /var/lib/kite/pins; fi
+if [ "${1:-}" = --together ] || [ "${1:-}" = --film ] || [ "${1:-}" = --locks ] || [ "${1:-}" = --fluid ] || [ "${1:-}" = --power ] || [ "${1:-}" = --lock-busy ]; then echo kite:204118 | chpasswd; echo "kite 6" > /var/lib/kite/pins; fi
 case ${1:-} in
     --together) program=together/together.py; shift ;;
     --film) program=together/film_lock.py; shift ;;
@@ -33,6 +33,10 @@ case ${1:-} in
     --locks) program=together/locks.py; shift ;;
     --fluid) program=fluid/ways.py; shift; chown kite /run/kite ;;            # Battery saver's file is the test's to write
     --power) program=together/power.py; shift ;;
+    --first) program=together/first.py; shift ;;
+    --turns) program=together/turns.py; shift ;;
+    --deaf) program=together/deaf.py; shift ;;
+    --lock-busy) program=together/lock_busy.py; shift ;;
     --perf) program=perf.py; shift ;;
     --touch) program=behave.py; shift ;;
     --typing) program=typing_toolkits.py; shift ;;

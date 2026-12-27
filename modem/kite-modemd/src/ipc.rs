@@ -40,6 +40,7 @@ pub const SMS_SVC_CENTER_ADDR: u16 = 0x040a;
 pub const SEC_PIN_STATUS: u16 = 0x0501;
 pub const SEC_PHONE_LOCK: u16 = 0x0502;
 pub const SEC_CHANGE_LOCKING_PW: u16 = 0x0503;
+pub const SEC_RSIM_ACCESS: u16 = 0x0505;
 pub const SEC_LOCK_INFORMATION: u16 = 0x0508;
 pub const SEC_SIM_ICCID: u16 = 0x050c;
 pub const DISP_RSSI_INFO: u16 = 0x0706;
