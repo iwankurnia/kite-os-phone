@@ -67,8 +67,10 @@ certificates() {
 	openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=House CA" -keyout ca.key -out ca.crt 2>/dev/null
 	for who in server phone; do
 		openssl req -newkey rsa:2048 -nodes -subj "/CN=$who" -keyout $who.key -out $who.csr 2>/dev/null
+		# (OpenVPN's client asks of the server's certificate what it is for)
 		openssl x509 -req -in $who.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 -out $who.crt \
-			-extfile <(echo "extendedKeyUsage=$([ $who = server ] && echo serverAuth || echo clientAuth)") 2>/dev/null
+			-extfile <(printf 'keyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=%s\nsubjectAltName=DNS:router.house\n' \
+				"$([ $who = server ] && echo serverAuth || echo clientAuth)") 2>/dev/null
 	done
 }
 
