@@ -11,6 +11,8 @@ MUSIC = ("gdbus call --session --dest org.mpris.MediaPlayer2.kitemusic --object-
 KIND = "file='Pictures/Kite festival.%s'; python3 -c \"import sys; from PIL import Image; i = Image.open(sys.argv[1]); print(i.format, i.size)\" \"$file\""
 CLIP = "python3 /repo/tests/mobile/data/clip.py"
 
+CALENDAR = "cat .local/share/kite/calendar/mine.ics"
+
 CASES = (
     # -- Files
     ("a file is copied by carrying it", "files-folder",
@@ -85,6 +87,24 @@ CASES = (
      ["tap More", "wait 400", "tap Settings", "wait 700", "tap Set up sync", "wait 500", "tap Address of the repository",
       "type git@example.org:sam/notes.git", "tap User name", "type sam", "tap Access token", "type token", "tap Connect", "wait 300",
       "see Address of the repository"], [r"begins with https://"], "screen"),
+    # -- Calendar, Weather
+    ("an event is written down", "cal-month", ["tap Add an event", "wait 600", "type Kite repair", "tap Save", "wait 900"],
+     [r"SUMMARY:Kite repair", r"TRIGGER:-PT15M"], CALENDAR),
+    ("its reminder has a timer", "cal-none", ["tap Add an event", "wait 600", "type Kite repair", "tap Save", "wait 1500"],
+     [r"OnCalendar=20\d\d-", r"WakeSystem=true"], "cat .config/systemd/user/kite-clock-calendar.timer"),
+    ("and Home its line", "cal-month", ["wait 900"], [r"Team sync at 1"], "cat .cache/kite/glance/event.json"),
+    ("a deleted event is gone, only this day", "cal-month", ["tap Team sync", "wait 500", "tap Delete", "wait 500", "tap Only this day", "wait 900"],
+     [r"SUMMARY:Team sync(?:(?!BEGIN:VEVENT).)*EXDATE"], CALENDAR),
+    ("Undo brings an event back", "cal-month", ["tap Dinner with Rina", "wait 500", "tap Delete", "wait 700", "tap Undo", "wait 900"],
+     [r"SUMMARY:Dinner with Rina"], CALENDAR),
+    ("an event is changed", "cal-month", ["tap Dinner with Rina", "wait 500", "tap Edit", "wait 500", "over Supper", "tap All day", "wait 500", "tap Save", "wait 900"],
+     [r"DTSTART;VALUE=DATE:\d{8}\s+DTEND;VALUE=DATE:\d{8}(?:(?!BEGIN:VEVENT).)*SUMMARY:Supper"], CALENDAR),
+    ("an invitation is taken", "cal-take", ["tap Add to my calendar", "wait 900"], [r"SUMMARY:Planning for the new year", r"ORGANIZER"], CALENDAR),
+    ("an event is shared as a file", "cal-month", ["tap Dinner with Rina", "wait 500", "tap Share", "wait 500"], [r"kite-share \S*Dinner with Rina.ics"]),
+    ("a holiday calendar is switched off", "cal-settings", ["tap Joint leave", "wait 500"], [r'"leave": false'], "cat .config/kite/calendar.json"),
+    ("a place is removed and its weather forgotten", "weather-places", ["tap More for Yogyakarta", "wait 400", "tap Remove", "wait 700"],
+     [r"\A(?!.*110).*106.8"], "cat .config/kite/weather.json; ls .cache/kite/weather"),
+    ("another place on Home", "weather-places", ["tap More for Yogyakarta", "wait 400", "tap Show on Home", "wait 700"], [r"Yogyakarta.*Bogor"], "cat .config/kite/weather.json"),
     # -- the share sheet
     ("Copy puts a photo on the clipboard", "shell-share", ["tap Copy"], [r"image/png"], CLIP),
     ("Copy hands over other files as files", "shell-share-text", ["tap Copy"], [r"x-special/gnome-copied-files", r"uris: file://\S*Weekend%20plans.md"], CLIP),

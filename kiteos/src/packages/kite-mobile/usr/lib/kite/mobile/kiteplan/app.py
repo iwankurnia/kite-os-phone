@@ -26,7 +26,7 @@ BEFORE = ((None, "None"), (0, "When it starts"), (5, "5 minutes before"), (10, "
           (30, "30 minutes before"), (60, "1 hour before"), (120, "2 hours before"), (1440, "1 day before"), (2880, "2 days before"))
 BEFORE_DAY = ((None, "None"), (-480, "On the day at 8:00"), (360, "The evening before, at 18:00"), (1800, "The day before that, at 18:00"),
               (9600, "A week before, at 8:00"))
-SHARED = "/usr/bin/kite-share"
+SHARED = "kite-share"
 
 
 def clock(moment):
@@ -93,7 +93,7 @@ class CalendarApp(km.PhoneWindow):
         self.connect("notify::is-active", lambda *_: self.is_active() and self.again())
         if self.store.broken:
             GLib.idle_add(lambda: self.snack("A calendar file could not be read: %s" % self.store.broken[0]) and False)
-        self.plan()
+        self.plan(quiet=True)
 
     def _page(self, name, make):
         self.pages[name] = make(self)
@@ -129,9 +129,9 @@ class CalendarApp(km.PhoneWindow):
         if words:
             self.snack(words, undo=undo)
 
-    def plan(self):
+    def plan(self, quiet=False):
         def done(fine):
-            if fine is False:
+            if fine is False and not quiet:
                 self.snack("Reminders cannot ring just now: the phone did not take their time")
         kiteui.run_async(lambda: remind.plan(Store()), done)
 

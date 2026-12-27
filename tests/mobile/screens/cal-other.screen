@@ -1,5 +1,6 @@
 run = kite-calendar
-setup = python3 /repo/tests/mobile/data/calendar.py
+env = PATH=$HOME/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin
+setup = python3 /repo/tests/mobile/data/agenda.py
 variants = light
 step = drag 300 300 60 300
 step = wait 500

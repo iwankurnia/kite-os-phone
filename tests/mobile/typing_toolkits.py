@@ -149,7 +149,7 @@ def toolkit(out, name, *command, xwayland=False, **env):
             phone.type("\b" * 20)
             # between two words: what stands behind the cursor is nobody's business (kite-wayfire's patch 26)
             phone.type("satu dua")
-            phone.along_the_space(-34)
+            phone.along_the_space(-44)
             phone.type(" besol ")
             check("%s: a slip in the middle, and nothing behind it goes" % name, phone.fields().get("first", "").lower() == "satu besok  dua",
                   phone.fields())

@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""A made-up calendar around today: `setup = python3 /repo/tests/mobile/data/calendar.py [empty]`; invite.ics lies in the home."""
+"""A made-up calendar around today (not called calendar.py: Python would take it for its own): `setup = python3 /repo/tests/mobile/data/agenda.py [empty]`; invite.ics lies in the home."""
 import datetime as dt
 import os
 import sys
@@ -9,6 +9,11 @@ sys.path.insert(1, "/usr/lib/kite/apps")
 from kiteplan import ics, store  # noqa: E402
 
 store.save_settings(holidays=True)
+fake = os.path.join(os.environ["HOME"], "fake", "bin")          # a systemd that takes every timer
+os.makedirs(fake, exist_ok=True)
+with open(os.path.join(fake, "systemctl"), "w", encoding="utf-8") as f:
+    f.write("#!/bin/sh\nexit 0\n")
+os.chmod(os.path.join(fake, "systemctl"), 0o755)
 today = dt.date.today()
 
 

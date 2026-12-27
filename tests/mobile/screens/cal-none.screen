@@ -1,3 +1,4 @@
 run = kite-calendar --tab next
+env = PATH=$HOME/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin
 variants = light dark
-setup = python3 /repo/tests/mobile/data/calendar.py empty; echo '{"holidays": false, "leave": false}' > ~/.config/kite/calendar.json
+setup = python3 /repo/tests/mobile/data/agenda.py empty; echo '{"holidays": false, "leave": false}' > ~/.config/kite/calendar.json

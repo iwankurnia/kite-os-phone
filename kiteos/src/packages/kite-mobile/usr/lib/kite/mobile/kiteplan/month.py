@@ -55,6 +55,7 @@ class Month(Gtk.DrawingArea):
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.BUTTON_MOTION_MASK |
                         Gdk.EventMask.TOUCH_MASK)
         drag = self.drag = Gtk.GestureDrag.new(self)
+        drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         drag.connect("drag-begin", self._begin)
         drag.connect("drag-update", self._move)
         drag.connect("drag-end", self._end)

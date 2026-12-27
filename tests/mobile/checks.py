@@ -287,7 +287,7 @@ def rows(widgets, findings, marks, off):
             first = starts[0][0]
             for start, title in starts[1:]:
                 off(title, "starts its words at", start, first)
-            symbols = [w for w in children(widgets, c) if w["type"] in ("Image", "Avatar") and w["rect"][0] - cx < 24 and w["rect"][2] > 8]
+            symbols = [w for w in children(widgets, c) if w["type"] in ("Image", "Avatar", "Dot") and w["rect"][0] - cx < 24 and w["rect"][2] > 8]
             if not symbols:
                 off(starts[0][1], "starts, from the card's edge,", first - cx, MARGIN)
 

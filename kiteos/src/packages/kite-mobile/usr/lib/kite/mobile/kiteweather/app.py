@@ -97,9 +97,9 @@ class Strip(Gtk.DrawingArea):
     """The hours side by side: hour, symbol, degrees, chance of rain."""
     EACH, HIGH = 56, 116
 
-    def __init__(self, weather, hours, clock, f):
+    def __init__(self, hours, clock, f):
         super().__init__()
-        self.hours, self.clock, self.f, self.weather = hours, clock, f, weather
+        self.hours, self.clock, self.f = hours, clock, f
         self.larger = min(1.3, km.text_scale())
         self.each = int(self.EACH * self.larger)
         self.set_size_request(self.each * len(hours), int(self.HIGH * (1 + (self.larger - 1) * 0.7)))
@@ -155,8 +155,15 @@ def hours_card(strip):
     view = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.EXTERNAL, vscrollbar_policy=Gtk.PolicyType.NEVER)
     if getattr(view, "kite_kinetic", None) is None:
         Kinetic(view)
+    strip.set_margin_start(metrics.HAIR)
+    strip.set_margin_end(metrics.HAIR)
     view.add(strip)
-    return km.Panel(view)
+    card = Gtk.Box()
+    kiteui.add_class(card, "kite-card")
+    card.pack_start(view, True, True, 0)
+    view.set_margin_top(metrics.SMALL)
+    view.set_margin_bottom(metrics.SMALL)
+    return card
 
 
 class PlacePage(km.Page):
@@ -229,13 +236,13 @@ class PlacePage(km.Page):
         line.pack_start(km.Label(data.degrees(c["temp"], f), use="number"), False, False, 0)
         km.set_name(line, "%s, %s" % (words, data.degrees(c["temp"], f)))
         head.pack_start(line, False, False, 0)
-        head.pack_start(km.Label(words, use="head", xalign=0.5), False, False, 0)
+        head.pack_start(km.Label(words, use="body", xalign=0.5), False, False, 0)
         about = ["%s to %s today" % (data.degrees(today["low"], f), data.degrees(today["high"], f))]
         if c["feels"] is not None and abs(c["feels"] - c["temp"]) >= 1.5:
             about.insert(0, "Feels like %s" % data.degrees(c["feels"], f))
         head.pack_start(km.Label(" · ".join(about), use="second", xalign=0.5, lines=2), False, False, 0)
         if late > 3600:
-            head.pack_start(km.Label("As it was said %s" % ("at " + clock(weather.fetched) if late < 86400 else "more than a day ago"), use="hint", xalign=0.5), False, False, 0)
+            head.pack_start(km.Label("As it was said %s" % ("at " + clock(weather.fetched) if late < 86400 else "more than a day ago"), use="second", xalign=0.5), False, False, 0)
         self.add(head)
 
         rain = data.rain_words(weather, now, clock)
@@ -243,7 +250,7 @@ class PlacePage(km.Page):
             self.add(km.Card(km.Row(rain, icon=UMBRELLA)))
         hours = weather.coming(now)
         if hours:
-            self.add(km.Section("Next hours"), hours_card(Strip(weather, hours, clock, f)))
+            self.add(km.Section("Next hours"), hours_card(Strip([dict(hours[0], temp=c["temp"], code=c["code"], day=c["day"] and 1.0), *hours[1:]], clock, f)))
         rows = []
         for day in weather.days:
             if day["at"] + 86400 <= now:
@@ -251,8 +258,8 @@ class PlacePage(km.Page):
             there = weather.there(day["at"] + 43200)
             name = "Today" if day is today else dt.date(*there[:3]).strftime("%A")
             said, icon = data.means(day["code"])
-            wet = "%d%%" % day["chance"] if (day["chance"] or 0) >= 20 else ""
-            rows.append(km.Row(name, "%s%s" % (said, ", rain %s" % wet if wet else ""), icon=icon, value="%s  %s" % (data.degrees(day["low"], f), data.degrees(day["high"], f))))
+            chance = (day["chance"] or 0) >= 20 and (", %d%% likely" if (day["code"] or 0) >= 51 else ", rain %d%%") % day["chance"]
+            rows.append(km.Row(name, said + (chance or ""), icon=icon, value="%s  %s" % (data.degrees(day["low"], f), data.degrees(day["high"], f))))
         self.add(km.Section("Next days"), km.Card(*rows))
         more = []
         if today["rise"] and today["set"]:

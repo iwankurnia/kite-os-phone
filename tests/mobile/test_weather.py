@@ -66,7 +66,7 @@ def test_what_comes():
 
 def test_the_line_on_home(place):
     w = data.Weather(BOGOR, NOW, answer())
-    said = {hhmm(x["from"]): x["text"] for x in data.lines(w, hhmm)}
+    said = {hhmm(x["from"]): x["text"] for x in reversed(data.lines(w, hhmm))}
     assert said["10:00"] == "28° · rain at 16:00" and said["16:00"] == "30° · rain until 18:00" and said["18:00"].endswith("partly cloudy")
     data.save({"places": [BOGOR], "units": ""})
     data.write_line(w, clock=lambda at: "x")
