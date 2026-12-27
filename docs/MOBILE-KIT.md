@@ -99,7 +99,7 @@ it), weighed by how common they are, by where the finger was beside the keys, an
   business use the purpose `password` or `pin`; for text nobody should learn from, `oskclient.ask("Private")` as the field gets the focus (the browser's private tabs do).
 - **What is kept:** `~/.local/share/kite/keyboard/words.json`, words it did not know that were typed twice, and which word followed which; 1,500 and 3,000 at most, for the owner only. Names from Contacts are known.
 - **Needs kite-wayfire +kite7**: Wayfire's own bridge took as many letters away behind the cursor as before it, and twice (patch 26).
-- **Cost:** after a letter is out about 2 ms of one laptop core for the next words, five to eight times that on the phone's small cores; nothing between letters, 2 MB more memory. `test_words.py` types 157 words with a thumb
+- **Cost:** after a letter is out about 2 ms of one laptop core for the next words, five to eight times that on the phone's small cores; nothing between letters, 5 MB more memory (measured on the laptop). `test_words.py` types 157 words with a thumb
   that scatters by 10 px: 119 arrive right without the words, 148 with them.
 - On a screen that lies on its side there is no strip, so nothing is offered and nothing put right.
 

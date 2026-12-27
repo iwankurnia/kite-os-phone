@@ -24,7 +24,7 @@ Worth: how many people meet it, how often. Work in steps of S (hours), M (a day 
 
 | # | What | Who misses it | Work | Memory, battery | Without the phone? | State |
 |---|---|---|---|---|---|---|
-| 1 | **Keyboard: suggestions and correction**, Indonesian and English at once, undo with one Backspace, learned words that stay on the phone | [1][3][4][5] nearly everybody who writes about it | M | word lists read in place, about 2 MB; nothing when closed | yes, but for a real thumb | see "Built" |
+| 1 | **Keyboard: suggestions and correction**, Indonesian and English at once, undo with one Backspace, learned words that stay on the phone | [1][3][4][5] nearly everybody who writes about it | M | 5 MB (word list read in place); nothing when closed | yes, but for a real thumb | see "Built" |
 | 2 | **Calendar**: month, day, events with reminders, `.ics` files and invitations, Indonesia's holidays; the next event on Home and the lock screen | [2][7]; Home has a line for it that nobody writes | M | an app like the others (about 70 MB while open); one systemd timer for the next reminder | yes, but for the waking | see "Built" |
 | 3 | **Weather**: now, hours, a week; rain is what counts here; a line on Home | what every phone has; Home's empty line | M | 2 kB fetched when looked at or at a shared check-in; no timer of its own | yes | see "Built" |
 | 4 | **Emoji** on the keyboard | KiteOS's keyboard has none; half of all chats use them | S | the font is there already | yes | see "Built" |
