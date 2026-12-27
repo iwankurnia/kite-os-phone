@@ -14,9 +14,12 @@ tests/mobile/sanitise with the memory checker in every part: what it finds is in
 said with its time and comes again with the same SEED, as far as the times of programs do. A share of the processor each round: all
 programs, the compositor or nobody stand still for most of the time (SIGSTOP), as in an emulator ten times slower than a phone."""
 import glob
+import json
 import os
 import random
 import signal
+import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -97,6 +100,34 @@ class Slow(threading.Thread):
         return "%s %d %%" % (who, share * 100) if share < 1 else "nobody slow"
 
 
+class Impatient(threading.Thread):
+    """Programs that ask the compositor something and do not wait for the answer: `kite-wf call` gives up after three seconds, which
+    an emulator's compositor needs for a first picture. Some have asked to be told of everything, and are gone as well."""
+    ASK = ("kite-mobile/state", "window-rules/list-views", "kite-hang/state", "kite-cover/state", "list-methods", "kite-mobile/watch",
+           "kite-rest/watch", "kite-hang/watch", "kite-keyboard/taps", "kite-power-key/watch", "window-rules/events/watch")
+
+    def __init__(self, session, seed):
+        super().__init__(daemon=True)
+        self.path, self.rnd, self.over = session.env["WAYFIRE_SOCKET"], random.Random(seed), False
+        self.start()
+
+    def run(self):
+        while not self.over:
+            try:
+                with socket.socket(socket.AF_UNIX) as c:
+                    c.settimeout(self.rnd.choice((.001, .01, .05, .3)))
+                    c.connect(self.path)
+                    for _i in range(self.rnd.choice((1, 1, 2, 30))):
+                        text = json.dumps({"method": self.rnd.choice(self.ASK), "data": {}}).encode()
+                        text = struct.pack("<I", len(text)) + text
+                        c.sendall(text[:self.rnd.choice((len(text), len(text), len(text), 3, 9))])
+                    if self.rnd.random() < .5:
+                        c.recv(self.rnd.choice((4, 4096)))
+            except OSError:
+                pass
+            time.sleep(self.rnd.choice((0, .01, .1)))
+
+
 class Phone:
     def __init__(self, out, number, env=None, extra=""):
         self.out, self.number = out, number
@@ -108,6 +139,7 @@ class Phone:
         s.settings("light", 1.0)
         self.host = None
         self.slow = Slow(s)
+        self.impatient = Impatient(s, number)
         self.began = time.monotonic()
         self.shell = s.start(["python3", "/repo/tests/mobile/shell/demo.py", "together"])
 
@@ -157,7 +189,7 @@ class Phone:
         return False
 
     def close(self):
-        self.slow.over = True
+        self.slow.over = self.impatient.over = True
         self.slow.join(1)
         died = not self.lives()
         with open(os.path.join(self.out, "log-%d.txt" % self.number), "w", encoding="utf-8") as f:
