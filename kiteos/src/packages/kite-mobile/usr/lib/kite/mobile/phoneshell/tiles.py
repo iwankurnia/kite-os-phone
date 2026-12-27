@@ -6,9 +6,10 @@ import glob
 import os
 
 DEFAULT = ("wifi", "bluetooth", "data", "dnd", "torch", "rotate", "hotspot", "flight")
-ALL = DEFAULT + ("dark",)
+ALL = DEFAULT + ("dark", "night")
 NAMES = {"wifi": "Wi-Fi", "bluetooth": "Bluetooth", "data": "Mobile data", "dnd": "Do not disturb", "torch": "Torch",
-         "rotate": "Auto-rotate", "hotspot": "Hotspot", "flight": "Aeroplane mode", "dark": "Dark mode"}
+         "rotate": "Auto-rotate", "hotspot": "Hotspot", "flight": "Aeroplane mode", "dark": "Dark mode",
+         "night": "Night light"}
 PAGES = ("wifi", "bluetooth")       # their second half opens a page: such a tile is half the card wide
 
 

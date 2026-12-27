@@ -71,8 +71,9 @@ def prepare(kind, item_id, due, now, tz, data, twelve=False):
             data["snoozed"].pop(item_id, None)
             return None
         snoozed = data["snoozed"].get(item_id)
-        is_snooze = bool(due is not None and snoozed and abs(snoozed["until"] - due) <= 1)
+        is_snooze = bool(due is not None and snoozed and abs(cd.told(snoozed, "until") - due) <= 1)
         if is_snooze:
+            due = snoozed["until"]                  # another time by now, if the clock was set
             data["snoozed"].pop(item_id, None)
         elif not alarm["on"]:
             return None
@@ -98,7 +99,7 @@ def prepare(kind, item_id, due, now, tz, data, twelve=False):
     timer = cd.find(data["timers"], item_id)
     if timer is None or not timer.get("deadline"):
         return None
-    if due is not None and abs(due - timer["deadline"]) > 1:
+    if due is not None and abs(due - cd.told(timer, "deadline")) > 1:
         return None                                 # a unit of an earlier start
     verdict = cd.ring_or_missed(timer["deadline"], now)
     if verdict == "early":
@@ -123,6 +124,7 @@ def snooze(data, item_id, minutes, now, run=subprocess.run):
     ok = cd.schedule(unit, until, "alarm", item_id, "KiteOS Clock: snoozed alarm %s" % name, run=run)
     if ok:
         data["snoozed"][item_id] = {"until": until, "unit": unit}
+        cd.hold(data["snoozed"][item_id], until, minutes * 60)
     return ok
 
 

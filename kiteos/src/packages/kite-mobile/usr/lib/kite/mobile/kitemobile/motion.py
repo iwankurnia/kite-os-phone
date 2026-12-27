@@ -88,7 +88,12 @@ class Library:
                 ("wl_display_flush", ctypes.c_int, [ctypes.c_void_p])):
             function = getattr(wl, name)
             function.restype, function.argtypes = res, args
-        self.marshal = wl.wl_proxy_marshal_flags            # variadic: every argument is given its type
+        # The two that every frame of a scroll calls dozens of times, not through CDLL: that hands Python to another thread for
+        # each call, and beside one that loads pictures the next call waits up to 5 ms for its turn. They only write into memory.
+        quick = ctypes.PyDLL("libwayland-client.so.0")
+        quick.wl_proxy_get_version.restype, quick.wl_proxy_get_version.argtypes = ctypes.c_uint32, [ctypes.c_void_p]
+        wl.wl_proxy_get_version = quick.wl_proxy_get_version
+        self.marshal = quick.wl_proxy_marshal_flags         # variadic: every argument is given its type
         self.marshal.restype = ctypes.c_void_p
         self._keep = []
 

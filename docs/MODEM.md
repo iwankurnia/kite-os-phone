@@ -57,6 +57,7 @@ regulator 4 ms per message sent. 136 MB of memory belong to the modem and cannot
 | Call, text and USSD layouts, file service answers, the Ericsson idea | S10 project, `cp-modemd.py` |
 | Several calls: `SS_MANAGE_CALL` (`0x0c07`, 85 bytes: type, call, number), types 1 refuse or end what is held, 2 end and take, 3 end one, 4 hold and take; emergency call: type 7 in `CALL_OUTGOING`; `SEC_LOCK_INFORMATION` with nine bytes: how many tries are left | what Samsung's own `libsec-ril` sends to the Shannon of a Galaxy Tab S2, read by elkir0/omarchy-tab-s2 (`ipc41_catalogue.md`, GPL-2.0). Dodaskot/a22x-mainline (Galaxy A22, GPL-2.0) holds calls with the same message on the device; type 3 also in starbite-project/starbite (Galaxy S9) |
 | The PUK: `SEC_PIN_STATUS`, type 3, **the new PIN first, the PUK second** | Replicant's `samsung-ril` (`sim.c`), oFono's `samsungipcmodem` (`sim.c`), the first `samsung-ril` (`sec.c`). a22x-mainline has them the other way round, without a word that it was tried |
+| Files of the SIM card: `SEC_RSIM_ACCESS` (`0x0505`), without the folder a file lies in | libsamsung-ipc, `sec.h`; oFono's `samsungipcmodem` and Replicant's `samsung-ril` (both `sim.c`) read cards with it |
 | `CALL_ECC_LIST` (`0x0216`): emergency numbers of card and network | starbite, `sbm_link.c` |
 | `CP_CTRL` answers `0xb` until a firmware was accepted; starting through uniLoader is no obstacle | `debian_j4lte`, `bringup_analysis/MODEM.md` (J4 on mainline 7.2: starts, texts and data work) |
 
@@ -220,8 +221,8 @@ nothing to poll. On the first `call start … out`, or `call active` for an inco
 two streams, **then** send back on the same socket `route handset|headset|headphone|speaker|bluetooth`, `volume 0-255`,
 `mute 0|1`. The daemon turns them into the modem's own messages (IPC SND `0x0903`, `0x0901`, `0x0902`; the numbers are
 libsamsung-ipc's for older Samsung phones). Two more words are for a phone without a SIM card that works, for which ModemManager
-has no calls and leaves the radio off: `emergency 112` (2 to 6 digits) switches the radio on, dials as soon as some network is seen, tries again
-for 45 s and gives the radio back afterwards; `hangup` ends that. Keep the phone from sleeping from `call start` to `call end`. On `call end`
+has no calls and leaves the radio off (the sign-in screen's pad says them as well, its account is in `audio` for that): `emergency 112` (2 to 6 digits) switches the radio on, dials as soon as some network is seen, tries again
+for 45 s and gives the radio back afterwards; `hangup` ends that. And `sim contacts` reads the contacts on the SIM card, one after the other: `sim contact HEX` for each (a record of EF_ADN as the card has it), then `sim end`, or `sim no`. Keep the phone from sleeping from `call start` to `call end`. On `call end`
 undo it all in the opposite order.
 
 The driver finds `abox_modem.h` by itself (`__has_include`). `abox_modem_online()` never comes after the
@@ -237,7 +238,11 @@ The driver finds `abox_modem.h` by itself (`__has_include`). `abox_modem_online(
 - After a message the driver holds the phone awake for 0.5 s (0.1 s for a packet): time for the daemon and
   ModemManager to act on it. During a start of the modem, and while the modem asks for it, sleep is held off as well.
 - ModemManager would forget the modem at each sleep and look for it anew after it (its "full suspend/resume", Debian's default): `ModemManager.service.d/60-kite-modem.conf`
-  starts it with `--test-no-suspend-resume`. The port and the daemon lose nothing while the phone sleeps. Read in its source, not yet seen with a call.
+  starts it with `--test-no-suspend-resume`. The port and the daemon lose nothing while the phone sleeps. Seen with the real ModemManager in "Modem link": without it the
+  modem, and mobile data with it, is gone within a second of logind's word; with it both stay. Not yet seen with a call on the phone.
+- NetworkManager would take mobile data down at each sleep and connect anew after it: `system.d/60-kite-modem-sleep.conf` keeps logind's word from it (`BACKGROUND.md`, "Sleep"); `system-sleep/kite-wifi` does for Wi-Fi alone what it did. Tested with the real NetworkManager over
+  the driver and a modem in software: without the file the connection goes, with it 10.20.30.40 answers before, during and after the word. **Only the phone can tell** what a network's packets for nobody cost: look at
+  `wakeup_sources` after a night; if it is much, `nmcli connection down Mobile` at bedtime shows the difference.
 - The vote for the shared regulator (PMU `0x3648`, bit 2) has one owner now: `exynos7885-shared-reg.c`. Wi-Fi uses it, too.
 - The modem asks for a memory clock (mailbox word 6: a level of the clock table, counted from 1, 0 for none). The driver
   passes it on to the memory bus (`exynos7885-bus.c`) as a floor; a level it does not know becomes the highest. Look at
@@ -246,6 +251,16 @@ The driver finds `abox_modem.h` by itself (`__has_include`). `abox_modem_online(
 ## Limits known today
 
 IPv4 only; one SIM; no conference and no handing over of calls; no choice of operator or band; no cell broadcast (disaster warnings do **not**
-arrive); one APN at a time, so no MMS beside data; a password for the APN only in the J4's layout.
+arrive); one APN at a time, so no MMS beside data; a password for the APN only in the J4's layout, which is the one tried first.
+
+Looked at again on 27 December 2026, whether the sources above are enough to build it without a guess:
+| | What is known | So |
+|---|---|---|
+| Contacts from the SIM card | the message, used by two other programs; the file from 3GPP. It only reads | **built** (`card.rs`); whether this modem finds the file without its folder only the phone can tell, and it says so if not |
+| Warnings (cell broadcast) | two numbers, `0x040D` and `0x040E`, and nobody's layout | not built: it would be a guess, and a warning that is promised and does not come is worse than none |
+| Delivery reports | what one would look like, from notes; nobody has seen one from a Shannon. A Galaxy J4's modem fell over after a receipt of the wrong type for a text | not built: a modem that falls over loses calls; some operators ask money for them |
+| Choice of the operator | lists and requests of phones from before LTE (`net.h`); the numbers for LTE in them are not known | not built: the modem keeps the choice in its NV data, and a wrong one is a phone without calls. It chooses by itself |
+| IPv6 | samsungipcd asks for both (protocol 6) and falls back when the modem refuses, as some do; ModemManager's Ericsson way has one address of one kind | not built: every connection would begin with a request that may be refused, and Indonesia's networks all give IPv4 |
+| A password with the S10's layout | nothing | stays: only if the modem refuses the J4's layout **and** the operator wants a password |
 The firmware is Samsung's, at the latest from January 2023 (A530FXXUMCWA1), and gets no more fixes. A modem has access to its own memory
 and what we share with it; the driver checks what comes out of it, but it is not a wall.

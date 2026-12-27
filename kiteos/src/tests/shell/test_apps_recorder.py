@@ -195,6 +195,32 @@ def test_pause_leaves_no_gap(tmp_path, fmt):
         assert biggest < 700, biggest
 
 
+@pytest.mark.skipif(not gst_has("audiotestsrc", "wavenc", "level"), reason="GStreamer's plug-ins are not here")
+@pytest.mark.parametrize("at_once", [False, True])
+def test_a_pause_lets_go_of_the_microphone(tmp_path, at_once):
+    """The source rests after the fade; Stop from there does not wake it, and the file is whole."""
+    from gi.repository import Gst
+    from kiteapps import recorder
+    path, done = str(tmp_path / "t.wav"), []
+    eng = recorder.Engine(path, "wav", "high", source="audiotestsrc name=mic is-live=true volume=0.3", on_done=done.append)
+    mic = eng.pipeline.get_by_name("mic")
+    woken = []
+    assert eng.start()
+    run_for(500)
+    eng.pause()
+    run_for(recorder.REST_MS + 100)
+    assert mic.get_state(Gst.SECOND)[1] == Gst.State.PAUSED and eng.state == rd.PAUSED
+    was = eng.seconds()
+    mic.get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, lambda *_a: (woken.append(1), Gst.PadProbeReturn.OK)[1])
+    run_for(700)
+    assert eng.seconds() == was and not woken
+    (eng.finish_now if at_once else eng.stop)()
+    run_for(300)
+    assert done == [path] and not woken, (done, woken)
+    with wave.open(path) as w:
+        assert abs(w.getnframes() / w.getframerate() - was) < 0.05 and 0.3 < was < 0.8
+
+
 # ------------------------------------------------- review fixes (2026-12-20) --
 def run_for(ms):
     from gi.repository import GLib

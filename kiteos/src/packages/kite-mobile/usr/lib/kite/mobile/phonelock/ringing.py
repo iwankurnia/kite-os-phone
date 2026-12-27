@@ -164,7 +164,7 @@ class SignInCall(Gtk.Overlay):
     # -- what stands there
     def _say(self):
         taken = self.call.state in ("active", "held")
-        self.who.set_text(self.call.number or "Hidden number")
+        self.who.set_text(ui.numbers.apart(self.call.number) or "Hidden number")
         self.note.set_visible(not taken and bool(self.call.number))
         for child in self.buttons.get_children():
             child.destroy()

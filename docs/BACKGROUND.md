@@ -118,6 +118,18 @@ It holds for Sleep in the power menu, too. (Nothing else may write the count: a 
 ended: systemd says that the ring's service runs or is about to, long before that program can ask for anything itself. When systemd does not say when
 the next alarm is, or the clock chip does not take it, the phone stays awake and tries again after a minute. That costs battery, and an
 alarm is worth more. Who says "sleep" from outside (`systemctl suspend`) gets the alarm read and set before logind goes on.
+**There is one clock chip and there may be several people**, each with a kite-powerd (lingering) for their own alarms: each writes when it wants to be awake to `/run/kite-wakes/UID`, and whoever sets the chip
+takes the first of all. Woken for its own alarm, each holds a lock at logind until the ring has begun, for the one that decides about sleep knows only its own alarms.
+
+**Timers and snoozes and a clock that is set.** They are systemd's by the clock on the wall. systemd's other kind (`OnActiveSec=` with `WakeSystem=true`) uses the clock that goes on in sleep and that nobody can set, and rings
+on time after a sleep; but at each `daemon-reload`, which Clock causes with every alarm that is changed, systemd 257 works out its end anew from a moment kept in the clock that stands still in sleep (`src/core/timer.c`,
+`timer_enter_waiting`): after 53 s of sleep and a reload it rang 70 s late in the test machine (Debian 13, run 52008379120). In the source it does the same when the clock is set. So the wall's timers stay, and when the clock was
+really set kitelife has Clock make them anew: it hears of it from the kernel, as before, and compares the wall's time with the time since the start, so that no program starts after an ordinary sleep.
+
+**Mobile data stays, too.** NetworkManager takes every network down before each sleep and builds it anew after it (`nm-manager.c`, `do_sleep_wake`; Wake-on-LAN only moves that to after the sleep), without a setting against it: no
+message could have woken the phone, and each check-in would begin with a new connection. `kite-modem`'s policy for the system bus (`60-kite-modem-sleep.conf`) keeps the word of logind from it, and its lock, for which
+logind would wait 5 s each time. Wi-Fi is let go and taken up again as before, by a hook of systemd's (`system-sleep/kite-wifi`), unless wake on WLAN is set: left to the kernel, a sleep that comes while the phone
+joins a network would look like a wrong password to NetworkManager. To have it all as it was, take both files away.
 
 **The modem is not forgotten.** ModemManager by itself takes every modem out when the computer sleeps, and looks for it anew when it wakes: a call would have
 rung half a minute late, mostly not at all. `kite-modem` tells it to leave the modem alone (`ModemManager.service.d/60-kite-modem.conf`). While the modem starts, up to three

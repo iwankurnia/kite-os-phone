@@ -298,6 +298,31 @@ def drag_handle(rect, handle, dx, dy, width, height, minimum=1):
     return (x0, y0, x1 - x0, y1 - y0)
 
 
+def frame_of(width, height, shape):
+    """The largest frame with the SHAPE (width to height) in the middle of a picture."""
+    w = min(width, height * shape)
+    h = w / shape
+    return ((width - w) / 2.0, (height - h) / 2.0, w, h)
+
+
+def drag_shaped(rect, handle, dx, dy, width, height, shape, minimum=1):
+    """drag_handle() for a frame that keeps its SHAPE: the opposite corner or
+    edge stays where it is; an edge takes the other two along evenly."""
+    x, y, w, h = drag_handle(rect, handle, dx, dy, width, height, minimum)
+    if handle == "move":
+        return (x, y, w, h)
+    x0, y0 = rect[0], rect[1]
+    x1, y1 = x0 + rect[2], y0 + rect[3]
+    wide = w if handle in ("e", "w") else h * shape if handle in ("n", "s") else max(w, h * shape)
+    most_w = x1 if "w" in handle else width - x0 if "e" in handle else min(x0 + x1, 2 * width - x0 - x1)
+    most_h = y1 if "n" in handle else height - y0 if "s" in handle else min(y0 + y1, 2 * height - y0 - y1)
+    wide = max(minimum, min(wide, most_w, most_h * shape))
+    high = wide / shape
+    left = x1 - wide if "w" in handle else x0 if "e" in handle else (x0 + x1 - wide) / 2.0
+    top = y1 - high if "n" in handle else y0 if "s" in handle else (y0 + y1 - high) / 2.0
+    return (left, top, wide, high)
+
+
 # ---------------------------------------------------------------- resize --
 FIT_PRESETS = ((640, 480), (800, 600), (1024, 768), (1280, 720), (1920, 1080), (2560, 1440), (3840, 2160))
 

@@ -513,7 +513,7 @@ def press(session, words, purpose=None):
 
 
 def step(session, app, line):
-    """One step of a screen: tap NAME | long NAME | see NAME | drag X0 Y0 X1 Y1 | key NAME | type TEXT | wait MS
+    """One step of a screen: tap NAME | long NAME | see NAME | drag X0 Y0 X1 Y1 | twice X Y | pinch X Y FROM TO | key NAME | type TEXT | wait MS
     | press WORDS (on the keyboard on the screen, where its keys are drawn; EMOJI and ABC are its keys, too, _ is the space)
     | until KEY VALUE (of the compositor's state: "until base tasks") | turn (the phone on its side, or upright again; taps are only for upright)"""
     word, _, rest = line.partition(" ")
@@ -531,6 +531,20 @@ def step(session, app, line):
         session.lift()
     elif word == "drag":
         session.swipe(*(float(v) for v in rest.split()))
+    elif word == "twice":                       # two quick taps
+        x, y = (float(v) for v in rest.split())
+        for _n in (1, 2):
+            session.tap(x, y)
+            time.sleep(0.09)
+    elif word == "pinch":                       # two fingers around X Y, FROM to TO px from it
+        x, y, near, far = (float(v) for v in rest.split())
+        for n in range(31):
+            d = near + (far - near) * n / 30
+            session.touch(x - d, y, 0)
+            session.touch(x + d, y, 1)
+            time.sleep(0.012)
+        session.lift(0)
+        session.lift(1)
     elif word == "key":
         session.key(rest)
     elif word == "type":

@@ -40,7 +40,6 @@ BUSY_WAIT = 2000                # ms, then again, when another program was writi
 PATIENCE = 1.0                  # s for that program to finish; meanwhile nothing rings
 AGAIN_WITHIN = 180              # s: a second call of the same person within this passes Do not disturb
 
-NO_SIM_HELP = "Without a SIM card that works the phone tries any network in reach, but not every network takes such a call. Use another phone if one is near."
 
 XML = """
 <node>
@@ -134,6 +133,8 @@ def variant(value):
         return GLib.Variant("s", value)
     if isinstance(value, (list, tuple)):
         return GLib.Variant("as", list(value))
+    if isinstance(value, dict):
+        return GLib.Variant("a{ss}", value)
     raise TypeError(value)
 
 
@@ -338,7 +339,7 @@ class Phone:
             return GLib.Variant("a{sv}", table({
                 "why": why, "words": words, "calls": not why, "texts": why in ("", "texts-only"),
                 "emergency": mm.VOICE in self.modem.props or self.flight or direct.Direct.there(),
-                "emergency_note": NO_SIM_HELP if self.without_mm() and direct.Direct.there() else "",
+                "emergency_note": emergency.NO_SIM_HELP if self.without_mm() and direct.Direct.there() else "",
                 "operator": self.modem.get(mm.GPP, "OperatorName") or self.modem.sim.get("OperatorName") or "",
                 "technology": self.modem.technology(), "signal": (self.modem.get(mm.MODEM, "SignalQuality") or (0,))[0],
                 "roaming": self.modem.get(mm.GPP, "RegistrationState", 0) in (mm.ROAMING, 7, 10),
@@ -659,7 +660,7 @@ class Phone:
                 self.ringer.stop()                  # the first call has ended: no knock any more, it rings
             if not self.ringer.sounding:
                 if self.passes(ringing):
-                    self.ringer.ring(self.settings, soft=bool(talking))
+                    self.ringer.ring(self.settings, soft=bool(talking), own=self.settings["tones"].get(ringing.uid, ""))
                     if not talking:
                         self.screen.on()
                 else:

@@ -329,6 +329,7 @@ def make_app():
             self.mode = None
             self.pipeline = None
             self.bus_id = 0
+            self.safe = lambda: None              # ends what writes a video out while it is made
             self.recording = None                 # {"path", "start", "sound", "thumb"} while one is made
             self.finish_id = 0
             self.watch_id = self.tick_id = self.count_id = self.note_id = 0
@@ -874,6 +875,8 @@ def make_app():
                 GLib.source_remove(self.finish_id)
                 self.finish_id = 0
             rec, self.recording = self.recording, None
+            self.safe()
+            self.safe = lambda: None
             self._drop_pipeline()
             self._stop_tick()
             self.awake.release()
@@ -881,6 +884,7 @@ def make_app():
             if rec:
                 path = rec["path"]
                 if os.path.exists(path) and os.path.getsize(path) > 0:
+                    common.written_out(path)
                     self._set_last(path, rec.get("thumb"))
                     self._write_thumbnail(path, rec.get("thumb"))
                     if rec.get("want_sound") and not rec.get("sound"):
@@ -1021,6 +1025,8 @@ def make_app():
             want = bool(self.prefs.get("sound"))
             self.recording = {"path": cd.capture_path(folder, cd.VIDEO), "start": 0, "thumb": None,
                               "want_sound": want, "mic": want and microphone_present(), "sound": False}
+            self.safe()
+            self.safe = common.safe_meanwhile(lambda: (self.recording or {}).get("path"))
             self.rec_label.set_text("0:00")
             self._act(self.machine.record())
 

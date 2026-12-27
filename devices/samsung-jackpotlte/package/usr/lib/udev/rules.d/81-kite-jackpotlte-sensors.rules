@@ -9,3 +9,9 @@ ACTION!="remove", SUBSYSTEM=="iio", ATTR{name}=="ssp-accel", ENV{IIO_SENSOR_PROX
 # sensor on. iio-sensor-proxy finds it by itself.
 ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="ssp-proximity", \
   ENV{ID_INPUT_SWITCH}="", ENV{ID_INPUT}="", TAG-="power-switch", TAG-="uaccess"
+
+# Movement gives away more than one thinks, typing included, and whoever reads a
+# value switches the sensor on. Programs ask iio-sensor-proxy (as KiteOS's own do);
+# the values themselves are for root.
+ACTION!="remove", SUBSYSTEM=="iio", ATTR{name}=="ssp-*", \
+  RUN+="/bin/sh -c 'chmod 0400 /sys$devpath/in_*_raw /sys$devpath/in_*_input 2>/dev/null'"

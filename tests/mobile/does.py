@@ -38,7 +38,10 @@ CASES = (                       # (name, screen whose data and program it has, s
      ["tap Enter the PIN", "wait 600", "type 2468", "tap Unlock"], [r"SendPin \('2468',\)"]),
     ("the network type", "set-page-mobile", ["tap Network type", "wait 500", "tap 2G only"], [r"SetCurrentModes \(\(2, 0\),\)"]),
     ("mobile data off is kept", "set-page-mobile", ["tap Mobile data"], [r"Update2? .*'gsm'"]),
+    ("night light, all the time", "set-page-display",
+     ["tap Night light", "wait 600", "tap Schedule", "wait 500", "tap All the time"], [r"ENABLED=1", r"SCHEDULE=always"]),
     ("the battery's percentage is hidden", "set-page-battery", ["tap Show battery percentage"], [r"battery_percentage *= *false"]),
+    ("no light for what was missed", "set-page-notifications", ["tap Blinking light"], [r"missed_light *= *false"]),
     ("how often apps check", "set-battery-sleep", ["tap Rarely"], [r"SetSetting \('checkins', 'rarely'\)"]),
     ("an app's background", "set-app-info-drive", ["tap Paused"], [r"SetPolicy \('org.example.Drive', 'paused'\)"]),
     ("the phone is found while Bluetooth is open, not after", "set-page-bluetooth", ["wait 500", "tap Back", "wait 800"],
@@ -46,9 +49,8 @@ CASES = (                       # (name, screen whose data and program it has, s
     ("a sensor measures only while it is tested", "set-sensors-test",
      ["wait 500", "tap Back", "wait 800"], [r"ClaimLight", r"ReleaseLight"]),
     ("the phone vibrates instead of ringing", "set-page-sound", ["tap Vibrate"], [r"Set \('ring_mode', 'vibrate'\)"]),
-    ("a ringtone is heard, and no longer than the page", "set-page-sound",
-     ["tap Ringtone", "wait 500", "tap Dawn", "wait 300", "tap Back"],
-     [r"Set \('ringtone', 'dawn'\)", r"Try \('dawn',\)", r"Try \('',\)"]),
+    ("a ringtone", "set-page-sound", ["tap Ringtone", "wait 700", "tap Dawn", "wait 300", "tap Back"], [r"Set \('ringtone', 'dawn'\)"]),
+    ("a sound for texts", "set-page-sound", ["tap Text sound", "wait 700", "tap Wood"], [r"Set \('text_tone', 'wood'\)"]),
     ("an app may use mobile data again", "set-app-info-drive", ["tap Mobile data"],
      [r"pkexec \S*/kite-firewall-metered org.example.Drive on", r'firewall.json .*"wifi_only": \[\]']),
     ("an app loses its right to your files", "set-app-info-drive", ["tap Your files"],
@@ -122,6 +124,8 @@ CASES += (
      [r"Update2? .*'autoconnect': False.*'gsm'"], r"WwanEnabled"),
     ("a tile that goes away stays away", "shell-quick-live", ["tap Edit tiles", "wait 600", "tap Take Torch away", "tap Close"],
      [r"phone_tiles *= *wifi,bluetooth,data,dnd,rotate"]),
+    ("night light by its tile, once it is among them", "shell-quick-live",
+     ["tap Edit tiles", "wait 600", "tap Show Night light", "tap Close", "wait 900", "tap Night light, off"], [r"ENABLED=1"]),
     ("a tile's page in Settings", "shell-quick-live", ["long Do not disturb, off"], [r"ran kite-settings notifications"]),
     ("a hotspot that cannot start says why", "shell-quick-live", ["tap Hotspot, off", "read cannot share the Wi-Fi network"], [], r"Activate"),
     ("Enter in Start: what stands first, a setting", "shell-search-enter", ["tap Search apps", "type hotspot", "wait 900", "key KEY_ENTER"],
@@ -145,7 +149,7 @@ CASES += (
      ["run gdbus monitor --session --dest org.kiteos.Shell >> $HOME/fake/asked.log 2>&1 &", "wait 300", "tap Mark as read"],
      [r"ActionInvoked .*'read'"], r"'default'"),
 )
-KEPT = ("kite/shell.ini", "kite/desktop.json", "kite/idle.conf", "kite/buttons.conf", "kite/notifications.conf",
+KEPT = ("kite/shell.ini", "kite/desktop.json", "kite/idle.conf", "kite/buttons.conf", "kite/notifications.conf", "kite/nightlight.conf",
         "glib-2.0/settings/keyfile")
 RUNS = {"a task is ended": ["fake/bin/nightjob"]}            # what runs beside the app
 

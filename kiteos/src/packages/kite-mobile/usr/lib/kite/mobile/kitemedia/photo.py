@@ -35,11 +35,11 @@ def pixels(pixbuf, longest=LONGEST):
 
 
 class Layer:
-    """BLACK: what no picture covers is black (else nothing is there)."""
+    """COLOUR (red, green, blue): what no picture covers; None: nothing is there."""
 
-    def __init__(self, widget, black=True):
-        self.widget, self.black = widget, black
-        self.ground = None
+    def __init__(self, widget, colour=(0, 0, 0)):
+        self.widget, self.colour = widget, colour
+        self.ground = self.ground_at = None
         self.wayland = under.wayland()
         self.usable = self.wayland is not None and under.VIEWPORTER in self.wayland.globals
         self.under = None
@@ -51,14 +51,14 @@ class Layer:
             window = self.widget.get_toplevel().get_window()
             try:
                 self.under = under._Under(self.wayland, window)
-                if self.black:                  # made first: under all the others
+                if self.colour is not None:     # made first: under all the others
                     dot = under.Pixels(1, 1)
                     cr = cairo.Context(dot.surface())
-                    cr.set_source_rgb(0, 0, 0)
+                    cr.set_source_rgb(*self.colour)
                     cr.paint()
                     cr.get_target().flush()
-                    self.ground = under.Sprite(self.wayland, self.under, dot)
-                self.widget.get_toplevel().queue_draw()     # its place counts from the window's next frame
+                    self.ground, self.ground_at = under.Sprite(self.wayland, self.under, dot), None
+                self.widget.get_toplevel().queue_draw_area(0, 0, 1, 1)      # its place counts from the window's next frame
             except RuntimeError as e:
                 print("kitemedia: %s" % e, flush=True)
                 self.usable = False
@@ -85,6 +85,11 @@ class Layer:
             old.close()
         return True
 
+    def changed(self, key):
+        """Something was drawn into the picture KEY: the compositor takes it anew when it is shown next."""
+        if key in self.sprites:
+            self.sprites[key].shown = False
+
     def has(self, key):
         return key in self.sprites
 
@@ -103,8 +108,9 @@ class Layer:
         spot = self.widget.translate_coordinates(self.widget.get_toplevel(), 0, 0) or (0, 0)
         view = (spot[0], spot[1], self.widget.get_allocated_width(), self.widget.get_allocated_height())
         shown = set()
-        if self.ground is not None:
+        if self.ground is not None and self.ground_at != view:
             self.ground.place(*view, view)
+            self.ground_at = view
         for key, x, y, width, height in places:
             sprite = self.sprites.get(key)
             if sprite is not None:
