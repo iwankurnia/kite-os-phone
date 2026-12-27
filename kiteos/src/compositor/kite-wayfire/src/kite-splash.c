@@ -1,7 +1,8 @@
 /* kite-splash: the picture on the screen while no compositor runs (owner, 2026-12-22: "make sure desktop is render
  * correctly before login page dismiss, put some loading while waiting, do the same for login/logout").
  *
- *   kite-splash PATTERN [--limit SECONDS] [--fb /dev/fb0] [--vt NUMBER] [--start [--say WORD]]
+ *   kite-splash PATTERN [--limit SECONDS] [--fb /dev/fb0] [--vt NUMBER] [--until-off]
+ *               [--start [--say WORD]]
  *
  *   kite-splash /var/cache/kite-cover/welcome-%ux%u.cover
  *
@@ -33,6 +34,10 @@
  * - It also ends when another terminal comes to the front (somebody reads or types there), when another kite-splash
  *   starts (the newer one draws), and after the limit, whatever happens. --vt: that terminal is about to come to the
  *   front, which is not somebody (kite-boot-handover, from the boot splash's terminal to the login page's).
+ * - --until-off: the computer is being switched off or started again (kite-farewell.service). Between the desktop
+ *   and Plymouth's screen, and after that one has ended, the console had the screen: a plain colour with "The system
+ *   will power off now!" on it, for a second (filmed, 2026-12-27). So the console is not given back to anybody any
+ *   more, not at the limit either, and what is in the framebuffer stays until the power goes.
  * - What it saw goes to the journal, a line for each hand-over: journalctl -t kite-login.
  *
  * --start: the picture of a phone that starts or stops, from its start-up image on (owner, 2026-12-26: "one steady
@@ -73,6 +78,12 @@
 #include <time.h>
 
 #define TICK 5u              /* ms between two looks at the screen while the console may clear it */
+/* ms after the console got the screen: then the whole picture is drawn again */
+static const unsigned settle_at[] = {20, 60, 150};
+#define SETTLES (sizeof(settle_at) / sizeof(settle_at[0]))
+#ifndef AWAY
+#define AWAY 1000u           /* ms Plymouth has, from its terminal in front to its screen */
+#endif
 #define SLOWEST 100u         /* ms: the longest it sleeps */
 #ifndef AFTER
 #define AFTER 3000u          /* ms it goes on once a compositor has the screen */
@@ -659,6 +670,7 @@ static int probes_right(const struct probes *probes, const struct screen *screen
 
 /* Set while the console is kept from drawing by this program; shared with the one of ours that waits. */
 static int *quiet;
+static int until_off;                /* it stays so: the computer is being switched off */
 
 /* Whether it is so now. ON: 0 or 1. */
 static int console_quiet(int fd, int on)
@@ -793,6 +805,11 @@ static int show(struct screen screen, const struct kite_cover *cover, int active
 	const uint64_t begun = now, end = now + (uint64_t)limit * 1000;
 	uint64_t taken     = 0;            /* when a compositor took the screen from the console */
 	uint64_t since     = 0;            /* when the console got it */
+	/* What was drawn while a compositor had the screen is in the framebuffer's memory, as the probes see, but the
+	 * kernel never carried it to the screen: stripes, then the spinner alone (filmed, 2026-12-27). So everything is
+	 * drawn again when the console gets it, and while the kernel is still changing over. */
+	size_t settled     = SETTLES;
+	uint64_t away      = 0;            /* when another terminal came to the front, with --until-off */
 	int whole          = 1;            /* everything is to be drawn */
 	int hush           = screen.map && (state_fd >= 0);       /* keep the console from drawing */
 	uint32_t shown = 0, again = 0;
@@ -850,7 +867,7 @@ static int show(struct screen screen, const struct kite_cover *cover, int active
 					(int)getpid(), (int)(now - since), again);
 			}
 
-			if (taken && *quiet)
+			if (taken && *quiet && !until_off)
 			{
 				console_quiet(state_fd, 0);
 				hush = 0;
@@ -873,12 +890,19 @@ static int show(struct screen screen, const struct kite_cover *cover, int active
 				note("splash %d: the console has the screen, %s", (int)getpid(), *quiet ? "quiet" : "drawing");
 				since = now;
 				again = 0;
+				whole = 1;
+				settled = 0;
 			}
 
 			taken = 0;
+			if ((settled < SETTLES) && (now - since >= settle_at[settled]))
+			{
+				whole = 1;
+				settled++;
+			}
 		}
 
-		if (hush && (now - begun >= quiet_for))
+		if (hush && !until_off && (now - begun >= quiet_for))
 		{
 			why = "no compositor came";
 			break;
@@ -920,6 +944,14 @@ static int show(struct screen screen, const struct kite_cover *cover, int active
 		{
 			if (strcmp(front, own))
 			{
+				/* Plymouth's shutdown screen, which takes the screen in a moment, or a person who wants to read? */
+				if (until_off && !compositor_has_it(screen.fd) && (!away || (now - away < AWAY)))
+				{
+					away = away ? away : now;
+					pause_ms(TICK);
+					continue;
+				}
+
 				why = "another terminal is in front";
 				break;
 			}
@@ -928,6 +960,7 @@ static int show(struct screen screen, const struct kite_cover *cover, int active
 			own = "";
 		}
 
+		away = 0;
 		if (whole)
 		{
 			whole = !draw(&screen, cover, frame, 0, 0, head->width, head->height);
@@ -946,7 +979,8 @@ static int show(struct screen screen, const struct kite_cover *cover, int active
 			draw(&screen, cover, frame, words.head->x, words.head->y, words.head->w, words.head->h);
 		}
 
-		if (hush && !whole && !console_quiet(state_fd, 1))
+		/* (With --until-off a compositor that takes the screen may wake the console: the shutdown was called off.) */
+		if (hush && !whole && !taken && !console_quiet(state_fd, 1))
 		{
 			hush = 0;
 		}
@@ -986,7 +1020,12 @@ static int show(struct screen screen, const struct kite_cover *cover, int active
 
 	if (!compositor_has_it(screen.fd))
 	{
+		/* (With --until-off as well: whoever is still here after two minutes, or looks at another terminal, wants to
+		 * read what the computer is waiting for.) */
 		console_quiet(state_fd, 1);        /* from 1 to 0 the console draws its text anew, over the picture */
+	} else if (until_off)
+	{
+		*quiet = 0;                        /* the shutdown screen has it: nobody gives it back */
 	}
 
 	if (*quiet)
@@ -1129,7 +1168,7 @@ static void quit(int number)
 
 static int usage(void)
 {
-	fputs("usage: kite-splash /DIR/NAME-%ux%u.cover [--limit SECONDS] [--fb /dev/fb0] [--vt NUMBER]\n"
+	fputs("usage: kite-splash /DIR/NAME-%ux%u.cover [--limit SECONDS] [--fb /dev/fb0] [--vt NUMBER] [--until-off]\n"
 		"                   [--start [--say WORD]]\n", stderr);
 	return 2;
 }
@@ -1157,6 +1196,9 @@ int main(int argc, char **argv)
 			{
 				return usage();
 			}
+		} else if (!strcmp(argv[i], "--until-off"))
+		{
+			until_off = 1;
 		} else if (!strcmp(argv[i], "--start"))
 		{
 			starting = 1;
@@ -1284,7 +1326,7 @@ int main(int argc, char **argv)
 		signal(SIGINT, SIG_IGN);
 		const struct sigaction once = {.sa_handler = awake};
 		sigaction(SIGALRM, &once, NULL);           /* without SA_RESTART */
-		alarm(keeper_for);
+		alarm(until_off ? (unsigned)limit + KEEPER : keeper_for);
 		while ((waitpid(child, &status, 0) < 0) && (errno == EINTR))
 		{
 			if (*quiet)                        /* it should have ended that long ago: it stands still */
@@ -1293,7 +1335,7 @@ int main(int argc, char **argv)
 			}
 		}
 
-		if (*quiet)
+		if (*quiet && !until_off)              /* (ended with everything else while the computer goes off: no text) */
 		{
 			console_quiet(state_open(device), 0);
 			if (WIFSIGNALED(status))

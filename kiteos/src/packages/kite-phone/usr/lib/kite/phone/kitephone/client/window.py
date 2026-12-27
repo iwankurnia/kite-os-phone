@@ -708,6 +708,7 @@ def main(argv=None):
     import gi
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gtk
+    Gtk.Widget.set_default_direction(Gtk.TextDirection.LTR)     # English words: see kiteui.py
     try:                        # KiteOS's own window: not the theme's controls for other apps
         sys.path.append("/usr/lib/kite/ui")
         import kitetheme

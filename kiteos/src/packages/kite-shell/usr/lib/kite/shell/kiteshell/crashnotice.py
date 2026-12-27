@@ -1,4 +1,4 @@
-"""After a start that followed a kernel crash: one notification at sign-in.
+"""After a start that followed a kernel crash, or a crash of the window manager: one notification at sign-in.
 Part of kite-shell.
 
 When the kernel stops the computer (a panic), it saves its last messages
@@ -21,6 +21,9 @@ The names of the records it told about are kept in
 ~/.local/state/kite/crash-notice, so a shell restart or a second sign-in
 in the same start says nothing again.
 
+The window manager (kite-wayfire) writes where it crashed into ~/.local/state/kite/wayfire-crash-<time>.log, and
+the session is gone with it. The next sign-in says so in the same way, once for each.
+
 Costs: once at the shell's start, a look into a folder that is empty on
 almost every start (no file is opened then); nothing after, no timer, no
 watch.
@@ -35,6 +38,8 @@ NOTIFY_PATH = "/org/freedesktop/Notifications"
 APP_NAME = "KiteOS"
 TITLE = "KiteOS stopped unexpectedly last time"
 BODY = ("The kernel saved its last messages. Report a problem puts them in a report for whoever helps you.")
+DESKTOP_TITLE = "The desktop stopped unexpectedly last time"
+DESKTOP_BODY = ("KiteOS has written down where. Report a problem puts that in a report for whoever helps you.")
 ACTION = ["report", "Report a problem"]
 SETTINGS = ["kite-settings", "troubleshoot"]
 STOPPED = ("Panic", "Emergency")
@@ -102,6 +107,14 @@ def new_crashes(folder=None, booted=None, seen=()):
     return out
 
 
+def desktop_crashes(folder, seen=()):
+    """The names of the window manager's crash records in FOLDER that nobody was told about yet."""
+    try:
+        return sorted(n for n in os.listdir(folder) if n.startswith("wayfire-crash-") and n.endswith(".log") and n not in seen)
+    except OSError:
+        return []
+
+
 class Notice:
     def __init__(self, app, folder=None, proc_stat="/proc/stat", state=None):
         self.app = app
@@ -119,12 +132,13 @@ class Notice:
         except Exception as e:                   # never in the shell's way
             log("not checked (%s: %s)" % (type(e).__name__, e))
             return self
-        if names:
-            write_seen(self.state, seen | set(names))
-            self.show()
+        ended = desktop_crashes(os.path.dirname(self.state), seen)
+        if names or ended:
+            write_seen(self.state, seen | set(names) | set(ended))
+            self.show(*((TITLE, BODY) if names else (DESKTOP_TITLE, DESKTOP_BODY)))
         return self
 
-    def show(self):
+    def show(self, title, body):
         from gi.repository import Gio, GLib
         bus = self.app.get_dbus_connection() if self.app is not None else None
         if bus is None:
@@ -138,10 +152,10 @@ class Notice:
         hints = {"urgency": GLib.Variant("y", 1), "category": GLib.Variant("s", "device.error"),
                  "desktop-entry": GLib.Variant("s", "kite-settings")}
         bus.call(NOTIFY, NOTIFY_PATH, NOTIFY, "Notify",
-                 GLib.Variant("(susssasa{sv}i)", (APP_NAME, 0, "dialog-warning-symbolic", TITLE, BODY,
+                 GLib.Variant("(susssasa{sv}i)", (APP_NAME, 0, "dialog-warning-symbolic", title, body,
                                                   ACTION, hints, 0)),
                  GLib.VariantType.new("(u)"), Gio.DBusCallFlags.NONE, -1, None, self.on_notified)
-        log("told about a kernel crash in the start before")
+        log("told: %s" % title)
 
     def on_notified(self, bus, result):
         from gi.repository import GLib
@@ -183,4 +197,5 @@ def stop(_app):
 if __name__ == "__main__":
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     found = new_crashes(booted=boot_time(), seen=read_seen(state_file()))
+    found += desktop_crashes(os.path.dirname(state_file()), read_seen(state_file()))
     print("would tell about: %s" % (", ".join(found) or "nothing"))

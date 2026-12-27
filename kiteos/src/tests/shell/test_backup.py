@@ -909,9 +909,8 @@ def test_a_backup_on_the_disk_the_moved_folders_are_on(tmp_path):
     state = E.read_state()
     assert state["elsewhere"] == {"same": ["Pictures", ".config/BraveSoftware"]}
     assert E.summary({"configured": True, "present": True, "config": {}, "state": state})[1] == (
-        "“Pictures” and “.config/BraveSoftware” are kept on the same drive as this backup: if that drive fails, "
-        "both are lost. "
-        "Everything else is backed up.")
+        "Your files are backed up. “Pictures” and “.config/BraveSoftware” are kept on the same drive as this backup: "
+        "if that drive fails, both are lost.")
 
 
 @needs_rsync
@@ -1083,3 +1082,260 @@ def test_every_place_has_a_memory_of_its_own():
     places = [{"uuid": "USB"}, {"uuid": "USB", "subpath": "f1"}, {"uuid": "USB", "subpath": "f2"}, {"folder": "/srv/a"}, {"folder": "/srv/b"},
               {"folder": "/srv/a", "mount": "nas:/x"}]
     assert E.place_key(places[0]) == "USB" and len({E.place_key(p) for p in places}) == len(places)
+
+
+# ------------------------------------------------ links deeper in the home, and what is there no more --
+def usb(tmp_path):
+    (tmp_path / "usb").mkdir(exist_ok=True)
+    E.write_config(uuid="USB", label="STICK")
+    return two_drives(tmp_path)
+
+
+def page(state=None):
+    return E.summary({"configured": True, "present": True, "config": {}, "state": state or E.read_state()})[1]
+
+
+@needs_rsync
+def test_links_deeper_in_the_home_that_lead_elsewhere_are_named(tmp_path, monkeypatch):
+    monkeypatch.setattr(E, "NOT_FILES", tuple(n for n in E.NOT_FILES if n != "/tmp"))
+    home, mounts = fake_home(tmp_path), usb(tmp_path)
+    work = tmp_path / "work"
+    work.mkdir()
+    (home / "Documents/deep").mkdir()
+    (home / "Videos").mkdir()
+    os.symlink(work, home / "Documents/deep/Work")
+    os.symlink("/mnt/data/old", home / "Documents/Old [1]")                 # its drive is away
+    os.symlink(work, home / ".cache/thumbs/x")                              # left out anyway
+    os.symlink(work, home / ".config/Code/CachedData/y")
+    os.symlink("/no/such/place", home / ".config/lock")                     # nobody's files
+    os.symlink("/usr/bin/python3", home / ".config/python")
+    os.symlink("/", home / ".config/root")
+    os.symlink("../../Pictures", home / "Documents/deep/inside")
+    os.symlink(work, home / "Videos/far")                                   # in a folder on the external disk
+    os.symlink(home / "Videos", home / "Documents/films")                   # is in the backup, where it is
+    external(tmp_path, home, "Videos")
+    snap = backup(home, 18, mounts)
+    assert E.read_state()["elsewhere"] == {"out": ["Documents/Old [1]"], "link": ["Documents/deep/Work", "Videos/far"]}
+    assert "“Documents/deep/Work” and “Videos/far” lead to places outside your home folder" in page()
+    assert os.path.islink(os.path.join(snap, "Documents/deep/Work"))
+
+
+@needs_rsync
+def test_the_disk_is_there_and_only_the_folder_is_not(tmp_path):
+    home, mounts = fake_home(tmp_path), usb(tmp_path)
+    disk = external(tmp_path, home, "Pictures", "Downloads")
+    (disk / "kite/.kite-storage").write_text("machine=x\n")
+    os.rename(disk / "kite/home/u/Downloads", tmp_path / "gone1")
+    backup(home, 17, mounts)
+    os.rename(disk / "kite/home/u/Pictures", tmp_path / "gone2")
+    snap = backup(home, 18, mounts)
+    assert text(snap, "Pictures/a.png") == "png"                            # it stays in the backup
+    assert E.read_state()["elsewhere"] == {"gone": ["Downloads"], "gonebefore": ["Pictures"]}
+    assert "not connected" not in page()
+    assert "“Downloads” is missing from the external disk and is not in this backup." in page()
+    assert "“Pictures” is missing from the external disk: this backup has it as it was before (copied " in page()
+
+
+@needs_rsync
+@pytest.mark.parametrize("absolute", (True, False))
+@pytest.mark.parametrize("older", ("none", "link", "folder"))
+def test_a_moved_folder_under_a_folder_that_is_a_link(tmp_path, absolute, older):
+    """~/.config leads to ~/dots/config, and a folder in it is on the external disk: rsync would go
+    through the backup's own ~/.config, which leads into the home."""
+    home, mounts = fake_home(tmp_path), usb(tmp_path)
+    if older == "folder":
+        backup(home, 16, mounts)
+    (home / "dots").mkdir()
+    os.rename(home / ".config", home / "dots/config")
+    os.symlink(home / "dots/config" if absolute else "dots/config", home / ".config")
+    if older == "link":
+        backup(home, 17, mounts)
+    disk = external(tmp_path, home, ".config/BraveSoftware")
+    live = disk / "kite/home/u/.config/BraveSoftware/Brave-Browser/Default/Bookmarks"
+    before = os.stat(live)
+    for day in (18, 19):
+        snap = backup(home, day, mounts)
+        assert os.path.islink(os.path.join(snap, ".config"))
+        kept = os.path.join(snap, "dots/config/BraveSoftware")
+        assert not os.path.islink(kept) and text(kept, "Brave-Browser/Default/Bookmarks") == "{}"
+        assert not os.path.samefile(live, os.path.join(kept, "Brave-Browser/Default/Bookmarks"))
+        assert text(snap, "dots/config/Code/User/settings.json") == "{}"
+        assert E.read_state()["elsewhere"] == {}
+    after = os.stat(live)
+    assert (before.st_ino, before.st_ctime_ns) == (after.st_ino, after.st_ctime_ns)      # nobody touched it
+    assert sorted(os.listdir(home / "dots/config")) == ["BraveSoftware", "Code"]
+    assert not [n for n in os.listdir(E.tempfile.gettempdir()) if n.startswith("kite-backup-")]
+    live.write_text("TWO")
+    assert text(snap, "dots/config/BraveSoftware/Brave-Browser/Default/Bookmarks") == "{}"
+
+
+@needs_rsync
+def test_the_same_on_a_drive_with_one_copy(tmp_path):
+    home, mounts = fake_home(tmp_path), usb(tmp_path)
+    os.rename(home / ".config", home / "config")
+    os.symlink(home / "config", home / ".config")
+    external(tmp_path, home, ".config/BraveSoftware")
+    mounts = two_drives(tmp_path, fstype="exfat")
+    for day in (18, 19):
+        snap = backup(home, day, mounts)
+        assert text(snap, "config/BraveSoftware/Brave-Browser/Default/Bookmarks") == "{}"
+        assert not os.path.lexists(os.path.join(snap, ".config"))
+
+
+@needs_rsync
+def test_without_a_look_at_the_home_no_older_backup_is_compared_with(tmp_path, monkeypatch):
+    home, mounts = fake_home(tmp_path), usb(tmp_path)
+    films = tmp_path / "usb" / "films"
+    films.mkdir()
+    (films / "one").write_text("one")
+    os.symlink(films, home / "Documents/Films")
+    backup(home, 18, mounts)
+    os.unlink(home / "Documents/Films")
+    subprocess.run(["cp", "-a", str(films), str(home / "Documents/Films")], check=True)
+    monkeypatch.setattr(E.Run, "look", lambda self, _argv: b"")               # find is not there, or was killed
+    snap = backup(home, 19, mounts)
+    assert text(snap, "Documents/Films/one") == "one" and not os.path.samefile(films / "one", os.path.join(snap, "Documents/Films/one"))
+
+
+@needs_rsync
+def test_a_folder_above_that_leads_out_of_the_home_is_named_itself(tmp_path, monkeypatch):
+    monkeypatch.setattr(E, "NOT_FILES", tuple(n for n in E.NOT_FILES if n != "/tmp"))
+    home, mounts = fake_home(tmp_path), usb(tmp_path)
+    os.rename(home / ".config", tmp_path / "config-away")
+    os.symlink(tmp_path / "config-away", home / ".config")
+    external(tmp_path, home, ".config/BraveSoftware")
+    snap = backup(home, 18, mounts)
+    assert E.read_state()["elsewhere"] == {"link": [".config"]}
+    assert os.path.islink(os.path.join(snap, ".config"))
+    assert text(snap, "Documents/letter.txt") == "dear owner\n"
+
+
+@needs_rsync
+@pytest.mark.parametrize("moved", (False, True))
+def test_a_deep_link_that_is_a_folder_now_shares_nothing(tmp_path, moved):
+    """The last backup has a link deep in the home to a folder on the backup's own drive."""
+    home, mounts = fake_home(tmp_path), usb(tmp_path)
+    films = tmp_path / "usb" / "films"
+    (films / "sub").mkdir(parents=True)
+    (films / "one").write_text("one")
+    (films / "sub" / "two").write_text("two")
+    (home / "Videos/2026 [a]").mkdir(parents=True)
+    os.symlink(films, home / "Videos/2026 [a]/Films")
+    (home / "Videos/2026 [a]/three").write_text("three")
+    where = external(tmp_path, home, "Videos") / "kite/home/u" if moved else home
+    first = backup(home, 18, mounts)
+    os.unlink(where / "Videos/2026 [a]/Films")
+    subprocess.run(["cp", "-a", str(films), str(where / "Videos/2026 [a]/Films")], check=True)
+    second = backup(home, 19, mounts)
+    kept = os.path.join(second, "Videos/2026 [a]/Films")
+    assert not os.path.islink(kept) and text(kept, "one") == "one" and text(kept, "sub/two") == "two"
+    for name in ("one", "sub/two"):
+        assert not os.path.samefile(os.path.join(kept, name), films / name), name
+    assert os.path.samefile(os.path.join(first, "Videos/2026 [a]/three"), os.path.join(second, "Videos/2026 [a]/three"))
+    third = backup(home, 20, mounts)                                        # from here on as any other
+    assert os.path.samefile(os.path.join(kept, "one"), os.path.join(third, "Videos/2026 [a]/Films/one"))
+
+
+def disturbed(tmp_path, monkeypatch, words):
+    """An rsync beside which WORDS (shell) happen when it has made its list."""
+    fake = tmp_path / "rsync"
+    fake.write_text("#!/bin/sh\ncase \"$*\" in *progress2*) (%s) & ;; esac\nexec rsync \"$@\"\n" % words)
+    fake.chmod(0o755)
+    monkeypatch.setenv("KITE_BACKUP_RSYNC", str(fake))
+    monkeypatch.setenv("KITE_BACKUP_RSYNC_EXTRA", "--bwlimit=1000")
+
+
+@needs_rsync
+def test_files_that_vanish_are_counted_and_are_no_fault(tmp_path, monkeypatch):
+    home, mounts = fake_home(tmp_path), usb(tmp_path)
+    (home / "Videos").mkdir()
+    (home / "Videos/0").write_bytes(b"x" * 1500000)
+    for n in ("é 1", "é 2", "é 3"):
+        (home / "Videos" / n).write_text(n)
+    disk = external(tmp_path, home, "Videos")
+    disturbed(tmp_path, monkeypatch, "sleep 0.6; rm '%s'/é*" % (disk / "kite/home/u/Videos"))
+    backup(home, 18, mounts)
+    state = E.read_state()
+    assert state["vanished"] == 3 and state["problems"] == 0 and state["last_result"] == "ok"
+    assert page() == "3 files were gone before they could be copied. Everything else is backed up."
+    assert list(state["whole"]) == ["Videos"]                               # they are nowhere: nothing is missing
+    monkeypatch.delenv("KITE_BACKUP_RSYNC")
+    monkeypatch.delenv("KITE_BACKUP_RSYNC_EXTRA")
+    backup(home, 19, mounts)
+    assert E.read_state()["vanished"] == 0 and page() == "Your files are backed up."
+    assert E.vanished_words({"vanished": 1}) == ["1 file was gone before it could be copied."]
+
+
+@needs_rsync
+def test_a_folder_that_was_renamed_under_the_backup_is_not_whole(tmp_path, monkeypatch):
+    home, mounts = fake_home(tmp_path), usb(tmp_path)
+    (home / "Videos/a").mkdir(parents=True)
+    (home / "Videos/0").write_bytes(b"x" * 1500000)
+    (home / "Videos/a/film").write_text("film")
+    v = external(tmp_path, home, "Videos") / "kite/home/u/Videos"
+    disturbed(tmp_path, monkeypatch, "sleep 0.6; mv '%s/a' '%s/b'" % (v, v))
+    backup(home, 18, mounts)
+    assert E.read_state()["vanished"] == 1 and E.read_state()["whole"] == {}
+
+
+@needs_rsync
+def test_a_name_with_an_accent_in_a_fault(tmp_path):
+    if os.geteuid() == 0:
+        pytest.skip("root reads everything")
+    home, mounts = fake_home(tmp_path), usb(tmp_path)
+    (home / "Café.txt").write_text("x")
+    (home / "Café.txt").chmod(0)
+    backup(home, 18, mounts)
+    assert "“Café.txt”" in page()
+
+
+def test_everything_and_everything_else():
+    assert E.everything({"elsewhere": {"same": ["A"]}}) and E.everything({})
+    for state in ({"problems": 1}, {"vanished": 2}, {"elsewhere": {"out": ["A"]}}, {"skipped_links": 1}):
+        assert not E.everything(state), state
+
+
+@needs_rsync
+def test_a_file_system_of_its_own_in_the_home_is_named(tmp_path, monkeypatch):
+    """A btrfs subvolume is in no list of mounts, and rsync passes over it."""
+    home, mounts = fake_home(tmp_path), usb(tmp_path)
+    real = E.Run.look
+    monkeypatch.setattr(E.Run, "look", lambda self, argv: __import__("re").sub(
+        rb"d\d+\0Documents\0", b"d999\0Documents\0", real(self, argv)))
+    backup(home, 18, mounts)
+    assert E.read_state()["elsewhere"] == {"volume": ["Documents"]}
+    assert "“Documents” is kept apart from the rest of your home folder on the disk and is not in this backup." in page()
+
+
+def test_what_is_lost_comes_first_and_all_names_are_there():
+    names = ["folder %d" % n for n in range(40)]
+    state = {"last_result": "ok", "last_ok": time.time(), "vanished": 2, "problems": 5, "problem_names": ["a", "b", "c", "d", "e"],
+             "elsewhere": {"link": names, "same": ["Films"], "gone": ["Videos"], "out": ["Cloud"], "before": ["Music"]}}
+    info = {"configured": True, "present": True, "config": {}, "state": state}
+    _head, line, notes = E.report(info)
+    assert [n.lost for n in notes] == [True, True] + [False] * 5 and line == "Everything else is backed up."
+    assert notes[0].names == ["a", "b", "c", "d", "e"] and "“Videos” is missing" in notes[1].words
+    assert next(n for n in notes if "outside your home" in n.words).names == names
+    assert "file system" not in " ".join(n.words for n in notes)
+    assert all(n.words.endswith(".") and "{" not in n.words for n in notes)
+    assert E.report(dict(info, state=dict(state, last_result="stopped", last_attempt=time.time())))[2] == []
+
+
+def test_thousands_of_links_take_no_time(tmp_path):
+    newest = tmp_path / "newest"
+    (newest / "d0").mkdir(parents=True)
+    dirs = ["d0"]
+    for n in range(3000):
+        os.symlink("/", newest / ("l%d" % n))
+        dirs += ["l%d" % n, "l%d/sub" % n]
+    begun = time.monotonic()
+    turned = E.turned_real(dirs, str(newest))
+    assert len(turned) == E.TURNED_MOST + 1 and not [t for t in turned if "/" in t]
+    home = tmp_path / "home"
+    home.mkdir()
+    links = {"a/%d" % n: "/mnt/data/%d" % n for n in range(30000)}
+    links.update({"b": "/usr/bin/x", "c": str(home) + "/d", "e": "/run/media/u/stick"})
+    out = E.links_out(str(home), links)
+    assert len(out) == 30001 and "e" in out and "b" not in out and "c" not in out
+    assert time.monotonic() - begun < 5
+    assert E.not_excluded([], list(links), [], stop=lambda: True) == set()

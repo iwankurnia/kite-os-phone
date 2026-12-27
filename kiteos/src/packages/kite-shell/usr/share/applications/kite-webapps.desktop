@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Web Apps
+GenericName=Websites as apps
+Comment=Turn a website into an app with its own window, icon and notifications
+Exec=kite-webapps
+Icon=kite-webapps
+Terminal=false
+StartupNotify=true
+StartupWMClass=kite-webapps
+Categories=Network;Utility;
+Keywords=web app;webapp;pwa;website;site;url;address;brave;browser;install;
+Actions=add;
+
+[Desktop Action add]
+Name=Add a web app
+Exec=kite-webapps --add

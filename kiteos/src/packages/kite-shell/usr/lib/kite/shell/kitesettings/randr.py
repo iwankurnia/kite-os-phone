@@ -54,6 +54,15 @@ def parse_json(text):
         out["transform"] = str(item.get("transform") or "normal")
         out["scale"] = float(item.get("scale") or 1.0)
         outputs.append(out)
+    return told_apart(outputs)
+
+
+def told_apart(outputs):
+    """OUTPUTS; two monitors of one make and model that tell no serial number (or the same) are twins: only the
+    connector tells which is which (kite-screens does the same for their windows)."""
+    ids = [screen_id(out) for out in outputs]
+    for out, ident in zip(outputs, ids):
+        out["twin"] = ids.count(ident) > 1
     return outputs
 
 
@@ -106,7 +115,7 @@ def parse_text(text):
                 out["scale"] = float(value)
             except ValueError:
                 pass
-    return outputs
+    return told_apart(outputs)
 
 
 def parse(text):
@@ -216,10 +225,13 @@ def logical_size(out, mode=None):
 # ----------------------------------------------------------- two screens --
 def screen_id(out):
     """Which screen this is, whatever it is plugged into: maker, model and
-    serial number (the connector for one that tells none of them)."""
+    serial number (the connector for one that tells none of them, and beside
+    them for one of two that say the same: told_apart)."""
     parts = [str(out.get(k) or "").strip() for k in ("make", "model", "serial")]
     parts = ["" if p.lower() == "unknown" else p for p in parts]
-    return "|".join(parts) if any(parts) else str(out.get("name", ""))
+    if not any(parts):
+        return str(out.get("name", ""))
+    return "|".join(parts + ([str(out.get("name", ""))] if out.get("twin") else []))
 
 
 def box(out):

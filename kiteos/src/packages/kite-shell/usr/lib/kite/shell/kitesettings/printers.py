@@ -46,6 +46,12 @@ def parse_lpstat(text):
     return printers, default
 
 
+def shown(name):
+    """A queue's name in words. CUPS makes each sign it does not take in a name an underscore, so "ET-2850 Series
+    (USB)" has two in a row and one at the end."""
+    return " ".join(name.replace("_", " ").split()) or name
+
+
 def state_words(printer):
     if printer["state"] == "printing":
         return "Printing"
@@ -78,7 +84,7 @@ def parse_network(text, have=()):
         if len(parts) < 2 or parts[1] not in ("network", "temporary") or parts[0].lower() in known:
             continue
         known.add(parts[0].lower())
-        out.append({"name": parts[0], "title": parts[0].replace("_", " ")})
+        out.append({"name": parts[0], "title": shown(parts[0])})
     return out
 
 

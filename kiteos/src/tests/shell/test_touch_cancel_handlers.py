@@ -100,7 +100,8 @@ def test_preview_pdf_page_lets_go_of_a_cancelled_press():
     touch = method("PdfView", "_touch")
     win = NS(text_selection="new")
     win.set_text_selection = lambda s: setattr(win, "text_selection", s)
-    view = NS(press=(0, (1, 1)), before="old", win=win)
+    given_back = []                                             # (the form's fields, and a signature that is being moved)
+    view = NS(press=(0, (1, 1)), before="old", win=win, layer=NS(cancel=lambda: given_back.append(1)))
     assert touch(view, None, BEGIN) is False and view.press is not None
     assert touch(view, None, CANCEL) is False
     assert view.press is None and win.text_selection == "old"
@@ -109,7 +110,7 @@ def test_preview_pdf_page_lets_go_of_a_cancelled_press():
     assert view.press is None and win.text_selection == "old"
     win.text_selection = "kept"
     touch(view, None, CANCEL)                                   # nothing pressed: nothing changes
-    assert win.text_selection == "kept"
+    assert win.text_selection == "kept" and len(given_back) == 3
     source = read(PREVIEW)
     pdf = source[source.index("class PdfView("):source.index("class Sidebar(")]
     assert "Gdk.EventMask.TOUCH_MASK" in pdf and 'self.area.connect("touch-event", self._touch)' in pdf
@@ -182,7 +183,8 @@ def test_a_pdf_note_waits_for_the_lift(there):
     asked = []
     win = NS(tool="note", note_at=lambda *_a: there, text_selection=None,
              add_note=lambda pos, point: asked.append(("add", pos, point)), edit_note=lambda n: asked.append(("edit", n)))
-    view = NS(win=win, press=None, noting=None, before=None, area=NS(grab_focus=lambda: None),
+    layer = NS(press=lambda *_a: False, release=lambda *_a: False, cancel=lambda: None)
+    view = NS(win=win, press=None, noting=None, before=None, area=NS(grab_focus=lambda: None), layer=layer,
               page_at=lambda x, y: 0, to_page=lambda pos, x, y: (x, y), page_scale=lambda pos: 1.0)
     want = ("edit", there) if there else ("add", 0, (50, 60))
     down = NS(x=50, y=60, button=1, type=Gdk.EventType.BUTTON_PRESS)

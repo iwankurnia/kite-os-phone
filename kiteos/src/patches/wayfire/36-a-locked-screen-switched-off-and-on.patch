@@ -1,0 +1,52 @@
+Description: A screen switched off and on while locked does not end the lock screen's program
+ wlroots allows one lock surface for each screen, and forgets it when the
+ screen is unplugged. A screen that was switched off (the only one, or by
+ Super+P, or by a closed lid) kept its old one, which the lock screen's program
+ cannot take back in time, so the new surface for the screen when it was on
+ again was a protocol error: the program was ended, and the screen stayed plain
+ until the next one had started. Now a screen that is switched off lets go of
+ its lock surface as an unplugged one does. The session stays locked all the
+ while, as before.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-27
+
+--- a/plugins/protocols/session-lock.cpp
++++ b/plugins/protocols/session-lock.cpp
+@@ -108,6 +108,11 @@ class lock_surface_node : public lock_base_node<wf::scene::wlr_surface_node_t>
+         wf::get_core().seat->refocus();
+     }
+ 
++    wlr_session_lock_surface_v1 *get_lock_surface() const
++    {
++        return lock_surface;
++    }
++
+     void destroy()
+     {
+         on_commit.disconnect();
+@@ -402,8 +407,10 @@ class wf_session_lock_plugin : public wf::plugin_interface_t
+         {
+             output->disconnect(&output_changed);
+             auto it = output_states.find(output);
++            wlr_session_lock_surface_v1 *left_behind = nullptr;
+             if ((it != output_states.end()) && it->second->surface_node)
+             {
++                left_behind = it->second->surface_node->get_lock_surface();
+                 /* Its node and its commit listener go with the output: the client may commit once more before it
+                  * hears that the output is gone. */
+                 it->second->surface_node->destroy();
+@@ -416,6 +423,13 @@ class wf_session_lock_plugin : public wf::plugin_interface_t
+ 
+             output_states.erase(output);
+             plugin->open_curtain(output);
++            if (left_behind)
++            {
++                /* wlroots gives a screen one lock surface, and lets go of that when the screen is unplugged. One that
++                 * is only switched off kept it: the lock screen drew for the screen when it was back, and was ended
++                 * for a second one. So it goes here as it goes with an unplugged screen. */
++                left_behind->output_destroy.notify(&left_behind->output_destroy, nullptr);
++            }
+         }
+ 
+         bool have_all_surfaces()

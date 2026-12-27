@@ -170,11 +170,10 @@ def window(Base, shots, screenrec):         # noqa: N803 - a class
             return page
 
         # -- a picture
-        def _taken(self, path):
-            super()._taken(path)
-            if path is not None:
-                self.save()
-                self.caption.set_text("Saved in Pictures, Screenshots" if self.saved_path else "It could not be saved")
+        def _taken(self, taken):
+            super()._taken(taken)
+            if taken is not None:
+                self.save(then=lambda _path: self.caption.set_text("Saved in Pictures, Screenshots"))
 
         def _result_page(self):
             page = km.Page("Screenshot taken", scroll=False, foot=ToolBar([
@@ -199,9 +198,7 @@ def window(Base, shots, screenrec):         # noqa: N803 - a class
                     widget.get_parent().remove(widget)
 
         def open_in_images(self):
-            path = self.save()
-            if path:
-                launch.open_files([path], self)
+            self.save(then=lambda path: launch.open_files([path], self))
 
         def throw_away(self, path=None):
             path = path or self.saved_path

@@ -17,7 +17,7 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango  # noqa: E402
 import kiteprint  # noqa: E402
 import kiteui  # noqa: E402
 
-from kiteapps import common, imglist  # noqa: E402
+from kiteapps import common, imglist, keepinfo  # noqa: E402
 from kitefiles import names  # noqa: E402
 
 from . import canvas as canvas_mod  # noqa: E402
@@ -75,7 +75,7 @@ def load_picture(path):
     return pb
 
 
-def write_picture(pb, path, fmt, quality):
+def write_picture(pb, path, fmt, quality, original=None):
     """Write PB to PATH through a file beside it, renamed into place once it is
     on the disk. A link stays one (what it leads to is written), and a file marked
     read-only stays as it is: the rename would not have asked."""
@@ -88,7 +88,8 @@ def write_picture(pb, path, fmt, quality):
     os.close(fd)
     try:
         keys, values = core.saver_options(fmt, quality)
-        pb.savev(tmp, core.format_info(fmt)[3], keys, values)
+        # (the date, the camera and the colours' profile of the photo that was opened: kiteapps/keepinfo.py)
+        keepinfo.save(pb, tmp, core.format_info(fmt)[3], keys, values, original, touched=True)
         try:
             os.chmod(tmp, os.stat(path).st_mode & 0o7777)
         except OSError:
@@ -115,6 +116,7 @@ class PaintWindow(kiteui.Window):
         self.fmt = None
         self.slot = 1
         self.saving = False
+        self.copying = None         # a large picture on its way to the clipboard
         self.close_after_save = False
         self.closing = False
         self.message_source = 0
@@ -645,19 +647,35 @@ class PaintWindow(kiteui.Window):
     def _clipboard(self):
         return Gtk.Clipboard.get_for_display(self.get_display(), Gdk.SELECTION_CLIPBOARD)
 
+    def _to_clipboard(self, pixels, own):
+        """A large picture is made ready on a thread; paste() here does not wait for it. OWN: PIXELS were made for this
+        and nobody draws on them (another copy of 24 megapixels takes 0.1 s)."""
+        if not common.is_large(pixels.get_width(), pixels.get_height()):
+            self.copying = None
+            common.copy_now(pixbuf_from_surface(pixels))
+            return
+        pixels = self.copying = pixels if own else raster.copy_surface(pixels)
+
+        def over(_error=None):
+            if self.copying is pixels:
+                self.copying = None
+        common.copy_picture(lambda: pixbuf_from_surface(pixels), over, over)
+
     def copy(self):
+        own = self.canvas.floating is None      # else they are the floating selection's, which goes on being changed
         pixels = self.canvas.selected_pixels()
         if pixels is None:
             return False
-        self._clipboard().set_image(pixbuf_from_surface(pixels))
+        self._to_clipboard(pixels, own)
         self.say("Copied %d × %d px" % (pixels.get_width(), pixels.get_height()))
         return True
 
     def cut(self):
+        own = self.canvas.floating is None
         pixels = self.canvas.cut()
         if pixels is None:
             return False
-        self._clipboard().set_image(pixbuf_from_surface(pixels))
+        self._to_clipboard(pixels, own)
         self.sync_ui()
         return True
 
@@ -683,6 +701,9 @@ class PaintWindow(kiteui.Window):
                 self._load_then(paths[0], self.paste_surface)
             else:
                 self.say("The clipboard has no picture")
+        if self.copying is not None:            # copied here a moment ago, on its way to the clipboard
+            self.paste_surface(raster.copy_surface(self.copying))
+            return
         clip.request_image(got_image)
 
     def paste_surface(self, surface):
@@ -859,17 +880,27 @@ class PaintWindow(kiteui.Window):
             return
         surface = c.surface
         flatten = core.needs_flatten(fmt) and raster.has_transparency(surface)
-        if not core.save_has_room(c.width, c.height, flatten, core.mem_info("MemAvailable")):
+        available = core.mem_info("MemAvailable")
+        if not core.save_has_room(c.width, c.height, flatten, available):
             kiteui.message(self, "Not enough memory to save now",
                            "Saving this picture needs about %d MB more. Close other apps and try again."
                            % (core.save_extra_bytes(c.width, c.height, flatten) // 1000000), error=True)
             return
+        # the picture as it is now; it goes on to the encoder as a pixbuf, which is made on the thread as well (0.2 s
+        # for 12 MP) unless there is no room for both
         if flatten:
-            flat = raster.flatten(surface)
-            pb = pixbuf_from_surface(flat)
-            del flat                        # only the pixbuf goes on to the encoder
+            now = [raster.flatten(surface)]
+        elif core.save_has_room(c.width, c.height, True, available):
+            now = [raster.copy_surface(surface)]
         else:
-            pb = pixbuf_from_surface(surface)
+            now = [pixbuf_from_surface(surface)]
+
+        def work():
+            pb = now.pop()
+            if isinstance(pb, cairo.Surface):
+                pb = pixbuf_from_surface(pb)
+            write_picture(pb, path, fmt, quality, original)
+        original = self.path if self.path and os.path.isfile(self.path) else None
         token = c.history.token()
         quality = self.s["jpeg_quality"]
         self.saving = True
@@ -887,14 +918,9 @@ class PaintWindow(kiteui.Window):
             self._title()
             if then:
                 then()
-            closing = self.close_after_save and not c.dirty()     # nothing changed while it saved
-            if closing:
+            if self.close_after_save:
                 self.close_after_save = False
-                self.closing = True
-                self.destroy()
-            elif self.close_after_save:
-                self.close_after_save = False
-                self.say("Saved; something changed since, so the window stays open")
+                self.close()                    # it asks when something was drawn while it saved
 
         def failed(e):
             self.saving = False
@@ -902,7 +928,7 @@ class PaintWindow(kiteui.Window):
             self.say("")
             kiteui.message(self, "Paint could not save “%s”" % names.base(path), _message(e), error=True)
             return False
-        kiteui.run_async(lambda: write_picture(pb, path, fmt, quality), done, failed)
+        kiteui.run_async(work, done, failed)
 
     def set_wallpaper(self):
         def go():

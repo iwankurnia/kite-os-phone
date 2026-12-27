@@ -21,6 +21,8 @@ chooses another (POWER_MODE in /usr/share/kite/device/power.conf).
   kite-power sleep        what sleeping with the lid closed costs
   kite-power charge-limit [on|off]   stop charging at about 80 %, where the
                           laptop can (kinder to the battery over the years)
+  kite-power wake [KEY on|off]   what may wake the computer from sleep, and
+                          the choice for one of them
 
 TLP (/etc/tlp.d/60-kite.conf) does the CPU energy policy and turbo, PCI
 Express link power, runtime power management of the drivers, USB autosuspend,
@@ -129,6 +131,8 @@ SLEEP_MIN = 600                 # shorter sleeps say little about the drain
 CHARGE_STATE = os.path.join(VAR, "charge-limit")
 CHARGE_BEFORE = os.path.join(VAR, "charge-type-before")
 CHARGE_PERCENT = 80
+# What may wake the computer: {key: true or false} for what somebody chose; the rest is the kernel's.
+WAKE_STATE = os.path.join(VAR, "wake.json")
 # The keyboard backlight KiteOS switched off: "led file<TAB>level before".
 KBD_MARK = os.path.join(RUN, "kbd-backlight")
 # The refresh rate was last set for this ("saver" or "normal").
@@ -711,6 +715,7 @@ def woken_by(before):
 
 
 def sleep_pre(verb):
+    tune_wake()
     wh = battery_wh()
     note = {"t": time.time(), "verb": verb, "charger": charger(), "type": mem_sleep()[0],
             "wh": wh[0] if wh else None, "full": wh[1] if wh else None, "deep": deep_idle_us(),
@@ -807,6 +812,99 @@ def sleep_report():
     if log:
         out.append("Last time: %s." % sleep_words(log[-1]))
     return out
+
+
+# --- what may wake it: a choice for each device ---
+
+def usb_kind(path, vendor, product):
+    """What a USB device is, by its interfaces, and a name for it."""
+    kinds = {(read(os.path.join(i, "bInterfaceClass")), read(os.path.join(i, "bInterfaceProtocol")))
+             for i in glob.glob(os.path.join(path, "*:*"))}
+    kind = ("keyboard" if ("03", "01") in kinds else "mouse" if ("03", "02") in kinds else
+            "network" if any(c in ("02", "0a") for c, _p in kinds) or
+            glob.glob(os.path.join(path, "*:*", "net")) or glob.glob(os.path.join(path, "net")) else
+            "bluetooth" if read(os.path.join(path, "bDeviceClass")) == "e0" else "usb")
+    name = re.sub(r"\s+", " ", "".join(c for c in read(os.path.join(path, "product")) if c.isprintable())).strip()[:60]
+    return kind, name or {"keyboard": "Keyboard", "mouse": "Mouse", "network": "Network adapter",
+                          "bluetooth": "Bluetooth"}.get(kind, "USB device %s:%s" % (vendor, product))
+
+
+def wake_devices():
+    """[{"key", "name", "kind", "on", "files"}]: the keyboard, what is on USB and the wired network,
+    as far as they can wake this computer. The lid and the power button always may."""
+    found, chosen = {}, wake_choices()
+
+    def add(key, name, kind, f):
+        have = found.setdefault(key, {"key": key, "name": name, "kind": kind, "on": False, "files": []})
+        have["files"].append(f)
+        have["on"] = have["on"] or read(f) == "enabled"
+
+    for d in sorted(glob.glob(os.path.join(SYS, "bus/serio/devices/*"))):
+        f = os.path.join(d, "power/wakeup")
+        if os.path.exists(f) and os.path.basename(os.path.realpath(os.path.join(d, "driver"))) == "atkbd":
+            add("keyboard", "Built-in keyboard", "keyboard", f)
+    for d in sorted(glob.glob(os.path.join(SYS, "bus/usb/devices/*"))):
+        f, ids = os.path.join(d, "power/wakeup"), (read(os.path.join(d, "idVendor")), read(os.path.join(d, "idProduct")))
+        if not all(re.fullmatch(r"[0-9a-f]{4}", i) for i in ids) or not os.path.exists(f) or \
+                read(os.path.join(d, "bDeviceClass")) == "09":          # a hub only hands on
+            continue
+        kind, name = usb_kind(d, *ids)
+        key = "usb:%s:%s" % ids
+        if kind == "usb" and read(os.path.join(d, "removable")) == "fixed" and read(f) != "enabled" and key not in chosen:
+            continue                        # a part of the laptop that never woke it (a pen's sensor)
+        add(key, name, kind, f)
+    for d in sorted(glob.glob(os.path.join(SYS, "bus/pci/devices/*"))):
+        f, key = os.path.join(d, "power/wakeup"), "pci:" + os.path.basename(d)
+        # a card that listens for nothing cannot be made to by this alone (ethtool's): shown only when it does
+        if read(os.path.join(d, "class")).startswith("0x0200") and (read(f) == "enabled" or key in chosen and os.path.exists(f)):
+            add(key, "Wired network", "network", f)
+    return list(found.values())
+
+
+def wake_choices():
+    try:
+        with open(WAKE_STATE, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in data.items() if isinstance(v, bool)} if isinstance(data, dict) else {}
+
+
+def tune_wake():
+    """What was chosen, set where the kernel has it otherwise: at a start, and before each sleep (a mouse
+    that was plugged in since is as the kernel likes it)."""
+    chosen, wrote = wake_choices(), 0
+    for device in wake_devices() if chosen else ():
+        want = {True: "enabled", False: "disabled"}.get(chosen.get(device["key"]))
+        for f in device["files"] if want else ():
+            if read(f) != want:
+                wrote += bool(write(f, want))
+    return "%d device%s may or may not wake it, as chosen" % (wrote, "" if wrote == 1 else "s") if wrote else None
+
+
+def wake(args):
+    """kite-power wake [KEY on|off]: the list as JSON, or one choice. Status 3: no such device here."""
+    if args:
+        if os.geteuid() != 0:
+            print("kite-power: run it as root (sudo kite-power wake %s %s)" % tuple(args), file=sys.stderr)
+            return 1
+        if args[0] not in [d["key"] for d in wake_devices()]:
+            print("kite-power: that device is not connected", file=sys.stderr)
+            return 3
+        chosen = dict(wake_choices(), **{args[0]: args[1] == "on"})
+        os.makedirs(VAR, exist_ok=True)
+        try:
+            with open(WAKE_STATE + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(chosen, f, indent=1, sort_keys=True)
+                f.write("\n")
+            os.replace(WAKE_STATE + ".tmp", WAKE_STATE)
+        except OSError as e:
+            remove(WAKE_STATE + ".tmp")
+            print("kite-power: the choice was not saved: %s" % (e.strerror or e), file=sys.stderr)
+            return 1
+        tune_wake()
+    print(json.dumps([{k: d[k] for k in ("key", "name", "kind", "on")} for d in wake_devices()]))
+    return 0
 
 
 # --- the battery's charge limit ----------------------------------------------------------
@@ -1053,7 +1151,7 @@ def apply(rerun=False):
             if os.path.exists(f):
                 write(f, top)
         done.append("GPU %s up to %d MHz" % (name, top))
-    done += [x for x in (tune_panel(m), tune_devices(m), tune_lid(), tune_charge(), tune_keyboard(m), tune_watchdog(m),
+    done += [x for x in (tune_panel(m), tune_devices(m), tune_lid(), tune_charge(), tune_wake(), tune_keyboard(m), tune_watchdog(m),
                          tune_refresh(m)) if x]
     print("kite-power: " + ", ".join(done))
     return 0
@@ -1108,6 +1206,8 @@ def main(args):
         return 0
     if cmd == "charge-limit" and args[1:] in ([], ["on"], ["off"]):
         return charge_limit(args[1:])
+    if cmd == "wake" and (len(args) == 1 or len(args) == 3 and args[2] in ("on", "off")):
+        return wake(args[1:])
     hook = cmd == "sleep" and len(args) in (2, 3) and args[1] in ("pre", "post")
     if not hook and (cmd not in ("apply", "full", "balanced", "saver", "auto") or len(args) > 1):
         print(__doc__.split("\n\n")[1], file=sys.stderr)

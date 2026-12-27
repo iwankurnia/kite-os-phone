@@ -106,6 +106,7 @@ def test_locale_switches_on_and_makes_it(tmp):
     assert "\nen_GB.UTF-8 UTF-8\n" in "\n" + gen and "\nid_ID.UTF-8 UTF-8\n" in "\n" + gen
     assert "# en_GB.UTF-8" not in gen
     locale = fixture.read(root, "etc/default/locale")
+    assert os.readlink(os.path.join(root, "etc/default/locale")) == "../locale.conf"      # Debian's link, not a second file
     assert "LANG=en_GB.UTF-8\n" in locale and "LC_TIME=id_ID.UTF-8\n" in locale and "LC_MONETARY=id_ID.UTF-8" in locale
     assert any(c["cmd"] == "locale-gen" for c in fixture.calls(tmp))
     # again: already made, locale-gen not run again
@@ -287,6 +288,15 @@ def test_extras_and_update(tmp):
         assert rc == 2, (bad, out)
     rc, out = apply(tmp, "update")
     assert rc == 0 and "kite-shell 2.1.71 -> 2.1.72" in out, out
+    assert not [c for c in fixture.calls(tmp) if c["cmd"] == "kite-language"]
+
+
+def test_the_languages_letters_come_with_the_first_update(tmp):
+    prepared(tmp)
+    assert apply(tmp, "locale", "en_GB.UTF-8", "de_DE.UTF-8")[0] == 0
+    assert apply(tmp, "update")[0] == 0
+    assert [c["args"] for c in fixture.calls(tmp) if c["cmd"] == "kite-language"] == \
+        [["add", "--letters", "en_GB.UTF-8", "de_DE.UTF-8"]]
 
 
 def test_signin_needs_the_account_and_enrols_it(tmp):

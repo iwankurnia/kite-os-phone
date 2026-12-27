@@ -33,13 +33,14 @@
 #                                                    screen on a wireless display (Super+K)
 #   project                                          how a second screen is used: PC screen only,
 #                                                    Duplicate, Extend, Second screen only (Super+P)
+#   network-sign-in                                  open the sign-in page of a hotel's network
 #   restart                                          start the shell again
 #
 # Exit status: 0 done, 1 the shell is not running or has no such action,
 # 2 wrong use.
 case "${1:-}" in
     ""|-h|--help)
-        sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'
         [ -n "${1:-}" ] && exit 0
         exit 2 ;;
 esac

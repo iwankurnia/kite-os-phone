@@ -14,8 +14,10 @@ changes; then the outputs are read once. Volume steps are not among those.
 """
 import json
 import sys
+import time
 
 SETTLE_MS = 60          # a few events for one plug: one read
+FAREWELL = 5.0          # s between a Bluetooth output that goes and its card, when they do not go at once
 PREFIX = "org.mpris.MediaPlayer2."
 PATH = "/org/mpris/MediaPlayer2"
 PLAYER = "org.mpris.MediaPlayer2.Player"
@@ -66,6 +68,13 @@ def output(sinks, default):
     return None
 
 
+def leaves(before, sinks, cards):
+    """A Bluetooth output has gone and its card has not: it changes to its call
+    sound, or its card goes a moment later (switched off, out of reach)."""
+    return before is not None and before[0].startswith("bluez_output.") and not gone(before, sinks, cards) \
+        and all(s["name"] != before[0] for s in sinks)
+
+
 def gone(before, sinks, cards):
     """Has BEFORE (output()) gone by itself?"""
     if before is None:
@@ -82,6 +91,8 @@ def gone(before, sinks, cards):
 
 # ------------------------------------------------------------------- shell --
 class Watch:
+    leaving = None              # (a Bluetooth output that went without its card, until when)
+
     def __init__(self):
         from . import media
         self.before = None
@@ -120,8 +131,16 @@ class Watch:
         if now is None or not now[0]:
             return
         sinks, cards, default = now
+        leaving, self.leaving = self.leaving, None
         if self.known and gone(self.before, sinks, cards):
             pause_all()
+        elif leaving is not None and time.monotonic() < leaving[1]:
+            if gone(leaving[0], sinks, cards):
+                pause_all()                     # the player went on by the speakers for that moment
+            elif leaves(leaving[0], sinks, cards):
+                self.leaving = leaving
+        elif self.known and leaves(self.before, sinks, cards):
+            self.leaving = (self.before, time.monotonic() + FAREWELL)
         self.before, self.known = output(sinks, default), True
 
     def stop(self):

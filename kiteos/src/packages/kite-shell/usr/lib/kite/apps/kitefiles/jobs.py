@@ -233,7 +233,7 @@ class JobManager:
         if dest is None:
             title = "Duplicating %s" % count
         icon = "folder-move-symbolic" if op == "move" else "edit-copy-symbolic"
-        self._start(title, icon, lambda: journal.written(op, sources, dest, job.run, instead), job.progress, cancel, done, op)
+        self._start(title, icon, lambda: journal.written(op, sources, dest, job, instead), job.progress, cancel, done, op)
         return True
 
     def delete(self, paths, done=None):

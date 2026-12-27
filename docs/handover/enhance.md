@@ -6,7 +6,7 @@ Weather ([../WEATHER.md](../WEATHER.md)). **Nothing has run on the phone.**
 ## Where others are touched
 | What | Whose | Why |
 |---|---|---|
-| `patches/wayfire/26-only-before-the-cursor.patch`, kite-wayfire +kite7 | the compositor, `smooth` | taking a word back took letters behind the cursor, too. `smooth` has a patch 25 and the same new number +kite7: both belong into that one build |
+| `patches/wayfire/40-only-before-the-cursor.patch`, kite-wayfire +kite7 | the compositor, `smooth` | taking a word back took letters behind the cursor, too. `smooth` has a patch 25 and the same new number +kite7: both belong into that one build |
 | `scripts/build-compositor.sh` (with `KITE_FILM=1` also `libinput-method-v1.so`), `tools/local plugins` | `smooth` | the tests run Debian's Wayfire, which lacks patch 26; the line in `tools/local` is `smooth`'s own, word for word |
 | `phoneshell/glance.py` | the shell | a line for each hour ahead; asks for new weather when somebody looks |
 | `kiteclock/phone.py` | `calls-rest` | its wheels moved to `kitemobile/wheel.py`, nothing else |

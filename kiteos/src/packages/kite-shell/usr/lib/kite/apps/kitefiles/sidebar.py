@@ -14,8 +14,7 @@ from gi.repository import Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 
 import kiteui  # noqa: E402
 
-from . import drivetools, names, trash, udisks  # noqa: E402
-from .view import drop_operation, pointer_mods  # noqa: E402
+from . import dragging, drivetools, names, trash, udisks  # noqa: E402
 
 BOOKMARKS = os.path.expanduser("~/.config/gtk-3.0/bookmarks")
 PIN_EDGE = 6        # px at the top and bottom of a row where a drop bookmarks a folder
@@ -23,8 +22,6 @@ USER_DIRS = os.path.expanduser("~/.config/user-dirs.dirs")
 DIR_ICONS = {"DESKTOP": "user-desktop-symbolic", "DOCUMENTS": "folder-documents-symbolic",
              "DOWNLOAD": "folder-download-symbolic", "MUSIC": "folder-music-symbolic",
              "PICTURES": "folder-pictures-symbolic", "VIDEOS": "folder-videos-symbolic"}
-DIR_LABELS = {"DESKTOP": "Desktop", "DOCUMENTS": "Documents", "DOWNLOAD": "Downloads", "MUSIC": "Music",
-              "PICTURES": "Pictures", "VIDEOS": "Videos"}
 
 
 def user_dirs():
@@ -35,14 +32,16 @@ def user_dirs():
             found = names.parse_user_dirs(f.read(), home)
     except OSError:
         found = {}
+    try:
+        with open(USER_DIRS[:-len("dirs")] + "locale", encoding="utf-8") as f:
+            language = f.read().strip()
+    except (OSError, UnicodeError):
+        language = ""
     out = []
     for key, default in names.USER_DIR_DEFAULTS:
         path = found.get(key) or os.path.join(home, default)
         if os.path.isdir(path):
-            label = DIR_LABELS[key]
-            if os.path.basename(path) != default:
-                label = names.base(path)
-            out.append((key, label, path))
+            out.append((key, names.known_name(default, os.path.basename(path), language), path))
     return out
 
 
@@ -187,10 +186,11 @@ class Sidebar(Gtk.Box):
         self.list.set_header_func(self._header)
         self.list.connect("row-activated", self._activated)
         self.list.connect("button-press-event", self._pressed)
-        self.list.drag_dest_set(Gtk.DestDefaults.ALL, [Gtk.TargetEntry.new("text/uri-list", 0, 0)],
+        self.list.drag_dest_set(0, [Gtk.TargetEntry.new("text/uri-list", 0, 0)],
                                 Gdk.DragAction.COPY | Gdk.DragAction.MOVE)
         self.list.connect("drag-data-received", self._drag_received)
         self.list.connect("drag-motion", self._drag_motion)
+        self.list.connect("drag-drop", self._drag_dropped)
         self.list.connect("drag-leave", lambda *_: self._drag_off())
         self._pin_row = None
         scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
@@ -578,14 +578,24 @@ class Sidebar(Gtk.Box):
         elif what == "into":
             self._show_pin_row(False)
             self.list.drag_highlight_row(row)
-            Gdk.drag_status(ctx, Gdk.DragAction.MOVE if row.kind == "trash" else ctx.get_suggested_action(), time)
+            Gdk.drag_status(ctx, Gdk.DragAction.MOVE if row.kind == "trash" else
+                            dragging.action(self.list, ctx, row.location, time), time)
         else:
             self._show_pin_row(False)
             self.list.drag_unhighlight_row()
             Gdk.drag_status(ctx, 0, time)
         return True
 
+    def _drag_dropped(self, _list, ctx, _x, y, time):
+        if self._drop_target(y)[0] not in ("pin", "into"):
+            return False
+        self.list.drag_get_data(ctx, Gdk.Atom.intern(dragging.URI_LIST, False), time)
+        return True
+
     def _drag_received(self, _list, ctx, x, y, data, _info, time):
+        if dragging.looked(self.list, ctx, data):
+            return
+        Gtk.drag_finish(ctx, True, False, time)
         what, row = self._drop_target(y)
         paths = [p for p in (names.uri_to_path(u) for u in (data.get_uris() or [])) if p]
         if what == "pin":
@@ -600,7 +610,7 @@ class Sidebar(Gtk.Box):
             return
         if not (row.location and row.location.startswith("/")):
             return
-        self.emit("dropped", paths, row.location, drop_operation(paths, row.location, pointer_mods(self.list)))
+        self.emit("dropped", paths, row.location, dragging.operation(paths, row.location, dragging.mods_now(self.list), ctx))
 
 
 def _symbolic(gicon, fallback):

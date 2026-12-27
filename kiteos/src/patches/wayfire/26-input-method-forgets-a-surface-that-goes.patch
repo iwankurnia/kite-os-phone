@@ -1,0 +1,119 @@
+Description: A program that starts just after a window has gone does not end the session
+ The input method's plugin (loaded always, for the on-screen keyboard) kept
+ a pointer to the surface that has the keyboard until the keyboard went on. An
+ X11 window that closes while it is being resized is let go of only when the
+ resize has timed out, half a second later, and one on a screen that was
+ unplugged not at all; its surface is freed at once. The next program that
+ started and made its text input read that freed memory (a segmentation
+ fault), or the next window to get the keyboard met an assertion of wlroots',
+ which does know that the surface has gone. Now the plugin hears of the end of
+ the surface. It also survives an input method that takes its context away by
+ itself, which left a freed context in use.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-27
+
+--- a/plugins/protocols/input-method-v1.cpp
++++ b/plugins/protocols/input-method-v1.cpp
+@@ -35,9 +35,12 @@ class wayfire_input_method_v1_context
+         if (context)
+         {
+             context->deactivate(true);
++            context->on_gone(); // frees CONTEXT: the input method has taken its object away by itself
+         }
+     }
+ 
++    std::function<void()> on_gone = [] () {};
++
+     void handle_text_input_v3_commit()
+     {
+         auto ti_v3 = dynamic_cast<wayfire_im_v1_text_input_v3*>(text_input);
+@@ -534,6 +537,21 @@ class wayfire_input_method_v1 : public wf::plugin_interface_t, public wf::text_i
+             });
+         }
+ 
++        // The surface can go before the focus does: a window that closes while it is being resized is unmapped only
++        // when the resize has ended or timed out. What was kept here was a pointer to freed memory until then. The
++        // next program that started and made its text input, or the next window that got the keyboard, ended the
++        // session: a segmentation fault, or an assertion in wlroots, which knows that the surface has gone.
++        on_focus_surface_destroyed.set_callback([=] (void*)
++        {
++            on_focus_surface_destroyed.disconnect();
++            reset_current_im_context();
++            last_focus_surface = nullptr;
++            for_each_text_input([=] (wayfire_im_text_input_base_t *text_input)
++            {
++                text_input->focus_surface_gone();
++            });
++        });
++
+         wf::get_core().connect(&on_keyboard_focus_changed);
+     }
+ 
+@@ -574,6 +592,12 @@ class wayfire_input_method_v1 : public wf::plugin_interface_t, public wf::text_i
+         {
+             reset_current_im_context();
+             last_focus_surface = surf;
++            on_focus_surface_destroyed.disconnect();
++            if (surf)
++            {
++                on_focus_surface_destroyed.connect(&surf->events.destroy);
++            }
++
+             for_each_text_input([=] (wayfire_im_text_input_base_t *text_input)
+             {
+                 text_input->set_focus_surface(last_focus_surface);
+@@ -855,6 +879,7 @@ class wayfire_input_method_v1 : public wf::plugin_interface_t, public wf::text_i
+         LOGC(IM, "Enabling IM context for ", text_input->dbg_handle);
+         current_im_context = std::make_unique<wayfire_input_method_v1_context>(
+             text_input, current_im, &context_implementation);
++        current_im_context->on_gone = [=] () { current_im_context.reset(); };
+         if (auto v3 = dynamic_cast<wayfire_im_v1_text_input_v3*>(text_input))
+         {
+             // wlroots says "enabled" for the commit that enables a field, and no "commit" beside it.
+@@ -919,6 +944,7 @@ class wayfire_input_method_v1 : public wf::plugin_interface_t, public wf::text_i
+     wl_resource *current_im = NULL;
+     wf::wl_listener_wrapper on_text_input_v3_created;
+     wlr_surface *last_focus_surface = NULL;
++    wf::wl_listener_wrapper on_focus_surface_destroyed;
+ 
+     std::unique_ptr<wayfire_input_method_v1_context> current_im_context = NULL;
+ 
+--- a/plugins/protocols/text-input-v1-v3.hpp
++++ b/plugins/protocols/text-input-v1-v3.hpp
+@@ -34,6 +34,22 @@ class wayfire_im_text_input_base_t
+         }
+     }
+ 
++    /** The surface with the focus is being destroyed: there is nothing left to leave. */
++    void focus_surface_gone()
++    {
++        if (current_focus && has_focus_still())
++        {
++            disable_focus();
++        }
++
++        current_focus = nullptr;
++    }
++
++    virtual bool has_focus_still() const
++    {
++        return true;
++    }
++
+     virtual void activate(wlr_surface *surface)
+     {}
+     virtual void deactivate()
+@@ -191,6 +207,12 @@ class wayfire_im_v1_text_input_v3 : public wayfire_im_text_input_base_t
+         wlr_text_input_v3_send_leave(text_input_v3);
+     }
+ 
++    // (wlroots lets go of the surface by itself, before or after this)
++    bool has_focus_still() const override
++    {
++        return text_input_v3->focused_surface != nullptr;
++    }
++
+     bool is_enabled() const
+     {
+         return text_input_v3->current_enabled;

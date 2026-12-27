@@ -1,5 +1,5 @@
 Package: kite-firewall
-Version: 1.2.0
+Version: 1.2.1
 Section: net
 Priority: optional
 Architecture: all

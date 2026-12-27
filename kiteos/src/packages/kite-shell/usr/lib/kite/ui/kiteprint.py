@@ -125,7 +125,7 @@ def _tell(app, title, text):
     """An app without a place of its own for it: a notification."""
     if app is not None:
         note = Gio.Notification.new("“%s”" % title)
-        note.set_body(text)
+        note.set_body(GLib.markup_escape_text(text))      # (a body is markup, a file's name is not)
         note.set_icon(Gio.ThemedIcon.new("printer-symbolic"))
         app.send_notification("printed", note)
 
@@ -134,12 +134,13 @@ def _tell(app, title, text):
 ONCE = ("n-copies", "print-pages", "page-ranges", "page-set", "reverse")
 
 
-def run(window, name, make, export=None, said=None, ended=None):
+def run(window, name, make, export=None, said=None, ended=None, again=None):
     """Ask for the printer and print what MAKE() lays out; returns at once.
 
     EXPORT       write a PDF there instead, without a dialog (the tests)
     SAID(words)  told when all pages were sent
     ENDED(error) called once whatever happened; None when it went well or was cancelled
+    AGAIN        (settings, page setup) of the dialog that its Preview button closed: it comes back as it was
 
     A page that cannot be drawn: stop(op, error)."""
     title = name or "Untitled"
@@ -153,16 +154,16 @@ def run(window, name, make, export=None, said=None, ended=None):
     else:
         _Progress(op, app, title)
         op.set_embed_page_setup(True)
-        settings = _kept.get("settings") or Gtk.PrintSettings()
-        for key in ONCE:
+        settings, setup = again or (_kept.get("settings") or Gtk.PrintSettings(), _kept.get("setup"))
+        for key in () if again else ONCE:
             settings.unset(key)
         # "Print to File" is offered beside the document: never under the name of the PDF that is being printed
         settings.set("output-basename", "%s (printed)" % (os.path.splitext(title)[0].replace("/", "-") or "Pages"))
         settings.unset("output-uri")
         op.set_print_settings(settings)
-        if _kept.get("setup"):
-            op.set_default_page_setup(_kept["setup"])
-        op.connect("preview", _preview, title, make)
+        if setup:
+            op.set_default_page_setup(setup)
+        op.connect("preview", _preview, title, make, lambda: back())
     _running.add(op)
     if app is not None:
         app.hold()                      # a window that is closed meanwhile does not take the pages with it
@@ -182,7 +183,20 @@ def run(window, name, make, export=None, said=None, ended=None):
             _kept["settings"], _kept["setup"] = op.get_print_settings(), op.get_default_page_setup()
             if not getattr(op, "kite_shown", False):
                 said(_sent(op)) if said is not None else _tell(app, title, _sent(op))
+        if error is None and getattr(op, "kite_shown", False):
+            return                              # the dialog comes back: back()
         GLib.idle_add(after, error)
+
+    def back():
+        """The pages are shown: the dialog is there again, behind them, with all that was chosen."""
+        if getattr(op, "kite_error", None) is not None:
+            return
+        if parent is not None and not parent.get_visible():
+            after(None)
+            return
+        run(window, name, make, said=said, ended=ended, again=(op.get_print_settings(), op.get_default_page_setup()))
+        if app is not None:
+            app.release()
 
     def after(error):
         if error is not None and not export:
@@ -198,13 +212,33 @@ def run(window, name, make, export=None, said=None, ended=None):
     op.connect("done", done)
     try:
         op.run(Gtk.PrintOperationAction.EXPORT if export else Gtk.PrintOperationAction.PRINT_DIALOG, parent)
+        name_columns()
     except GLib.Error as e:
         op.kite_error = e
         done(op, Gtk.PrintOperationResult.ERROR)
 
 
+def name_columns():
+    """The dialog's list of printers has a narrow first column with a picture, whose heading has no words for a screen
+    reader."""
+    inside = [w for w in Gtk.Window.list_toplevels() if isinstance(w, Gtk.Dialog) and w.get_visible()]
+    while inside:
+        widget = inside.pop()
+        if isinstance(widget, Gtk.TreeView) and widget.get_n_columns() > 1 and not widget.get_column(0).get_title():
+            widget.get_column(0).get_button().get_accessible().set_name("Printer’s picture")
+        if isinstance(widget, Gtk.Container):
+            widget.forall(inside.append)
+    return False
+
+
 # ------------------------------------------------------- the Preview button --
-def _preview(op, showing, context, _parent, title, make):
+def preview_name(title):
+    """The file's name is what its window is called: never the same as the document's own window. At most 255 bytes."""
+    name = (os.path.splitext(title)[0].replace("/", "-").strip(". ") or "Pages")[:58]
+    return name + " (print preview).pdf"
+
+
+def _preview(op, showing, context, _parent, title, make, back):
     """The same pages as a PDF, shown by KiteOS's Preview (GTK would start evince); it prints them too. They lie
     in the session's own folder, in memory, and go with the sign-out, or an hour later at the next preview."""
     op.kite_shown = True
@@ -222,8 +256,7 @@ def _preview(op, showing, context, _parent, title, make):
 
     def go():
         try:
-            path = os.path.join(tempfile.mkdtemp(prefix="kite-print-", dir=top),
-                                (os.path.splitext(title)[0].replace("/", "-").strip(". ") or "Pages")[:100] + ".pdf")
+            path = os.path.join(tempfile.mkdtemp(prefix="kite-print-", dir=top), preview_name(title))
         except OSError as e:
             shown(e, None)
             return False
@@ -232,6 +265,7 @@ def _preview(op, showing, context, _parent, title, make):
 
     def shown(error, path):
         import kiteui
+        back()                                  # first: the pages come over it
         if error is None:
             try:
                 viewer = Gio.DesktopAppInfo.new("kite-preview.desktop")

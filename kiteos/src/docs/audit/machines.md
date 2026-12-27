@@ -119,6 +119,6 @@ Virtual machines on libvirt's test driver: start, pause, resume, suspend, discar
 - Camera and Screenshot (`kite-camera`, `kite-screenshot-app`) also wait for ICONIFIED, which never comes on Wayland: read in the code, not tried.
 
 ## Proposals (the owner's taste)
-- "Lately" could join lines such as "7 containers were deleted".
+- "Lately" could join lines such as "7 containers were deleted". (So since 2026.12.20.)
 - A tray sign while containers run, as Docker's whale: it would need something that runs all the time, so it was left out.
 - Regular expressions in the log's search.

@@ -81,11 +81,15 @@ SCREENS = [
     app("fonts", "kite-fonts"),
     app("preview", "kite-preview Pictures/Kites.jpg"),
     app("preview-empty", "kite-preview"),
+    app("preview-form", "kite-preview Documents/Form.pdf"),
     app("recorder", "kite-recorder"),
     app("camera", "kite-camera"),
     app("video", "kite-video"),
     app("app-centre", "kite-app-centre", pages=2),
     app("notes", "kite-notes"),
+    app("web-apps", "kite-webapps"),
+    app("web-apps-add", "kite-webapps --add https://chat.example.org"),
+    app("web-apps-settings", "kite-webapps --app chat0a1b", pages=3),
     app("machines", "kite-machines"),
     app("firewall", "/usr/lib/kite/firewall/kite-firewall", pages=2),
     app("phone", "/usr/lib/kite/phone/kite-phone", pages=2),
@@ -114,7 +118,7 @@ SCREENS = [
     shell("lock", ("run", "kite-lock"), ("sleep", 2)),
     shell("lock-password", ("run", "kite-lock"), ("sleep", 2), ("key", "a"), ("sleep", 0.5)),
 ]
-HOME = os.path.join(HERE, "home")           # a Start with pins and folders in it
+HOME = os.path.join(HERE, "home")           # a Start with pins and folders in it, a form, two web apps
 
 
 class Round:

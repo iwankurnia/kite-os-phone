@@ -139,3 +139,20 @@ def test_a_far_job_sets_the_timer_a_day_ahead_at_most():
     f.now += C.LONGEST
     s.check()                                                  # not due: set again
     assert f.armed() == [C.LONGEST] and len(s.pending()) == 1
+
+
+def test_a_clock_that_is_set_takes_the_jobs_with_it():
+    """"In an hour" stays an hour; "at three o'clock" stays three o'clock."""
+    f, ran = Fake(), []
+    steady = [1000.0]
+    s = C.Scheduler(clock=lambda: f.now, add_timer=f.add, remove_timer=f.remove, power_state=lambda: "ac", steady=lambda: steady[0])
+    s.after(3600, 60, lambda: ran.append("after"))
+    s.at(BASE + 7200, 60, lambda: ran.append("at"))
+    f.now -= 30 * 86400                                 # put back a month, as after a flat battery
+    s.check()
+    f.now, steady[0] = f.now + 3660, steady[0] + 3660
+    s.check()
+    assert ran == ["after"]
+    f.now, steady[0] = BASE + 7260, steady[0] + 3600
+    s.check()
+    assert ran == ["after", "at"]

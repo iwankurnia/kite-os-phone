@@ -20,8 +20,8 @@ fi
 # `locale -a`: a locale.conf brought from another computer, or a language
 # taken off since) is left out, so the system's own is used instead: passing
 # it on makes every shell warn "setlocale: cannot change locale" and apps
-# fall back to untranslated C anyway. Add it with
-# `sudo dpkg-reconfigure locales` and it is used from the next sign-in.
+# fall back to untranslated C anyway. Settings > Region and language adds it
+# (kite-language), and it is used from the next sign-in.
 locale_conf="${XDG_CONFIG_HOME:-$HOME/.config}/kite/locale.conf"
 if [ -r "$locale_conf" ]; then
     # "id_ID.UTF-8" and "id_ID.utf8" are the same locale: compare in lower
@@ -121,6 +121,14 @@ export KITE_START_APP=/usr/lib/kite/shell/kite-start
 
 log="${XDG_STATE_HOME:-$HOME/.local/state}/kite"
 mkdir -p "$log" "${XDG_CONFIG_HOME:-$HOME/.config}/kite"
+# Where the window manager crashed is in a file of its own (kite-wayfire, KITE_CRASH_DIR below). The end of that
+# session's log goes with it, as the log itself is gone two sign-ins later. The newest five are kept.
+crashes=$(ls -1 "$log"/wayfire-crash-*.log 2>/dev/null)
+crash=$(printf '%s\n' "$crashes" | tail -n 1)
+if [ -n "$crash" ] && [ -f "$log/session.log" ] && ! grep -qx '(end of the log)' "$crash" 2>/dev/null; then
+    (printf 'the end of the log of that session:\n'; tail -n 200 "$log/session.log"; echo '(end of the log)') >>"$crash" 2>/dev/null
+fi
+printf '%s\n' "$crashes" | head -n -5 | while IFS= read -r crash; do rm -f "$crash"; done
 [ -f "$log/session.log" ] && mv -f "$log/session.log" "$log/session.log.old"
 # The log, without the lines that Wayfire 0.9 on wlroots 0.18 writes in
 # their dozens and that mean nothing (owner, 2026-12-09): its device mapping
@@ -205,6 +213,9 @@ if [ -d "${XDG_RUNTIME_DIR:-}" ] && [ -O "$XDG_RUNTIME_DIR" ]; then
 else
     unset _WAYFIRE_SOCKET
 fi
+
+# A crash of it leaves wayfire-crash-<time>.log here (Report a problem takes it along, kiteshell/crashnotice.py says so).
+export KITE_CRASH_DIR="$log"
 
 config="${XDG_CONFIG_HOME:-$HOME/.config}/kite/wayfire.ini"
 [ -s "$config" ] || config=/usr/share/kite/shell/wayfire.ini

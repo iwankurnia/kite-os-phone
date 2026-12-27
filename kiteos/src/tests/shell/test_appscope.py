@@ -272,7 +272,7 @@ def test_shell_launch_points_use_appscope():
     assert "from . import appscope" in notify
     assert "launch_default_for_uri(uri, None)" not in notify
     assert "get_uri(), None)" not in notify
-    assert "info.launch([], appscope.launch_context(info))" in notify
+    assert "appscope.launch_context(info))" in notify
     open_file = function_source(os.path.join(KSH, "notify.py"), "open_file")
     assert "appscope.spawned(GLib.spawn_async(" in open_file
     assert open_file.count("appscope.launch_context()") == 1

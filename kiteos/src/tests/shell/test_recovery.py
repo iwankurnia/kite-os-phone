@@ -558,6 +558,8 @@ def test_a_guard_started_from_an_app_becomes_part_of_the_desktop(kdr, tmp_path):
     kdr.RUN_APP = str(tmp_path / "missing")
     cmd = kdr.guard_command()
     assert cmd[-1] == kdr.GUARD and "oom_score_adj" in cmd[2]
+    if subprocess.run(["sh", "-c", "echo 200 > /proc/self/oom_score_adj; echo 0 > /proc/self/oom_score_adj"], stderr=subprocess.DEVNULL).returncode:
+        pytest.skip("nobody may lower the out-of-memory killer's score here (a container without real root)")
     probe = script(tmp_path, "probe", 'cat /proc/self/oom_score_adj > "%s"\n' % (tmp_path / "score"))
     subprocess.run(["sh", "-c", 'echo 200 > /proc/self/oom_score_adj; exec "$@"', "sh"] + cmd[:-1] + [probe],
                    timeout=10, check=True)

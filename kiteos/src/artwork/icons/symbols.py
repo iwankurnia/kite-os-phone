@@ -1029,7 +1029,7 @@ actions/kite-files-check-boxes actions/kite-files-extensions actions/kite-files-
 actions/kite-preview-crop actions/kite-preview-select actions/kite-preview-pen actions/kite-preview-line actions/kite-preview-arrow
 actions/kite-preview-rect actions/kite-preview-ellipse actions/kite-preview-note actions/kite-preview-highlight actions/kite-preview-textselect
 actions/kite-preview-adjust actions/kite-preview-resize actions/kite-preview-slideshow actions/kite-paint-calligraphy actions/kite-paint-airbrush
-actions/kite-paint-natural actions/kite-paint-eraser actions/kite-paint-fill actions/kite-paint-picker actions/kite-paint-text actions/insert-text
+actions/kite-paint-natural actions/kite-paint-eraser actions/kite-paint-fill actions/kite-paint-picker actions/kite-paint-text actions/insert-text actions/signature
 actions/kite-paint-select-free actions/kite-paint-rectangle actions/kite-paint-outline actions/kite-paint-shape-fill actions/kite-paint-size
 places/folder-pictures actions/insert-image actions/media-playback-start actions/media-playback-pause actions/media-playback-stop actions/media-record
 actions/media-skip-forward actions/media-skip-backward actions/media-seek-forward actions/media-seek-backward actions/media-view-subtitles

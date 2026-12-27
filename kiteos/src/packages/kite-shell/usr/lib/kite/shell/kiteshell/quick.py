@@ -81,6 +81,8 @@ import math
 import os
 import sys
 
+from . import netcheck
+
 POWER_STATE = os.environ.get("KITE_POWER_STATE", "/run/kite/power")
 KITE_POWER = os.environ.get("KITE_POWER", "/usr/sbin/kite-power")
 SAVER, BALANCED, PERFORMANCE = 0, 1, 2
@@ -108,9 +110,10 @@ def wifi_icon(strength):
 
 
 def network_state(has_wifi, wifi_on, kind=None, name=None, ssid=None, strength=None,
-                  connecting=False):
+                  connecting=False, internet=None, connection=None):
     """What to show for the network. KIND is the type of the connection the
-    computer is using ("802-11-wireless", "802-3-ethernet", ... or None)."""
+    computer is using ("802-11-wireless", "802-3-ethernet", ... or None),
+    INTERNET what lies behind it (netcheck.py), CONNECTION its path."""
     state = {"wifi": bool(has_wifi), "wifi_on": bool(has_wifi and wifi_on)}
     if kind == "802-11-wireless":
         state.update(icon=wifi_icon(strength), detail=ssid or name or "Connected",
@@ -120,6 +123,12 @@ def network_state(has_wifi, wifi_on, kind=None, name=None, ssid=None, strength=N
         label = "Wired network" if wired else (name or "Connected")
         state.update(icon="network-wired-symbolic",
                      detail="On" if state["wifi_on"] else "Off", tooltip=label)
+    if kind:
+        state.update(internet=internet, connection=connection, ssid=ssid if kind == "802-11-wireless" else None)
+        missing = netcheck.words(internet)
+        if missing:
+            state.update(icon="network-wireless-no-route-symbolic" if kind == "802-11-wireless"
+                         else "network-wired-no-route-symbolic", tooltip="%s\n%s" % (state["tooltip"], missing))
     elif connecting:
         state.update(icon="network-wireless-acquiring-symbolic" if state["wifi_on"]
                      else "network-wired-acquiring-symbolic",
@@ -398,11 +407,11 @@ PAIR_TIMEOUT = 90000        # ms: the person may have to type a code on the devi
 def agent_prompt(method, args, name):
     """What to ask for a BlueZ agent call: None when it is answered at once
     (AuthorizeService, Cancel, Release), else {"kind": "confirm" | "pin" |
-    "passkey" | "display", "title", "detail", "ok"}."""
+    "passkey" | "display", "title", "detail", "ok"} and the "code" to look at, if there is one."""
     title = "Pair with \u201c%s\u201d?" % name
     if method == "RequestConfirmation":
         return {"kind": "confirm", "title": title, "ok": "Pair",
-                "detail": "Check that the device shows this code: %06d" % args[1]}
+                "detail": "Check that the device shows this code:", "code": "%06d" % args[1]}
     if method == "RequestAuthorization":
         return {"kind": "confirm", "title": title, "ok": "Pair", "detail": ""}
     if method == "RequestPinCode":
@@ -413,10 +422,10 @@ def agent_prompt(method, args, name):
                 "detail": "Type the number the device shows."}
     if method == "DisplayPinCode":
         return {"kind": "display", "title": name, "ok": "",
-                "detail": "Type %s on the device, then press Enter on it." % args[1]}
+                "detail": "Type this on the device, then press Enter on it:", "code": args[1]}
     if method == "DisplayPasskey":
         return {"kind": "display", "title": name, "ok": "",
-                "detail": "Type %06d on the device, then press Enter on it." % args[1]}
+                "detail": "Type this on the device, then press Enter on it:", "code": "%06d" % args[1]}
     return None
 
 
@@ -547,7 +556,10 @@ def merge_networks(aps, active_ssid=None):
     return sorted(best.values(), key=lambda n: (not n["active"], -n["strength"], n["ssid"].casefold()))
 
 
-def network_subtitle(net, connecting=False):
+def network_subtitle(net, connecting=False, internet=None):
+    """INTERNET: what lies behind the network in use (netcheck.py)."""
+    if net.get("active") and netcheck.words(internet):
+        return netcheck.words(internet)
     if net.get("active"):
         return "Connected, secured" if net.get("secured") else "Connected"
     if connecting:
@@ -715,6 +727,7 @@ class Status:
         self.client = None              # NM.Client
         self.hotspot = None             # hotspot.Controller, once NetworkManager answers
         self.nm_handlers = {}           # NM object -> [handler ids]
+        self.no_internet = {"on": None, "timer": 0}     # the connection that has none, and since when it is said
         self.ap = None
         self.upower = None
         self.device = None
@@ -757,6 +770,7 @@ class Status:
             return
         for signal in ("notify::nm-running", "notify::primary-connection",
                        "notify::activating-connection", "notify::wireless-enabled",
+                       "notify::connectivity", "notify::connectivity-check-enabled",
                        "device-added", "device-removed"):
             self.client.connect(signal, lambda *_a: self.update_network())
         try:
@@ -802,13 +816,36 @@ class Status:
                 ssid = NM.utils_ssid_to_utf8(raw.get_data()) if raw is not None else None
                 strength = ap.get_strength()
             primary = client.get_primary_connection()
+            here = primary.get_path() if primary else None
             state = network_state(bool(wifi), client.wireless_get_enabled(),
                                   primary.get_connection_type() if primary else None,
                                   primary.get_id() if primary else None, ssid, strength,
-                                  client.get_activating_connection() is not None)
+                                  client.get_activating_connection() is not None,
+                                  self.settled(netcheck.internet(client), here), here)
         if state != self.network:
             self.network = state
             self.tell()
+
+    def settled(self, internet, here):
+        """INTERNET as it is shown. Every connection is without for a moment
+        as it begins: "No internet" is said when it stays so for 5 s."""
+        from gi.repository import GLib
+        wait = self.no_internet
+        if internet != netcheck.LIMITED or here is None:
+            if wait["timer"]:
+                GLib.source_remove(wait["timer"])
+            self.no_internet = {"on": None, "timer": 0}
+            return internet
+        if wait["on"] != here:
+            if wait["timer"]:
+                GLib.source_remove(wait["timer"])
+
+            def over():
+                self.no_internet["timer"] = 0
+                self.update_network()
+                return False
+            self.no_internet = {"on": here, "timer": GLib.timeout_add_seconds(5, over)}
+        return None if self.no_internet["timer"] else internet
 
     def set_wifi(self, on):
         from gi.repository import GLib, NM
@@ -1128,8 +1165,10 @@ class Bluetooth:
         args = params.unpack()
         name = self.device_name(args[0]) if args else "the device"
         wanted = agent_prompt(method, args, name)
-        if method == "Cancel":
+        if method in ("Cancel", "Release"):         # the device gave up: its question goes
             self.answer(False)
+            if self.on_prompt is not None:
+                self.on_prompt(None)
         if wanted is None:
             invocation.return_value(None)           # AuthorizeService, Cancel, Release
             return
@@ -1149,13 +1188,17 @@ class Bluetooth:
         """Reply to the question BlueZ waits on (the page's Pair / Cancel).
         False when the answer was not usable (a code that is not a number)."""
         from gi.repository import GLib
-        prompt, self.prompt = self.prompt, None
+        prompt = self.prompt
         if prompt is None or prompt.get("invocation") is None:
+            self.prompt = None
             return True
         reply = agent_reply(prompt["kind"], accepted, text)
+        if reply is None and accepted:
+            return False                            # not a number: the question stays, to be typed again
+        self.prompt = None
         if reply is None:
             prompt["invocation"].return_dbus_error("org.bluez.Error.Rejected", "Rejected")
-            return not accepted
+            return True
         signature, values = reply
         prompt["invocation"].return_value(GLib.Variant(signature, values) if signature else None)
         return True
@@ -1389,6 +1432,7 @@ def _make_card(app):
             self.icon.set_valign(Gtk.Align.CENTER)
             text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
             self.name = label("", "row-name", xalign=0, ellipsize=Pango.EllipsizeMode.END)
+            tips.when_cut(self, self.name)
             self.sub = label("", "row-sub", xalign=0, wrap=True, lines=2,
                              ellipsize=Pango.EllipsizeMode.END, max_width_chars=20)
             text.pack_start(self.name, False, False, 0)
@@ -1650,9 +1694,11 @@ def _make_card(app):
             self.added = {}                     # ssid -> the connection just made for it
             self.ask_again = set()              # ssids whose password was wrong: ask for it
             self.due = 0
+            self.offered = False
 
         # ---- while shown ----
         def entered(self):
+            self.offered = False
             client = self.card.status.client
             self.device = None
             if client is not None and client.get_nm_running():
@@ -1736,8 +1782,13 @@ def _make_card(app):
                 row.icon.set_from_icon_name(net["icon"], Gtk.IconSize.MENU)
                 row.name.set_text(net["ssid"])
                 row.sub.set_text(self.errors.get(net["ssid"]) or
-                                 network_subtitle(net, bool(self.busy.get(net["ssid"]))))
+                                 network_subtitle(net, bool(self.busy.get(net["ssid"])), network.get("internet")
+                                                  if network.get("ssid") == net["ssid"] else None))
                 row.badge.set_visible(net["secured"])
+                if net["active"] and network.get("internet") == netcheck.PORTAL and not self.offered:
+                    self.offered = True             # "Sign in" is what somebody comes for: open, once a visit
+                    if not row.expanded():
+                        self.toggle_row(row)
                 if row.expanded():
                     self.fill_body(row)
 
@@ -1762,7 +1813,8 @@ def _make_card(app):
             net = self.nets.get(row.key)
             body = row.body
             known = net is not None and not net["active"] and bool(self.saved(net["ssid"]))
-            what = net and (net["active"], net["secured"], net["key"], known, net["ssid"] in self.ask_again,
+            wants = bool(net and net["active"] and (self.card.status.network or {}).get("internet") == netcheck.PORTAL)
+            what = net and (wants, net["active"], net["secured"], net["key"], known, net["ssid"] in self.ask_again,
                             self.errors.get(net["ssid"]), bool(self.busy.get(net["ssid"])))
             if self.body_shows(row, what):
                 return
@@ -1774,6 +1826,11 @@ def _make_card(app):
             if net["active"]:
                 disconnect = css(Gtk.Button(label="Disconnect"), "action")
                 disconnect.connect("clicked", lambda _b: self.disconnect())
+                if wants:
+                    from . import netsignin
+                    sign_in = css(Gtk.Button(label="Sign in"), "action", "suggested")
+                    sign_in.connect("clicked", lambda _b: (self.card.close(), netsignin.sign_in()))
+                    buttons.pack_end(sign_in, False, False, 0)
                 buttons.pack_end(disconnect, False, False, 0)
             elif net["key"] == "802.1x" and not known:
                 body.pack_start(label("This network asks for a user name too. Connect to it in Settings.",
@@ -1815,6 +1872,7 @@ def _make_card(app):
             ssid = net["ssid"]
             net = self.nets.get(ssid, net)              # its strongest access point now
             self.busy[ssid] = "Connecting…"
+            netcheck.joining(ssid)                      # by hand: a sign-in page may open by itself
             self.errors.pop(ssid, None)
             known = self.saved(ssid)
             try:
@@ -1936,8 +1994,9 @@ def _make_card(app):
             the list: a title, a line, a field for a typed code, Pair and
             Cancel. Shown only while BlueZ waits for the answer."""
             self.ask = css(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6), "chooser-empty")
-            self.ask_title = label("", xalign=0, wrap=True, max_width_chars=36)
+            self.ask_title = label("", "row-name", "ask-title", xalign=0, wrap=True, max_width_chars=36)
             self.ask_line = label("", xalign=0, wrap=True, max_width_chars=36)
+            self.ask_code = label("", "ask-code", xalign=0, selectable=False)
             self.ask_entry = Gtk.Entry()
             self.ask_entry.connect("activate", lambda _e: self.reply(True))
             buttons = Gtk.Box(spacing=8)
@@ -1948,7 +2007,7 @@ def _make_card(app):
             buttons.pack_end(self.ask_ok, False, False, 0)
             buttons.pack_end(cancel, False, False, 0)
             self.ask_buttons = buttons
-            for w in (self.ask_title, self.ask_line, self.ask_entry, buttons):
+            for w in (self.ask_title, self.ask_line, self.ask_code, self.ask_entry, buttons):
                 self.ask.pack_start(w, False, False, 0)
             self.ask.show_all()
             self.ask.set_no_show_all(True)
@@ -1957,9 +2016,16 @@ def _make_card(app):
             self.reorder_child(self.ask, 1)
 
         def on_prompt(self, req):
-            """BlueZ asks something (Bluetooth.on_agent_call)."""
+            """BlueZ asks something (Bluetooth.on_agent_call), or no longer does (None)."""
+            if req is None:
+                self.hide_prompt()
+                return
             self.ask_title.set_text(req["title"])
             self.ask_line.set_text(req["detail"])
+            self.ask_line.set_visible(bool(req["detail"]))
+            self.ask_code.set_text(req.get("code", ""))
+            self.ask_code.set_visible(bool(req.get("code")))
+            self.kind = req["kind"]
             typed = req["kind"] in ("pin", "passkey")
             self.ask_entry.set_text("")
             self.ask_entry.set_visible(typed)
@@ -1967,10 +2033,15 @@ def _make_card(app):
             self.ask.set_visible(True)
             if typed:
                 self.ask_entry.grab_focus()
+            elif req["kind"] == "confirm":
+                self.ask_ok.grab_focus()
 
         def reply(self, accepted):
             if not self.card.bluetooth.answer(accepted, self.ask_entry.get_text()):
-                self.ask_line.set_text("That is not a number. Type the digits the device shows.")
+                self.ask_line.set_text("Type the code first." if self.kind == "pin" or not self.ask_entry.get_text().strip()
+                                       else "That is not the number. Type the digits the device shows, six at most.")
+                self.ask_line.set_visible(True)
+                self.ask_entry.grab_focus()
                 return
             self.hide_prompt()
 
@@ -3440,8 +3511,7 @@ def _make_card(app):
                 self.cast_page.entered()
             else:
                 self.refresh()
-            if name != "main":
-                self.stack.get_visible_child().fit_list()
+            self.fit_page()
 
         def on_key(self, window, event):
             if event.keyval == Gdk.KEY_Escape and self.page != "main":
@@ -3457,6 +3527,9 @@ def _make_card(app):
             self.show_page("main", animate=False)
             self.show_tile_page(0, animate=False)      # opens on the first page of tiles
             self.status.listen(self.refresh)
+            if netcheck.words((self.status.network or {}).get("internet")):
+                from . import netsignin
+                netsignin.check(self.status.client)     # somebody looks: is it still so?
             self.bluetooth.start()
             self.watch_vpns()
             try:
@@ -3555,6 +3628,8 @@ def _make_card(app):
             if network and network["wifi"]:
                 on = network["wifi_on"]
                 text = network["detail"] if on and network["detail"] not in ("On", "Not connected") else "Wi-Fi"
+                if on and network.get("ssid"):
+                    text = netcheck.words(network.get("internet")) or text
                 self.wifi.set(network["icon"] if on else "network-wireless-disabled-symbolic", text, on)
                 wanted.append(self.wifi)
             bluetooth = self.bluetooth.state
@@ -3650,7 +3725,12 @@ def _make_card(app):
             if self.is_open and self.page == "main":
                 self.fit_tiles()
             elif self.is_open:
-                self.stack.get_visible_child().fit_list()
+                self.fit_page()
+
+        def fit_page(self):
+            page = self.stack.get_visible_child()       # (none before the card has been shown once)
+            if page is not None and self.page != "main":
+                page.fit_list()
             return False
 
         def free_room(self):

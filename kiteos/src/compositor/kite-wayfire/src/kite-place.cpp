@@ -194,7 +194,7 @@ class kite_place_t : public wf::plugin_interface_t, private wf::per_output_track
     struct fresh_popup_t
     {
         wlr_xdg_popup *popup;
-        wf::wl_listener_wrapper on_destroy;
+        wf::wl_listener_wrapper on_commit, on_destroy;
     };
     std::map<wlr_xdg_surface*, std::unique_ptr<xdg_watch_t>> xdg_watches;
     std::vector<std::unique_ptr<fresh_popup_t>> fresh_popups;
@@ -971,8 +971,9 @@ class kite_place_t : public wf::plugin_interface_t, private wf::per_output_track
     // just before it makes the window's view, so the new-popup listener here
     // comes before Wayfire's own; a pop-up's own surface (for its submenus) is
     // watched from its parent's new-popup, again before Wayfire's view for it
-    // listens. So the idle added here runs after Wayfire's unconstrain and
-    // before the configure idle that unconstrain asked for.
+    // listens. So the idle added here, once a pop-up has made its first commit,
+    // runs after Wayfire's unconstrain and before the configure idle that
+    // unconstrain asked for.
     wf::signal::connection_t<wf::new_xdg_surface_signal> on_new_xdg_surface =
         [this] (wf::new_xdg_surface_signal *ev)
     {
@@ -1000,8 +1001,9 @@ class kite_place_t : public wf::plugin_interface_t, private wf::per_output_track
                     [raw] (const auto& f) { return f.get() == raw; }), fresh_popups.end());
             });
             fresh->on_destroy.connect(&popup->events.destroy);
+            fresh->on_commit.set_callback([this] (void*) { after_popup.run_once(); });
+            fresh->on_commit.connect(&popup->base->surface->events.commit);
             fresh_popups.push_back(std::move(fresh));
-            after_popup.run_once();
         });
         watch->on_new_popup.connect(&surface->events.new_popup);
         watch->on_destroy.set_callback([this, surface] (void*)
@@ -1014,12 +1016,17 @@ class kite_place_t : public wf::plugin_interface_t, private wf::per_output_track
 
     void fit_new_popups()
     {
-        auto list = std::move(fresh_popups);
-        fresh_popups.clear();
-        for (auto& fresh : list)
+        for (auto& fresh : fresh_popups)
         {
-            fit_popup(fresh->popup);
+            if (fresh->popup->base->initialized)
+            {
+                fit_popup(fresh->popup);
+                fresh->popup = nullptr;
+            }
         }
+
+        fresh_popups.erase(std::remove_if(fresh_popups.begin(), fresh_popups.end(),
+            [] (const auto& f) { return !f->popup; }), fresh_popups.end());
     }
 
     void fit_popup(wlr_xdg_popup *popup)

@@ -22,6 +22,7 @@ def gather():
     return {"name": kite_name(packages), "version": kite_version(packages), "base": sysinfo.os_name(release),
             "packages": packages, "model": sysinfo.model(), "processor": sysinfo.processor(),
             "memory": sysinfo.memory_label(sysinfo.memory_bytes()), "disk": (total, free),
+            "encrypted": sysinfo.encrypted(),
             "kernel": sysinfo.kernel()}
 
 
@@ -67,6 +68,7 @@ class Page(BasePage):
             ("processor", "Processor", "cpu"),
             ("memory", "Memory", "ram"),
             ("disk", "Disk", "storage space free"),
+            ("encryption", "Disk encryption", "encrypt encrypted luks security privacy password disk"),
             ("kernel", "Linux kernel"))
 
     def build(self):
@@ -98,6 +100,10 @@ class Page(BasePage):
         for key in ("model", "processor", "memory", "disk"):
             self.values[key] = widgets.value_label("…")
             computer.add_row(self.row(key, control=self.values[key]))
+        self.values["encryption"] = widgets.value_label("…")
+        self.encryption_row = computer.add_row(self.row(
+            "encryption", "Asks for a password before KiteOS starts. It is chosen when KiteOS is installed.",
+            self.values["encryption"]))
         self.status = widgets.note("")
         self.status.set_no_show_all(True)
         return widgets.column(top, self.status, widgets.section("KiteOS", system),
@@ -118,6 +124,8 @@ class Page(BasePage):
         total, free = info["disk"]
         self.values["disk"].set_text("%s, %s free" % (kiteui.format_size(total), kiteui.format_size(free))
                                      if total else "Not known")
+        self.values["encryption"].set_text("On" if info["encrypted"] else "Off")
+        widgets.show(self.encryption_row, info["encrypted"] is not None)
         if info["packages"]:
             # one package a line: a name is never broken at its hyphen
             self.packages.set_subtitle("\n".join("%s %s" % p for p in info["packages"]))

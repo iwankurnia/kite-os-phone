@@ -118,3 +118,46 @@ label.kite-preview-fsbar-title { font-weight: 600; }
  * than sit beside it, with a shadow at their inner edge (small windows). */
 .kite-preview-sidebar.kite-preview-over { box-shadow: 4px 0 12px alpha(black, 0.18); }
 .kite-preview-inspector.kite-preview-over { box-shadow: -4px 0 12px alpha(black, 0.18); }
+
+/* The line under the bars that says something about the PDF (who signed it, what its form cannot do here). */
+.kite-preview-notice {
+    padding: 6px 10px 6px 14px;
+    background-color: @theme_bg_color;
+    border-bottom: 1px solid @kite_line;
+}
+
+/* The control over the field of a form that is being filled in, and over words put on a page: as tight as the field,
+ * and white with the page in dark mode too. Its letters' size and colour are the page's (formview.py). */
+.kite-form-live, .kite-form-live:focus, .kite-form-live:hover,
+entry.kite-form-live, entry.kite-form-live:focus, button.kite-form-live, button.kite-form-live:hover, button.kite-form-live:focus {
+    min-height: 0;
+    min-width: 0;
+    padding: 0 2px;
+    margin: 0;
+    border: none;
+    border-radius: 1px;
+    background-image: none;
+    background-color: #ffffff;
+    color: #000000;
+    text-shadow: none;
+    outline: none;
+    box-shadow: 0 0 0 2px #1a5fd0;
+}
+scrolledwindow.kite-form-live { padding: 0; }
+.kite-form-live textview, .kite-form-live textview text,
+textview.kite-form-live, textview.kite-form-live text { background-color: transparent; }
+textview.kite-form-words { box-shadow: 0 0 0 1px #1a5fd0; padding: 0; background-color: rgba(255, 255, 255, 0.85); }
+.kite-form-live selection, .kite-form-live text selection { background-color: #b9d3fb; color: #000000; }
+entry.kite-form-live image, button.kite-form-live image { color: #333333; padding: 0; margin: 0; }
+button.kite-form-button.kite-form-live, button.kite-form-button.kite-form-live:hover,
+button.kite-form-button.kite-form-live:checked { background-color: transparent; }
+.kite-form-list treeview.view { background-color: transparent; min-height: 0; }
+.kite-form-list treeview.view:selected { background-color: #1a5fd0; color: #ffffff; }
+treeview.kite-form-options.view { background-color: transparent; padding: 5px 8px; }
+treeview.kite-form-options.view:hover { background-color: @kite_fill_hover; }
+treeview.kite-form-options.view:selected { background-color: @kite_accent_soft; color: @theme_fg_color; }
+
+/* Signatures: they lie on paper, white in every mode. */
+.kite-sign-paper { border: 1px solid @kite_line; border-radius: 6px; background-color: #ffffff; padding: 2px; }
+button.kite-sign-choice { padding: 2px; border-radius: 6px; border: 1px solid @kite_line; background-image: none; background-color: #ffffff; }
+button.kite-sign-choice:hover, button.kite-sign-choice:focus { box-shadow: 0 0 0 2px @kite_accent; }

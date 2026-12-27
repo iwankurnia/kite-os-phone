@@ -227,7 +227,7 @@ def notify_once(summary, body, quiet=True, wait=WAIT_FOR_SERVER):
             hints[QUIET_HINT] = GLib.Variant("b", True)
             hints["x-kite-time"] = GLib.Variant("x", int(time.time()))
         bus.call(NOTIFY, NOTIFY_PATH, NOTIFY, "Notify",
-                 GLib.Variant("(susssasa{sv}i)", (APP_NAME, 0, ICON, summary, body, [], hints, -1)),
+                 GLib.Variant("(susssasa{sv}i)", (APP_NAME, 0, ICON, summary, GLib.markup_escape_text(body or ""), [], hints, -1)),
                  GLib.VariantType.new("(u)"), Gio.DBusCallFlags.NONE, -1, None, done)
 
     GLib.timeout_add_seconds(wait, lambda: (loop.quit(), False)[1])
@@ -295,7 +295,7 @@ def ring(kind, item_id, plan, on_answer, seconds=None):
                      "x-canonical-private-synchronous": same}
             bus.call(NOTIFY, NOTIFY_PATH, NOTIFY, "Notify",
                      GLib.Variant("(susssasa{sv}i)", (APP_NAME, state["id"], ICON, missed.get("summary", ""),
-                                                     missed.get("body", ""), [], hints, -1)),
+                                                     GLib.markup_escape_text(missed.get("body", "")), [], hints, -1)),
                      GLib.VariantType.new("(u)"), Gio.DBusCallFlags.NONE, -1, None,
                      lambda *_: loop.quit())
             GLib.timeout_add_seconds(5, lambda: (loop.quit(), False)[1])
@@ -329,7 +329,7 @@ def ring(kind, item_id, plan, on_answer, seconds=None):
                  "category": GLib.Variant("s", "x-kite.clock"),
                  "x-canonical-private-synchronous": same}
         bus.call(NOTIFY, NOTIFY_PATH, NOTIFY, "Notify",
-                 GLib.Variant("(susssasa{sv}i)", (APP_NAME, 0, ICON, plan["summary"], plan["body"],
+                 GLib.Variant("(susssasa{sv}i)", (APP_NAME, 0, ICON, plan["summary"], GLib.markup_escape_text(plan["body"] or ""),
                                                  plan["actions"], hints, 0)),
                  GLib.VariantType.new("(u)"), Gio.DBusCallFlags.NONE, seconds * 1000, None, sent)
 

@@ -27,6 +27,8 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("PangoCairo", "1.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango, PangoCairo  # noqa: E402
+
+Gtk.Widget.set_default_direction(Gtk.TextDirection.LTR)     # English words: see kiteui.py
 import cairo  # noqa: E402
 
 W, H, PAD = 430, 92, 14                 # the card, and room round it for its shadow

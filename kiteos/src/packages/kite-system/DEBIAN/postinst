@@ -27,20 +27,16 @@ picture_into_initramfs() {
     mkdir -p /var/lib/kite && : > /var/lib/kite/new-start-picture || true
 }
 
-# Is the black menu (/etc/grub.d/06_kite_black) in grub.cfg, or not wanted there?
+# Has grub.cfg what /etc/grub.d/06_kite_black says (black, or the colours in
+# /etc/default/grub), or neither?
 black_menu_fits() {
-    grep -q 'kite-black 1' "$1" 2>/dev/null && return 0
     [ -x /etc/grub.d/06_kite_black ] || return 0
-    said=$(
-        set +e
-        for f in /etc/default/grub /etc/default/grub.d/*.cfg; do
-            # shellcheck disable=SC1090
-            if [ -e "$f" ]; then . "$f"; fi
-        done >/dev/null 2>&1
-        GRUB_BACKGROUND=${GRUB_BACKGROUND:-} GRUB_THEME=${GRUB_THEME:-} GRUB_COLOR_NORMAL=${GRUB_COLOR_NORMAL:-} \
-            GRUB_COLOR_HIGHLIGHT=${GRUB_COLOR_HIGHLIGHT:-} /etc/grub.d/06_kite_black
-    ) || return 0
-    [ -z "$said" ]
+    said=$(/etc/grub.d/06_kite_black 2>/dev/null) || return 0
+    if [ -z "$said" ]; then
+        if grep -q 'kite-black 1' "$1" 2>/dev/null; then return 1; fi
+        return 0
+    fi
+    [ "$(sed -n '/^# kite-black 1$/,/^set menu_color_highlight=/p' "$1" 2>/dev/null)" = "$said" ]
 }
 
 # Does the boot line in grub.cfg have what /etc/default/grub.d/kite-idle.cfg

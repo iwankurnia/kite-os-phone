@@ -5,6 +5,7 @@ File Explorer does. No GTK here, so it is tested without a screen.
     record = undo.Record("rename", [(old, new)])
     record.label()                 # "Undo rename"
     record.reverse()               # -> (paths put back, [(path, message)] failed)
+    record.again                   # what does it once more: an Again, whose .again is a Record
 
 Kinds and their pairs:
     trash   [trash.Item]           restored to where they were (a free name if taken)
@@ -17,10 +18,15 @@ The pairs of a move or a copy are engine.Result.pairs: only what the job made.
 A folder merged into one that was there is not among them, the things that
 went into it are; a file that was written over is not either (what it held is
 gone, so there is nothing to put back).
+
+Doing it again (Ctrl+Shift+Z, Ctrl+Y) begins from what the undoing left, never from the first time's list: a copy
+comes back out of the Trash, a name is given only to the very thing it was taken from, nothing is written over, and
+what has been changed since is not thrown away again.
 """
 import os
+import stat
 
-from . import engine, names, trash
+from . import engine, names, places, trash
 
 STEPS = 30
 KINDS = ("trash", "rename", "move", "copy", "new")
@@ -37,7 +43,9 @@ class Record:
         self.made = {path: _which(path) for _none, path in self.pairs} if kind == "new" else {}
         self.folders = dict(folders or {})
         self.stopped = False            # reverse() was stopped before its end
+        self.again = None
         self._cancel = None
+        self._steps = []
 
     def __bool__(self):
         return bool(self.pairs or self.folders)
@@ -49,7 +57,14 @@ class Record:
     def reverse(self, cancel=None):
         """Put things back. Returns (the paths things are at again, failures)."""
         back, failed = [], []
-        self.stopped, self._cancel = False, cancel
+        self.stopped, self._cancel, self._steps = False, cancel, []
+        there = [f for f in self.folders if not os.path.lexists(f)]
+        try:
+            return self._reverse(back, failed, cancel)
+        finally:
+            self.again = Again(self.kind, self._steps, {f: self.folders[f] for f in there if os.path.lexists(f)})
+
+    def _reverse(self, back, failed, cancel):
         for n, pair in enumerate(self.pairs):
             try:
                 if cancel is not None and cancel.is_set():
@@ -71,14 +86,15 @@ class Record:
         return back, failed
 
     # ---- one item each ----
-    @staticmethod
-    def _trash(item):
-        return trash.restore(item)
+    def _trash(self, item):
+        where = _out_of_trash(item)
+        self._steps.append(("trash", None, where, _now(where)))
+        return where
 
-    @staticmethod
-    def _rename(pair):
+    def _rename(self, pair):
         old, new = pair
         engine.rename_item(new, old)
+        self._steps.append(("rename", new, old, _now(old)))
         return old
 
     def _folder_again(self, folder):
@@ -90,6 +106,11 @@ class Record:
         os.chmod(folder, self.folders[folder])
 
     def _move(self, pair):
+        where = self._moved_back(pair)
+        self._steps.append(("move", pair[1], where, _now(where)))
+        return where
+
+    def _moved_back(self, pair):
         source, moved = pair
         if not os.path.lexists(moved):
             raise FileNotFoundError(2, "It is no longer there", moved)
@@ -123,26 +144,133 @@ class Record:
             made = target
         return made
 
-    @staticmethod
-    def _copy(pair):
-        _source, copy = pair
+    def _copy(self, pair):
+        source, copy = pair
         if os.path.lexists(copy):
-            trash.trash(copy)
+            self._steps.append(("restore", source, trash.trash(copy), None))
         return None
-
 
     def _new(self, pair):
         path = pair[1]
         if not os.path.lexists(path) or _which(path) != self.made.get(path):
             return None                         # gone, or renamed and another one made with its name: not ours to take
         if os.path.isdir(path) and not os.path.islink(path):
+            mode = stat.S_IMODE(os.lstat(path).st_mode)
             try:
                 os.rmdir(path)
+                self._steps.append(("folder", None, path, mode))
                 return None
             except OSError:                     # something is in it by now
                 pass
-        trash.trash(path)
+        self._steps.append(("restore", None, trash.trash(path), None))
         return None
+
+
+class Again:
+    """What a Record took back, done once more. Used as a Record is: label(), reverse(), stopped, and again, the Record
+    that takes it back once more. STEPS [(what, one path or None, the thing, how it was)]."""
+
+    def __init__(self, kind, steps, folders):
+        self.kind, self.steps, self.folders = kind, list(steps), dict(folders)
+        self.stopped, self.again = False, None
+
+    def __bool__(self):
+        return bool(self.steps or self.folders)
+
+    def label(self):
+        return "Redo" + Record(self.kind, []).label()[4:]
+
+    def reverse(self, cancel=None):
+        back, failed, pairs, folders = [], [], [], {}
+        self.stopped = False
+        for n, step in enumerate(self.steps):
+            try:
+                if cancel is not None and cancel.is_set():
+                    raise engine.Cancelled()
+                where, pair = getattr(self, "_" + step[0])(step, cancel)
+                pairs.append(pair)
+                if where:
+                    back.append(where)
+            except engine.Cancelled:
+                self.steps, self.stopped = self.steps[n:], True
+                break
+            except OSError as e:
+                failed.append((step[2].original if step[0] == "restore" else step[2], engine._message(e)))
+        if not self.stopped:
+            for folder in sorted(self.folders, reverse=True):       # those a merge had emptied
+                try:
+                    os.rmdir(folder)
+                    folders[folder] = self.folders[folder]
+                except OSError:
+                    pass                                            # it has something in it by now
+        self.again = Record(self.kind, pairs, folders)
+        return back, failed
+
+    @staticmethod
+    def _trash(step, _cancel):
+        path, was = step[2:]
+        if not _same(path, was, content=True):
+            raise OSError("It has been changed since.")
+        item = trash.trash(path)
+        return None, item
+
+    @staticmethod
+    def _rename(step, _cancel):
+        _what, new, old, was = step
+        if not _same(old, was):
+            raise OSError("Something else has that name now.")
+        engine.rename_item(old, new)
+        return new, (old, new)
+
+    @staticmethod
+    def _move(step, cancel):
+        _what, moved, source, was = step
+        if not _same(source, was):
+            raise OSError("Something else has that name now.")
+        mover = Record("move", [])
+        mover._cancel = cancel
+        where = mover._moved_back((moved, source))
+        return where, (source, where)
+
+    @staticmethod
+    def _restore(step, _cancel):
+        _what, source, item, _was = step
+        where = _out_of_trash(item)
+        return where, (source, where)
+
+    @staticmethod
+    def _folder(step, _cancel):
+        path, mode = step[2:]
+        os.mkdir(path, 0o700)
+        os.chmod(path, mode)
+        return path, (None, path)
+
+
+def _out_of_trash(item):
+    """Another file may have its name in the Trash by now (emptied meanwhile, then one of the same name deleted)."""
+    if not os.path.lexists(item.path) or item.was is not None and not _same(item.path, item.was, content=True):
+        raise FileNotFoundError(2, "It is no longer in the Trash", item.original)
+    return trash.restore(item)
+
+
+def _now(path):
+    try:
+        return os.lstat(path)
+    except OSError:
+        return None
+
+
+def _same(path, was, content=False):
+    """Is PATH still the thing it was (os.lstat)? CONTENT: and nothing was written in it (of a folder: nothing came
+    or went directly in it)."""
+    now = _now(path)
+    if now is None or was is None or stat.S_IFMT(now.st_mode) != stat.S_IFMT(was.st_mode):
+        return False
+    unwritten = now.st_mtime_ns == was.st_mtime_ns and (stat.S_ISDIR(now.st_mode) or now.st_size == was.st_size)
+    if (now.st_dev, now.st_ino) != (was.st_dev, was.st_ino):
+        # FAT has no numbers of its own for files: the kernel makes new ones up when it likes
+        return unwritten and now.st_dev == was.st_dev and places.mount_of(os.path.dirname(path))[1] in engine.FAT_TYPES + ("exfat",)
+    return unwritten or not content
 
 
 def _which(path):

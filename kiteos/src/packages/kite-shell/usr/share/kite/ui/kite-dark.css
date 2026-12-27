@@ -78,6 +78,8 @@
  * tint is fainter in dark mode, as in Windows 11). */
 button.kite-pill:checked, button.kite-round:checked,
 button.kite-pill.flat:checked, button.kite-round.flat:checked { background-color: @kite_dark_checked; }
+/* the chosen one of a group on a page: the card's colour, as in light mode, is the track's own here */
+.kite-pill-group > button:checked { background-color: @kite_dark_checked; }
 
 /* Check boxes and radio buttons (gtk-apps.css draws them for every app with
  * shades of the base colour, which go darker still on a dark base): Windows

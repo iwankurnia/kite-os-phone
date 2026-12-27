@@ -1198,6 +1198,9 @@ def _make_start(app):
         def note_use(self, app_id):
             """APP_ID was opened somewhere else: from the taskbar, the desktop, a file, another app
             (kiteshell.taskbar tells). Recent is of every app, not only of those Start opened."""
+            if self.apps_dirty and not self.is_open:
+                self.apps_dirty = False             # it was installed a moment ago
+                self.load()
             if self.unread or app_id not in {a["id"] for a in self.shown} or self.cfg.get("recent", [None])[:1] == [app_id]:
                 return
             self.cfg = record_use(self.cfg, app_id)
@@ -1760,9 +1763,16 @@ def _make_start(app):
             entries += [("Add to folder", others + ([None] if others else [])
                          + [("New folder: drag it onto a pinned app", None)]), None,
                         ("Edit launcher…", lambda: self.edit_launcher(key))]
+            if key.startswith("kite-webapp-"):          # Web Apps writes its launcher, and removes it there
+                entries[-1] = ("App settings…", lambda: self.web_app(key))
             if self.can_uninstall(app_):
-                entries.append(("Uninstall in App Centre…", self.uninstall))
+                entries.append(("Uninstall in App Centre…", lambda path=app_["info"].get_filename(): self.uninstall(path)))
             return entries
+
+        def web_app(self, key):
+            """Web Apps at the settings of the app KEY: its name, icon, background, removing it."""
+            self.spawn(["kite-webapps", "--app", key[len("kite-webapp-"):-len(".desktop")]], "kite-webapps")
+            self.close()
 
         def taskbar_entry(self, key):
             from . import taskbar
@@ -1784,8 +1794,9 @@ def _make_start(app):
             return bool(GLib.find_program_in_path("kite-app-centre")) and not path.startswith(os.path.expanduser("~/.local/")) \
                 and not re.match(r"(org\.)?kite(os\.|-)", app_["id"])
 
-        def uninstall(self):
-            self.spawn(["kite-app-centre", "--page", "installed"], "kite-apps")
+        def uninstall(self, path):
+            """App Centre at the app of the launcher PATH, with its menu open."""
+            self.spawn(["kite-app-centre", "--app", path], "kite-apps")
             self.close()
 
         def pop_menu(self, menu, widget, event):

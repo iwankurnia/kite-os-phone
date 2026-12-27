@@ -1,0 +1,18 @@
+Description: A full-screen surface that has just been hidden is not put on the screen
+ The surface's last size still filled the screen when its picture had been
+ taken away, and the picture that is not there was handed to the output.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-27
+
+--- a/src/view/wlr-surface-node.cpp
++++ b/src/view/wlr-surface-node.cpp
+@@ -410,7 +410,7 @@ class wf::scene::wlr_surface_node_t::wlr_surface_render_instance_t : public rend
+ 
+     direct_scanout try_scanout(wf::output_t *output) override
+     {
+-        if (!self->surface)
++        if (!self->surface || !self->surface->buffer)
+         {
+             return direct_scanout::SKIP;
+         }

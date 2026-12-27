@@ -56,6 +56,7 @@ def test_driver_window_data(tmp_path, monkeypatch):
     monkeypatch.setenv("KITE_SYS", str(tmp_path / "sys"))
     monkeypatch.setenv("KITE_STICK", str(tmp_path / "no-stick"))
     kd = load(KD, "kd_data")
+    kd.installed = lambda _packages: set()          # not what this computer has
     data = kd.window_data()
     assert not data["no_list"] and data["missing"]
     assert [r["package"] for r in data["rows"] if r["kind"] == "missing"] == ["firmware-iwlwifi"]

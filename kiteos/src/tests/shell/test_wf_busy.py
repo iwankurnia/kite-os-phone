@@ -76,8 +76,10 @@ def spin(true, seconds=8):
 
 def test_busy_is_no_no(compositor, monkeypatch):
     monkeypatch.setattr(wf, "_patience", 3.0)
-    threading.Timer(0.5, compositor.wake).start()
+    waking = threading.Timer(0.5, compositor.wake)
+    waking.start()
     assert wf.methods() == {"kite-hang/watch"}               # it stood still as the shell began, and is waited for
+    waking.join()                                            # (it still answers what is left, the next question too)
     compositor.busy = True
     monkeypatch.setattr(wf, "_patience", 0.0)
     with pytest.raises(wf.Busy):

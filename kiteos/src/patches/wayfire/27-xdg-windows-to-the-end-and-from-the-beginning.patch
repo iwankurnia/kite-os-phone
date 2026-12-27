@@ -1,0 +1,453 @@
+Description: Windows and menus are not used after their end, nor told anything before their beginning
+ Three faults with the ends of xdg-shell's objects. A window's size was read
+ and set through its xdg_toplevel until the xdg_surface went, and the first is
+ freed before the second. An xdg_surface that outlived its window or its menu
+ still pointed at the freed view. And a menu held a plain pointer to its
+ parent, which can go before the menu does; it is a weak one now, as in
+ Wayfire 0.10.
+ .
+ A menu with a menu of its own, too: closing the one took the keyboard from it,
+ and that closed both once more, from inside, so that wlroots went on with a
+ freed menu. A menu is closed from the idle now, never from another event.
+ .
+ And one with the beginning: a window or menu got a configure event before its
+ first commit (its size when it was maximised, its place, its decoration). A
+ program may answer that, draw, and hide again, which wlroots 0.18 holds for
+ impossible: an assertion, and the session was gone. Now what is to be said
+ waits for the first commit, as wlroots asks for and as Wayfire does since
+ 0.10 (e7ae118b, 4fa04d44).
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-27
+
+--- a/src/view/xdg-shell/xdg-toplevel.cpp
++++ b/src/view/xdg-shell/xdg-toplevel.cpp
+@@ -27,13 +27,17 @@ wf::xdg_toplevel_t::xdg_toplevel_t(wlr_xdg_toplevel *toplevel,
+         on_surface_commit.disconnect();
+         emit_ready();
+     });
+-    on_toplevel_destroy.connect(&toplevel->base->events.destroy);
++    // The toplevel's own end, not its xdg_surface's: the toplevel is freed before that one goes.
++    on_toplevel_destroy.connect(&toplevel->events.destroy);
+ }
+ 
+ void wf::xdg_toplevel_t::request_native_size()
+ {
+     // This will trigger a client-driven transaction
+-    wlr_xdg_toplevel_set_size(toplevel, 0, 0);
++    if (toplevel && toplevel->base->initialized)
++    {
++        wlr_xdg_toplevel_set_size(toplevel, 0, 0);
++    }
+ }
+ 
+ void wf::xdg_toplevel_t::commit()
+@@ -45,65 +49,69 @@ void wf::xdg_toplevel_t::commit()
+         " margins=", _pending.margins.left, ",", _pending.margins.right, ",",
+         _pending.margins.top, ",", _pending.margins.bottom);
+ 
+-    if (!this->toplevel || (_current.mapped && !_pending.mapped))
++    if (!this->toplevel || (_current.mapped && !_pending.mapped) || !toplevel->base->initialized)
+     {
+-        // No longer mapped => we can do whatever
++        // No longer mapped, or its program has not begun yet (its first commit gets all of it) => we can do whatever
+         emit_ready();
+         return;
+     }
+ 
+-    wf::dimensions_t current_size =
+-        shrink_dimensions_by_margins(wf::dimensions(_current.geometry), _current.margins);
+-    if (_pending.mapped && !_current.mapped)
++    if (send_state(_pending, _current))
++    {
++        // Send frame done to let the client know it update its state as fast as possible.
++        main_surface->send_frame_done(true);
++    } else
++    {
++        emit_ready();
++    }
++}
++
++/** Tells the client what is different in DESIRED from NOW; whether that was anything. */
++bool wf::xdg_toplevel_t::send_state(const wf::toplevel_state_t& desired, const wf::toplevel_state_t& now)
++{
++    wf::dimensions_t current_size = shrink_dimensions_by_margins(wf::dimensions(now.geometry), now.margins);
++    if (desired.mapped && !now.mapped)
+     {
+         // We are trying to map the toplevel => check whether we should wait until it sets the proper
+         // geometry, or whether we are 'only' mapping without resizing.
+         current_size = get_current_wlr_toplevel_size();
+     }
+ 
+-    bool wait_for_client = false;
+-
++    bool sent = false;
+     const wf::dimensions_t desired_size =
+-        wf::shrink_dimensions_by_margins(wf::dimensions(_pending.geometry), _pending.margins);
++        wf::shrink_dimensions_by_margins(wf::dimensions(desired.geometry), desired.margins);
+ 
+     if (current_size != desired_size)
+     {
+-        wait_for_client = true;
++        sent = true;
+         const int configure_width  = std::max(1, desired_size.width);
+         const int configure_height = std::max(1, desired_size.height);
+         this->target_configure = wlr_xdg_toplevel_set_size(this->toplevel, configure_width, configure_height);
+     }
+ 
+-    if (_current.tiled_edges != _pending.tiled_edges)
++    if (now.tiled_edges != desired.tiled_edges)
+     {
+-        wait_for_client = true;
+-        wlr_xdg_toplevel_set_tiled(this->toplevel, _pending.tiled_edges);
++        sent = true;
++        wlr_xdg_toplevel_set_tiled(this->toplevel, desired.tiled_edges);
+ 
+         auto version = wl_resource_get_version(toplevel->resource);
+         if (version >= XDG_TOPLEVEL_STATE_TILED_LEFT_SINCE_VERSION)
+         {
+             this->target_configure =
+-                wlr_xdg_toplevel_set_maximized(this->toplevel, (_pending.tiled_edges == TILED_EDGES_ALL));
++                wlr_xdg_toplevel_set_maximized(this->toplevel, (desired.tiled_edges == TILED_EDGES_ALL));
+         } else
+         {
+-            this->target_configure = wlr_xdg_toplevel_set_maximized(this->toplevel, !!_pending.tiled_edges);
++            this->target_configure = wlr_xdg_toplevel_set_maximized(this->toplevel, !!desired.tiled_edges);
+         }
+     }
+ 
+-    if (_current.fullscreen != _pending.fullscreen)
++    if (now.fullscreen != desired.fullscreen)
+     {
+-        wait_for_client = true;
+-        this->target_configure = wlr_xdg_toplevel_set_fullscreen(toplevel, _pending.fullscreen);
++        sent = true;
++        this->target_configure = wlr_xdg_toplevel_set_fullscreen(toplevel, desired.fullscreen);
+     }
+ 
+-    if (wait_for_client)
+-    {
+-        // Send frame done to let the client know it update its state as fast as possible.
+-        main_surface->send_frame_done(true);
+-    } else
+-    {
+-        emit_ready();
+-    }
++    return sent;
+ }
+ 
+ void wf::xdg_toplevel_t::apply()
+@@ -154,6 +162,12 @@ void wf::xdg_toplevel_t::handle_surface_commit()
+ 
+     if (this->toplevel->base->initial_commit)
+     {
++        // What was asked of it before (to be maximised, as it was when it closed) could not be sent until now: a
++        // configure for a surface that has not begun lets a program do things wlroots takes for impossible, and
++        // ends the session over.
++        wf::toplevel_state_t nothing;
++        nothing.mapped = _committed.mapped;
++        send_state(_committed, nothing);
+         wlr_xdg_surface_schedule_configure(this->toplevel->base);
+         return;
+     }
+--- a/src/view/xdg-shell/xdg-toplevel.hpp
++++ b/src/view/xdg-shell/xdg-toplevel.hpp
+@@ -43,6 +43,7 @@ class xdg_toplevel_t : public toplevel_t, public std::enable_shared_from_this<xd
+     wf::point_t wm_offset = {0, 0};
+ 
+     void handle_surface_commit();
++    bool send_state(const wf::toplevel_state_t& desired, const wf::toplevel_state_t& now);
+     uint32_t target_configure = 0;
+ 
+     void emit_ready();
+--- a/src/view/xdg-shell/xdg-toplevel-view.cpp
++++ b/src/view/xdg-shell/xdg-toplevel-view.cpp
+@@ -96,6 +96,8 @@ void wf::xdg_toplevel_view_base_t::destroy()
+     on_set_app_id.disconnect();
+     on_ping_timeout.disconnect();
+ 
++    // The xdg_surface may live on, and this view does not.
++    xdg_toplevel->base->data = nullptr;
+     priv->wsurface = nullptr;
+     xdg_toplevel   = nullptr;
+ }
+@@ -286,7 +288,7 @@ void wf::xdg_toplevel_view_t::set_activated(bool active)
+         wlr_xdg_toplevel_set_activated(xdg_toplevel, active);
+     } else if (xdg_toplevel)
+     {
+-        xdg_toplevel->pending.activated = active;
++        xdg_toplevel->scheduled.activated = active; // goes with the first configure
+     }
+ }
+ 
+@@ -424,7 +426,11 @@ struct wf_xdg_decoration_t
+             mode = default_mode;
+         }
+ 
+-        wlr_xdg_toplevel_decoration_v1_set_mode(decor, mode);
++        // (before the window's first commit there is nobody to tell yet)
++        if (decor->toplevel->base->initialized)
++        {
++            wlr_xdg_toplevel_decoration_v1_set_mode(decor, mode);
++        }
+     };
+ 
+     std::function<void(void*)> commit = [&] (void*)
+@@ -438,6 +444,12 @@ struct wf_xdg_decoration_t
+         {
+             wf_surface->set_decoration_mode(use_csd);
+         }
++
++        if (decor->toplevel->base->initial_commit &&
++            (decor->scheduled_mode == WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_NONE)) // (a plugin may have answered)
++        {
++            mode_request(NULL);
++        }
+     };
+ 
+     wf_xdg_decoration_t(wlr_xdg_toplevel_decoration_v1 *_decor) :
+--- a/src/view/xdg-shell.cpp
++++ b/src/view/xdg-shell.cpp
+@@ -102,11 +102,12 @@ bool wayfire_xdg_popup::should_close_on_focus_change(wf::keyboard_focus_changed_
+ 
+ wayfire_xdg_popup::wayfire_xdg_popup(wlr_xdg_popup *popup) : wf::view_interface_t()
+ {
+-    this->popup_parent = wf::wl_surface_to_wayfire_view(popup->parent->resource).get();
++    auto parent = wf::wl_surface_to_wayfire_view(popup->parent->resource);
++    this->popup_parent = parent->weak_from_this();
+     this->popup = popup;
+     this->role  = wf::VIEW_ROLE_UNMANAGED;
+ 
+-    if (!dynamic_cast<wayfire_xdg_popup*>(popup_parent.get()))
++    if (!dynamic_cast<wayfire_xdg_popup*>(parent.get()))
+     {
+         // 'toplevel' popups are responsible for closing their popup tree when the parent loses focus.
+         // Note: we shouldn't close nested popups manually, since the parent popups will destroy them as well.
+@@ -120,6 +121,15 @@ wayfire_xdg_popup::wayfire_xdg_popup(wlr_xdg_popup *popup) : wf::view_interface_
+     }
+ 
+     on_surface_commit.set_callback([&] (void*) { commit(); });
++    on_surface_commit.connect(&popup->base->surface->events.commit); // the first one is soon
++    idle_close.set_callback([&] ()
++    {
++        auto keep = shared_from_this();
++        if (this->popup && is_mapped())
++        {
++            wlr_xdg_popup_destroy(this->popup);
++        }
++    });
+ 
+     LOGI("New xdg popup");
+     this->main_surface = std::make_shared<wf::scene::wlr_surface_node_t>(popup->base->surface, true);
+@@ -152,16 +162,22 @@ wayfire_xdg_popup::wayfire_xdg_popup(wlr_xdg_popup *popup) : wf::view_interface_
+     });
+     parent_app_id_changed.set_callback([=] (auto)
+     {
+-        this->handle_app_id_changed(popup_parent->get_app_id());
++        if (auto parent = popup_parent.lock())
++        {
++            this->handle_app_id_changed(parent->get_app_id());
++        }
+     });
+     parent_title_changed.set_callback([=] (auto)
+     {
+-        this->handle_title_changed(popup_parent->get_title());
++        if (auto parent = popup_parent.lock())
++        {
++            this->handle_title_changed(parent->get_title());
++        }
+     });
+ 
+-    popup_parent->connect(&this->parent_geometry_changed);
+-    popup_parent->connect(&this->parent_app_id_changed);
+-    popup_parent->connect(&this->parent_title_changed);
++    parent->connect(&this->parent_geometry_changed);
++    parent->connect(&this->parent_app_id_changed);
++    parent->connect(&this->parent_title_changed);
+ }
+ 
+ wayfire_xdg_popup::~wayfire_xdg_popup() = default;
+@@ -172,15 +188,15 @@ std::shared_ptr<wayfire_xdg_popup> wayfire_xdg_popup::create(wlr_xdg_popup *popu
+ 
+     self->surface_root_node = std::make_shared<wayfire_xdg_popup_node>(self);
+     self->set_surface_root_node(self->surface_root_node);
+-    self->set_output(self->popup_parent->get_output());
+-    self->unconstrain();
++    self->set_output(self->popup_parent.lock()->get_output());
+     return self;
+ }
+ 
+ void wayfire_xdg_popup::map()
+ {
+     LOGC(VIEWS, "Trying to map xdg-popup ", self());
+-    if (!get_output())
++    auto parent = popup_parent.lock();
++    if (!get_output() || !parent)
+     {
+         close();
+         return;
+@@ -188,7 +204,7 @@ void wayfire_xdg_popup::map()
+ 
+     update_position();
+ 
+-    wf::scene::layer parent_layer = wf::get_view_layer(popup_parent).value_or(wf::scene::layer::WORKSPACE);
++    wf::scene::layer parent_layer = wf::get_view_layer({parent}).value_or(wf::scene::layer::WORKSPACE);
+     auto target_layer = wf::scene::layer::UNMANAGED;
+     if ((int)parent_layer > (int)wf::scene::layer::WORKSPACE)
+     {
+@@ -197,6 +213,7 @@ void wayfire_xdg_popup::map()
+ 
+     wf::scene::readd_front(get_output()->node_for_layer(target_layer), get_root_node());
+ 
++    on_surface_commit.disconnect(); // (a second time for one that is shown again)
+     on_surface_commit.connect(&popup->base->surface->events.commit);
+     priv->set_mapped_surface_contents(main_surface);
+     priv->set_mapped(main_surface->get_surface());
+@@ -229,7 +246,6 @@ void wayfire_xdg_popup::unmap()
+ 
+     priv->unset_mapped_surface_contents();
+     priv->set_mapped(nullptr);
+-    on_surface_commit.disconnect();
+ 
+     emit_view_unmap();
+     priv->set_enabled(false);
+@@ -237,13 +253,22 @@ void wayfire_xdg_popup::unmap()
+ 
+ void wayfire_xdg_popup::commit()
+ {
++    if (popup->base->initial_commit)
++    {
++        // Not before: see xdg_toplevel_t::handle_surface_commit()
++        unconstrain();
++        wlr_xdg_surface_schedule_configure(popup->base); // (also without an output)
++        return;
++    }
++
+     update_size();
+     update_position();
+ }
+ 
+ void wayfire_xdg_popup::update_position()
+ {
+-    if (!popup_parent->is_mapped() || !popup)
++    auto parent = popup_parent.lock();
++    if (!parent || !parent->is_mapped() || !popup)
+     {
+         return;
+     }
+@@ -274,13 +299,18 @@ void wayfire_xdg_popup::unconstrain()
+         auto as_popup = dynamic_cast<wayfire_xdg_popup*>(toplevel_parent);
+         if (as_popup)
+         {
+-            toplevel_parent = as_popup->popup_parent.get();
++            toplevel_parent = as_popup->popup_parent.lock().get(); // (the parent's views last as long as this one)
+         } else
+         {
+             break;
+         }
+     }
+ 
++    if (!popup || !popup->base->initialized)
++    {
++        return;
++    }
++
+     if (!get_output() || !toplevel_parent)
+     {
+         return;
+@@ -295,21 +325,23 @@ void wayfire_xdg_popup::unconstrain()
+ 
+ void wayfire_xdg_popup::destroy()
+ {
++    on_surface_commit.disconnect();
+     on_map.disconnect();
+     on_unmap.disconnect();
+     on_new_popup.disconnect();
+     on_ping_timeout.disconnect();
+     on_reposition.disconnect();
++    idle_close.disconnect();
++    popup->base->data = nullptr;
+     popup = nullptr;
+ }
+ 
+ void wayfire_xdg_popup::close()
+ {
+     LOGC(VIEWS, "Closing xdg-popup ", self(), " ", is_mapped());
+-    if (is_mapped())
+-    {
+-        wlr_xdg_popup_destroy(popup);
+-    }
++    /* Not from here: a menu that goes away moves the keyboard, and that closes the menu it belongs to, with it once
++     * more, while wlroots is still at it. (Nor from the commit that shows it.) */
++    idle_close.run_once();
+ }
+ 
+ void wayfire_xdg_popup::ping()
+@@ -430,6 +462,29 @@ void create_xdg_popup(wlr_xdg_popup *popup)
+ 
+ static wlr_xdg_shell *xdg_handle = nullptr;
+ static wf::wl_listener_wrapper on_xdg_created;
++static wf::wl_listener_wrapper on_xdg_surface_created;
++
++/**
++ * A program that acknowledges a configure before its surface's first commit (one that wlroots sent by itself, for a
++ * menu that was moved before that) counts as configured, may show itself with its first commit, and hide again: an
++ * assertion in wlroots 0.18, and the session is gone. Not counted, it gets the error that the protocol has for it.
++ */
++class xdg_first_commit_guard_t
++{
++    wf::wl_listener_wrapper on_ack, on_destroy;
++
++  public:
++    xdg_first_commit_guard_t(wlr_xdg_surface *surface)
++    {
++        on_ack.set_callback([surface] (void*)
++        {
++            surface->configured = surface->configured && surface->initialized;
++        });
++        on_ack.connect(&surface->events.ack_configure);
++        on_destroy.set_callback([this] (void*) { delete this; });
++        on_destroy.connect(&surface->events.destroy);
++    }
++};
+ 
+ void wf::init_xdg_shell()
+ {
+@@ -449,12 +504,18 @@ void wf::init_xdg_shell()
+             }
+         });
+         on_xdg_created.connect(&xdg_handle->events.new_toplevel);
++        on_xdg_surface_created.set_callback([] (void *data)
++        {
++            new xdg_first_commit_guard_t(static_cast<wlr_xdg_surface*>(data)); // (goes with the surface)
++        });
++        on_xdg_surface_created.connect(&xdg_handle->events.new_surface);
+     }
+ }
+ 
+ void wf::fini_xdg_shell()
+ {
+     on_xdg_created.disconnect();
++    on_xdg_surface_created.disconnect();
+ }
+ 
+ bool wayfire_xdg_popup::is_focusable() const
+--- a/src/view/xdg-shell.hpp
++++ b/src/view/xdg-shell.hpp
+@@ -31,7 +31,7 @@ class wayfire_xdg_popup : public wf::view_interface_t
+     ~wayfire_xdg_popup();
+     static std::shared_ptr<wayfire_xdg_popup> create(wlr_xdg_popup *popup);
+ 
+-    wayfire_view popup_parent;
++    std::weak_ptr<wf::view_interface_t> popup_parent; // it may be gone before its pop-up is
+     wlr_xdg_popup *popup;
+     void map();
+     void unmap();
+@@ -66,6 +66,7 @@ class wayfire_xdg_popup : public wf::view_interface_t
+     wf::geometry_t geometry{100, 100, 0, 0};
+ 
+     wf::wl_listener_wrapper on_surface_commit;
++    wf::wl_idle_call idle_close;
+     std::shared_ptr<wf::scene::wlr_surface_node_t> main_surface;
+     std::shared_ptr<wayfire_xdg_popup_node> surface_root_node;
+ 

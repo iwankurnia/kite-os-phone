@@ -1,0 +1,162 @@
+Description: What is told of a click may take itself away over it
+ A card that closes when it is clicked, a grab that ends with the button: the
+ node was held by the pointer's focus alone, which goes elsewhere in the middle
+ of the call, and what was left of the call ran in freed memory. The same for
+ fingers and keys. And a grab that takes over while the one before it is told
+ to let go may find that nobody has the pointer any more.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-27
+
+--- a/src/core/seat/pointer.cpp
++++ b/src/core/seat/pointer.cpp
+@@ -153,9 +153,15 @@
+ 
+ void wf::pointer_t::send_enter_to_focus()
+ {
++    const auto focus = cursor_focus; // (see send_button)
++    if (!focus)
++    {
++        return; // gone while the one before it was told to let go
++    }
++
+     auto gc    = wf::get_core().get_cursor_position();
+-    auto local = get_node_local_coords(cursor_focus.get(), gc);
+-    cursor_focus->pointer_interaction().handle_pointer_enter(local);
++    auto local = get_node_local_coords(focus.get(), gc);
++    focus->pointer_interaction().handle_pointer_enter(local);
+     this->last_focus_coords = local;
+ }
+ 
+@@ -271,13 +277,17 @@
+         return;
+     }
+ 
++    // What is told of an event may take itself away over it (a card that closes when it is clicked), and
++    // cursor_focus is another one then: it stays until it has heard all of it.
++    const auto focus = cursor_focus;
++
+     if (cursor_focus)
+     {
+         if ((ev->state == WL_POINTER_BUTTON_STATE_PRESSED) && cursor_focus)
+         {
+             LOGC(POINTER, "normal button press ", ev->button);
+             this->currently_sent_buttons.insert(ev->button);
+-            cursor_focus->pointer_interaction().handle_pointer_button(*ev);
++            focus->pointer_interaction().handle_pointer_button(*ev);
+         } else if ((ev->state == WL_POINTER_BUTTON_STATE_RELEASED) &&
+                    (currently_sent_buttons.count(ev->button) || cursor_focus->wants_raw_input()))
+         {
+@@ -287,7 +297,7 @@
+                 this->currently_sent_buttons.erase(currently_sent_buttons.find(ev->button));
+             }
+ 
+-            cursor_focus->pointer_interaction().handle_pointer_button(*ev);
++            focus->pointer_interaction().handle_pointer_button(*ev);
+         } else
+         {
+             LOGC(POINTER, "ignoring button event ", ev->button, " ", ev->state);
+@@ -314,7 +324,8 @@
+             // trigger re-focus. We need to set the last focus coordinates early, so that we break out of
+             // infinite loops.
+             last_focus_coords = local;
+-            cursor_focus->pointer_interaction().handle_pointer_motion(local, time_msec);
++            const auto focus = cursor_focus; // (see send_button)
++            focus->pointer_interaction().handle_pointer_motion(local, time_msec);
+         }
+     }
+ }
+@@ -371,7 +382,8 @@
+ 
+     if (cursor_focus)
+     {
+-        cursor_focus->pointer_interaction().handle_pointer_axis(*ev);
++        const auto focus = cursor_focus; // (see send_button)
++        focus->pointer_interaction().handle_pointer_axis(*ev);
+     }
+ }
+ 
+--- a/src/core/seat/touch.cpp
++++ b/src/core/seat/touch.cpp
+@@ -163,9 +163,10 @@ void wf::touch_interface_t::set_touch_focus(wf::scene::node_ptr node,
+         return;
+     }
+ 
+-    if (focus[id])
++    // (The one that is told may take itself away over it, and be on the list no longer: it stays until it has heard.)
++    if (const auto before = focus[id])
+     {
+-        focus[id]->touch_interaction().handle_touch_up(time, id, point);
++        before->touch_interaction().handle_touch_up(time, id, point);
+     }
+ 
+     focus[id] = node;
+@@ -196,7 +197,8 @@ void wf::touch_interface_t::transfer_grab(scene::node_ptr grab_node)
+         if (focused_node && (focused_node != new_focus) && !focused_node->wants_raw_input())
+         {
+             const auto lift_off_position = finger_state.fingers[id].current;
+-            focused_node->touch_interaction().handle_touch_up(get_current_time(), id,
++            const auto before = focused_node;
++            before->touch_interaction().handle_touch_up(get_current_time(), id,
+                 {lift_off_position.x, lift_off_position.y});
+         }
+ 
+@@ -285,10 +287,10 @@ void wf::touch_interface_t::handle_touch_motion(int32_t id, uint32_t time,
+         finger_state.update(gesture_event);
+     }
+ 
+-    if (focus[id])
++    if (const auto now = focus[id])
+     {
+-        auto local = get_node_local_coords(focus[id].get(), point);
+-        focus[id]->touch_interaction().handle_touch_motion(time, id, local);
++        auto local = get_node_local_coords(now.get(), point);
++        now->touch_interaction().handle_touch_motion(time, id, local);
+     }
+ 
+     auto& seat = wf::get_core_impl().seat;
+--- a/src/core/seat/seat.cpp
++++ b/src/core/seat/seat.cpp
+@@ -499,14 +499,16 @@
+     if (this->keyboard_focus)
+     {
+         // Release currently pressed buttons
+-        for (auto key : this->pressed_keys)
++        const auto focus = this->keyboard_focus;
++        const auto keys  = this->pressed_keys;
++        for (auto key : keys)
+         {
+             wlr_keyboard_key_event ev;
+             ev.keycode = key;
+             ev.state   = WL_KEYBOARD_KEY_STATE_RELEASED;
+             ev.update_state = true;
+             ev.time_msec    = get_current_time();
+-            this->keyboard_focus->keyboard_interaction().handle_keyboard_key(wf::get_core().seat.get(), ev);
++            focus->keyboard_interaction().handle_keyboard_key(wf::get_core().seat.get(), ev);
+         }
+     }
+ }
+@@ -518,9 +520,9 @@
+         return;
+     }
+ 
+-    if (this->keyboard_focus)
++    if (const auto before = this->keyboard_focus) // (it may take itself away over it: pointer.cpp, send_button)
+     {
+-        this->keyboard_focus->keyboard_interaction().handle_keyboard_leave(wf::get_core().seat.get());
++        before->keyboard_interaction().handle_keyboard_leave(wf::get_core().seat.get());
+     }
+ 
+     this->keyboard_focus = grab_node;
+@@ -540,9 +542,9 @@
+     }
+ 
+     LOGC(KBD, "Setting keyboard focus node to ", new_focus.get());
+-    if (this->keyboard_focus)
++    if (const auto before = this->keyboard_focus) // (it may take itself away over it: pointer.cpp, send_button)
+     {
+-        this->keyboard_focus->keyboard_interaction().handle_keyboard_leave(wf::get_core().seat.get());
++        before->keyboard_interaction().handle_keyboard_leave(wf::get_core().seat.get());
+     }
+ 
+     this->keyboard_focus = new_focus;

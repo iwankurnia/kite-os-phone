@@ -39,6 +39,13 @@ void expect(const std::string& got, const std::string& want, const char *what)
 int main()
 {
     using kite_web_icon::names;
+    using kite_web_icon::launcher;
+    expect(launcher("brave-chat.example.org__-kite-webapp-chat3f2a"), "kite-webapp-chat3f2a", "a web app's window");
+    expect(launcher("brave-chat.example.org__room_7-x-kite-webapp-chat3f2a"), "kite-webapp-chat3f2a", "begun at another page");
+    expect(launcher("brave-kite-webapp-evil.example__-kite-webapp-chat3f2a"), "kite-webapp-chat3f2a", "a site with our word in its name");
+    expect(launcher("brave-a.org__-kite-webapp-../../x"), "", "no path");
+    expect(launcher("brave-browser"), "", "the browser itself");
+    expect(launcher("brave-a.org__-Default"), "", "Brave's own web app");
     using kite_web_icon::slug;
     const std::string wa = "hnpfjngllnobngcgfapefoaidbinmjnm";
 

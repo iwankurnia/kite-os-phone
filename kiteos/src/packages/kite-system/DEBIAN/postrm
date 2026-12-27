@@ -40,7 +40,7 @@ if [ "$1" = purge ]; then
     # kite-power's record of what each sleep cost
     rm -f /var/lib/kite/modem-by-hardware /etc/kite/small-start
     rm -rf /var/lib/kite/small-start
-    rm -f /var/lib/kite/sleep-log /var/lib/kite/sleep-pre
+    rm -f /var/lib/kite/sleep-log /var/lib/kite/sleep-pre /var/lib/kite/wake.json
     # and the chosen charge limit (the laptop keeps its last setting)
     rm -f /var/lib/kite/charge-limit /var/lib/kite/charge-type-before
     # and the count of waiting updates (kite-updates-count)

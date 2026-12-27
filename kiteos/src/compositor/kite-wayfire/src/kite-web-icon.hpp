@@ -17,6 +17,35 @@
 
 namespace kite_web_icon
 {
+// The launcher ("kite-webapp-chat3f2a") of a web app's window (KiteOS's Web Apps), by the window's app id:
+// "brave-chat.example.org__room_7-kite-webapp-chat3f2a", where only the end is the same for every page it begins with.
+// Empty for any other window. As kiteshell/webapps.py's of_window().
+inline std::string launcher(const std::string& app_id)
+{
+    const std::string mark = "-kite-webapp-";
+    const size_t at = app_id.rfind(mark);
+    if (at == std::string::npos || at == 0)
+    {
+        return "";
+    }
+
+    const std::string id = app_id.substr(at + mark.size());
+    if (id.size() < 4 || id.size() > 24)
+    {
+        return "";
+    }
+
+    for (unsigned char c : id)
+    {
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')))
+        {
+            return "";
+        }
+    }
+
+    return app_id.substr(at + 1);
+}
+
 // "WhatsApp Business" -> "whatsapp-business", as the theme names brands.
 inline std::string slug(const std::string& label)
 {

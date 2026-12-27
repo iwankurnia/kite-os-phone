@@ -9,7 +9,12 @@ import shutil
 import subprocess
 import sys
 
-import pytest
+try:
+    import pytest
+except ImportError:                            # in a desk
+    from unittest import mock
+    pytest = mock.MagicMock()
+    pytest.importorskip = importlib.import_module
 
 REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 LIB = os.path.join(REPO, "packages/kite-shell/usr/lib/kite")
@@ -133,8 +138,8 @@ def test_many_slow_pages_leave_the_window_alone(tmp_path):
 
 
 # ------------------------------------------------------------ the apps --
-def in_a_window(body, tmp_path, **files):
-    """Run the function BODY of this file in a compositor of its own; what it returns."""
+def in_a_window(body, tmp_path, here=__file__, **files):
+    """Run the function BODY of this file (or of HERE) in a compositor of its own; what it returns."""
     if not (shutil.which("cage") and shutil.which("dbus-run-session")):
         pytest.skip("no compositor to run a window in")
     run = tmp_path / "run"
@@ -147,7 +152,7 @@ def in_a_window(body, tmp_path, **files):
                KITE_PREVIEW_CSS=os.path.join(SHARE, "apps/preview.css"), KITE_UI_SHARE=os.path.join(SHARE, "ui"),
                KITE_UI_CSS=os.path.join(SHARE, "ui/kite-ui.css"), KITE_TEXT_STYLES=os.path.join(SHARE, "apps/styles"),
                PYTHONPATH=os.pathsep.join([os.path.join(LIB, "ui"), os.path.join(LIB, "apps"), NOTES, env.get("PYTHONPATH", "")]))
-    r = subprocess.run(["timeout", "50", "dbus-run-session", "--", "cage", "--", sys.executable, os.path.abspath(__file__), body,
+    r = subprocess.run(["timeout", "50", "dbus-run-session", "--", "cage", "--", sys.executable, os.path.abspath(here), body,
                         str(out), json.dumps({k: str(v) for k, v in files.items()})], env=env, capture_output=True, text=True)
     if not out.exists():
         if "Unable to create the wlroots backend" in r.stderr:
@@ -426,6 +431,13 @@ def test_the_closing_words_name_the_file():
     assert words("Office", "file:///home/u/x.pdf") == "Sent to the printer"
 
 
+def test_the_preview_is_not_called_like_its_document():
+    import kiteprint
+    assert kiteprint.preview_name("Report.odt") == "Report (print preview).pdf"
+    assert kiteprint.preview_name("a/b.pdf") == "a-b (print preview).pdf" and kiteprint.preview_name("...") == "Pages (print preview).pdf"
+    assert len(kiteprint.preview_name("\U0001f600" * 200).encode()) <= 255
+
+
 def test_nothing_of_one_document_is_kept_for_the_next():
     import kiteprint
     assert set(kiteprint.ONCE) >= {"n-copies", "page-ranges", "print-pages"}
@@ -457,13 +469,63 @@ def body_dates(files):
     return [before, date() if shown.store.get_iter_first() else ""]
 
 
-if __name__ == "__main__":
+def body_again(files):
+    """The dialog's Preview button, pressed as a person does."""
+    from gi.repository import Gio, Gtk
+    import kiteprint
+    seen, ended = [], []
+    kiteprint.Gio = type("Gio", (), {k: getattr(Gio, k) for k in ("File", "Notification", "ThemedIcon", "SimpleAction")})
+    kiteprint.Gio.DesktopAppInfo = type("App", (), {"new": staticmethod(lambda _n: type("Viewer", (), {
+        "launch": lambda _s, uris, _c: seen.append(uris[0].get_basename())})())})
+    window = Gtk.Window()
+    window.show_all()
+
+    def dialog():
+        return next((w for w in Gtk.Window.list_toplevels() if w.get_visible() and "PrintUnixDialog" in type(w).__name__), None)
+
+    def inside(widget, kind):
+        found = [widget] if isinstance(widget, kind) else []
+        for child in widget.get_children() if isinstance(widget, Gtk.Container) else []:
+            found += inside(child, kind)
+        return found
+    kiteprint.pages(window, "Report", [(300, 400)] * 3, lambda cr, n, _c: cr.paint(), ended=ended.append)
+    until(dialog)
+    first = dialog()
+    names = [t.get_column(0).get_button().get_accessible().get_name() for t in inside(first, Gtk.TreeView) if t.get_n_columns() > 1]
+    until(lambda: first.get_widget_for_response(Gtk.ResponseType.APPLY).get_sensitive())
+    copies = next(b for b in inside(first, Gtk.SpinButton) if b.get_sensitive())
+    copies.set_value(3)
+    next(b for b in inside(first, Gtk.RadioButton) if b.get_label() == "As large as the paper").set_active(True)
+    first.response(Gtk.ResponseType.APPLY)
+    until(lambda: seen and dialog() is not None and dialog() is not first)
+    second = dialog()
+    until(lambda: second.get_widget_for_response(Gtk.ResponseType.APPLY).get_sensitive())
+    out = {"names": names, "seen": seen, "copies": [b.get_value() for b in inside(second, Gtk.SpinButton)][:1], "ended early": len(ended),
+           "size": [b.get_label() for b in inside(second, Gtk.RadioButton) if b.get_active() and "paper" in b.get_label()]}
+    second.response(Gtk.ResponseType.CANCEL)
+    until(lambda: ended)
+    out["ended"] = ended
+    return out
+
+
+def test_the_dialog_comes_back_after_its_preview(tmp_path):
+    got = in_a_window("again", tmp_path)
+    assert got == {"names": ["Printer\u2019s picture"], "seen": ["Report (print preview).pdf"], "copies": [3], "ended early": 0,
+                   "size": ["As large as the paper"], "ended": [None]}
+
+
+def answer(body, out, files):
+    """In the window's program: BODY(files), written to OUT for in_a_window()."""
     try:
-        result = globals()["body_" + sys.argv[1]](json.loads(sys.argv[3]))
+        result = body(json.loads(files))
     except BaseException as e:                  # noqa: BLE001 - the test says it
         import traceback
         result = "".join(traceback.format_exception(e))
-    with open(sys.argv[2] + ".part", "w", encoding="utf-8") as f:
+    with open(out + ".part", "w", encoding="utf-8") as f:
         json.dump(result, f)
-    os.replace(sys.argv[2] + ".part", sys.argv[2])
+    os.replace(out + ".part", out)
     os._exit(0)
+
+
+if __name__ == "__main__":
+    answer(globals()["body_" + sys.argv[1]], sys.argv[2], sys.argv[3])

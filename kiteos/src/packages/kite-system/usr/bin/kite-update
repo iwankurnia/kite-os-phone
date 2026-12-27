@@ -277,7 +277,20 @@ def installed_version(pkg):
     except OSError:
         return None
     status, _, version = r.stdout.partition(" ")
-    return version.strip() if r.returncode == 0 and status.startswith("ii") else None
+    return version.strip() if r.returncode == 0 and status[1:2] == "i" and status[:1] in "ih" else None     # ("hi": kept back)
+
+
+def held_back(query=None):
+    """The KiteOS packages somebody told dpkg to keep as they are (apt-mark hold)."""
+    return {pkg for pkg, (status, _v) in installed_kite(query).items() if status[:1] == "h"}
+
+
+def on_hold(pkg):
+    """The same of any package."""
+    return (run(["dpkg-query", "-W", "-f", "${db:Status-Abbrev}", pkg], capture=True).stdout or "").startswith("hi")
+
+
+KEPT_BACK = "%s is kept back on this computer (“sudo apt-mark unhold %s” lets it go on)."
 
 
 def present(pkg):
@@ -912,6 +925,8 @@ def run(cmd, capture=False, cwd=None):
     """Run a command; its output goes straight to ours unless captured."""
     try:
         env = env_lists() if cmd[:2] == ["apt-get", "update"] else env_noninteractive()
+        if capture:
+            env["LC_ALL"] = "C.UTF-8"           # what is read is read in English, whatever language is set
         return subprocess.run(cmd, env=env, text=True, cwd=cwd,
                               stdout=subprocess.PIPE if capture else None,
                               stderr=subprocess.STDOUT if capture else None)
@@ -1088,35 +1103,54 @@ def rescue(get=None, release=None):
     there: one that cannot be set up (its next version may), or one that has to
     be unpacked again and is not on this disk. They come from RELEASE (else the
     newest) with everything else in it that is newer, and dpkg itself puts them
-    in: apt refuses to while they are broken. True when all is in order then."""
+    in: apt refuses to while they are broken. Where that release lacks one of
+    its own files, or somebody keeps back what it needs, the half ones come in
+    the version they have. True when all is in order then."""
     broken, packages = half_there(), installed_kite()
     if not broken:
         return False
-    downloads = Downloads(get)
+    held = {pkg for pkg, (status, _v) in packages.items() if status[:1] == "h"}
+    downloads, releases = Downloads(get), None
     try:
         if release is None:
             releases = all_releases(get)
             major = line(lambda p: packages[p][1] if p in packages else None)
             release = major and (newest_of_line(signed_only(releases), major) or newest_of_line(releases, major))
-        if not release or not signed_only([release]):
-            return False
-        downloads.release_sums(release)      # (before what is pending is let go of)
+        usable = bool(release) and bool(signed_only([release]))
+        if usable:
+            downloads.release_sums(release)  # (before what is pending is let go of)
     except Exception as e:                   # network, rate limit
         warn(unreachable(e))
         return False
     wanted = {pkg: asset for pkg, _have, _v, asset in
-              plan(release, installed=lambda p: packages[p][1] if p in packages else installed_version(p))}
-    for asset in release.get("assets", []):
+              plan(release, installed=lambda p: packages[p][1] if p in packages else installed_version(p)) if pkg not in held} if usable else {}
+    for asset in release.get("assets", []) if usable else ():
         m = DEB.match(asset.get("name", ""))
-        if m and m.group(1) in broken:
+        if m and m.group(1) in broken and (m.group(1) not in held or m.group(2) == file_version(packages[m.group(1)][1])):
             wanted[m.group(1)] = asset
-    if not broken <= set(wanted):
-        return False
-    tag = release.get("tag_name", "?")
-    say("Fetching them again from KiteOS %s: %s." % (tag, ", ".join(sorted(wanted))))
-    files = fetch_pending(downloads, release, [wanted[pkg] for pkg in sorted(wanted)], release=tag)
+    files, tag = None, (release or {}).get("tag_name", "?")
+    if broken <= set(wanted):
+        say("Fetching them again from KiteOS %s: %s." % (tag, ", ".join(sorted(wanted))))
+        files = fetch_pending(downloads, release, [wanted[pkg] for pkg in sorted(wanted)], release=tag)
+        if files is None:
+            return False
+        gaps = lacking(files, packages)
+        if gaps:
+            warn(gap_words(tag, gaps, held))
+            files = None
     if files is None:
-        return False
+        try:
+            releases = releases if releases is not None else all_releases(get)
+        except Exception as e:
+            warn(unreachable(e))
+            return False
+        same = {pkg: find_deb(signed_only(releases), pkg, packages[pkg][1]) for pkg in broken}
+        if not all(same.values()):
+            return False
+        say("Fetching them again as they were: %s." % ", ".join("%s %s" % (pkg, packages[pkg][1]) for pkg in sorted(same)))
+        files = fetch_pending(downloads, None, [same[pkg] for pkg in sorted(same)])
+        if files is None:
+            return False
     go_on()
     if not recover():
         return False
@@ -1171,6 +1205,28 @@ def there(path):
 def after_all(rc, paths):
     """apt's status RC, or 0 when recover() has brought in all of PATHS after apt failed."""
     return 0 if rc not in (0, REFUSED) and paths and all(there(p) is not False for p in paths) else rc
+
+
+def never_done():
+    """The packages, not KiteOS's, that are half there."""
+    rows = (run(["dpkg-query", "-W", "-f", "${binary:Package}\t${db:Status-Abbrev}\n"], capture=True).stdout or "").splitlines()
+    return [name for name, status in (row.split("\t")[:2] for row in rows if "\t" in row)
+            if status[1:2] in ("U", "F", "H", "W", "t") and not name.startswith("kite-")]
+
+
+def drop_never_set_up():
+    """Going back: a package of Debian's that only came for another one (apt's
+    mark), was never set up on this computer and cannot be, and that nothing
+    needs (dpkg refuses otherwise), goes again. True when one went."""
+    gone = False
+    for name in never_done():
+        before = run(["dpkg-query", "-W", "-f", "${Config-Version}", name], capture=True)
+        auto = (run(["apt-mark", "showauto", name], capture=True).stdout or "").strip()
+        if before.returncode != 0 or (before.stdout or "").strip() or not auto:
+            continue
+        say("Taking %s off again: it was never set up, and nothing needs it." % name)
+        gone = run(["dpkg", "--remove", name]).returncode == 0 or gone
+    return gone
 
 
 def in_order():
@@ -1493,7 +1549,9 @@ def undo_record():
 def release_before(releases, packages, major):
     """The release before the one installed: (installed tag, previous
     release), found by the desktop package's version (kite-shell on 2.x,
-    kite-desktop on 1.x). Only full releases of the installed major."""
+    kite-desktop on 1.x). Only full releases of the installed major or a later
+    one: since December 2026 they are numbered by year (v2026.12.1). Several
+    may carry that desktop package: the one that was noted counts, if it does."""
     marker = "kite-shell" if "kite-shell" in packages else "kite-desktop"
     have = packages.get(marker, (None, None))[1]
     if not have:
@@ -1501,7 +1559,7 @@ def release_before(releases, packages, major):
     eligible = []
     for rel in releases:
         key = tag_key(rel.get("tag_name"))
-        if rel.get("draft") or rel.get("prerelease") or not key or key[0] != major:
+        if rel.get("draft") or rel.get("prerelease") or not key or key[0] < major:
             continue
         eligible.append((key, rel))
     def carries(rel):
@@ -1513,12 +1571,13 @@ def release_before(releases, packages, major):
 
     now = [key for key, rel in eligible if carries(rel)]
     if not now:
-        raise Failure("Cannot tell which KiteOS release is installed: no %d.x release on GitHub has "
-                      "%s %s." % (major, marker, have))
-    current = max(now)
+        raise Failure("Cannot tell which KiteOS release is installed: no release on GitHub has "
+                      "%s %s." % (marker, have))
+    noted = tag_key(installed_release())
+    current = noted if noted in now else max(now)
     older = [(key, rel) for key, rel in eligible if key < current]
     if not older:
-        raise Failure("There is no KiteOS %d.x release before %s." % (major, "v" + ".".join(map(str, current))))
+        raise Failure("There is no KiteOS release before %s that this computer could go back to." % ("v" + ".".join(map(str, current))))
     return "v" + ".".join(map(str, current)), max(older, key=lambda x: x[0])[1]
 
 
@@ -1528,9 +1587,10 @@ def previous(get=None, is_newer=newer):
     last update, the release before the installed one (GitHub)."""
     # KiteOS's own packages half there, one that cannot be set up for instance, are what
     # going back is for: dpkg lays the earlier ones over them.
+    # The same where it is one of Debian's that cannot: apt does nothing beside it, dpkg does.
     broken = not recover()
-    if broken and not half_there():
-        warn("The package system is not in order yet; not going back.")
+    if broken and dpkg_busy():
+        warn("Another installation is still running; not going back.")
         return 1
     if not broken:
         forget_pending()
@@ -1582,7 +1642,11 @@ def previous(get=None, is_newer=newer):
         say("  %-20s %s -> Debian's %s" % (pkg, have, name))
     with tempfile.TemporaryDirectory(prefix="kite-update.", dir=ON_DISK) as tmp:
         paths = [path for _, _, _, path in debian if path]
+        held = {pkg for pkg, (status, _v) in packages.items() if status[:1] == "h"}
         for pkg, have, version, path in targets:
+            if pkg in held:
+                warn("%s Nothing was changed." % (KEPT_BACK % (pkg, pkg)))
+                return 1
             if path is None:
                 try:
                     if releases is None:
@@ -1610,8 +1674,11 @@ def previous(get=None, is_newer=newer):
         say("Installing the earlier packages…")
         if broken:
             go_on()                          # (apt has the rest: a Debian package that takes its place back)
-        if broken and not recover():
-            rc, ok = 1, False
+        stuck = broken and not recover() and (not drop_never_set_up() or not recover())
+        if stuck:                            # KiteOS's own may be back all the same
+            now = installed_kite()
+            rc = 0 if all(now.get(pkg, ("", ""))[0][1:2] == "i" and now[pkg][1] == version for pkg, _h, version, _p in targets) else 1
+            ok = rc == 0
         elif broken and not pending():       # (settled: that was all)
             rc, ok = 0, True
         else:
@@ -1627,10 +1694,20 @@ def previous(get=None, is_newer=newer):
         if pending():
             remember_current(paths)
         forget_pending()
+    if stuck:
+        still = [(pkg, name) for pkg, _, name, _ in debian if installed_version(pkg) is not None]
+        names = never_done()[:3]
+        what = "%s, and nothing can be installed until that is mended: “sudo apt-get -f install” in a terminal says why." % (
+            "A package that is not KiteOS's cannot be set up (%s)" % ", ".join(names) if names else "Debian's packages are not in order")
+        if still:
+            warn("Everything else went back, but KiteOS's %s is still there. %s Run “kite-update --previous” again after that."
+                 % (", ".join(p for p, _ in still), what))
+            return 1
+        warn(what)
     # Debian packages that could not be kept come from Debian now, one by one
     # and last, so that being offline does not stop the rest.
     left = [(pkg, name) for pkg, _, name, path in debian
-            if not path and (install([name]) != 0 or not recover())]
+            if not path and not stuck and (install([name]) != 0 or not recover())]
     if left:
         warn("Everything else went back, but KiteOS's %s is still there: Debian's %s could not be fetched. "
              "Connect to the internet and run “kite-update --previous” again."
@@ -1919,15 +1996,105 @@ def extra(pkg, add, get=None):
     return 0
 
 
+def lacking(paths, installed=None):
+    """What stops the .deb files at PATHS from being set up: [(package, the
+    KiteOS package it needs or cannot be beside, in the version wanted)]. dpkg
+    itself would only find out when half of them are unpacked. Debian's
+    packages are apt's business."""
+    have, provided = {}, set()                  # what there will be: {name: version}, and names that others stand for
+    for pkg, (status, version) in (installed_kite() if installed is None else installed).items():
+        if status[1:2] == "i":
+            have[pkg] = version
+    new = {}
+    for path in paths:
+        out = run(["dpkg-deb", "-f", path, "Package", "Version", "Provides", "Pre-Depends", "Depends", "Breaks", "Conflicts"],
+                  capture=True)
+        text = re.sub(r"\n\s+", " ", out.stdout or "") if out.returncode == 0 else ""
+        fields = dict(row.split(": ", 1) for row in text.splitlines() if ": " in row)
+        if "Package" in fields:
+            new[fields["Package"]] = fields
+            for name in (fields.get("Provides") or "").split(","):
+                provided.add(name.split("(")[0].strip())
+    rows = run(["dpkg-query", "-W", "-f", "${Package}\t${Provides}\n", "kite-*"], capture=True).stdout or ""
+    for name, _tab, names in (row.partition("\t") for row in rows.splitlines()):
+        if name in have and name not in new:         # one that stays as it is
+            provided.update(n.split("(")[0].strip() for n in names.split(","))
+    provided.discard("")
+    have.update((name, fields.get("Version", "")) for name, fields in new.items())
+
+    def fits(rule):
+        m = re.match(r"\s*([a-z0-9][a-z0-9+.-]*)(?::\w+)?\s*(?:\(\s*([<>=]+)\s*([^)\s]+)\s*\))?", rule)
+        if not m:
+            return None
+        name, how, version = m.groups()
+        if not name.startswith("kite-") or name in provided and name not in have:
+            return None                         # (not ours to say)
+        if name not in have:
+            return False
+        return not how or run(["dpkg", "--compare-versions", have[name], {"<<": "lt", "<=": "le", "=": "eq", ">=": "ge", ">>": "gt"}.get(how, how),
+                               version]).returncode == 0
+    out = []
+    for pkg, fields in sorted(new.items()):
+        for rule in ", ".join(filter(None, (fields.get("Pre-Depends"), fields.get("Depends")))).split(","):
+            if rule.strip() and all(fits(part) is False for part in rule.split("|")):
+                out.append((pkg, rule.strip()))
+        for rule in ", ".join(filter(None, (fields.get("Breaks"), fields.get("Conflicts")))).split(","):
+            name = rule.split("(")[0].strip()
+            if name != pkg and name in have and fits(rule):
+                out.append((pkg, "%s that is not %s" % (name, rule[len(rule.split("(")[0]):].strip(" ()") or "there")))
+    return out
+
+
+def new_needs(release, gaps, not_these):
+    """Of the packages that lacking() found missing, those RELEASE has: as plan()."""
+    names = {rule.split()[0].split("(")[0] for _pkg, rule in gaps if " that is not " not in rule} - set(not_these)
+    out = []
+    for asset in release.get("assets", []):
+        m = DEB.match(asset.get("name", ""))
+        if m and m.group(1) in names:
+            out.append((m.group(1), installed_version(m.group(1)) or "new", m.group(2), asset))
+    return out
+
+
+# An update that was refused because of what is kept back is not offered again and again by the
+# desktop ("Updates are ready"): not until there is another release or something else is kept back.
+def note_refusal(tag, held):
+    try:
+        with open(cache_dir("refused.json"), "w") as f:
+            json.dump({"tag": tag, "held": sorted(held)}, f)
+    except OSError:
+        pass
+
+
+def was_refused(tag, held):
+    try:
+        with open(cache_dir("refused.json")) as f:
+            return bool(held) and json.load(f) == {"tag": tag, "held": sorted(held)}
+    except (OSError, ValueError):
+        return False
+
+
+def gap_words(tag, gaps, held):
+    """LACKING's answer for a person."""
+    pkg, rule = gaps[0]
+    name = rule.split()[0]
+    if name in held:
+        return "%s %s needs %s. %s Nothing was changed." % (pkg, tag, rule, KEPT_BACK % (name, name))
+    return "KiteOS %s is not complete on GitHub: its %s needs %s. Nothing was changed; try again later." % (tag, pkg, rule)
+
+
 def fetch_pending(downloads, from_release, assets, **how):
-    """Download ASSETS of FROM_RELEASE into the pending folder, checked: their
-    paths, or None, with the reason said and nothing left behind."""
+    """Download ASSETS of FROM_RELEASE (or [(release, asset)], where it is None)
+    into the pending folder, checked: their paths, or None, with the reason
+    said and nothing left behind."""
     paths, sums = [], {}
     try:
         folder = new_pending()
-        downloads.release_sums(from_release)
-        for asset in assets:
-            data, sums[asset["name"]] = downloads.deb(from_release, asset)
+        if from_release is not None:
+            downloads.release_sums(from_release)
+            assets = [(from_release, asset) for asset in assets]
+        for release, asset in assets:
+            data, sums[asset["name"]] = downloads.deb(release, asset)
             paths.append(os.path.join(folder, asset["name"]))
             with open(paths[-1], "wb") as f:
                 f.write(data)
@@ -2144,8 +2311,16 @@ def do(args):
     except Exception as e:           # never let fixes for one computer stop everyone's update
         warn("Could not look for fixes for this computer: %s" % e)
         quirks = []
+    held = held_back()
     todo = sorted(plan(release) + quirks, key=lambda x: x[0])
+    # (one that would take the place of Debian's, which somebody keeps back)
+    held |= {name for pkg, name in TAKES_PLACE_OF.items() if any(x[0] == pkg and x[1].startswith(name + " ") for x in todo) and on_hold(name)}
+    todo = [x for x in todo if x[0] not in held and not (TAKES_PLACE_OF.get(x[0]) in held and x[1].startswith(TAKES_PLACE_OF[x[0]] + " "))]
+    for pkg in sorted(held) if not as_json else ():
+        print(KEPT_BACK % (pkg, pkg))
     if as_json:
+        if was_refused(tag, held):
+            todo = []
         return answer("updates" if todo else "current", "", tag, todo)
     if not todo:
         print("KiteOS is up to date (latest release %s)." % tag)
@@ -2173,7 +2348,21 @@ def do(args):
             return 1
         os.execv(sys.executable, [sys.executable, os.path.realpath(__file__), "--again"])
     files = fetch_pending(downloads, release, [asset for _, _, _, asset in todo], release=tag)
+    gaps = lacking(files) if files else []
+    more = new_needs(release, gaps, held | {x[0] for x in todo})
+    if more:                                 # (a package this kite-update has never heard of)
+        for pkg, _have, version, _asset in more:
+            print("  %-16s new -> %s" % (pkg, version))
+        todo = sorted(todo + more, key=lambda x: x[0])
+        files = fetch_pending(downloads, release, [asset for _, _, _, asset in todo], release=tag)
+        gaps = lacking(files) if files else []
     if files is None:
+        return 1
+    if gaps:                                 # (an upload that is not finished: half of it must not go in)
+        forget_pending()
+        if held:
+            note_refusal(tag, held)
+        print(gap_words(tag, gaps, held), file=sys.stderr)
         return 1
     keep_previous(todo, releases, downloads, tag)
     say("Installing…")
