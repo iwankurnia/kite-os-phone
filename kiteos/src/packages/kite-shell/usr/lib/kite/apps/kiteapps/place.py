@@ -13,6 +13,7 @@ from other phones and cameras often have one, to a few metres.
     TIFF, RAW       DNG, CR2, NEF, ARW, ORF, PEF, RW2, RAF, and CR3: the file's own GPS block, XMP, and the Exif of the
                     pictures inside
     MP4, MOV        the index. A track of places (action cameras, drones) is not taken out: unsure()
+    anything else   and whatever is left in those above: the names of the GPS fields, anywhere, make it unsure()
 
 The words are overwritten where they stand, so nothing in the file moves and the
 picture is copied as it is, byte for byte; the original is never touched. No
@@ -33,7 +34,11 @@ MOOV_MOST = 64 * 1024 * 1024
 TAIL_MOST = 256 * 1024 * 1024
 MARKS = (b"\xa9xyz", b"loci")               # boxes with a place, in moov/udta
 TRACKS = (b"gpmd", b"camm", b"djmd", b"dbgi", b"rtmd")      # tracks that say where, second by second
-WORDS = (b"GPS", b"Latitude", b"LocationCreated", b"LocationShown", b"Iptc4xmpCore:Location", b"photoshop:City")
+WORDS = (b"GPS", b"Latitude", b"LocationCreated", b"LocationShown", b"Iptc4xmpCore:Location", b"photoshop:City", b"photoshop:State",
+         b"photoshop:Country", b"Iptc4xmpCore:CountryCode")
+LEFT = (b"GPSLatitude", b"GpsLatitude", b"GPSLongitude", b"GpsLongitude")       # as XMP, JSON and programs of all kinds call them
+LEFT_MOST = 128 * 1024 * 1024
+APPLE = b"quicktime.location.ISO6709"
 SPOT = re.compile(rb"[+-]\d{1,3}\.\d{2,}[+-]\d{1,3}\.\d{2,}[0-9.+-]*/")      # ISO 6709, as films say it: +52.5200+013.4050/
 IPTC_PLACES = (90, 92, 95, 100, 101)        # city, part of it, state, country's code and name
 TIFFS = (b"II*\0", b"MM\0*", b"IIU\0", b"IIRO", b"IIRS", b"MMOR")
@@ -51,7 +56,10 @@ class _Look:
         self.cut = None                     # where a JPEG's first picture ends, with something behind it
         self.unsure = False
         self.seen = set()
+        self.film = False
         self._whole()
+        if not self.unsure and not self.film and self.end <= LEFT_MOST:
+            self.unsure = self.left()
 
     def number(self, form, at):
         return struct.unpack_from(form, self.data, at)[0]
@@ -60,6 +68,15 @@ class _Look:
         stop = min(stop, self.end)
         if stop > start >= 0 and self.data[start:stop].strip(fill):
             self.changes.append((start, fill * (stop - start)))
+
+    def left(self):
+        """Do the fields' names stand anywhere that is not overwritten or cut off?"""
+        for word in LEFT:
+            at = -1
+            while 0 <= (at := self.data.find(word, at + 1, self.cut or self.end)):
+                if not any(start <= at < start + len(new) for start, new in self.changes):
+                    return True
+        return False
 
     def _whole(self):
         data = self.data
@@ -75,7 +92,7 @@ class _Look:
         elif data[:8] == b"FUJIFILM":
             self.scattered(0, self.end)
         elif data[4:8] in (b"ftyp", b"moov", b"wide", b"free", b"skip", b"mdat", b"JXL "):
-            self.boxes(0, self.end)
+            self.boxes(0, self.end, whole=True)
 
     # -- Exif is a TIFF of its own
     def tiff(self, base, gps=False):
@@ -129,6 +146,8 @@ class _Look:
 
     def xmp(self, start, stop, always=False):
         body = bytes(self.data[start:min(stop, self.end)])
+        if b"\0" in body[:64]:                  # in letters of two bytes
+            body = body.replace(b"\0", b"")
         if always or any(word in body for word in WORDS):
             self.blank(start, stop, b" ")
 
@@ -162,6 +181,8 @@ class _Look:
                     self.xmp(start + len(XMP_MORE), stop, True)
             elif data[at + 1] == 0xed:
                 self.iptc(start, stop)
+            elif data[at + 1] == 0xeb and any(data.find(word, start, stop) >= 0 for word in WORDS[:2]):
+                self.blank(start, stop)     # who made it and how, signed (C2PA): with the place in it
             at = last = stop
         if last is None or base:
             return
@@ -209,7 +230,10 @@ class _Look:
         while at + 12 <= self.end:
             size, kind = self.number(">I", at), data[at + 4:at + 8]
             start, stop = at + 8, at + 8 + size
-            if stop + 4 > self.end or kind == b"IEND":
+            if stop + 4 > self.end:
+                return
+            if kind == b"IEND":
+                self.scattered(stop + 4, self.end)
                 return
             before = len(self.changes)
             if kind == b"eXIf":
@@ -227,7 +251,7 @@ class _Look:
         name, _, rest = body.partition(b"\0")
         profile = name.lower().startswith(b"raw profile type")
         if not profile and name != b"XML:com.adobe.xmp":
-            return False
+            return any(word in name for word in WORDS[:2])      # "exif:GPSLatitude"
         packed = kind == b"zTXt"
         if kind == b"iTXt":
             packed, rest = rest[:1] == b"\1", rest[2:].split(b"\0", 2)[-1]
@@ -253,8 +277,10 @@ class _Look:
         return bool(_Look(inner).changes) or any(word in inner for word in WORDS)
 
     def webp(self):
-        data, at = self.data, 12
-        while at + 8 <= self.end:
+        data, at, stop = self.data, 12, min(self.end, 8 + self.number("<I", 4))
+        if stop < self.end:
+            self.scattered(stop, self.end)
+        while at + 8 <= stop:
             kind, size = data[at:at + 4], self.number("<I", at + 4)
             if kind == b"EXIF":
                 self.tiff(at + 8 + (6 if data[at + 8:at + 14] == b"Exif\0\0" else 0))
@@ -276,16 +302,20 @@ class _Look:
             return None
         return kind, start, min(at + size, stop)
 
-    def boxes(self, at, stop):
+    def boxes(self, at, stop, whole=False):
+        """WHOLE: the file itself, which may have something behind its boxes, or in one of its maker's own."""
         if at in self.seen:
             return
         self.seen.add(at)
         for _ in range(4096):
             found = self.box(at, stop)
             if found is None:
+                if whole and at < stop and not self.film:
+                    self.scattered(at, stop)
                 return
             kind, start, end = found
-            if kind == b"moov":
+            if kind in (b"moov", b"udta"):
+                self.film = self.film or whole
                 self.moov(start, end)
             elif kind == b"meta":
                 self.items(start + 4, end)
@@ -299,6 +329,8 @@ class _Look:
                 self.unsure = True
             elif kind == b"uuid" and self.data[start:start + 16] == RAW_XMP:
                 self.xmp(start + 16, end)
+            elif whole and not self.film and kind not in (b"ftyp", b"mdat", b"free", b"skip", b"jxlc", b"jxlp", b"JXL "):
+                self.scattered(start, end)
             at = end
 
     def moov(self, start, stop):
@@ -313,9 +345,18 @@ class _Look:
                 if 8 < size <= stop - at + 4:
                     self.changes.append((at, b"free" + b"\0" * (size - 8)))
                 at += 4
+        spots = 0
         for spot in SPOT.finditer(data, start, stop):       # Apple's: a list of names, the values elsewhere
             if not any(at <= spot.start() < at + len(new) for at, new in self.changes):
                 self.blank(spot.start(), spot.end(), b" ")
+                spots += 1
+        named, at, blanked = 0, start, 0
+        while 0 <= (at := data.find(APPLE, at, stop)):      # more names than values: written otherwise, or second by second
+            named, at = named + 1, at + 1
+        if named > spots:
+            at = start                                      # ... or taken out already
+            blanked = len(re.findall(rb"data\0\0\0\x01.{4} {12,}", data[start:stop], re.DOTALL))
+            self.unsure = self.unsure or named > spots + blanked
         at = start
         while 0 <= (at := data.find(b"CMT4", at, stop)):    # Canon's CR3
             self.tiff(at + 4, gps=True)
@@ -382,8 +423,7 @@ class _Look:
                     take(index_size)
                 where, size = take(offset_size), take(length_size)
                 parts.append((base + where + (idat or 0 if way == 1 else 0), size))
-            if way < 2:
-                yield name, parts
+            yield name, parts if way < 2 else ()        # inside another thing: nobody does that
 
     def exif_item(self, start, end):
         if start + 4 <= min(end, self.end):

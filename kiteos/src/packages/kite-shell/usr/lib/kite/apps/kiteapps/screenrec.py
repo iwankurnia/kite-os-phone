@@ -120,14 +120,15 @@ def piece_name(parts, n):
 
 def piece_plays(path):
     """Is there anything in PATH to be played? Packets of 188 bytes, each with
-    its mark; an MP4 (the pieces of before) only when it is whole."""
-    if not path.endswith(PIECE_EXT):
-        return mp4_complete(path)
+    its mark; an MP4 (the pieces of before) only when it is whole. OSError when
+    it cannot be read just now: "no" is a reason to throw it away."""
     try:
         with open(path, "rb") as f:
             head = f.read(188 * 20)
-    except OSError:
+    except FileNotFoundError:
         return False
+    if not path.endswith(PIECE_EXT):
+        return mp4_complete(path)
     return len(head) == 188 * 20 and set(head[::188]) == {0x47}
 
 
@@ -463,9 +464,12 @@ class Session:
         ran = self.clock() - self.started
         self.proc, self.piece = None, None
         try:
-            written = exists(path) and size(path) > 0 and piece_plays(path)
-        except (OSError, TypeError):
+            written = exists(path) and size(path) > 0
+            written = written and piece_plays(path)
+        except TypeError:
             written = False
+        except OSError:                           # there, and not to be read now: kept, the join says what is wrong
+            pass
         if written:
             self.pieces.append(path)
         else:

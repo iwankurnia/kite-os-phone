@@ -197,3 +197,43 @@ def test_fill_bytes_before_a_part(tmp_path):
     assert place.found(path)
     now = open(place.without(path, str(tmp_path / "g.jpg")), "rb").read()
     assert struct.pack("<6I", 52, 1, 30, 1, 0, 1) not in now and len(now) == len(whole) + 5
+
+
+def no_place(tmp_path, name, data):
+    """No copy with a place in it: taken out, or told that it cannot be."""
+    path = put(tmp_path / name, data)
+    assert place.found(path) or place.unsure(path), name
+    try:
+        now = open(place.without(path, str(tmp_path / ("no-" + name))), "rb").read()
+    except ValueError:
+        assert place.unsure(path) and not (tmp_path / ("no-" + name)).exists(), name
+        return None
+    for left in (SPOT, b"52.5", b"Latitude"):
+        assert left not in now, (name, left)
+    return now
+
+
+def test_places_where_nobody_looked(tmp_path):
+    """Found by an audit: each of these left with its place, and nothing was said."""
+    film = box(b"ftyp", b"mp42") + box(b"moov", box(b"udta", box(b"\xa9xyz", b"\0\x12\x15\xc7+52.5200+013.4050/")))
+    picture = png(chunk(b"IDAT", b"picture"))
+    # behind the picture: Samsung's film in a HEIC, anything behind a PNG or a WebP
+    assert no_place(tmp_path, "a.heic", heic() + b"\0\0\0\2MotionPhoto_Data" + film)
+    assert b"picture" in no_place(tmp_path, "b.png", picture + film)
+    assert no_place(tmp_path, "c.webp", webp((b"VP8 ", b"picture ")) + exif())
+    # in a part of its own, under its own name
+    assert no_place(tmp_path, "d.png", png(chunk(b"tEXt", b"exif:GPSLatitude\x0052/1, 31/1"), chunk(b"IDAT", b"picture")))
+    json = b'{"@context": {}, "exif:GPSLatitude": "52,31.2N"}'
+    assert b"picture" in no_place(tmp_path, "e.jpg", b"\xff\xd8\xff\xeb" + struct.pack(">H", len(json) + 2) + json + b"\xff\xda\0\2picture\xff\xd9")
+    assert no_place(tmp_path, "f.png", png(chunk(b"caBX", json), chunk(b"IDAT", b"picture"))) is None
+    # a film's place written another way, and one that is said by the second
+    names = box(b"keys", b"\0" * 8 + box(b"mdta", b"com.apple.quicktime.location.ISO6709"))
+    value = box(b"ilst", box(b"\0\0\0\1", box(b"data", b"\0\0\0\1\0\0\0\0+52.5200+013.4050+034.000/")))
+    assert no_place(tmp_path, "g.mov", box(b"ftyp", b"qt  ") + box(b"moov", box(b"meta", names + value)))
+    odd = value.replace(b"+52.5200+013.4050+034.000/", b"+5231-01324/              ")
+    path = put(tmp_path / "h.mov", box(b"ftyp", b"qt  ") + box(b"moov", box(b"meta", names + odd)))
+    assert place.unsure(path)
+    # an XMP in letters of two bytes, and a kind of file that is not known here
+    wide = "<x:xmpmeta exif:GPSLatitude='52,31.2N'/>".encode("utf-16-le")
+    assert no_place(tmp_path, "i.webp", webp((b"VP8 ", b"picture "), (b"XMP ", wide)))
+    assert no_place(tmp_path, "j.gif", b"GIF89a XMP DataXMP<x exif:GPSLatitude='52,31.2N'/>") is None
