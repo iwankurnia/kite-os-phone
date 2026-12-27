@@ -37,7 +37,7 @@ def locked(phone):
     phone.tap("Unlock", 4)
     said = phone.see("was not right", "could not", "did not", limit=40)
     phone.shot("sim-pin-wrong")
-    phone.check("a wrong PIN is said to be one", "not right" in said, said)
+    phone.check("a wrong PIN is said to be one", "not right" in said, said + phone.out(STATE + " | grep -iE 'lock|state'; journalctl -b --no-pager -u ModemManager -u kite-modem | tail -n 12"))
     phone.tap("Enter the PIN", 2)
     phone.check("and how many tries are left", phone.see("2 tries left", limit=20), " | ".join(phone.words())[:300] + phone.out(STATE + " | grep -i retr"))
     phone.type("1234")

@@ -1438,6 +1438,13 @@ class Snackbar(Gtk.EventBox):
         self.timer = GLib.timeout_add(7000 if action else 4000, self._time)
         self.show_all()
 
+    def do_size_allocate(self, allocation):
+        """What is painted reaches beyond the box: its shadow. GTK repaints the clip of a widget that goes, and an event box says
+        that it is as large as its allocation: the shadow stayed on the page, around nothing."""
+        Gtk.EventBox.do_size_allocate(self, allocation)
+        clip = self.get_child().get_clip()
+        self.set_clip(Gdk.rectangle_union(allocation, clip))
+
     def _time(self):
         self.timer = 0
         self.gone()

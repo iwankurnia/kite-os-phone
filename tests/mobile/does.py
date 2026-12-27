@@ -103,6 +103,8 @@ CASES = (                       # (name, screen whose data and program it has, s
     ("Wi-Fi goes off", "set-page-network", ["tap Wi-Fi"], [r"set WirelessEnabled False"]),
     ("a proxy", "set-page-network", ["tap Proxy", "wait 600", "tap Use a proxy", "wait 500", "tap Manual", "wait 500",
                                      "tap Proxy server", "type proxy.example", "tap Save"], [r"host='proxy.example'"]),
+    ("a word over the page's foot goes with its shadow", "set-page-about",
+     ["wait 800", "remember", "tap Version", "read copied", "wait 5500", "as before"], []),
     ("a form that is saved while the keyboard is up: the page has the whole screen again", "set-page-network",
      ["keyboard", "tap Proxy", "wait 600", "tap Use a proxy", "wait 500", "tap Manual", "wait 500", "tap Proxy server", "keyboard up",
       "type proxy.example", "wait 300", "tap Save", "whole"], [r"host='proxy.example'"]),
@@ -193,6 +195,17 @@ def case(what):
                 session.keyboard()
             elif line == "keyboard up":
                 session.wait(session.keyboard_top, 12, "no keyboard")
+            elif line == "remember":            # what the screen looks like
+                session.still()
+                session.picture(os.path.join(session.dir, "before.png"))
+            elif line == "as before":           # nothing is left of what has come and gone
+                from PIL import Image, ImageChops
+                session.picture(os.path.join(session.dir, "after.png"))
+                one, two = (Image.open(os.path.join(session.dir, n)).convert("RGB").crop((0, 200, *Image.open(os.path.join(
+                    session.dir, n)).size)) for n in ("before.png", "after.png"))
+                left = ImageChops.difference(one, two).getbbox()
+                if left:
+                    raise RuntimeError("something is left on the screen at %s" % (left,))
             elif line == "whole":               # no keyboard, and the app has the whole screen again
                 session.wait(lambda: session.keyboard_top() is None and any(
                     v.get("pid") == app.tree()["pid"] and v["geometry"]["height"] >= session.high - 1
