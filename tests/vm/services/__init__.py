@@ -42,6 +42,8 @@ def ready(vm, r):
            "from gi.repository import Gio, GLib; b = Gio.bus_get_sync(Gio.BusType.SESSION, None); b.call_sync('org.kiteos.Power1', '/org/kiteos/Power1', "
            "'org.kiteos.Power1', 'KeepScreenOn', GLib.Variant('(ss)', ('kite-settings', 'A test')), None, 0, -1, None); GLib.MainLoop().run()\"" % (ACCOUNT, ACCOUNT))
     r.check("somebody signs in, and the test can ask the shell what it shows", isinstance(phone.ask("words"), list), str(phone.ask("words"))[:300])
+    phone.compositor = phone.out("pgrep -u %s -x wayfire" % ACCOUNT).split("\n")[0] or "0"
+    vm.run("sysctl -q -w kernel.core_pattern=/var/tmp/core.%%e fs.suid_dumpable=2; prlimit --core=unlimited --pid %s" % phone.compositor)
     phone.shot("home")
     return phone
 
@@ -67,6 +69,8 @@ def run(vm_class, folder, out, r, which=""):
             started = time.time()
             module = importlib.import_module("." + name, __name__)
             each(phone, module.TESTS)
+            if not alive(phone):
+                break
             phone.go_home()
             r.check("%s: the shell still runs, and nothing has failed" % name, phone.ok("pgrep -u %s -f kite-mobile-shell$" % ACCOUNT) and
                     not phone.out("systemctl --failed --no-legend --plain | grep -v kite-test"), phone.out("systemctl --failed --no-legend --plain"))

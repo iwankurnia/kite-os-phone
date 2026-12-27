@@ -17,7 +17,7 @@ class Phone:
     def __init__(self, vm, r, account, pin):
         self.vm, self.r, self.account, self.pin = vm, r, account, pin
         self.home = "/home/" + account
-        self.shots, self.short, self.touched = 0, "", "nothing"
+        self.shots, self.short, self.touched, self.compositor = 0, "", "nothing", 0
 
     # -- behind the screen
     def run(self, command, timeout=60):
@@ -251,9 +251,23 @@ class Phone:
         return good
 
 
+def alive(phone):
+    """Is the compositor of the sign-in still there? If not, everything that says why, once: no other part has a phone to work with."""
+    if phone.ok("kill -0 %s" % phone.compositor):
+        return True
+    phone.check("the compositor lives", False, "it was process %s" % phone.compositor)
+    phone.r.note("The compositor died", phone.out(
+        "for f in /var/tmp/core.*; do [ -e $f ] && gdb -nx -batch -ex 'bt 40' -ex 'info sharedlibrary' -ex 'thread apply all bt 12' /usr/bin/wayfire $f 2>&1 | tail -n 200; done", 300))
+    phone.r.note("Its own words", phone.out("d={0}/.local/state/kite; for f in $d/session.log.old $d/session.log; do echo \"== $f\"; tail -n 90 $f; done".format(phone.home), 60))
+    phone.r.note("The journal then", phone.out("journalctl -b --no-pager -o short-monotonic | grep -vE 'supplicant|NetworkManager' | tail -n 160", 60))
+    return False
+
+
 def each(phone, tests):
     """The parts of a group, one after the other: one that is lost does not take the others with it."""
     for test in tests:
+        if not alive(phone):
+            break
         began = time.time()
         try:
             test(phone)

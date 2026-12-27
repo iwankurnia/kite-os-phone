@@ -22,7 +22,7 @@ chmod 755 "$MNT/usr/sbin/policy-rc.d"
 run apt-get update -q
 run apt-get install -y -q --no-install-recommends hostapd dnsmasq-base iw udhcpc wireguard-tools openvpn bluez-test-tools \
 	python3-cryptography python3-pyee python3-typing-extensions samba openssh-server x11-apps xterm socat git gdisk dosfstools exfatprogs cryptsetup-bin \
-	avahi-daemon cups-ipp-utils avahi-utils
+	avahi-daemon cups-ipp-utils avahi-utils gdb-minimal
 run apt-get clean
 rm -f "$MNT/usr/sbin/policy-rc.d"
 [ -z "${mine:-}" ] || rm -f "$MNT/etc/resolv.conf"
