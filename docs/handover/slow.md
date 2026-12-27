@@ -25,7 +25,8 @@ A second tap on the icon would have woken it.
 **Cost:** two small D-Bus messages for each app that is opened, one second more before each pause. No timer or process that stays. Nothing on laptops.
 
 **Tests:** `test_opens_slowly` (Background apps, real scopes and freezer) and four in `tests/life/test_service.py`; `only=opens` of the Image workflow: Settings
-asked for at sixteen moments around the pause, in the real image.
+asked for at sixteen moments around the pause, in the real image. **On the laptop, in a minute:** `tools/local run OUT --starts`, the real compositor, app host, Settings
+and kitelife, three phones side by side; part of `tools/local round`. (With the laptop's processors at 60 % in all: `SLOWER=60`.)
 
 ## 2. "The new PIN signs in" gave up waiting for Home: the test, mended
 Run 52039633727. Its picture `13-open-again` shows "Choose a new PIN" with "One moment..." where the good runs show the pad. The test waited for `open=yes`,
@@ -46,6 +47,9 @@ Fifteen of the seventeen workflows were green. Red:
 Seen in my own full run of Background apps (52069492120): the test in which the kernel ends one page of an app gave the app its memory limit while it
 was still starting, and the kernel took the app as well. The test, mended: it waits until the app's memory stands still.
 
+Phone screens 52077509650 (my branch): "one flick in one jump throws it". The compositor took 240 ms for each touch on that machine, so the finger rested
+before it was lifted, and a finger at rest throws nothing. The test, mended: such a flick is not counted.
+
 ## What the image's test keeps from now on
 - When an app shows no window: which processes are stopped, where in the kernel each one waits, `kite-life status`, the compositor's state, the app host's Python
   stacks, the last four minutes of the journal ("... did not come" in the report).
@@ -55,6 +59,7 @@ was still starting, and the kernel took the app as well. The test, mended: it wa
 | What | Without the mend (`wip/slow-red`, deleted) | With it |
 |---|---|---|
 | Background apps, `test_opens_slowly` | 52068085351: a window that takes 14 s never comes (45 s waited), also asked for 8.0 and 9.7 s after leaving | 52068088827: all come, after 14.1 and 6.1 s, which is what they need |
+| Laptop, `tools/local run OUT --starts`, 16 times, a minute (stand-ins for scopes and freezer, paused after 0.6 s) | three of 16 fail: asked for 0.3 and 0.4 s after Home never (45 s), 0.6 s after 30.6 s (`--starts 16 without`) | all 16 after 0.2 to 0.4 s |
 | Image, `only=opens`, 16 times | 52066224813: five of the 16 asked for 10.0 to 10.9 s after Home take 44 to 50 s | 52066228512: 7 to 15 s each |
 
 In the image the app came after all: the program that starts it gives up after 30 s and asks once more, which lets the process go on. On a slower
