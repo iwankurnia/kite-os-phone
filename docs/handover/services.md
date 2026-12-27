@@ -43,3 +43,24 @@ looked at where it happens: a guest on the hotspot, a file on the card, a server
 | (read, not seen) Plugged in while `kite-power` still works, the phone would stay in Battery saver until the battery has something to say again; after five changes in ten seconds systemd refuses | `kite-power`, its service | `test-hardware.sh` (184 passed) |
 | The modem's daemon knew no SIM lock (on, off, another PIN), no search for networks, no choice of one | `modem/kite-modemd` | its conversation test; mobile |
 | Networks known only by number get their provider's name | `phonesettings/modem.py` | `test_system.py` |
+
+## What this means for the laptops
+`docs/desktop-lessons/services.md` has eight points with their evidence. Three matter to people there today: no file can be received by Bluetooth, no network printer is found, and on the
+first day of an account no password can be kept.
+
+## What track `slow` asked
+- **An app of KiteOS's without a window:** seen many times here (Settings and Files, up to 90 s, in runs 52055539446, 52057394113 and 52072560326), each time asked for about ten seconds after
+  another app of the same process had been left, or while the process was paused in the middle of building its window. `still_answers` in kitelife was this track's mend; `slow` found the
+  same cause and mended it at both ends (`SetOpening`). **Theirs is the better one: where the two meet in `kitelife/service.py`, keep theirs.**
+- **Home late after the new PIN:** not seen here. In `keys` the new PIN was typed at the sign-in and Home came, twice.
+
+## Left, with the reason
+- The proxy for updates and App Centre is asked for with the PIN each time it changes: a rule of polkit's, meant so.
+- GVfs opens nothing by itself that it needed longer than five seconds for; the shell does it now for a minute after the card came. A card slower than that is opened by a tap.
+- `rename this phone` changes the name others see by Bluetooth and on the hotspot, not the machine's own name.
+
+## Only the phone can tell
+- Whether its modem takes `AT+CLCK`, `+CPWD` and `+COPS` (lock on and off, another PIN, search for and choice of a network), and says it as the modem in software does.
+- Whether its Wi-Fi can be an access point beside a network, or only instead of one.
+- Everything of its Bluetooth chip: `btvirt` has no air, no strength, and one code (000000) for every pairing.
+- How long a real server, printer or card takes to answer: times here are of an emulated processor.
