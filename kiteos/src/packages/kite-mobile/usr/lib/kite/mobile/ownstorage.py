@@ -18,3 +18,18 @@ def built_in(thing, root="/", sys="/sys"):
         return bool(node) and disk_of(os.stat(node).st_rdev, sys) == disk_of(os.stat(root).st_dev, sys) is not None
     except OSError:
         return False
+
+
+def nothing_open(drive, mounts="/proc/self/mountinfo"):
+    """None of a Gio.Drive's volumes is open any more, as the kernel says: everything is written, and it may be taken out,
+    also when the order to push it out failed (a card's slot has nothing to do that with, nor have most sticks)."""
+    try:
+        with open(mounts, encoding="utf-8", errors="replace") as f:
+            there = {line.split()[2] for line in f}
+        for volume in drive.get_volumes():
+            node = os.stat(volume.get_identifier("unix-device") or "")
+            if "%d:%d" % (os.major(node.st_rdev), os.minor(node.st_rdev)) in there:
+                return False
+    except (OSError, AttributeError):           # no drive, no such volume: nobody can say so
+        return False
+    return True

@@ -6,10 +6,11 @@ import time
 import types
 
 import pytest
-from gi.repository import Gio, GLib
+from gi.repository import GLib
 
+import ownstorage
 from kitefiles import udisks
-from kitemedia.files import drives, jobs, window
+from kitemedia.files import jobs, window
 
 TOOLS = os.path.join(os.path.dirname(udisks.__file__), "drivetools.py")
 
@@ -66,15 +67,13 @@ def test_a_card_is_checked_as_a_job(work):
     assert isinstance(result[1], udisks.DriveError) and work.said == [("Could not check “CAMERA”", "The card is write-protected.")]
 
 
-def test_a_card_that_cannot_be_pushed_out_can_be_taken_out(tmp_path, monkeypatch):
+def test_a_card_that_cannot_be_pushed_out_can_be_taken_out(tmp_path):
     """A card's slot has no motor: "eject" fails, after everything was written and closed."""
     node = "/dev/null"                          # 1:3
     drive = types.SimpleNamespace(get_volumes=lambda: [types.SimpleNamespace(get_identifier=lambda _kind: node)])
-    monkeypatch.setattr(drives.Gio, "Drive", types.SimpleNamespace)
     table = tmp_path / "mountinfo"
     table.write_text("36 35 8:1 / /media/robin/BOOTS rw - vfat /dev/sda1 rw\n")
-    assert drives.nothing_open(drive, str(table))
+    assert ownstorage.nothing_open(drive, str(table))
     table.write_text("36 35 1:3 / /media/robin/CANON rw - vfat /dev/mmcblk0p1 rw\n")
-    assert not drives.nothing_open(drive, str(table))
-    assert not drives.nothing_open(object(), str(table))
-    assert Gio is not None
+    assert not ownstorage.nothing_open(drive, str(table))
+    assert not ownstorage.nothing_open(object(), str(table))
