@@ -47,3 +47,13 @@ def test_kitedate_is_found_as_on_the_phone():
         done = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, %r); import importlib; importlib.import_module(%r)" % (str(mobile), name)],
                               env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"}, capture_output=True, text=True)
         assert "kitedate" not in done.stderr, name + done.stderr[-400:]
+
+
+@pytest.mark.parametrize("mark, sum_", [(",", "1125"), (".", "1.125")])
+def test_the_calculators_key_is_the_regions(monkeypatch, mark, sum_):
+    """1.125 is over a thousand where people write 1,5: the key says and types what the sums are read by."""
+    from kitemedia import calc
+    monkeypatch.setattr(calc.calcparse, "decimal_mark", lambda: mark)
+    assert calc.typed(".") == mark and calc.typed("√") == "√(" and calc.typed("7") == "7"
+    assert str(calc.calcparse.evaluate("1%s5*2" % calc.typed("."))) in ("3", "3.0")
+    assert str(calc.calcparse.evaluate("1.125")) == sum_
