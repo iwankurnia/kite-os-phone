@@ -1308,7 +1308,8 @@ class App(kiteui.Application):
             self.window.job_changed(job)
         if job.state in ("done", "failed") and (self.window is None or not self.window.is_active()):
             words = Gio.Notification.new(job.done if job.state == "done" else job.failed)
-            words.set_body("" if job.state == "done" else "Open App Centre to see why, or to try again.")
+            if job.state != "done":
+                words.set_body("Open App Centre to see why, or to try again.")
             words.set_icon(Gio.ThemedIcon.new("kite-apps"))
             self.send_notification("job-" + job.key.replace("/", "-"), words)
 

@@ -15,7 +15,7 @@ jobs:
   tests:
     runs-on: ubuntu-24.04-arm
     container: debian:trixie
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - name: Tools (the list of kiteos/src/.github/workflows/build-iso.yml)
         run: |
@@ -28,7 +28,11 @@ jobs:
             gir1.2-libxfce4windowing-0.0 gir1.2-nm-1.0 gir1.2-upowerglib-1.0 gir1.2-dbusmenu-gtk3-0.4 \
             gir1.2-accountsservice-1.0 gir1.2-vte-2.91 gir1.2-gtksource-4 librsvg2-common \
             gir1.2-poppler-0.18 python3-cryptography rsync libglib2.0-bin tracker-extract xorriso \
-            libarchive-tools libheif-plugin-libde265 heif-gdk-pixbuf >/dev/null        # (bsdtar: without it the tests of Files' archives are left out)
+            libarchive-tools libheif-plugin-libde265 heif-gdk-pixbuf \
+            python3-pytest-xdist xvfb xauth cage dbus-daemon g++ pkg-config python3-apt qpdf locales-all xdg-desktop-portal \
+            gir1.2-appstream-1.0 python3-libvirt qemu-utils \
+            gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav ffmpeg >/dev/null        # (bsdtar: without it the tests of Files' archives are left out)
       - uses: actions/checkout@v4
       - name: Tests
         run: |

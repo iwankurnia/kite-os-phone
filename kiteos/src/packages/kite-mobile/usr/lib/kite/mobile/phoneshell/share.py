@@ -249,7 +249,7 @@ class ShareSheet(Surface):
 
     def say(self, title, text):
         """In the shade: the sheet is gone by then."""
-        self.shell.tell(title, GLib.markup_escape_text(text))
+        self.shell.tell(title, text)
 
     # -- Print: which printer, and it is on its way
     def print_on(self):

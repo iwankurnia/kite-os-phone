@@ -487,7 +487,7 @@ class App(km.Application):
                                 on_action=self.show_downloads)
         elif not item.private:
             note = Gio.Notification.new("Download finished" if good else "Download failed")
-            note.set_body(name if good else "%s: %s" % (name, item.why))
+            note.set_body(GLib.markup_escape_text(name if good else "%s: %s" % (name, item.why)))
             note.set_default_action("app.downloads")
             self.send_notification("download", note)
 
@@ -497,7 +497,8 @@ class App(km.Application):
         if tab.private or tab.answer_for("notifications") is False:     # (private ones may not ask: this would stay in the shade; and a no
             return                                      # in the Shields sheet counts at once, whatever the page's process still thinks)
         note = Gio.Notification.new(address.safe_text(notification.get_title() or "")[:200])
-        note.set_body("%s\n%s" % (address.safe_text(notification.get_body() or "")[:500], address.shown_host(address.host_of(tab.there))))
+        note.set_body(GLib.markup_escape_text("%s\n%s" % (address.safe_text(notification.get_body() or "")[:500],
+                                                          address.shown_host(address.host_of(tab.there)))))
         ident = "site-%d" % notification.get_id()
         note.set_default_action_and_target("app.site-told", GLib.Variant("s", ident))
         self.told[ident] = (tab, notification)
