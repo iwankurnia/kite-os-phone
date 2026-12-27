@@ -17,7 +17,7 @@ repository. A point leaves the first table only when it is merged and tested; it
 | `wip/enhance` | what is worth having beyond faults: research, then the best three or four (`ENHANCE.md`) | **merged**: `handover/enhance.md` |
 | `wip/audit-new` | an independent audit of all that was merged on 27 December | **merged**: `handover/audit-new.md` |
 | `wip/slow` | Settings and Home late in the image's test; the red ones of main | |
-| `wip/enhance-2` | emergency information on the lock screen and at the sign-in, texts and calls from Android, QR codes, words on a screen that lies on its side, account names told to the keyboard | `handover/enhance-2.md` |
+| `wip/enhance-2` | emergency information on the lock screen and at the sign-in, texts and calls from Android, QR codes, words on a screen that lies on its side, account names told to the keyboard | **merged**: `handover/enhance-2.md` |
 
 ## Seen in the image's test, cause not found (27 December, 12:00)
 - Settings did not show its window within 45 s (runs 52006470530 and 52041238606, good when run again): twice is no chance.
