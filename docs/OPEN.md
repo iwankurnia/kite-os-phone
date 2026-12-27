@@ -11,9 +11,10 @@ repository. A point leaves the first table only when it is merged and tested; it
 | `wip/browser-rest` | printing; the camera as a source for an upload; downloads after a restart; a private film's name on the lock screen; the shell's share sheet; microphone and camera out of reach of a page that took its process over; a page with a film opens slowly; web app notifications as one chain; handlers for every file type; blockers' scripts (adverts inside films); the kit's page with `top` | |
 | `wip/kernel-rest` | night light by the panel's own colour engine (it has no gamma table, but Samsung's tables for this panel have a night mode); Bluetooth loops the chip can make spin; descriptors read from shared memory after the check (Wi-Fi, sound DSP); code nobody has read | |
 | `wip/calls-rest` | a ringtone of one's own; countdowns that a set clock moves; two people's alarms and one clock chip; numbers in right-to-left text; an emergency number's note | |
-| `wip/passwords-audit` | saved passwords by somebody who did not write them; `kite-rest.cpp` and what the background's second audit changed; the rescue mode, now that the home is encrypted | mended, ready to be merged: `handover/passwords-audit.md` |
+| `wip/passwords-audit` | saved passwords by somebody who did not write them; `kite-rest.cpp` and what the background's second audit changed; the rescue mode, now that the home is encrypted | **merged**: `handover/passwords-audit.md` |
 | `wip/services` | what was only read, with real services: formatting and checking a card, VPN, hotspot, sending by Bluetooth, ModemManager's refusals, NetworkManager with modem and hotspot, X11 programs | |
 | `wip/media-rest` (after the laptops') | Notes paints its whole window in each frame of a scroll; typed words lost at a power cut; a screen recording that a power cut ends; edits of a PDF with a password; places in HEIC, WebP and PNG; a playlist called like a film | |
+| `wip/enhance` | what is worth having beyond faults: research, then the best three or four (`ENHANCE.md`) | |
 
 ## Only the phone can tell
 Each hand-over has its list; `FIRST-DAY.md` puts them in order.
