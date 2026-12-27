@@ -569,16 +569,16 @@ class EditPage(km.Page):
         name = ics.DAYS[day.weekday()]
         nth = -1 if number == 5 else number
         out = [(None, "Never"), ("FREQ=DAILY", "Every day"), ("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "Every weekday"),
-               ("FREQ=WEEKLY", "Every week, on %s" % day.strftime("%A")), ("FREQ=WEEKLY;INTERVAL=2", "Every 2 weeks"),
-               ("FREQ=MONTHLY", "Every month, on day %d" % day.day),
-               ("FREQ=MONTHLY;BYDAY=%d%s" % (nth, name), "Every month, on the %s %s" % (
-                   {1: "first", 2: "second", 3: "third", 4: "fourth", -1: "last"}[nth], day.strftime("%A"))), ("FREQ=YEARLY", "Every year")]
+               ("FREQ=WEEKLY", "Every week, %s" % day.strftime("%A")), ("FREQ=WEEKLY;INTERVAL=2", "Every 2 weeks"),
+               ("FREQ=MONTHLY", "Every month, day %d" % day.day),
+               ("FREQ=MONTHLY;BYDAY=%d%s" % (nth, name), "Every month, %s %s" % (
+                   {1: "1st", 2: "2nd", 3: "3rd", 4: "4th", -1: "last"}[nth], day.strftime("%A"))), ("FREQ=YEARLY", "Every year")]
         if self.rule and self.rule not in dict(out):
             out.insert(1, (self.rule, ics.Rule(self.rule).said_plainly(day)))
         return out
 
     def repeat_words(self):
-        return dict(self.rules())[self.rule].split(",")[0] if self.rule else "Never"
+        return dict(self.rules())[self.rule] if self.rule else "Never"
 
     def repeat(self):
         def chosen(rule):
