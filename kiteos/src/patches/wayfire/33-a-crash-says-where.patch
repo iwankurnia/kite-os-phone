@@ -17,7 +17,7 @@ Last-Update: 2026-12-27
 
 --- /dev/null
 +++ b/src/core/crash-record.cpp
-@@ -0,0 +1,443 @@
+@@ -0,0 +1,563 @@
 +#include "crash-record.hpp"
 +
 +#include <algorithm>
@@ -33,6 +33,7 @@ Last-Update: 2026-12-27
 +#include <link.h>
 +#include <sys/prctl.h>
 +#include <sys/stat.h>
++#include <sys/uio.h>
 +#include <ucontext.h>
 +#include <unistd.h>
 +
@@ -257,6 +258,122 @@ Last-Update: 2026-12-27
 +    }
 +}
 +
++/** What the processor held (arm64), and what lies where the first of it points: the thing that was at work. */
++void write_registers(out_t& out, void *context)
++{
++#ifdef __aarch64__
++    if (!context)
++    {
++        return;
++    }
++
++    const auto& now = static_cast<ucontext_t*>(context)->uc_mcontext;
++    for (int i = 0; i < 31; i++)
++    {
++        out << (i % 8 ? " x" : "x");
++        out.number(i) << "=";
++        out.number(now.regs[i], 16);
++        if ((i % 8 == 7) || (i == 30))
++        {
++            out.end();
++        }
++    }
++
++    uint64_t words[12];
++    iovec here{words, sizeof(words)}, there{(void*)now.regs[0], sizeof(words)};
++    if (process_vm_readv(getpid(), &here, 1, &there, 1, 0) == (ssize_t)sizeof(words))
++    {
++        out << "at x0:";
++        for (auto w : words)
++        {
++            out << " ";
++            out.number(w, 16);
++        }
++
++        out.end();
++    }
++
++#endif
++}
++
++/** Every open file, and what each epoll set waits for: "data" is the address of libwayland's event source. One whose
++ *  number is no open file any more, or another than the source's, was closed by somebody who did not own it. */
++void write_files(out_t& out)
++{
++    (out << "open files:").end();
++    static char part[4096];
++    char path[48], link[200];
++    for (int fd = 0; fd < 1024; fd++)
++    {
++        auto name = [&] (const char *folder)
++        {
++            char digits[8];
++            int n = 0, at = 0;
++            for (int left = fd; n == 0 || left; left /= 10)
++            {
++                digits[n++] = '0' + left % 10;
++            }
++
++            for (; *folder; folder++)
++            {
++                path[at++] = *folder;
++            }
++
++            while (n)
++            {
++                path[at++] = digits[--n];
++            }
++
++            path[at] = 0;
++            return path;
++        };
++        const ssize_t size = readlink(name("/proc/self/fd/"), link, sizeof(link) - 1);
++        if (size <= 0)
++        {
++            continue;
++        }
++
++        link[size] = 0;
++        out.number(fd) << " " << link;
++        out.end();
++        if (strcmp(link, "anon_inode:[eventpoll]"))
++        {
++            continue;
++        }
++
++        const int info = open(name("/proc/self/fdinfo/"), O_RDONLY | O_CLOEXEC);
++        char row[160];
++        size_t used = 0;
++        for (ssize_t n; info >= 0 && ((n = read(info, part, sizeof(part))) > 0);)
++        {
++            for (ssize_t i = 0; i < n; i++)
++            {
++                if (part[i] != '\n')
++                {
++                    if (used < sizeof(row) - 1)
++                    {
++                        row[used++] = part[i];
++                    }
++
++                    continue;
++                }
++
++                row[used] = 0;
++                used = 0;
++                if (!strncmp(row, "tfd:", 4))
++                {
++                    (out << "    waits for " << row).end();
++                }
++            }
++        }
++
++        if (info >= 0)
++        {
++            close(info);
++        }
++    }
++}
++
 +void write_record(int sig, const siginfo_t *info, void *context, const char *why)
 +{
 +    timespec now, up;
@@ -303,6 +420,8 @@ Last-Update: 2026-12-27
 +        write_place(out, at);
 +    }
 +
++    write_registers(out, context);
++
 +    steps += backtrace(way + steps, 96 - steps);
 +    (out << "the way there (library + offset, build id):").end();
 +    for (int i = 0; i < steps; i++)
@@ -346,6 +465,7 @@ Last-Update: 2026-12-27
 +        out.end();
 +    }
 +
++    write_files(out);
 +    (out << "(end)").end();
 +}
 +
