@@ -38,7 +38,10 @@ CASES = (                       # (name, screen whose data and program it has, s
      ["tap Enter the PIN", "wait 600", "type 2468", "tap Unlock"], [r"SendPin \('2468',\)"]),
     ("the network type", "set-page-mobile", ["tap Network type", "wait 500", "tap 2G only"], [r"SetCurrentModes \(\(2, 0\),\)"]),
     ("mobile data off is kept", "set-page-mobile", ["tap Mobile data"], [r"Update2? .*'gsm'"]),
+    ("night light, all the time", "set-page-display",
+     ["tap Night light", "wait 600", "tap Schedule", "wait 500", "tap All the time"], [r"ENABLED=1", r"SCHEDULE=always"]),
     ("the battery's percentage is hidden", "set-page-battery", ["tap Show battery percentage"], [r"battery_percentage *= *false"]),
+    ("no light for what was missed", "set-page-notifications", ["tap Blinking light"], [r"missed_light *= *false"]),
     ("how often apps check", "set-battery-sleep", ["tap Rarely"], [r"SetSetting \('checkins', 'rarely'\)"]),
     ("an app's background", "set-app-info-drive", ["tap Paused"], [r"SetPolicy \('org.example.Drive', 'paused'\)"]),
     ("the phone is found while Bluetooth is open, not after", "set-page-bluetooth", ["wait 500", "tap Back", "wait 800"],
@@ -122,6 +125,8 @@ CASES += (
      [r"Update2? .*'autoconnect': False.*'gsm'"], r"WwanEnabled"),
     ("a tile that goes away stays away", "shell-quick-live", ["tap Edit tiles", "wait 600", "tap Take Torch away", "tap Close"],
      [r"phone_tiles *= *wifi,bluetooth,data,dnd,rotate"]),
+    ("night light by its tile, once it is among them", "shell-quick-live",
+     ["tap Edit tiles", "wait 600", "tap Show Night light", "tap Close", "wait 900", "tap Night light, off"], [r"ENABLED=1"]),
     ("a tile's page in Settings", "shell-quick-live", ["long Do not disturb, off"], [r"ran kite-settings notifications"]),
     ("a hotspot that cannot start says why", "shell-quick-live", ["tap Hotspot, off", "read cannot share the Wi-Fi network"], [], r"Activate"),
     ("Enter in Start: what stands first, a setting", "shell-search-enter", ["tap Search apps", "type hotspot", "wait 900", "key KEY_ENTER"],
@@ -145,7 +150,7 @@ CASES += (
      ["run gdbus monitor --session --dest org.kiteos.Shell >> $HOME/fake/asked.log 2>&1 &", "wait 300", "tap Mark as read"],
      [r"ActionInvoked .*'read'"], r"'default'"),
 )
-KEPT = ("kite/shell.ini", "kite/desktop.json", "kite/idle.conf", "kite/buttons.conf", "kite/notifications.conf",
+KEPT = ("kite/shell.ini", "kite/desktop.json", "kite/idle.conf", "kite/buttons.conf", "kite/notifications.conf", "kite/nightlight.conf",
         "glib-2.0/settings/keyfile")
 RUNS = {"a task is ended": ["fake/bin/nightjob"]}            # what runs beside the app
 

@@ -32,6 +32,12 @@
  * read bandwidth). The DECON dither block only ever reduces bit depth (a
  * panel-side down-dither), so it cannot hide the banding of 5/6-bit content;
  * RGB565 runs without it.
+ *
+ * DECON has no gamma table here and no colour matrix. The panel's own colour
+ * engine can tint the picture, which is all that night light asks of a gamma
+ * table. With "samsung,panel-white-point" in the DT the CRTC therefore has a
+ * GAMMA_LUT; what it makes of white goes to the panel, through the panel's
+ * backlight device. A table that bends in between is shown as a straight one.
  */
 
 #include <linux/aperture.h>
@@ -50,7 +56,9 @@
 #include <linux/spinlock.h>
 
 #include <drm/clients/drm_client_setup.h>
+#include <drm/drm_atomic.h>
 #include <drm/drm_atomic_helper.h>
+#include <drm/drm_color_mgmt.h>
 #include <drm/drm_connector.h>
 #include <drm/drm_drv.h>
 #include <drm/drm_fb_dma_helper.h>
@@ -108,6 +116,8 @@
 #define VBLANK_OFF_DELAY_MS		50
 /* a frame at 60 Hz, sent */
 #define FRAME_MS			17
+/* entries of the gamma table that user space fills in; the last one counts */
+#define DECON_GAMMA_SIZE		256
 
 struct decon7885 {
 	struct drm_device drm;
@@ -148,6 +158,9 @@ struct decon7885 {
 	bool frame_due;		/* a picture the panel does not have yet */
 	bool trig_on;
 	struct completion latched;
+
+	/* what the panel was last told to show for white */
+	u8 white[3];
 };
 
 #define to_decon(d) container_of(d, struct decon7885, drm)
@@ -300,6 +313,9 @@ static int decon_check(struct drm_simple_display_pipe *pipe,
 	if (fb && fb->modifier == DRM_FORMAT_MOD_LINEAR &&
 	    fb->pitches[0] < decon->mode.hdisplay * fb->format->cpp[0])
 		return -EINVAL;
+	if (crtc_state->gamma_lut &&
+	    drm_color_lut_size(crtc_state->gamma_lut) != DECON_GAMMA_SIZE)
+		return -EINVAL;
 	return 0;
 }
 
@@ -317,6 +333,36 @@ static struct backlight_device *decon_backlight(struct decon7885 *decon)
 			decon->backlight = bl;
 	}
 	return decon->backlight;
+}
+
+/*
+ * Nothing is sent as long as nobody has asked for another white, and then only
+ * when it changes. The panel remembers it while it is dark. One that fails is
+ * not asked again before the next change: the picture must not wait for it.
+ */
+static void decon_white_point(struct decon7885 *decon,
+			      const struct drm_crtc_state *state)
+{
+	u8 white[3] = { 255, 255, 255 };
+
+	if (!state->color_mgmt_changed && !drm_atomic_crtc_needs_modeset(state))
+		return;
+
+	if (state->gamma_lut) {
+		/* its own size: decon_check() does not see a commit without a plane */
+		const struct drm_color_lut *lut = state->gamma_lut->data;
+		const struct drm_color_lut *top =
+			&lut[drm_color_lut_size(state->gamma_lut) - 1];
+
+		white[0] = drm_color_lut_extract(top->red, 8);
+		white[1] = drm_color_lut_extract(top->green, 8);
+		white[2] = drm_color_lut_extract(top->blue, 8);
+	}
+	if (!memcmp(decon->white, white, sizeof(white)) || !decon_backlight(decon))
+		return;
+
+	memcpy(decon->white, white, sizeof(white));
+	backlight_set_white_point(decon->backlight, white);
 }
 
 static void decon_enable(struct drm_simple_display_pipe *pipe,
@@ -395,6 +441,10 @@ static void decon_update(struct drm_simple_display_pipe *pipe,
 	struct drm_pending_vblank_event *event = crtc->state->event;
 	bool active = crtc->state->active;
 	bool vblank = false;
+
+	/* may sleep, and wait for the frame that is under way */
+	if (active)
+		decon_white_point(decon, crtc->state);
 
 	/*
 	 * Frames are counted while the event is out. Not possible when the
@@ -612,6 +662,7 @@ static int decon_probe(struct platform_device *pdev)
 	drm = &decon->drm;
 	spin_lock_init(&decon->trig_lock);
 	init_completion(&decon->latched);
+	memset(decon->white, 255, sizeof(decon->white));
 
 	decon->regs = devm_platform_ioremap_resource_byname(pdev, "decon");
 	if (IS_ERR(decon->regs))
@@ -704,6 +755,10 @@ static int decon_probe(struct platform_device *pdev)
 					   modifiers, &decon->connector);
 	if (ret)
 		return ret;
+
+	if (of_property_read_bool(dev->of_node, "samsung,panel-white-point"))
+		drm_crtc_enable_color_mgmt(&decon->pipe.crtc, 0, false,
+					   DECON_GAMMA_SIZE);
 
 	ret = drm_vblank_init(drm, 1);
 	if (ret)

@@ -1,0 +1,632 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] misc: scsc_bt: work on copies of what the chip shares, and come
+ to an end
+
+The rings that Bluetooth shares with the radio chip lie in memory the chip can
+write at any time. Several things in the driver did not reckon with that, and
+three of them need no bad intentions at all (tests/drivers/bluetooth.c shows each):
+
+- Events are gathered into one buffer of the reader for as long as they fit.
+  When they filled it to the last byte the next one was written behind it, whole.
+  It takes some busy air: 1029 bytes of reports that wait at once.
+- Data of a new connection before its "connected", and at the same time the end
+  of another one: the reader then waits for the next event, and returned the
+  jiffies that were left of the second as a number of bytes. BlueZ was given that
+  much of an old buffer. It now looks at what has come, as was meant.
+- Both ends close the channel of the headphones at the same moment: the
+  connection was taken off the list and freed twice, since the look whether it
+  is still there asked the wrong thing.
+- Events that were handed out early were remembered beyond the end of the
+  service, and swallowed an event of the next start.
+
+And of a chip that lies, or has been taken over:
+
+- A write position outside the ring was never met: endless loops. All four are
+  read once and checked.
+- "I have crashed" without a crash kept the reader going round without a pause.
+  The core gets a second to notice it by itself; then it counts as an error. The
+  search for a lost connection has one second for all of it, too.
+- Handles and lengths were checked in the shared memory and then read from there
+  again, as an index into a table or to go on copying: a length that shrinks
+  between two halves of a packet led out of the memory. Events, data, credits
+  and reports are copied out first, checked, and only the copy is used. What is
+  sent is put together in our memory, and put into the ring whole.
+- The numbers of the interrupts are our own business, too.
+
+/proc/driver/scsc_bt/stats walks the list of connections with its lock held.
+
+---
+diff --git a/drivers/misc/samsung/scsc_bt/scsc_avdtp_detect.c b/drivers/misc/samsung/scsc_bt/scsc_avdtp_detect.c
+index be11ff0..1f1dc09 100644
+--- a/drivers/misc/samsung/scsc_bt/scsc_avdtp_detect.c
++++ b/drivers/misc/samsung/scsc_bt/scsc_avdtp_detect.c
+@@ -723,12 +723,15 @@ void scsc_avdtp_detect_reset(struct scsc_bt_avdtp_detect_hci_connection *avdtp_h
+ 		spin_unlock(&avdtp_hci->lock);
+ 		spin_lock(&bt_service.avdtp_detect.lock);
+ 		/* The element could have been deleted at this point by another thread before the mutext
+-		 * on the list was taken. Therefore re-check.
++		 * on the list was taken: both sides closing at once is enough, one is seen in what we send and
++		 * the other in what we get. Only the list knows whether it is still there.
+ 		 */
+-		if (avdtp_hci) {
++		for (prev = bt_service.avdtp_detect.connections; prev && prev != avdtp_hci; prev = prev->next)
++			;
++		if (prev) {
+ 			prev = bt_service.avdtp_detect.connections;
+ 
+-			if (prev && prev != avdtp_hci) {
++			if (prev != avdtp_hci) {
+ 				/* The element was not the head of the list. Search for the previous element */
+ 				while (prev) {
+ 					if (prev->next == avdtp_hci) {
+diff --git a/drivers/misc/samsung/scsc_bt/scsc_bt_module.c b/drivers/misc/samsung/scsc_bt/scsc_bt_module.c
+index 465bbf2..07b29be 100755
+--- a/drivers/misc/samsung/scsc_bt/scsc_bt_module.c
++++ b/drivers/misc/samsung/scsc_bt/scsc_bt_module.c
+@@ -1029,7 +1029,7 @@ static int slsi_bt_service_proc_show(struct seq_file *m, void *v)
+ 	char    allocated_text[BSMHCP_DATA_BUFFER_TX_ACL_SIZE + 1];
+ 	char    processed_text[BSMHCP_TRANSFER_RING_EVT_SIZE + 1];
+ 	size_t  index;
+-	struct scsc_bt_avdtp_detect_hci_connection *cur = bt_service.avdtp_detect.connections;
++	struct scsc_bt_avdtp_detect_hci_connection *cur;
+ 
+ 	seq_puts(m, "Driver statistics:\n");
+ 	seq_printf(m, "  write_wake_lock_count         = %zu\n",
+@@ -1070,7 +1070,7 @@ static int slsi_bt_service_proc_show(struct seq_file *m, void *v)
+ 
+ 	for (index = 0; index < BSMHCP_TRANSFER_RING_EVT_SIZE; index++)
+ 		processed_text[index] = bt_service.processed[index] ? '1' : '0';
+-	processed_text[BSMHCP_DATA_BUFFER_TX_ACL_SIZE] = 0;
++	processed_text[BSMHCP_TRANSFER_RING_EVT_SIZE] = 0;
+ 
+ 	seq_printf(m, "  allocated_count               = %u\n",
+ 		bt_service.allocated_count);
+@@ -1081,6 +1081,8 @@ static int slsi_bt_service_proc_show(struct seq_file *m, void *v)
+ 	seq_printf(m, "  processed                     = %s\n\n",
+ 		processed_text);
+ 
++	spin_lock(&bt_service.avdtp_detect.lock);
++	cur = bt_service.avdtp_detect.connections;
+ 	while (cur) {
+ 		seq_printf(m, "	 avdtp_hci_connection_handle   = %u\n\n",
+ 				   cur->hci_connection_handle);
+@@ -1094,6 +1096,7 @@ static int slsi_bt_service_proc_show(struct seq_file *m, void *v)
+ 				   cur->stream.dst_cid);
+ 		cur = cur->next;
+ 	}
++	spin_unlock(&bt_service.avdtp_detect.lock);
+ 	seq_puts(m, "Firmware statistics:\n");
+ 
+ 	mutex_lock(&bt_start_mutex);
+diff --git a/drivers/misc/samsung/scsc_bt/scsc_shm.c b/drivers/misc/samsung/scsc_bt/scsc_shm.c
+index 0fc923f..8d3ac49 100755
+--- a/drivers/misc/samsung/scsc_bt/scsc_shm.c
++++ b/drivers/misc/samsung/scsc_bt/scsc_shm.c
+@@ -51,6 +51,73 @@ static u8   h4_iq_report_evt[HCI_IQ_REPORT_MAX_LEN];
+ static u32  h4_iq_report_evt_len;
+ static u16  h4_irq_mask;
+ 
++/*
++ * What the chip has put into a ring is copied out once, checked, and only the
++ * copy is used: the memory stays the chip's, and it can change it at any time.
++ * There is one reader at a time (h4_readers).
++ */
++static struct BSMHCP_TD_HCI_EVT h4_evt_td;
++static struct BSMHCP_TD_ACL_RX  h4_acl_td;
++
++/* our own numbers of the interrupts, for the same reason */
++static u16  h4_int_to_ap;
++static u16  h4_int_to_bg;
++static u16  h4_int_to_fg;
++
++/* The chip's positions, read once. One outside its ring would never be met. */
++static bool scsc_bt_shm_read_positions(void)
++{
++	u32 evt = bt_service.bsmhcp_protocol->header.mailbox_hci_evt_write;
++	u32 acl = bt_service.bsmhcp_protocol->header.mailbox_acl_rx_write;
++	u32 credit = bt_service.bsmhcp_protocol->header.mailbox_acl_free_write;
++	u32 iq = bt_service.bsmhcp_protocol->header.mailbox_iq_report_write;
++
++	if (evt >= BSMHCP_TRANSFER_RING_EVT_SIZE || acl >= BSMHCP_TRANSFER_RING_ACL_SIZE ||
++	    credit >= BSMHCP_TRANSFER_RING_ACL_SIZE || iq >= BSMHCP_TRANSFER_RING_IQ_REPORT_SIZE) {
++		SCSC_TAG_ERR(BT_H4, "position out of bounds (evt=%u, acl=%u, credit=%u, iq=%u)\n",
++			     evt, acl, credit, iq);
++		atomic_inc(&bt_service.error_count);
++		return false;
++	}
++
++	bt_service.mailbox_hci_evt_write = evt;
++	bt_service.mailbox_acl_rx_write = acl;
++	bt_service.mailbox_acl_free_write = credit;
++	bt_service.mailbox_iq_report_write = iq;
++
++	/* the entries were written before the positions */
++	rmb();
++	return true;
++}
++
++/* Copy an event out of the ring, and see that it is as long as it says */
++static bool scsc_bt_shm_fetch_evt(u32 index)
++{
++	memcpy(&h4_evt_td, &bt_service.bsmhcp_protocol->hci_evt_transfer_ring[index], sizeof(h4_evt_td));
++
++	if (h4_evt_td.data[1] + HCI_EVENT_HEADER_LENGTH != h4_evt_td.length) {
++		SCSC_TAG_ERR(BT_H4, "Firmware sent invalid HCI event\n");
++		atomic_inc(&bt_service.error_count);
++		return false;
++	}
++	return true;
++}
++
++/* The same for data: its head first, then as much as that says */
++static bool scsc_bt_shm_fetch_acl(u32 index)
++{
++	struct BSMHCP_TD_ACL_RX *td = &bt_service.bsmhcp_protocol->acl_rx_transfer_ring[index];
++
++	memcpy(&h4_acl_td, td, BSMHCP_TD_ACL_RX_CONTROL_SIZE);
++	if (h4_acl_td.length > sizeof(h4_acl_td.data)) {
++		SCSC_TAG_ERR(BT_H4, "Firmware sent ACL data of %u bytes\n", h4_acl_td.length);
++		atomic_inc(&bt_service.error_count);
++		return false;
++	}
++	memcpy(h4_acl_td.data, td->data, h4_acl_td.length);
++	return true;
++}
++
+ /*
+  * The H4 stream is read and written by the BlueZ glue (scsc_bluez.c) with
+  * kernel buffers only: there is no H4 character device in this port.
+@@ -119,6 +186,7 @@ static int scsc_bt_shm_init_interrupt(void)
+ 	if (irq_ret < 0)
+ 		return irq_ret;
+ 
++	h4_int_to_ap = irq_ret;
+ 	bt_service.bsmhcp_protocol->header.bg_to_ap_int_src = irq_ret;
+ 	h4_irq_mask |= 1 << irq_num++;
+ 
+@@ -128,6 +196,7 @@ static int scsc_bt_shm_init_interrupt(void)
+ 	if (irq_ret < 0)
+ 		return irq_ret;
+ 
++	h4_int_to_bg = irq_ret;
+ 	bt_service.bsmhcp_protocol->header.ap_to_bg_int_src = irq_ret;
+ 	h4_irq_mask |= 1 << irq_num++;
+ 
+@@ -136,13 +205,12 @@ static int scsc_bt_shm_init_interrupt(void)
+ 	if (irq_ret < 0)
+ 		return irq_ret;
+ 
++	h4_int_to_fg = irq_ret;
+ 	bt_service.bsmhcp_protocol->header.ap_to_fg_int_src = irq_ret;
+ 	h4_irq_mask |= 1 << irq_num++;
+ 
+ 	SCSC_TAG_DEBUG(BT_COMMON, "Registered to-host IRQ bits %d, from-host IRQ bits %d:%d\n",
+-		       bt_service.bsmhcp_protocol->header.bg_to_ap_int_src,
+-		       bt_service.bsmhcp_protocol->header.ap_to_bg_int_src,
+-		       bt_service.bsmhcp_protocol->header.ap_to_fg_int_src);
++		       h4_int_to_ap, h4_int_to_bg, h4_int_to_fg);
+ 
+ 	return 0;
+ }
+@@ -196,6 +264,7 @@ bool scsc_bt_shm_h4_avdtp_detect_write(uint32_t flags,
+ 		}
+ 
+ 		/* Increate the write pointer */
++		wmb();
+ 		BSMHCP_INCREASE_INDEX(tr_write, BSMHCP_TRANSFER_RING_AVDTP_SIZE);
+ 		bt_service.bsmhcp_protocol->header.mailbox_avdtp_write = tr_write;
+ 
+@@ -207,7 +276,7 @@ bool scsc_bt_shm_h4_avdtp_detect_write(uint32_t flags,
+ 		/* Trigger the interrupt in the mailbox */
+ 		scsc_service_mifintrbit_bit_set(
+ 			bt_service.service,
+-			bt_service.bsmhcp_protocol->header.ap_to_bg_int_src,
++			h4_int_to_bg,
+ 			SCSC_MIFINTR_TARGET_R4);
+ 	} else {
+ 		/* Transfer ring full */
+@@ -257,6 +326,7 @@ static ssize_t scsc_bt_shm_h4_hci_cmd_write(const unsigned char *data, size_t co
+ 		}
+ 
+ 		/* Increate the write pointer */
++		wmb();
+ 		BSMHCP_INCREASE_INDEX(tr_write, BSMHCP_TRANSFER_RING_CMD_SIZE);
+ 		bt_service.bsmhcp_protocol->header.mailbox_hci_cmd_write = tr_write;
+ 
+@@ -264,7 +334,7 @@ static ssize_t scsc_bt_shm_h4_hci_cmd_write(const unsigned char *data, size_t co
+ 		wmb();
+ 
+ 		/* Trigger the interrupt in the mailbox */
+-		scsc_service_mifintrbit_bit_set(bt_service.service, bt_service.bsmhcp_protocol->header.ap_to_bg_int_src, SCSC_MIFINTR_TARGET_R4);
++		scsc_service_mifintrbit_bit_set(bt_service.service, h4_int_to_bg, SCSC_MIFINTR_TARGET_R4);
+ 	} else
+ 		/* Transfer ring full. Only happens if the user attempt to send more HCI command packets than
+ 		 * available credits */
+@@ -280,7 +350,8 @@ static ssize_t scsc_bt_shm_h4_acl_write(const unsigned char *data, size_t count)
+ 	uint32_t                     tr_write = bt_service.bsmhcp_protocol->header.mailbox_acl_tx_write;
+ 
+ 	/* Temp vars */
+-	struct BSMHCP_TD_ACL_TX_DATA *td = &bt_service.bsmhcp_protocol->acl_tx_data_transfer_ring[tr_write];
++	struct BSMHCP_TD_ACL_TX_DATA out = { };		/* ours; the ring gets a copy of it */
++	struct BSMHCP_TD_ACL_TX_DATA *td = &out;
+ 	int                          acldata_buf_index = -1;
+ 	u16                          l2cap_length;
+ 	u32                          i;
+@@ -426,7 +497,9 @@ static ssize_t scsc_bt_shm_h4_acl_write(const unsigned char *data, size_t count)
+ 
+ 		/* Copy the ACL packet into the targer buffer */
+ 		memcpy(&bt_service.bsmhcp_protocol->acl_tx_buffer[acldata_buf_index][0], &data[ACLDATA_HEADER_SIZE], payload_len);
++		bt_service.bsmhcp_protocol->acl_tx_data_transfer_ring[tr_write] = out;
+ 		/* Increate the write pointer */
++		wmb();
+ 		BSMHCP_INCREASE_INDEX(tr_write, BSMHCP_TRANSFER_RING_ACL_SIZE);
+ 		bt_service.bsmhcp_protocol->header.mailbox_acl_tx_write = tr_write;
+ 
+@@ -435,7 +508,7 @@ static ssize_t scsc_bt_shm_h4_acl_write(const unsigned char *data, size_t count)
+ 
+ 		/* Trigger the interrupt in the mailbox */
+ 		scsc_service_mifintrbit_bit_set(bt_service.service,
+-						bt_service.bsmhcp_protocol->header.ap_to_fg_int_src, SCSC_MIFINTR_TARGET_R4);
++						h4_int_to_fg, SCSC_MIFINTR_TARGET_R4);
+ 	} else {
+ 		/* Transfer ring full. Only happens if the user attempt to send more ACL data packets than
+ 		 * available credits */
+@@ -587,7 +660,7 @@ static ssize_t scsc_iq_report_evt_read(char *buf, size_t len)
+ 
+ static ssize_t scsc_hci_evt_read(char *buf, size_t len)
+ {
+-	struct BSMHCP_TD_HCI_EVT *td = &bt_service.bsmhcp_protocol->hci_evt_transfer_ring[bt_service.read_index];
++	const struct BSMHCP_TD_HCI_EVT *td = &h4_evt_td;
+ 	u8                       h4_hci_event_header = HCI_EVENT_PKT;
+ 	ssize_t                  consumed = 0;
+ 	ssize_t                  ret = 0;
+@@ -600,12 +673,6 @@ static ssize_t scsc_hci_evt_read(char *buf, size_t len)
+ 		SCSC_TAG_DEBUG(BT_RX, "HCI Event [type=%s (0x%02x), length=%u]\n",
+ 			scsc_hci_evt_decode_event_code(td->data[0], td->data[2]), td->data[0], td->data[1]);
+ 
+-		if (td->data[1] + HCI_EVENT_HEADER_LENGTH != td->length) {
+-			SCSC_TAG_ERR(BT_H4, "Firmware sent invalid HCI event\n");
+-			atomic_inc(&bt_service.error_count);
+-			ret = -EFAULT;
+-		}
+-
+ 		/* Store the H4 header in the user buffer */
+ 		ret = scsc_bt_copy_to(buf, &h4_hci_event_header, sizeof(h4_hci_event_header));
+ 		if (0 == ret) {
+@@ -682,7 +749,7 @@ static ssize_t scsc_hci_evt_error_read(char *buf, size_t len)
+ 
+ static ssize_t scsc_acl_read(char *buf, size_t len)
+ {
+-	struct BSMHCP_TD_ACL_RX *td = &bt_service.bsmhcp_protocol->acl_rx_transfer_ring[bt_service.read_index];
++	const struct BSMHCP_TD_ACL_RX *td = &h4_acl_td;
+ 	ssize_t                 consumed = 0;
+ 	size_t                  copy_len = 0;
+ 	ssize_t                 ret = 0;
+@@ -840,13 +907,14 @@ static ssize_t scsc_bt_shm_h4_read_iq_report_evt(char *buf, size_t len)
+ 
+ 	if (bt_service.read_operation == BT_READ_OP_NONE &&
+ 	    bt_service.mailbox_iq_report_read != bt_service.mailbox_iq_report_write) {
+-		struct BSMHCP_TD_IQ_REPORTING_EVT *td =
+-			&bt_service.bsmhcp_protocol->iq_reporting_transfer_ring[bt_service.mailbox_iq_report_read];
++		struct BSMHCP_TD_IQ_REPORTING_EVT entry =
++			bt_service.bsmhcp_protocol->iq_reporting_transfer_ring[bt_service.mailbox_iq_report_read];
++		const struct BSMHCP_TD_IQ_REPORTING_EVT *td = &entry;
+ 		u32 index = 0;
+ 		u32 j = 0;
+ 		u32 i;
+-		/* read once; the event has room for this many */
+-		u8 sample_count = min_t(u8, READ_ONCE(td->sample_count), HCI_IQ_REPORTING_MAX_NUM_SAMPLES);
++		/* the event has room for this many */
++		u8 sample_count = min_t(u8, td->sample_count, HCI_IQ_REPORTING_MAX_NUM_SAMPLES);
+ 
+ 		if (!bt_service.iq_reports_enabled)
+ 		{
+@@ -920,10 +988,11 @@ static ssize_t scsc_bt_shm_h4_read_iq_report_evt(char *buf, size_t len)
+ static ssize_t scsc_bt_shm_h4_read_hci_evt(char *buf, size_t len)
+ {
+ 	ssize_t ret = 0;
+-	ssize_t consumed = 0;
++	size_t consumed = 0;
+ 
+-	while (BT_READ_OP_NONE == bt_service.read_operation && 0 == ret && !bt_service.hci_event_paused && bt_service.mailbox_hci_evt_read != bt_service.mailbox_hci_evt_write) {
+-		struct BSMHCP_TD_HCI_EVT *td = &bt_service.bsmhcp_protocol->hci_evt_transfer_ring[bt_service.mailbox_hci_evt_read];
++	/* with the buffer exactly full, the head of the next event would go behind it, and the event after that */
++	while (consumed < len && BT_READ_OP_NONE == bt_service.read_operation && 0 == ret && !bt_service.hci_event_paused && bt_service.mailbox_hci_evt_read != bt_service.mailbox_hci_evt_write) {
++		const struct BSMHCP_TD_HCI_EVT *td = &h4_evt_td;
+ 
+ 		/* This event has already been processed - skip it */
+ 		if (bt_service.processed[bt_service.mailbox_hci_evt_read]) {
+@@ -932,6 +1001,9 @@ static ssize_t scsc_bt_shm_h4_read_hci_evt(char *buf, size_t len)
+ 			continue;
+ 		}
+ 
++		if (!scsc_bt_shm_fetch_evt(bt_service.mailbox_hci_evt_read))
++			break;
++
+ 		/* A connection event has been detected by the firmware */
+ 		if (td->event_type == BSMHCP_EVENT_TYPE_CONNECTED) {
+ 			/* Sanity check of the HCI connection handle */
+@@ -1017,7 +1089,7 @@ static ssize_t scsc_bt_shm_h4_read_hci_evt(char *buf, size_t len)
+ static bool scsc_bt_shm_h4_acl_start_copy(char *buf,
+ 	size_t len,
+ 	ssize_t *ret,
+-	ssize_t *consumed)
++	size_t *consumed)
+ {
+ 	bt_service.read_operation = BT_READ_OP_ACL_DATA;
+ 	bt_service.read_index = bt_service.mailbox_acl_rx_read;
+@@ -1041,17 +1113,21 @@ static bool scsc_bt_shm_h4_acl_start_copy(char *buf,
+ static ssize_t scsc_bt_shm_h4_read_acl_data(char *buf, size_t len)
+ {
+ 	ssize_t ret = 0;
+-	ssize_t consumed = 0;
++	size_t consumed = 0;
+ 
+-	while (bt_service.read_operation == BT_READ_OP_NONE &&
++	while (consumed < len && bt_service.read_operation == BT_READ_OP_NONE &&
+ 	       !bt_service.acldata_paused &&
+ 	       bt_service.mailbox_acl_rx_read != bt_service.mailbox_acl_rx_write) {
+-		struct BSMHCP_TD_ACL_RX *td = &bt_service.bsmhcp_protocol->acl_rx_transfer_ring[bt_service.mailbox_acl_rx_read];
++		const struct BSMHCP_TD_ACL_RX *td = &h4_acl_td;
++
++		if (!scsc_bt_shm_fetch_acl(bt_service.mailbox_acl_rx_read))
++			break;
+ 
+ 		/* Bypass packet inspection and connection handling for data dump */
+ 		if (SCSC_BT_ACL_RAW == (td->hci_connection_handle & SCSC_BT_ACL_RAW_MASK)) {
+ 			if (scsc_bt_shm_h4_acl_start_copy(buf, len, &ret, &consumed))
+ 				break;
++			continue;
+ 		}
+ 
+ 		/* Sanity check of the HCI connection handle */
+@@ -1110,8 +1186,9 @@ static ssize_t scsc_bt_shm_h4_read_acl_credit(char *buf, size_t len)
+ 		memset(h4_hci_event_ncp_header, 0, sizeof(h4_hci_event_ncp_header));
+ 
+ 		while (bt_service.mailbox_acl_free_read != bt_service.mailbox_acl_free_write) {
+-			struct BSMHCP_TD_ACL_TX_FREE *td =
+-			    &bt_service.bsmhcp_protocol->acl_tx_free_transfer_ring[bt_service.mailbox_acl_free_read];
++			struct BSMHCP_TD_ACL_TX_FREE entry =
++			    bt_service.bsmhcp_protocol->acl_tx_free_transfer_ring[bt_service.mailbox_acl_free_read];
++			const struct BSMHCP_TD_ACL_TX_FREE *td = &entry;
+ 			uint16_t sanitized_conn_handle = td->hci_connection_handle & SCSC_BT_ACL_HANDLE_MASK;
+ 
+ 			if (bt_service.connection_handle_list[sanitized_conn_handle].state == CONNECTION_ACTIVE) {
+@@ -1166,63 +1243,68 @@ static ssize_t scsc_bt_shm_h4_read_acl_credit(char *buf, size_t len)
+ 
+ ssize_t scsc_bt_shm_h4_queue_sync_helper(char *buf, size_t len)
+ {
+-	ssize_t ret = 0;
+-	bool    found = false;
++	const unsigned long until = jiffies + HZ;
+ 	u32     mailbox_hci_evt_read = bt_service.mailbox_hci_evt_read;
+ 
+ 	/* If both the HCI event transfer ring and ACL data transfer ring has been
+ 	 * paused the entire HCI event transfer ring is scanned for the presence
+ 	 * of the connected indication. Once present this is transferred to the host
+-	 * stack and marked as processed. This will unlock the hci event processing */
++	 * stack and marked as processed. This will unlock the hci event processing.
++	 * It has a second for all of it, however often the chip rings meanwhile. */
+ 	while (bt_service.hci_event_paused && bt_service.acldata_paused) {
+-		struct BSMHCP_TD_ACL_RX *acl_td = &bt_service.bsmhcp_protocol->acl_rx_transfer_ring[bt_service.mailbox_acl_rx_read];
++		u16 acl_handle = READ_ONCE(bt_service.bsmhcp_protocol->acl_rx_transfer_ring[bt_service.mailbox_acl_rx_read].hci_connection_handle);
++		long left;
+ 
+ 		while (mailbox_hci_evt_read != bt_service.mailbox_hci_evt_write) {
+-			struct BSMHCP_TD_HCI_EVT *td = &bt_service.bsmhcp_protocol->hci_evt_transfer_ring[mailbox_hci_evt_read];
+-
+-			if (td->event_type & BSMHCP_EVENT_TYPE_CONNECTED &&
+-			    td->hci_connection_handle < SCSC_BT_CONNECTION_INFO_MAX &&
+-			    acl_td->hci_connection_handle == td->hci_connection_handle) {
+-				/* Update the connection table to mark it as active */
+-				bt_service.connection_handle_list[td->hci_connection_handle].state = CONNECTION_ACTIVE;
+-				bt_service.connection_handle_list[td->hci_connection_handle].length = 0;
+-
+-				/* ACL data processing can now continue */
+-				bt_service.acldata_paused = false;
+-
+-				/* Mark the event as processed */
+-				bt_service.processed[mailbox_hci_evt_read] = true;
+-
+-				/* Indicate the event have been found */
+-				found = true;
+-
+-				/* Start a HCI event copy to userspace */
+-				bt_service.read_operation = BT_READ_OP_HCI_EVT;
+-				bt_service.read_index = mailbox_hci_evt_read;
+-				ret = scsc_hci_evt_read(buf, len);
+-				break;
++			if (!bt_service.processed[mailbox_hci_evt_read]) {
++				if (!scsc_bt_shm_fetch_evt(mailbox_hci_evt_read))
++					return 0;
++
++				if (h4_evt_td.event_type == BSMHCP_EVENT_TYPE_CONNECTED &&
++				    h4_evt_td.hci_connection_handle < SCSC_BT_CONNECTION_INFO_MAX &&
++				    h4_evt_td.hci_connection_handle == acl_handle) {
++					/* Update the connection table to mark it as active */
++					bt_service.connection_handle_list[acl_handle].state = CONNECTION_ACTIVE;
++					bt_service.connection_handle_list[acl_handle].length = 0;
++
++					/* ACL data processing can now continue */
++					bt_service.acldata_paused = false;
++
++					/* Mark the event as processed */
++					bt_service.processed[mailbox_hci_evt_read] = true;
++
++					/* Start a HCI event copy to userspace */
++					bt_service.read_operation = BT_READ_OP_HCI_EVT;
++					bt_service.read_index = mailbox_hci_evt_read;
++					return scsc_hci_evt_read(buf, len);
++				}
+ 			}
+ 
+ 			BSMHCP_INCREASE_INDEX(mailbox_hci_evt_read, BSMHCP_TRANSFER_RING_EVT_SIZE);
+ 		}
+ 
+-		if (!found) {
+-			ret = wait_event_interruptible_timeout(bt_service.read_wait,
+-							       ((mailbox_hci_evt_read != bt_service.bsmhcp_protocol->header.mailbox_hci_evt_write ||
+-								 0 != atomic_read(&bt_service.error_count) ||
+-								 bt_service.bsmhcp_protocol->header.panic_deathbed_confession)), HZ);
+-			if (0 == ret) {
+-				SCSC_TAG_ERR(BT_H4, "firmware didn't send the connected event within the given timeframe\n");
+-				atomic_inc(&bt_service.error_count);
+-				break;
+-			} else if (1 != ret) {
+-				SCSC_TAG_INFO(BT_H4, "user interrupt\n");
+-				break;
+-			}
++		left = until - jiffies;
++		if (left > 0)
++			left = wait_event_interruptible_timeout(bt_service.read_wait,
++								mailbox_hci_evt_read != bt_service.bsmhcp_protocol->header.mailbox_hci_evt_write ||
++								0 != atomic_read(&bt_service.error_count) ||
++								bt_service.bsmhcp_protocol->header.panic_deathbed_confession,
++								left);
++		if (left < 0)
++			return left;
++		if (0 != atomic_read(&bt_service.error_count))
++			return 0;
++		if (left == 0 || bt_service.bsmhcp_protocol->header.panic_deathbed_confession) {
++			SCSC_TAG_ERR(BT_H4, "firmware didn't send the connected event within the given timeframe\n");
++			atomic_inc(&bt_service.error_count);
++			return 0;
+ 		}
++		/* something new in the ring: look at that, too */
++		if (!scsc_bt_shm_read_positions())
++			return 0;
+ 	}
+ 
+-	return ret;
++	return 0;
+ }
+ 
+ ssize_t scsc_bt_shm_h4_read(struct file *file, char *buf, size_t len, loff_t *offset)
+@@ -1243,10 +1325,7 @@ ssize_t scsc_bt_shm_h4_read(struct file *file, char *buf, size_t len, loff_t *of
+ 	}
+ 
+ 	/* Update the cached variables with the non-cached variables */
+-	bt_service.mailbox_hci_evt_write  = bt_service.bsmhcp_protocol->header.mailbox_hci_evt_write;
+-	bt_service.mailbox_acl_rx_write   = bt_service.bsmhcp_protocol->header.mailbox_acl_rx_write;
+-	bt_service.mailbox_acl_free_write = bt_service.bsmhcp_protocol->header.mailbox_acl_free_write;
+-	bt_service.mailbox_iq_report_write = bt_service.bsmhcp_protocol->header.mailbox_iq_report_write;
++	scsc_bt_shm_read_positions();
+ 
+ 	/* Only generate the HCI hardware error event if any pending operation has been completed
+ 	 * and the event hasn't already neen sent. This check assume the main while loop will exit
+@@ -1268,22 +1347,37 @@ ssize_t scsc_bt_shm_h4_read(struct file *file, char *buf, size_t len, loff_t *of
+ 	 * or no hardware error has been detected. It loops until data has been placed in the
+ 	 * userspace buffer or an error has been detected */
+ 	while (0 == atomic_read(&bt_service.error_count) && 0 == consumed) {
++		cond_resched();
++
+ 		/* If both the HCI event processing and ACL data processing has been disabled this function
+ 		 * helps exit this condition by scanning the HCI event queue for the connection established
+ 		 * event and return it to userspace */
+ 		ret = scsc_bt_shm_h4_queue_sync_helper(buf, len);
+ 		if (ret > 0) {
+ 			consumed = ret;
++			ret = 0;
+ 			break;
+ 		}
++		if (ret < 0 || 0 != atomic_read(&bt_service.error_count))
++			break;
+ 
+ 		/* Does any of the read/write pairs differs */
+ 		if ((bt_service.mailbox_hci_evt_read == bt_service.mailbox_hci_evt_write || bt_service.hci_event_paused) &&
+ 		    (bt_service.mailbox_acl_rx_read == bt_service.mailbox_acl_rx_write || bt_service.acldata_paused) &&
+ 		    bt_service.mailbox_acl_free_read == bt_service.mailbox_acl_free_write &&
+ 		    bt_service.mailbox_iq_report_read == bt_service.mailbox_iq_report_write &&
+-		    0 == atomic_read(&bt_service.error_count) &&
+-		    0 == bt_service.bsmhcp_protocol->header.panic_deathbed_confession) {
++		    0 == atomic_read(&bt_service.error_count)) {
++			/* The chip says that it has crashed. The core finds out by itself and counts the error, as a
++			 * rule at once; without this the loop went round without a pause until then, or for ever when
++			 * the chip only says so */
++			if (bt_service.bsmhcp_protocol->header.panic_deathbed_confession) {
++				wait_event_interruptible_timeout(bt_service.read_wait,
++								 0 != atomic_read(&bt_service.error_count), HZ);
++				if (0 == atomic_read(&bt_service.error_count))
++					atomic_inc(&bt_service.error_count);
++				break;
++			}
++
+ 			/* Don't wait if in NONBLOCK mode */
+ 			if (file->f_flags & O_NONBLOCK) {
+ 				ret = -EAGAIN;
+@@ -1316,10 +1410,8 @@ ssize_t scsc_bt_shm_h4_read(struct file *file, char *buf, size_t len, loff_t *of
+ 				break;
+ 
+ 			/* Refresh our write indexes before starting to process the protocol */
+-			bt_service.mailbox_hci_evt_write = bt_service.bsmhcp_protocol->header.mailbox_hci_evt_write;
+-			bt_service.mailbox_acl_rx_write = bt_service.bsmhcp_protocol->header.mailbox_acl_rx_write;
+-			bt_service.mailbox_acl_free_write = bt_service.bsmhcp_protocol->header.mailbox_acl_free_write;
+-			bt_service.mailbox_iq_report_write = bt_service.bsmhcp_protocol->header.mailbox_iq_report_write;
++			if (!scsc_bt_shm_read_positions())
++				break;
+ 		}
+ 
+ 		SCSC_TAG_DEBUG(BT_H4, "hci_evt_read=%u, hci_evt_write=%u, acl_rx_read=%u,acl_rx_write=%u\n",
+@@ -1339,16 +1431,16 @@ ssize_t scsc_bt_shm_h4_read(struct file *file, char *buf, size_t len, loff_t *of
+ 			       bt_service.acldata_paused);
+ 
+ 		while (bt_service.mailbox_acl_free_read_scan != bt_service.mailbox_acl_free_write) {
+-			struct BSMHCP_TD_ACL_TX_FREE *td = &bt_service.bsmhcp_protocol->acl_tx_free_transfer_ring[bt_service.mailbox_acl_free_read_scan];
++			u8 buffer_index = READ_ONCE(bt_service.bsmhcp_protocol->acl_tx_free_transfer_ring[bt_service.mailbox_acl_free_read_scan].buffer_index);
+ 
+ 			/* Free the buffer in the allocation table */
+-			if (td->buffer_index < BSMHCP_DATA_BUFFER_TX_ACL_SIZE) {
+-				bt_service.allocated[td->buffer_index] = 0;
++			if (buffer_index < BSMHCP_DATA_BUFFER_TX_ACL_SIZE) {
++				bt_service.allocated[buffer_index] = 0;
+ 				bt_service.freed_count++;
+ 
+ 				SCSC_TAG_DEBUG(BT_TX, "ACL[CREDIT] (index=%u, buffer=%u, credits=%u)\n",
+ 					bt_service.mailbox_acl_free_read_scan,
+-					td->buffer_index,
++					buffer_index,
+ 					BSMHCP_DATA_BUFFER_TX_ACL_SIZE - (bt_service.allocated_count - bt_service.freed_count));
+ 			}
+ 
+@@ -1433,12 +1525,12 @@ ssize_t scsc_bt_shm_h4_read(struct file *file, char *buf, size_t len, loff_t *of
+ 	wmb();
+ 
+ 	if (gen_bg_int)
+-		scsc_service_mifintrbit_bit_set(bt_service.service, bt_service.bsmhcp_protocol->header.ap_to_bg_int_src, SCSC_MIFINTR_TARGET_R4);
++		scsc_service_mifintrbit_bit_set(bt_service.service, h4_int_to_bg, SCSC_MIFINTR_TARGET_R4);
+ 
+ 	if (gen_fg_int)
+ 		/* Trigger the interrupt in the mailbox */
+ 		scsc_service_mifintrbit_bit_set(bt_service.service,
+-						bt_service.bsmhcp_protocol->header.ap_to_fg_int_src, SCSC_MIFINTR_TARGET_R4);
++						h4_int_to_fg, SCSC_MIFINTR_TARGET_R4);
+ 
+ 	if (BT_READ_OP_STOP != bt_service.read_operation)
+ 		SCSC_TAG_DEBUG(BT_H4, "hci_evt_read=%u, acl_rx_read=%u, acl_free_read=%u, read_operation=%u, consumed=%zd, ret=%zd\n",
+@@ -1636,13 +1728,13 @@ void scsc_bt_shm_exit(void)
+ 
+ 		if (h4_irq_mask & 1 << irq_num++)
+ 			scsc_service_mifintrbit_unregister_tohost(
+-			    bt_service.service, bt_service.bsmhcp_protocol->header.bg_to_ap_int_src);
++			    bt_service.service, h4_int_to_ap);
+ 		if (h4_irq_mask & 1 << irq_num++)
+ 			scsc_service_mifintrbit_free_fromhost(
+-			    bt_service.service, bt_service.bsmhcp_protocol->header.ap_to_bg_int_src, SCSC_MIFINTR_TARGET_R4);
++			    bt_service.service, h4_int_to_bg, SCSC_MIFINTR_TARGET_R4);
+ 		if (h4_irq_mask & 1 << irq_num++)
+ 			scsc_service_mifintrbit_free_fromhost(
+-			    bt_service.service, bt_service.bsmhcp_protocol->header.ap_to_fg_int_src, SCSC_MIFINTR_TARGET_R4);
++			    bt_service.service, h4_int_to_fg, SCSC_MIFINTR_TARGET_R4);
+ 	}
+ 
+ 	/* Clear all control structures */
+@@ -1652,6 +1744,8 @@ void scsc_bt_shm_exit(void)
+ 	bt_service.bsmhcp_protocol = NULL;
+ 
+ 	memset(bt_service.allocated, 0, sizeof(bt_service.allocated));
++	/* else an event of the next start is taken for one of this one that was handed out already */
++	memset(bt_service.processed, 0, sizeof(bt_service.processed));
+ 	memset(bt_service.connection_handle_list, 0, sizeof(bt_service.connection_handle_list));
+ }
+ 

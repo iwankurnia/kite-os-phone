@@ -1,0 +1,11 @@
+# Quick settings with the tiles that are not there from the start; night light on, and it says until when
+run = /repo/tests/mobile/shell/demo.py bare
+setup = python3 /repo/tests/mobile/data/phone.py; /repo/tests/mobile/data/said.sh kite-settings; mkdir -p $HOME/.config/kite; sed -i '/^phone_tiles/d; /^\[kite-shell\]/a phone_tiles = wifi,bluetooth,data,dnd,torch,rotate,dark,night' $HOME/.config/kite/shell.ini; printf 'ENABLED=1\nSCHEDULE=hours\nFROM=00:00\nTO=23:59\n' > $HOME/.config/kite/nightlight.conf
+window = kite-quick-settings
+env = KITE_SYS=$HOME/fake/sys
+env = KITE_BACKLIGHT_DIR=$HOME/fake/sys/class/backlight
+env = PATH=$HOME/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin
+env = KITE_POWER_STATE=$HOME/fake/run/power
+settle = 1200
+variants = light dark text160
+allow = IconButton 'Power'
