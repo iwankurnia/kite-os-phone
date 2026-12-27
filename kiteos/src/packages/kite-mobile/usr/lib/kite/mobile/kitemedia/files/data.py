@@ -6,6 +6,7 @@ import time
 
 from gi.repository import Gio
 
+import kitedate
 from kiteapps.common import kitetime
 from kitefiles import attrs, names, places, thumbs, trash
 
@@ -103,8 +104,7 @@ def day(ts, now=None):
         return kitetime.clock(t)
     if t[:3] == y[:3]:
         return "Yesterday"
-    words = "%d %s" % (t.tm_mday, time.strftime("%b", t))
-    return words if t.tm_year == n.tm_year else "%s %d" % (words, t.tm_year)
+    return kitedate.date(t, short=True, year=t.tm_year != n.tm_year)
 
 
 def second_line(item, count=None):
@@ -138,8 +138,7 @@ def month(ts, now=None):
     t, n = time.localtime(ts), time.localtime(time.time() if now is None else now)
     if t[:2] == n[:2]:
         return "This month"
-    words = time.strftime("%B", t)
-    return words if t.tm_year == n.tm_year else "%s %d" % (words, t.tm_year)
+    return time.strftime("%OB", t).capitalize() if t.tm_year == n.tm_year else kitedate.month(t.tm_year, t.tm_mon)
 
 
 def by_month(items):

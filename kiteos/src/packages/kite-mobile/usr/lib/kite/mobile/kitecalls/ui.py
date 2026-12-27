@@ -9,6 +9,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
+import kitedate  # noqa: E402
 import kitemobile as km  # noqa: E402
 
 km.PhoneWindow                                          # loads GTK and the toolkit
@@ -20,7 +21,6 @@ from . import client, conf, numbers  # noqa: E402
 RUN_APP = "/usr/lib/kite/shell/kite-run-app"
 CSS = os.path.normpath(os.path.join(HERE, "..", "..", "..", "..", "share", "kite", "mobile", "calls.css"))
 add_class = kiteui.add_class
-DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 from kitemobile.metrics import FAR, GAP, HAIR, MARGIN, PICTURE, SMALL, VAST, WIDE  # noqa: E402,F401
 from kitemobile.touch import claim  # noqa: E402,F401
 
@@ -43,8 +43,8 @@ def day(ms, today=None):
     if back == 1:
         return "Yesterday"
     if 1 < back < 7:
-        return DAYS[when.weekday()]
-    return "%d %s" % (when.day, when.strftime("%B" if when.year == today.year else "%B %Y"))
+        return kitedate.weekday(when)
+    return kitedate.date(when, year=when.year != today.year)
 
 
 def brief(ms):
@@ -57,7 +57,7 @@ def brief(ms):
         return "Yesterday"
     if 1 < back < 7:
         return when.strftime("%a")
-    return "%d %s" % (when.day, when.strftime("%b")) if when.year == today.year else when.strftime("%d.%m.%y")
+    return kitedate.date(when, short=True, year=False) if when.year == today.year else when.strftime("%x")
 
 
 def abroad(number):

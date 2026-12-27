@@ -6,6 +6,7 @@ import os
 import sqlite3
 import time
 
+import kitedate
 from . import contactsui, oldphone, store, ui
 from .ui import GAP, GLib, Gtk, km
 
@@ -117,7 +118,7 @@ class Taking:
 
     @staticmethod
     def span(first, last):
-        first, last = (time.strftime("%B %Y", time.localtime(t / 1000)) for t in (first, last))
+        first, last = (kitedate.month(*time.localtime(t / 1000)[:2]) for t in (first, last))
         return first if first == last else "from %s to %s" % (first, last)
 
     def add(self, found):

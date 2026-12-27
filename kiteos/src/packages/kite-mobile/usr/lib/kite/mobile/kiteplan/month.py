@@ -2,6 +2,7 @@
 beside it. It is drawn once for each month and then only moved. The arrow keys go from day to day."""
 import datetime as dt
 
+import kitedate
 import kitemobile as km
 
 km.PhoneWindow                                              # loads GTK and the toolkit
@@ -86,7 +87,7 @@ class Month(Gtk.DrawingArea):
         self.set_size_request(-1, HEAD + ROW * self.weeks())
 
     def _say(self):
-        km.set_name(self, "%s, %s chosen" % (self.shown.strftime("%B %Y"), "%d %s" % (self.day.day, self.day.strftime("%B"))))
+        km.set_name(self, "%s, %s chosen" % (kitedate.month(self.shown.year, self.shown.month), kitedate.date(self.day, year=False)))
 
     def forget(self):
         """What the days hold has changed."""

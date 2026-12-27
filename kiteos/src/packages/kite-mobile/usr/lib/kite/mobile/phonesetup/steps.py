@@ -9,6 +9,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
+import kitedate  # noqa: E402
 import kiteui  # noqa: E402
 import kitemobile as km  # noqa: E402
 from kitesetup import helper, net, rules  # noqa: E402
@@ -340,7 +341,7 @@ class Clock(Step):
 
     def show(self):
         self.shown["day"].set_subtitle("%s %d" % (self.when.strftime("%A"), self.when.day))
-        self.shown["month"].set_subtitle(self.when.strftime("%B %Y"))
+        self.shown["month"].set_subtitle(kitedate.month(self.when.year, self.when.month))
         self.shown["hour"].set_subtitle(self.when.strftime("%H"))
         self.shown["minute"].set_subtitle(self.when.strftime("%M"))
 

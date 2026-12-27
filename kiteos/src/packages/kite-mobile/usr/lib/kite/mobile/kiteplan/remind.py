@@ -17,6 +17,7 @@ import os
 import sys
 import time
 
+import kitedate
 from . import ics
 from .store import Store, days_of, event_day, folder, moments
 
@@ -303,11 +304,11 @@ def remind(store=None, now=None, tell=None, run=None):
 def text_of(m, now, clock=clock):
     """The second line of a reminder."""
     if isinstance(m.start, dt.datetime):
-        day = {0: "", 1: "Tomorrow, "}.get((m.start.date() - now.date()).days, "%d %s, " % (m.start.day, m.start.strftime("%B")))
+        day = {0: "", 1: "Tomorrow, "}.get((m.start.date() - now.date()).days, kitedate.date(m.start, year=False) + ", ")
         hours = clock(m.start) + (" to %s" % clock(m.end) if m.end > m.start and m.end.date() == m.start.date() else "")
         out = day + hours
     else:
-        out = {0: "Today", 1: "Tomorrow"}.get((m.start - now.date()).days, "%d %s" % (m.start.day, m.start.strftime("%B")))
+        out = {0: "Today", 1: "Tomorrow"}.get((m.start - now.date()).days, kitedate.date(m.start, year=False))
     return out + (" · " + " ".join(m.event.place.split()) if m.event.place else "")
 
 

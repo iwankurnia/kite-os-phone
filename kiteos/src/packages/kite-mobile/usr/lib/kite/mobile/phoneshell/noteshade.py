@@ -8,6 +8,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GdkPixbuf, GLib, Gtk, Pango  # noqa: E402
 
+import kitedate  # noqa: E402
 import kitemobile as km  # noqa: E402
 from kiteshell import clock as laptop_clock  # noqa: E402
 
@@ -276,7 +277,7 @@ class NoteShade(Surface):
         inner.set_margin_end(16)
         inner.set_margin_bottom(16)
         head = Gtk.Box()
-        head.pack_start(words(today.strftime("%B %Y"), "ms-title"), True, True, 0)
+        head.pack_start(words(kitedate.month(today.year, today.month), "ms-title"), True, True, 0)
         turn = km.IconButton("pan-up-symbolic" if self.month else "pan-down-symbolic",
                              "Show the week" if self.month else "Show the month", self._turn_month, size=20)
         turn.get_style_context().add_class("ms-to-edge")

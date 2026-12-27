@@ -6,6 +6,7 @@ import os
 import sys
 import time
 
+import kitedate
 from kiteapps import clockdata as cd
 
 
@@ -391,8 +392,7 @@ def screens():
             local = datetime.datetime.fromtimestamp(now, TZ)
             self.here.set_text(self.store.clock(local.hour, local.minute))
             zone = getattr(TZ, "key", "") or ""
-            self.place.set_text(", ".join(w for w in (cd.city_of_zone(zone), "%s %d %s" % (cd.DAY_LONG[local.weekday()], local.day,
-                                                                                          local.strftime("%B"))) if w))
+            self.place.set_text(", ".join(w for w in (cd.city_of_zone(zone), kitedate.with_weekday(local)) if w))
             for city, row in self.clocks:
                 row.set_value(self.store.clock(*cd.zone_clock(city["zone"], now)))
                 row.set_subtitle(cd.offset_text(city["zone"], now, TZ))
