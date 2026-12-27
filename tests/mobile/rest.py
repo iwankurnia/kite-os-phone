@@ -27,10 +27,10 @@ def look():
                 continue
             with open("/proc/%s/smaps_rollup" % pid, encoding="ascii") as f:
                 pss = sum(int(line.split()[1]) for line in f if line.startswith("Pss:"))
-            woke = 0
+            woke = {}
             for task in os.listdir("/proc/%s/task" % pid):
                 with open("/proc/%s/task/%s/status" % (pid, task), encoding="ascii", errors="replace") as f:
-                    woke += sum(int(line.split()[1]) for line in f if line.startswith("voluntary"))
+                    woke[task] = sum(int(line.split()[1]) for line in f if line.startswith("voluntary"))
             with open("/proc/%s/stat" % pid, encoding="ascii", errors="replace") as f:
                 stat = f.read().rsplit(")", 1)[1].split()
             out[pid] = name, pss / 1024, woke, (int(stat[11]) + int(stat[12])) * 10
@@ -45,8 +45,9 @@ def rest(what):
     after, rows = look(), {}
     for pid, (name, mb, woke, ms) in after.items():
         if pid in before:
-            rows[name] = {"mb": round(mb, 1), "wakes": woke - before[pid][2], "ms": ms - before[pid][3]}
-            print("%-22s %-26s %6.1f MB  %4d times awake  %4d ms" % (what, name, mb, woke - before[pid][2], ms - before[pid][3]), flush=True)
+            times = sum(n - before[pid][2].get(task, 0) for task, n in woke.items())       # (of the threads that are still there)
+            rows[name] = {"mb": round(mb, 1), "wakes": times, "ms": ms - before[pid][3]}
+            print("%-22s %-26s %6.1f MB  %4d times awake  %4d ms" % (what, name, mb, times, ms - before[pid][3]), flush=True)
     return rows
 
 
