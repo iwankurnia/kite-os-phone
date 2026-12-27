@@ -26,6 +26,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 UI_DIR = os.environ.get("KITE_UI_DIR", "/usr/lib/kite/ui")
 SHARE = os.environ.get("KITE_MOBILE_SHARE", "/usr/share/kite/mobile")
+if UI_DIR not in sys.path:      # kitedate and kitetime are there, which need no GTK
+    sys.path.append(UI_DIR)
 
 # Which file a name lives in (imported when it is first used).
 _WHERE = {
@@ -80,8 +82,6 @@ def active():
 
 def _load(module):
     import importlib
-    if UI_DIR not in sys.path:
-        sys.path.insert(0, UI_DIR)
     parent = os.path.dirname(HERE)
     if parent not in sys.path:
         sys.path.append(parent)

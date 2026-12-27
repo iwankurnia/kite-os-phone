@@ -1,0 +1,7 @@
+run = /repo/tests/mobile/shell/demo.py wifi-door
+window = kite-quick-settings
+settle = 600
+variants = light text160
+step = tap Home Wi-Fi
+step = wait 500
+says = Sign in

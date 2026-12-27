@@ -65,6 +65,10 @@ modem (its own driver). The headset jack shares the PMIC's line, so a plug may w
   track (`VIDEO.md`) and stays as the boot loader left it until `kite-dt-switch set=video`.
 - **Memory**: zram and multi-gen LRU are built in; the image chooses the sizes.
 
+**Is there internet, or a sign-in page?** NetworkManager asks Debian's server (`21-kite-connectivity.conf`, one page of a few hundred bytes) at each new connection, by event, which is when a hotel's Wi-Fi has to be noticed. After
+that once an hour, and after 1, 2, 4 ... seconds, up to the hour, while there is none. Its timer is an ordinary one of glib's: it stands still while the phone sleeps and never wakes it, so an hour is an hour awake. While the page
+of such a network is open it is asked after each page that has come (`kite-network-page`), by event. Settings, Network, "Internet check" switches it off.
+
 ## Kernel size
 Before (main 33e9f5e, run 51629599432) and after (with modem, video and GNSS on top, as modules; run 51636965492):
 

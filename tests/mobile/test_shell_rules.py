@@ -814,8 +814,8 @@ def test_a_wifi_that_wants_to_be_signed_in_to():
         asks.changed()
         asks.changed()
         assert happened == ["ask Harbour"]                      # once
-        internet.sign_in(asks.client, happened.append)          # mobile data waits: the page is the Wi-Fi's
-        assert not running and happened[-1] == internet.PAGE
+        internet.sign_in(asks.client, lambda: happened.append("page"))          # mobile data waits: the page is the Wi-Fi's
+        assert not running and happened[-1] == "page"
         wifi.levels = (4, 1)
         asks.changed()
         assert happened[-1] == "away" and running == [mobile]
@@ -854,3 +854,25 @@ def test_the_first_starts_choices_wait_for_who_keeps_them(tmp_path, monkeypatch)
     go()
     go()
     assert len(asked) == 2 and len(looks) == 2
+
+
+def test_a_code_that_is_no_number_is_asked_for_again(monkeypatch):
+    """A device that is being paired waits for its code; the wrong word was dropped, and the question with it."""
+    import types
+
+    from phoneshell import quickshade
+    from kiteshell.quick import agent_reply
+    typed, asked, replies = ["", "12a", "123456"], [], []
+
+    def answer(accepted, text=""):
+        reply = agent_reply("passkey", accepted, text)
+        replies.append(reply)
+        return reply is not None or not accepted
+    monkeypatch.setattr(quickshade.km, "ask_text", lambda _w, _title, detail, **_more: asked.append(detail) or typed.pop(0))
+    page = types.SimpleNamespace(shade=None, blue=types.SimpleNamespace(answer=answer))
+    quickshade.BluetoothPage.ask(page, {"kind": "passkey", "title": "Keyboard", "detail": "Type its code.", "ok": "Pair"})
+    assert asked[0] == "Type its code." and "not a number" in asked[1] and len(asked) == 3
+    assert replies[-1] == ("(u)", (123456,))
+    typed[:] = [None]                           # put away: said once, and that is all
+    quickshade.BluetoothPage.ask(page, {"kind": "passkey", "title": "Keyboard", "detail": "Type its code.", "ok": "Pair"})
+    assert replies[-1] is None and len(asked) == 4

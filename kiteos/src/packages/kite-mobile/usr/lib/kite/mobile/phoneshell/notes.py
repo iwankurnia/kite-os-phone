@@ -7,6 +7,8 @@ On the laptop a notification stays in the list until the person takes it out
 back is marked as read, so that it no longer counts."""
 import time
 
+import kitedate
+
 LOW, NORMAL, CRITICAL = 0, 1, 2
 HEADS_MS = 5000                 # a card over the app stays this long
 HEADS_LONG_MS = 8000            # ... with something to press
@@ -36,7 +38,7 @@ def ago(when, now=None):
     then = time.localtime(when)
     if gone < 6 * 86400:
         return time.strftime("%a", then)
-    return "%d %s" % (then.tm_mday, time.strftime("%b", then))
+    return kitedate.date(then, short=True, year=False)
 
 
 def groups(records):

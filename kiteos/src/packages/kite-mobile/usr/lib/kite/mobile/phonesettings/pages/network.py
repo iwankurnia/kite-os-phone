@@ -33,12 +33,13 @@ class Page(desk.Page):
         proxy = km.Card(self.proxy_row)
         self.proxy_section = proxy
         widgets.show(proxy, desk.proxy_schema() is not None)
+        host.out(self.check_section)            # is there internet, or a sign-in page
         host.out(self.proxy_words)              # that updates do not follow it yet, and why
         widgets.show(self.wifi_section, False)  # its switch stood on "off" until the network service had answered
         self.fill_flight(False)                 # as high as it will be: the rest does not move down
         self.known = False
         return host.body(self.message, self.flight_card, self.empty, self.wifi_section, self.networks_section,
-                         self.wired_section, proxy, self.proxy_words)
+                         self.wired_section, self.check_section, proxy, self.proxy_words)
 
     def edit_proxy(self):
         self.on_proxy(None)
@@ -200,12 +201,7 @@ class Network(host.PhonePage):
         self.handlers = []
 
     def sign_in(self):
-        def show(uri):
-            try:
-                Gio.AppInfo.launch_default_for_uri(uri, kiteui.launch_context(self.window))
-            except GLib.Error as e:
-                self.snack("The page could not be opened: %s." % e.message)
-        internet.sign_in(self.client, show)
+        internet.sign_in(self.client)
 
     def connection(self):
         active = self.wifi.get_active_connection()

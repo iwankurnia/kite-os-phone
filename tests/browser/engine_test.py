@@ -48,7 +48,7 @@ def page(host, path, headers, form=None):
         return "", [("Location", "https://other.test/landed?utm_source=mail&keep=1")], 302
     if path.startswith("/file"):
         return "data", [("Content-Disposition", 'attachment; filename="../../.config/autostart/x\u202egnp.desktop"'.encode().decode("latin-1"))], 200
-    if host in SCREENS:
+    if host in SCREENS or host == "hotel.test":
         if path.startswith("/icon.svg"):
             return demo.icon(host), [("Content-Type", "image/svg+xml")], 200
         if path.startswith("/signin"):
@@ -130,7 +130,7 @@ def servers():
     names = SITES + ADS + SCREENS + signin_pages.SITES
     with open("/etc/hosts", "a", encoding="ascii") as f:
         # plain.test has no encryption at all: its own address, with only port 80
-        f.write("".join("127.0.0.1 %s\n" % n for n in names + ["wrong.test"]) + "127.0.0.2 plain.test\n127.0.0.2 bare.test\n")
+        f.write("".join("127.0.0.1 %s\n" % n for n in names + ["wrong.test"]) + "127.0.0.2 plain.test\n127.0.0.2 bare.test\n127.0.0.2 hotel.test\n")
     os.makedirs("/tmp/ca", exist_ok=True)
     run = lambda c: subprocess.run(c, shell=True, check=True, cwd="/tmp/ca", stderr=subprocess.DEVNULL)  # noqa: E731
     run("openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.crt -days 3 -subj '/CN=Kite test' "

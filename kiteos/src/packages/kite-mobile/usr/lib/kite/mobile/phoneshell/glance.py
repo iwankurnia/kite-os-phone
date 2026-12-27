@@ -15,6 +15,8 @@ import json
 import os
 import time
 
+import kitedate
+
 KINDS = ("weather", "event")
 FAR = 8 * 3600                  # s; nothing is fresh for longer: a clock that went ahead wrote it
 
@@ -51,7 +53,7 @@ def old(now=None, base=None):
 
 def date_text(now):
     """"Sunday 20 December" from a datetime, in the person's language."""
-    return "%s %d %s" % (now.strftime("%A"), now.day, now.strftime("%B"))
+    return kitedate.with_weekday(now)
 
 
 class Glance:

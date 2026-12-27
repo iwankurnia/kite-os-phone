@@ -353,7 +353,8 @@ def test_a_line_around_another_one(films):
     player = Player(films["styles.mkv"])
     try:
         stream = player.choose(0)
-        assert until(lambda: stream.timeline.steps and here(stream, 3) == "2")
+        # (the words, and the sign that is on with them, are read one after the other)
+        assert until(lambda: stream.timeline.steps and here(stream, 3) == "2" and stream.timeline.at(3 * S)[0].picture.high)
         assert stream.timeline.at(3 * S)[0].picture.high == ("SIGN",)
     finally:
         player.close()

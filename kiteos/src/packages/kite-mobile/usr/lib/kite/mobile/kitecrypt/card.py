@@ -7,6 +7,9 @@ import os
 import subprocess
 import tempfile
 
+import kitemobile  # noqa: F401  (says where the next one is)
+import kitedate
+
 TEXT = """KiteOS recovery key of %s
 %s
 
@@ -58,7 +61,7 @@ def write(folder, key, name, today=None):
         except FileExistsError:
             continue
         with os.fdopen(fd, "w", encoding="utf-8", newline="\r\n") as f:
-            f.write(TEXT % (name, today.strftime("%-d %B %Y"), key))
+            f.write(TEXT % (name, kitedate.date(today), key))
             f.flush()
             os.fsync(f.fileno())
         folder_fd = os.open(folder, os.O_RDONLY)

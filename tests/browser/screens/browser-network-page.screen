@@ -1,0 +1,7 @@
+# a hotel's own page, in a window of its own (kite-network-page)
+run = /usr/lib/kite/browser/kite-network-page
+env = KITE_WIFI_SIGNIN_URL=http://hotel.test/
+settle = 2500
+variants = light dark text160
+says = hotel.test, not encrypted
+allow = bright in dark mode

@@ -20,14 +20,14 @@ repository. A point leaves the first table only when it is merged and tested; it
 | `wip/slow` | Settings and Home late in the image's test; the red ones of main | **merged**: `handover/slow.md` |
 | `wip/enhance-2` | emergency information on the lock screen and at the sign-in, texts and calls from Android, QR codes, words on a screen that lies on its side, account names told to the keyboard | **merged**: `handover/enhance-2.md` |
 | `wip/web-apps` | web apps as on the laptops since 2026.12.24: each with its own sign-in and its own way in the background (off, now and then, connected), one waker for all | |
-| `wip/laptops-24` | faults mended on the laptops in 2026.12.23 and .24 that our copy shares | |
+| `wip/laptops-24` | our copy is KiteOS 2026.12.24; dates and decimal marks by region; a hotel's page in a window of its own; the sanitiser looks at our own Wayfire | `handover/laptops-24.md` |
 | `wip/web-apps` | web apps as on the laptops: a sign-in, a background and messages of their own (`WEBAPPS.md`) | ready to be merged: `handover/web-apps.md` |
 
 ## Seen in the image's test, cause not found (27 December, 12:00)
 - ~~Settings did not show its window~~: KiteOS's own fault, mended (`wip/slow`): an open app asked a busy compositor once for the front; and the small apps' process was paused in the middle of opening one (Screenshot).
 - ~~"The new PIN signs in" waited too long for Home~~: the test typed the PIN before the page asked for it. Both: `handover/slow.md`.
-- **The compositor died once**, as the first sheet and keyboard after a sign-in came (52092111093; about one of 60 sign-ins, no trace). `handover/services.md`, "Open". When `wip/laptops-24` is in
-  (the laptops' mends against a session that ends): `image.yml -f only=services:stress`, several times; a core and a trace are kept now.
+- **The compositor died once**, as the first sheet and keyboard after a sign-in came (52092111093; about one of 60 sign-ins, no trace). The laptops' mends against a session that ends are in; which of them fits: `handover/laptops-24.md`. Next:
+  `image.yml -f only=services:stress`, several times; a core, a trace and Wayfire's own record are kept now.
 - The film `turns`: now and then one frame in mid-turn is 10° the wrong way.
 
 ## Only the phone can tell
@@ -35,3 +35,4 @@ Each hand-over has its list; `FIRST-DAY.md` puts them in order.
 
 ## Cannot be fixed, or not without a price that is too high
 Filled in at the end, each with its reason.
+- **PDF forms and signatures in the phone's Preview**: shown, not filled in. What it would take: `handover/laptops-24.md`.

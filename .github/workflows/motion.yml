@@ -24,14 +24,14 @@ env:
 jobs:
   films:
     # The second job is the same with the address sanitiser and more hostile
-    # hands: a use after free ends the session on a phone.
+    # hands: a use after free ends the session on a phone. On KiteOS's own Wayfire, which is the one that has to hold.
     strategy:
       fail-fast: false
       matrix:
         include:
           - {name: films, scenes: '', asan: '', seeds: 6}
           - {name: sanitiser, scenes: 'hostile things_go unplugged pages sheets typing cards kept
-              strangers menu under stays orphans taken_back huge crowded named_as_a_file rests x_menu locked', asan: 1, seeds: 14}
+              strangers menu under stays orphans taken_back huge crowded named_as_a_file rests x_menu locked', asan: 1, seeds: 14, own: 1}
           # On KiteOS's own Wayfire (patches/wayfire), which the phone runs.
           - {name: kite-wayfire, scenes: 'home task_view switching back panels typing sheets locked lock_dies dark_stays turned slow_listener sandboxed strangers orphans
               x_menu x_sharp hostile', asan: '', seeds: 4, own: 1}
@@ -81,6 +81,53 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: '${{ matrix.name }}', path: out, retention-days: 7, if-no-files-found: ignore}
+
+  laptops-ends:
+    # What ended a laptop's session once, each done on purpose, and a crowd of programs at random (tests/film of the KiteOS release
+    # we are at), with the address sanitiser: on our Wayfire and its patches. The plug-ins are ours too, but those of a laptop
+    # (the phone's own have the job "sanitiser").
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: The laptops' films beside the phone's compositor
+        run: |
+          tag=$(sed -n 's/^KITEOS_TAG=//p' kiteos/version.conf | tr -d '"')
+          git clone -q --depth 1 -b "$tag" https://github.com/iwankurnia/kite-os laptops
+          film=compositor/kite-wayfire/tests/film
+          mv laptops/$film films
+          for part in compositor patches packages; do rm -rf "laptops/$part"; cp -a "kiteos/src/$part" laptops/; done
+          cp -a films/. "laptops/$film/"
+          # Who does not read is cut off there; the phone keeps it all until it is read (patch 39).
+          sed -i -e '/except TimeoutError:/{n;s/return out, False/pass/}' \
+              -e 's/s.ok("who stood still is cut off", ended and 20 < len(got) < 600/s.ok("who stood still hears it all", len(got) >= 600/' "laptops/$film/ends.py"
+          grep -q 'hears it all' "laptops/$film/ends.py"
+          docker build -q -t laptop-films "laptops/$film"
+      - name: Graphics node (a screen in software, drawn by llvmpipe), and sandboxes in the container
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo modprobe vkms; sudo chmod a+rw /dev/dri/*; ls -l /dev/dri
+      - uses: actions/cache@v4
+        id: own
+        with:
+          path: debs
+          key: kite-wayfire-${{ runner.arch }}-${{ hashFiles('kiteos/src/patches/**', 'kiteos/src/scripts/build-patched.sh') }}
+      - name: KiteOS's Wayfire
+        if: steps.own.outputs.cache-hit != 'true'
+        run: docker run --rm -v "$PWD:/repo:ro" -v "$PWD/debs:/debs" debian:trixie bash /repo/kiteos/src/scripts/build-patched.sh /debs
+      - name: Films
+        run: |
+          mkdir -p out
+          docker run --rm --shm-size=2g --cap-add SYS_PTRACE --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+            --security-opt systempaths=unconfined $(printf -- '--device %s ' /dev/dri/*) \
+            -e FILM_USER="$(id -u):$(id -g)" -e WLR_RENDER_DRM_DEVICE="$(ls /dev/dri/card* | head -n1)" -e SEEDS=12 -e ASAN=1 -e LIMIT=2400 \
+            -v "$PWD/laptops:/repo:ro" -v "$PWD/out:/out" -v "$PWD/debs:/debs:ro" laptop-films /repo/compositor/kite-wayfire/tests/film/container.sh /out \
+            dialog_closes locked lock_page_dies closed_menu menu_in_a_menu half_a_window before_the_beginning moved_before_the_beginning \
+            each_others_parent no_room fill_the_other_screen opening_as_the_screen_goes the_other_screen_instead a_pen_comes_near \
+            locked_while_the_screen_goes odd_requests types_at_once x_hides_and_is_back hostile crowd
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: laptops-ends, path: out, retention-days: 7, if-no-files-found: ignore}
 
   plug-ins:
     # All of KiteOS's plug-ins with their tests, as the package is made.

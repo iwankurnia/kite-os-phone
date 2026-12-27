@@ -9,6 +9,10 @@ if sys.argv[1:2] in (["--remind"], ["--plan"]):
     import pwd
     if os.path.exists("/run/kite-crypt/locked/" + pwd.getpwuid(os.getuid()).pw_name):
         sys.exit(0)                     # before the first sign-in: the calendar is in the home, which is shut
+    import contextlib
+    import locale
+    with contextlib.suppress(locale.Error):     # GTK does this in the app: the names of days and months
+        locale.setlocale(locale.LC_TIME, "")
     from kiteplan import remind
     remind.remind() if sys.argv[1] == "--remind" else remind.plan()
     sys.exit(0)

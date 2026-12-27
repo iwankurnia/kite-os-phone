@@ -5,6 +5,7 @@ import kiteui
 from gi.repository import Gtk
 
 from .. import desktop, host
+from ..words import phone_words
 
 
 desk = desktop.page("backup")
@@ -23,6 +24,15 @@ class Page(desk):
         way = self.anchor("old-phone", km.Row("Move from an Android phone", "Contacts, texts, calls and photos, step by step", icon="phone-symbolic",
                                               on_activate=open_old_phone))
         return host.body(column, km.Section("Another phone"), km.Card(way))
+
+    def show_notes(self, notes):
+        super().show_notes([type(n)(phone_words(n.words).replace("external disk", "memory card"), n.lost, n.names) for n in notes])
+
+    def all_names(self, names):
+        """In a sheet: no list that scrolls inside a page, and a button for a thumb."""
+        button = km.TextButton("Show all %d" % len(names), lambda: km.message(self.window, "Not all is in the backup", "\n".join(names)), "main")
+        button.set_halign(Gtk.Align.START)
+        return button
 
 
 def open_old_phone():

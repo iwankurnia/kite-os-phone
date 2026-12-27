@@ -501,9 +501,12 @@ class WifiPage(ListPage):
 
     def fill(self):
         from kiteshell.quick import network_subtitle
+        from phonesettings import internet
+        beyond = internet.level(self.wifi.device) if self.wifi.device is not None else internet.UNKNOWN
         rows = []
         for net in self.wifi.networks[:20]:
-            text = self.wifi.errors.get(net["ssid"]) or network_subtitle(net, self.wifi.busy == net["ssid"])
+            text = self.wifi.errors.get(net["ssid"]) or \
+                (internet.words(beyond) if net["active"] and beyond != internet.FULL else network_subtitle(net, self.wifi.busy == net["ssid"]))
             if net["known"] and not net["active"] and self.wifi.busy != net["ssid"] and net["ssid"] not in self.wifi.errors:
                 text = "Saved"
             row = km.Row(net["ssid"], text, icon=net["icon"], lines=1, chevron=False, on_activate=lambda n=net: self.pick(n),
@@ -524,8 +527,11 @@ class WifiPage(ListPage):
 
     def pick(self, net):
         if net["active"]:
+            from phonesettings import internet
+            wants = [("web-browser-symbolic", "Sign in", lambda: internet.sign_in(self.wifi.status.client))] \
+                if internet.level(self.wifi.device) == internet.PORTAL else []
             km.ActionSheet(self.shade, net["ssid"], [
-                ("network-wireless-disabled-symbolic", "Disconnect", self.wifi.disconnect),
+                *wants, ("network-wireless-disabled-symbolic", "Disconnect", self.wifi.disconnect),
                 ("preferences-system-network-symbolic", "Network settings", lambda: self.shade.shell.settings("network")),
                 ("edit-delete-symbolic", "Forget this network", lambda: self.wifi.forget(net["ssid"]), "danger")]).open()
         elif net["secured"] and (not net["known"] or net["ssid"] in self.wifi.errors):
@@ -623,5 +629,9 @@ class BluetoothPage(ListPage):
         elif wanted["kind"] == "confirm":
             self.blue.answer(km.confirm(self.shade, wanted["title"], wanted["detail"] or None, ok=wanted["ok"]))
         else:
-            text = km.ask_text(self.shade, wanted["title"], wanted["detail"], ok=wanted["ok"], purpose="number")
-            self.blue.answer(text is not None, text or "")
+            detail = wanted["detail"]
+            while True:
+                text = km.ask_text(self.shade, wanted["title"], detail, ok=wanted["ok"], purpose="number")
+                if self.blue.answer(text is not None, text or ""):
+                    break                           # else no code at all: the device still waits for one
+                detail = "That is not a number. Type the digits the device shows."

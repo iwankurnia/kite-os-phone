@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Network sign-in
+Comment=The page of a Wi-Fi that wants you to sign in
+Exec=/usr/lib/kite/browser/kite-network-page
+Icon=web-browser
+Terminal=false
+NoDisplay=true
+StartupWMClass=org.kiteos.NetworkPage

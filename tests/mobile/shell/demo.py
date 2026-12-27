@@ -141,7 +141,7 @@ def fake_wifi():
     from phoneshell import radios
 
     def opened(self):
-        self.device = object()
+        self.device = type("Device", (), {"get_connectivity": lambda self, _kind: 2 if "door" in sys.argv[1] else 4})()
         self.networks = [{"ssid": n, "strength": s, "secured": k, "path": "/", "active": a, "known": a or w,
                           "icon": "network-wireless-signal-%s-symbolic" % i} for n, s, k, a, w, i in (
             ("Home Wi-Fi", 80, True, True, True, "excellent"), ("Kite Café", 62, False, False, False, "good"),
@@ -483,7 +483,7 @@ def open_at(shell, what):
         shell.shade.update()
     elif what in ("quick", "bare"):
         shell.quick.bring()
-    elif what == "wifi":
+    elif what in ("wifi", "wifi-door"):
         shell.quick.bring()
         shell.quick.open_page("wifi")
     elif what == "tasks":

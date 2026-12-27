@@ -477,6 +477,8 @@ def main():
     program = sys.argv[1]
     if os.environ.get("KITE_PROBE_RTL"):
         Gtk.Widget.set_default_direction(Gtk.TextDirection.RTL)
+        # (kiteui says LTR, as KiteOS's words are English; the layouts have to stand the day they are not)
+        Gtk.Widget.set_default_direction = staticmethod(lambda _direction: None)
     made = Gtk.Window.__init__
 
     def init(self, *args, **kwargs):

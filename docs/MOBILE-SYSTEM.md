@@ -94,15 +94,16 @@ Flathub cannot reach the switch.
 
 
 ## A Wi-Fi without internet
-NetworkManager asks a page of Debian's whether there is an internet behind a network (`50-kite-connectivity.conf`): straight after joining, then twice as
-long each time until it is fine, then every half hour (its own default is five minutes; read in its source, `concheck_periodic_schedule_set`), and at once when
+NetworkManager asks a page of Debian's whether there is an internet behind a network (kite-shell's `21-kite-connectivity.conf`): straight after joining, then twice as
+long each time until it is fine, then every hour (its own default is five minutes; read in its source, `concheck_periodic_schedule_set`), and at once when
 Settings > Network is opened. The timer does not wake a phone that sleeps. Debian's server, because the phone updates from Debian anyway: nobody new hears that it is
 awake. A Wi-Fi without internet stops being the way out: NetworkManager puts 20000 on its route, and mobile data is the way, if it is on. This is what Android does, too.
 The firewall's "Apps that wait for Wi-Fi" and a VPN are looked at again at that moment (`way_out()`).
 
-A Wi-Fi with a page of its own (a hotel): a card "Sign in to ...", and "Sign in" on the network's page in Settings, open it in the browser
+A Wi-Fi with a page of its own (a hotel): a card "Sign in to ...", and "Sign in" on the network's page in Settings, open it in a window of
+its own (`kite-network-page` of kite-browser: nothing is kept, and an address without https is not refused as in the browser, where only the very first one is let through)
 (`phoneshell/weblogin.py`, `phonesettings/internet.py`). With mobile data on, the browser would leave by that and never see the page: mobile data waits, and goes on when
-the network lets the phone through or is left. The price: whoever blocks Debian's page in their network is "without internet" here.
+the network lets the phone through or is left, or the window is closed. The price: whoever blocks Debian's page in their network is "without internet" here.
 
 ## What it costs
 Nothing while closed. Settings' list asks each service once when it comes into sight. Wi-Fi looks for networks every 20 s while Network is open; Bluetooth

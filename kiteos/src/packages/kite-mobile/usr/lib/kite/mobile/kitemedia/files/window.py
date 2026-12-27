@@ -413,8 +413,10 @@ class FilesWindow(km.PhoneWindow):
         if any(getattr(p, "folder", None) and any(names.is_inside(p.folder, r) for r in roots) for p in self.stack.pages[1:]):
             self.stack.pop(self.stack.pages[0])
 
-    def set_text(self, words):                  # `window.status.set_text`, as drivetools calls it
+    def say(self, words):                       # as drivetools calls it
         self.snack(words)
+
+    set_text = say                              # `window.status.set_text`
 
 
 # ----------------------------------------------------------- lists --

@@ -1,10 +1,10 @@
-"""Is there an internet behind the Wi-Fi the phone is on? NetworkManager finds out (50-kite-connectivity.conf); here are its
+"""Is there an internet behind the Wi-Fi the phone is on? NetworkManager finds out (kite-shell's 21-kite-connectivity.conf); here are its
 answers in words, and the way to the page that some networks show before they let anybody through. Used by Settings and by
 the shell (phoneshell/weblogin.py)."""
 from . import celldata
 
 UNKNOWN, NONE, PORTAL, LIMITED, FULL = range(5)         # NM.ConnectivityState
-PAGE = "http://network-test.debian.org/"                # without "https": the network answers in its place, with its own page
+WINDOW = "org.kiteos.NetworkPage.desktop"               # kite-network-page: a window of its own, that keeps nothing
 
 
 def level(device):
@@ -19,17 +19,35 @@ def words(found):
 
 
 def look(client):
-    """Ask now, not in half an hour: somebody looks at it."""
+    """Ask now, not in an hour: somebody looks at it."""
     try:
         client.check_connectivity_async(None, None, None)
     except AttributeError:
         pass
 
 
-def sign_in(client, open_uri):
-    """The network's own page, in the browser. With mobile data on, that would be asked for by mobile data, where nobody has
-    such a page: it waits. The shell starts it again when the network lets the phone through or is left (weblogin.py)."""
+def sign_in(client, show=None):
+    """The network's own page. With mobile data on, that would be asked for by mobile data, where nobody has such a page: it
+    waits. It goes on when the network lets the phone through or is left (weblogin.py), or the page is closed."""
+    show = show or _show
     mobile = celldata.active(client)
     if mobile is None:
-        return open_uri(PAGE)
-    client.deactivate_connection_async(mobile, None, lambda *_: open_uri(PAGE), None)
+        return show()
+    client.deactivate_connection_async(mobile, None, lambda *_: show(), None)
+
+
+def _show():
+    from gi.repository import Gio, GLib
+    try:
+        Gio.DesktopAppInfo.new(WINDOW).launch([], None)
+    except (GLib.Error, TypeError) as e:        # TypeError: there is no such launcher
+        print("the network's page: %s" % e, flush=True)
+
+
+def go_on(client):
+    """Mobile data that had to wait. True: it does."""
+    conn, modem = celldata.connection(client), celldata.device(client)
+    if conn is None or modem is None or not celldata.wanted(client) or celldata.active(client) is not None:
+        return False
+    client.activate_connection_async(conn, modem, None, None, None, None)
+    return True
