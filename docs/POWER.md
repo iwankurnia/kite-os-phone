@@ -37,7 +37,8 @@ Wake-up sources: power key, RTC alarm, USB plug and charger, Wi-Fi and Bluetooth
 modem (its own driver). The headset jack shares the PMIC's line, so a plug may wake the phone too. Touch does not.
 
 ### What user space has to do
-- Sleep is masked today by `sleep.conf.d/60-kite-jackpotlte.conf` in the image. Lift it when step 3 below has passed.
+- Sleep is masked today by `sleep.conf.d/60-kite-jackpotlte.conf` in the image. Lift it when steps 1 to 4 below have passed: `sudo mkdir -p
+  /etc/systemd/sleep.conf.d && sudo ln -s /dev/null /etc/systemd/sleep.conf.d/60-kite-jackpotlte.conf`, then a restart (the file itself would come back with the next update). Back: remove that link.
 - Stay connected: NetworkManager `[connection] wifi.wake-on-wlan=2` ("any"). The phone then wakes for each packet the
   filters let through and must go back to sleep by itself.
 - `systemctl suspend` does not look at kernel wake locks. Read `/sys/power/wakeup_count` before and write it back, or a
@@ -95,7 +96,8 @@ that is step 8, because a missing one hangs the boot.
 ## On the phone, in this order
 
 Use the debug kernel (workflow "Kernel", `extra_config=kernel/config/debug.config`) for steps 1 to 5, the normal one from
-6 on. Copy `tools/power/kite-power-check` to the phone. **Unplug it**: it does not sleep while charging; work over Wi-Fi SSH. After each step save `dmesg`, and stop at
+6 on. `kite-power-check` is on the phone. **Unplug it**: it does not sleep while charging. The development image's ssh listens on the cable only: type the steps in Terminal, or, on a Wi-Fi
+of your own and until the next restart, `sudo mkdir -p /run/sshd; sudo /usr/sbin/sshd -p 2222` with the Firewall off. After each step save `dmesg`, and stop at
 the first that fails. No step writes to flash beyond ordinary files.
 
 1. **Awake.** `kite-power-check all`. Screen on and off by the power key ten times; the picture comes back, brightness

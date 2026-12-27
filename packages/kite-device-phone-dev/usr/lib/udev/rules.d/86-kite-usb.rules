@@ -1,0 +1,3 @@
+# NetworkManager leaves a gadget's network adapter alone (its 85-nm-unmanaged.rules): kite-usb.nmconnection never gave the
+# phone's end of the cable an address, and no computer got in.
+SUBSYSTEM=="net", ACTION!="remove", KERNEL=="usb0", ENV{DEVTYPE}=="gadget", ENV{NM_UNMANAGED}="0"

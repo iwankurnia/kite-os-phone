@@ -100,6 +100,7 @@ import json, sys
 sys.path.insert(0, sys.argv[1])
 from kitefirewall import config, rules
 conf = config.clean(json.loads(sys.argv[2]))
+rules.DOORS = sys.argv[4] if len(sys.argv) > 4 else "/nonexistent"
 print(rules.build(conf, json.loads(sys.argv[3])), end="")
 PY
 cat > "$T/serve.py" <<'PY'
@@ -137,7 +138,10 @@ nsenter -t "$B" -n sh -c 'ip link set lo up; ip addr add 10.77.0.2/24 dev kt1; i
 ip link add p2p-kt0-0 type veth peer name p2p-kt1 netns "$B"
 ip addr add 10.78.0.1/24 dev p2p-kt0-0; ip link set p2p-kt0-0 up
 nsenter -t "$B" -n sh -c 'ip addr add 10.78.0.2/24 dev p2p-kt1; ip link set p2p-kt1 up'
-python3 "$T/serve.py" 8000 8001 8002 7236 & S=$!
+ip link add usb0 type veth peer name usb1 netns "$B"
+ip addr add 172.16.42.1/24 dev usb0; ip link set usb0 up
+nsenter -t "$B" -n sh -c 'ip addr add 172.16.42.2/24 dev usb1; ip link set usb1 up'
+python3 "$T/serve.py" 8000 8001 8002 7236 22 & S=$!
 nsenter -t "$B" -n python3 "$T/serve.py" 9000 & SB=$!
 sleep 0.5
 from_b() { nsenter -t "$B" -n python3 "$T/try.py" 10.77.0.1 "$1"; }
@@ -152,11 +156,21 @@ for profile in public private; do
     echo "p2p-$profile 7236 $(from_p2p 7236) 8001 $(from_p2p 8001) wifi-7236 $(from_b 7236)"
 done
 "$NFT" -f "$T/r.nft" && echo "reload ok"
+from_cable() { nsenter -t "$B" -n python3 "$T/try.py" 172.16.42.1 "$1"; }
+for doors in "" "$T/doors"; do
+    python3 "$T/mkrules.py" "$LIB" "$conf" '[{"device": "usb0", "profile": "shared"}, {"device": "kt0", "profile": "private"}]' $doors > "$T/r.nft"
+    "$NFT" -f "$T/r.nft"
+    echo "cable${doors:+-door} 22 $(from_cable 22) 8001 $(from_cable 8001) wifi-22 $(from_b 22)"
+done
 python3 "$T/mkrules.py" "$LIB" '{"enabled": false}' '[]' > "$T/off.nft"
 "$NFT" -f "$T/off.nft"
 echo "off tables=$("$NFT" list tables | wc -l) 8001 $(from_b 8001)"
 kill "$S" "$SB" "$B" 2>/dev/null || true
 SH
+mkdir -p "$T/doors"
+printf 'usb0 tcp 22\n' > "$T/doors/usb-cable"
+printf 'kt0 tcp 8001 accept; drop\nkt0"  tcp 8001\nkt0 tcp 99999\n\xff\n' > "$T/doors/strange"
+printf 'kt0" accept #\nkt0 tcp 0\n' > "$T/doors/stranger"
 out=$(unshare -rn bash "$T/inside.sh" "$T" "$T/lib" "$NFT" 2>"$T/inside.err") || true
 line() { printf '%s\n' "$out" | grep "^$1 " || true; }
 check "without the firewall both ports answer" test "$(line none)" = "none 8000 open 8001 open"
@@ -166,6 +180,9 @@ check "private network: allowed-on-private open, unlisted dropped, going out wor
     test "$(line private)" = "private 8000 open 8001 dropped 8002 open out open"
 check "Wi-Fi Direct group (p2p-*): the display reaches 7236, nothing else; 7236 stays shut on the normal network" \
     test "$(line p2p-public)" = "p2p-public 7236 open 8001 dropped wifi-7236 dropped"
+check "a package's door: one port on the interface it brings, and nowhere else; without it nobody gets in over the cable" \
+    test "$(line cable) $(line cable-door)" = \
+    "cable 22 dropped 8001 dropped wifi-22 dropped cable-door 22 open 8001 dropped wifi-22 dropped"
 check "the rules load again over themselves (one transaction)" bash -c "printf '%s' \"\$1\" | grep -qx 'reload ok'" _ "$out"
 check "turned off: the table is gone and everything answers" test "$(line off)" = "off tables=0 8001 open"
 [ "$fail" -eq 0 ] || { echo "--- namespace output:"; printf '%s\n' "$out"; cat "$T/inside.err"; }

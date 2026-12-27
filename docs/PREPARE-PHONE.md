@@ -26,7 +26,9 @@ again. Nothing below writes to EFS, and step 6 makes a copy.
 - Photos and files copied off the phone, and **looked at on the laptop**. They will be gone.
 - On the laptop (this installs programs: your decision): `sudo apt install adb heimdall-flash zstd`. Plug the phone in only
   after that, or take the cable out and in again: the programs bring the permission to use it.
-- The KiteOS image, unpacked. Its folder has `backup.sh`, `flash.sh` and this guide. Check that all of it arrived:
+- The KiteOS image, unpacked, **the newest one**, and of its two kinds **the one for the first start** (development image: `grep VERSION
+  kite-image.conf` in its folder ends with `-dev`). It shows what the kernel does, and lets a helper's computer in over the cable once you
+  have given it a key (FIRST-DAY.md, step 6). Its folder has `backup.sh`, `flash.sh` and this guide. Check that all of it arrived:
   `sha256sum -c SHA256SUMS` in that folder must say OK to every line. The commands below are typed in that folder.
 - An hour in which nobody needs this phone, and the phone charged to 60 % or more before step 5: TWRP uses the battery, too.
 
@@ -168,8 +170,9 @@ open as an encrypted disk and the next step refuses to write to it.
      written last, so until then nothing has changed about how the phone starts.
    - The phone went off or restarted meanwhile? Hold **Volume down + Power** for 8 seconds, then at once **Volume up +
      Power** for TWRP, and run the command again.
-4. In TWRP: **Reboot > System** (**Do Not Install** its app). The first start takes a minute or two longer. KiteOS asks for
-   the country, the network and an account.
+4. In TWRP: **Reboot > System** (**Do Not Install** its app). The first start takes a minute or two longer. Then KiteOS asks for
+   about five minutes' worth: language, Wi-Fi, your name, a PIN of six digits. **Have paper and a pen: it shows a recovery key once**, and that
+   key is the only way to your files when the PIN is forgotten.
 
 **What you may see, and what to do:**
 
@@ -178,7 +181,8 @@ open as an encrypted disk and the next step refuses to write to it.
 | A line in red or yellow at the top, such as "not SEANDROID enforcing" | Nothing: Samsung's loader says that this is not Samsung's software. TWRP may show it, too *(not verified on this model)* |
 | Samsung's logo, or nothing at all, for more than 5 minutes | Hold Volume down + Power for 8 seconds, then at once Volume up + Power: TWRP. Write down what you saw. Then "To Samsung's kernel only" below, or ask |
 | A kite, "KiteOS" and a turning ring | Nothing: it starts. When it takes long, words under the name say so |
-| The same, but the ring does not turn or is not there, for more than a minute | Linux has not come up. Hold Volume down + Power for 8 seconds to start again; the second time as in the line above |
+| "Getting KiteOS ready" in yellow, or white text, for a minute or two | Nothing, once only: KiteOS takes the whole storage. Leave the phone on |
+| The kite, but the ring does not turn or is not there, for more than a minute | Linux has not come up. Hold Volume down + Power for 8 seconds to start again; the second time as in the line above |
 | White text running over the screen | Nothing: the development image shows what the kernel does. If it stops, **take a photo of the last lines** before anything else |
 | "KiteOS did not start 3 times in a row" | Volume up: rescue mode, a way for somebody who helps you. Volume down: try again |
 | "The phone's storage has damaged files" | Volume up repairs it. On the very first start run point 3 again instead |
@@ -217,7 +221,7 @@ this is how to come back from one that does not start, the easiest first; all of
 | It starts again and again, or asks something | Wait: after three starts the former kernel is put back by itself |
 | Nothing, or it stands still | Hold Volume down + Power for ten seconds; when it goes dark, let go of Power only, until "former kernel" is on the screen (from the second release on) |
 | That does not help | TWRP (hold Volume down + Power for 8 seconds, then at once Volume up + Power): Install > Install Image, folder `/data/boot`, `kiteos-former.img`, tick **Boot and nothing else**, swipe; then Reboot > System |
-| TWRP cannot open that folder | At the laptop, as in step 8: `bash flash.sh kernel . ~/a8-backup-1` in the folder of a KiteOS image. Your files stay |
+| TWRP cannot open that folder | At the laptop, as in step 8: `bash flash.sh kernel . ~/a8-backup-1` in the folder of the KiteOS image that this phone was made from, or of the release it had last. Your files stay. (Another image's kernel starts, too, but finds none of its drivers on the phone: no Wi-Fi, no sound) |
 
 **Keep TWRP on the phone for that**: KiteOS writes no kernel without it.
 

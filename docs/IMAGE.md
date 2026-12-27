@@ -144,7 +144,8 @@ normal image a kernel that stops early leaves an empty screen, and its last word
 gets further. The rescue shell opens by itself when a start fails.
 
 `KITE_DEV=1` adds `kite-device-phone-dev`: the phone is a network adapter on the USB cable, and ssh listens on
-172.16.42.1 only, with keys only. The key comes from `KITE_DEV_SSH_KEY` in a private build, or on the phone from
+172.16.42.1 only, with keys only. (Until the audit of 27 December nobody could have got in: NetworkManager leaves a gadget's adapter without an address,
+and the Firewall let nothing in there. `86-kite-usb.rules` and `firewall/doors.d` in that package.) The key comes from `KITE_DEV_SSH_KEY` in a private build, or on the phone from
 `sudo kite-dev-key file /media/.../key.pub`. The workflow never puts one in, and `image/pack.sh` refuses an image that
 has one: what GitHub Actions makes can be downloaded by anyone.
 
