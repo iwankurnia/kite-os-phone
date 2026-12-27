@@ -5,7 +5,7 @@ import os
 import time
 
 import phoneshell  # noqa: F401  (paths)
-from phoneshell import arrange, ending, glance, notes, pinpad, radios, tiles, words
+from phoneshell import arrange, ending, firstrun, glance, notes, pinpad, radios, tiles, words
 
 FILES, MUSIC, CLOCK, CALC, NOTES, SETTINGS = ("kite-files.desktop", "kite-music.desktop", "kite-clock.desktop",
                                               "kite-calc.desktop", "org.kiteos.Notes.desktop", "kite-settings.desktop")
@@ -728,3 +728,30 @@ def test_quick_settings_tell_what_failed_and_leave_the_modem_alone(monkeypatch):
     assert asked[-1] == (False, "00102")
     monkeypatch.setattr(device.flight, "is_on", lambda: True)
     assert made._face_data() == {"on": False, "words": "Mobile data", "icon": "network-transmit-receive-symbolic", "here": False, "locked": False}
+
+
+def test_the_first_starts_choices_wait_for_who_keeps_them(tmp_path, monkeypatch):
+    """Often was chosen, kitelife started after the shell, and the phone looked normally (52065276523)."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    chosen = tmp_path / "first-run.json"
+    asked, looks, there = [], [], [None]
+
+    def ask(value, answered):
+        asked.append(value)
+        answered(there[0])
+
+    def go():
+        firstrun.take_over(ask, looks.append, str(chosen))
+    go()                                        # no choices: not a new phone
+    assert not asked and not looks and not os.path.exists(firstrun.mark())
+    chosen.write_text(json.dumps({"checkins": "often", "large-text": "on"}))
+    go()                                        # nobody there yet
+    there[0] = True
+    go()
+    go()                                        # done: what the person sets from now on stays
+    assert asked == ["often", "often"] and len(looks) == 1
+    os.unlink(firstrun.mark())
+    chosen.write_text(json.dumps({"calm": "on"}))
+    go()
+    go()
+    assert len(asked) == 2 and len(looks) == 2

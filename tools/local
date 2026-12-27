@@ -16,7 +16,8 @@
 #                                     and a sheet of them to look at (tests/mobile/fluid);
 #                                     --slow: a tap, a swipe and the search, twenty times each, on a phone that is slow for a moment;
 #                                     --first: the first movements after a start beside the second; --turns [wrong]: the screen turned;
-#                                     --deaf: listeners on Wayfire's socket that do not read; --lock-busy [quick]: the lock while
+#                                     --starts [TIMES]: Settings asked for at every moment around the pause of its process, three phones
+#                                     side by side; --deaf: listeners on Wayfire's socket that do not read; --lock-busy [quick]: the lock while
 #                                     the compositor stands still)
 #                                     SLOWER=80 before it: all programs together get 80 % of one processor, nearer to a phone
 #   tools/local pin                   PINs with a real account and real PAM

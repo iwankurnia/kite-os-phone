@@ -161,20 +161,12 @@ class Shell(Gtk.Application):
         self.missed = missed.start(self)
 
     def first_run(self):
-        """What was chosen at the first start and belongs to this session
-        (kite-setup-apply choices), taken over once."""
-        import json
-        base = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "kite")
-        mark = os.path.join(base, "first-run-done")
-        if os.path.exists(mark):
-            return
-        try:
-            with open("/var/lib/kite/first-run.json", encoding="utf-8") as f:
-                chosen = json.load(f)
-        except (OSError, ValueError):
-            return
-        if chosen.get("checkins") in ("often", "normal", "rarely"):
-            self.life.do("SetSetting", "sv", "checkins", GLib.Variant("s", chosen["checkins"]))
+        """What was chosen at the first start and belongs to this session."""
+        from . import firstrun
+        firstrun.take_over(lambda value, answered: self.life.get("SetSetting", answered, "sv", "checkins", GLib.Variant("s", value)), self.first_looks)
+
+    @staticmethod
+    def first_looks(chosen):
         source = Gio.SettingsSchemaSource.get_default()
         interface = Gio.Settings.new("org.gnome.desktop.interface") if source is not None and \
             source.lookup("org.gnome.desktop.interface", True) is not None else None
@@ -185,8 +177,6 @@ class Shell(Gtk.Application):
                 interface.set_boolean("enable-animations", False)
             from . import device
             device.set_choice("reduce_motion", True)
-        with open(mark, "w", encoding="ascii"):
-            pass
 
     @staticmethod
     def phone_times():
@@ -610,6 +600,7 @@ class Shell(Gtk.Application):
             self.take_running((self.life.value("Running") or []) if value else [])
             if not value:
                 return
+            self.first_run()                    # it was not there yet when the shell started
         if what == "Running":
             self.take_running(value)
         elif what in ("apps", "there"):
