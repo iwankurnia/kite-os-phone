@@ -63,9 +63,6 @@ player page after the first time (run 52008712819). `kitemedia/music.py`, `_Pace
 The laptops' `kiteapps/place.py` came from our `kitemedia/place.py` and knows more: a JPEG with a second picture or a film behind it (it gives the first picture only: ours hands the rest on, with its place), and `unsure()` for the
 kinds it does not look at (HEIC, AVIF, WebP, PNG, RAW). One of the two should go. Their Text Editor's drafts, `write_over` and the engine are the shared ones now.
 
-## Not done yet
-Undo of more than the last step, HEIC pictures from an iPhone looked at in Gallery, memory and rest measured again.
-
 ## Only the phone can tell
 The hotspot: that others get the modem's internet, and that the phone goes back to its Wi-Fi afterwards. A copy to a card that is taken out half-way and put back in. High contrast in the sun.
 
@@ -75,3 +72,16 @@ Updates 52008716345 (44cb831b); Calls and texts 52008796263 (50196a8b); Motion 5
 Laptop: plug-ins, unit (278), lint, pin, together, touch (152 checks), typing (54). The other steps of the round (all screens, what controls do, soak, perf, kiteos) ran on GitHub, as five agents shared the laptop.
 Browser 52015864675: everything passed but two pictures of white web pages, by the new rule for dark mode; allowed since, not run again.
 "A file somebody sent is taken in" (contacts) was red once on GitHub (52010388107) and green before, after and alone on the laptop: not explained.
+
+# Second part, 27 December, morning
+- **KiteOS 2026.12.22** is in (`git subtree merge`): one change, the laptops' Start counts every app that is opened under Recent; the phone's own Start does that already. kite-shell 2.1.92, `KITEOS_TAG` v2026.12.22.
+- **"A file somebody sent is taken in": a fault of the kit, not of the test.** The picture of that run shows the question over the whole screen, as a page. GTK names a window's parent when the window is made, and cannot name one that is
+  not there yet; without a parent the compositor takes a sheet for a page. So any app that asks something at its start could get it wrong when the machine was busy (Contacts with a file). `Frame.when_seen`: a sheet waits for its window's first
+  picture, at most 3 s. Tests: `gallery-sheet-first` forces the order; `checks.look` calls any sheet as high as the screen a fault. 120 repeats had not shown it (`does WORDS x40`, new; also by hand in `mobile.yml`).
+- **iPhone photos (HEIC)**: tried with a made-up one, built as an iPhone's (`kiteos/src/tests/shell/heif/make.py`): found, upright. But GdkPixbuf's reader unpacks all 12 megapixels to say the size, and again for the thumbnail and the page.
+  `kitefiles/heif.py` asks libheif for the size (from the head) and for the small picture the photo carries: 0.06 s and 36 MB in place of 1 s and 150 MB on the laptop, for each photo of a grid. Without a small picture it goes the long way.
+  For the laptops too (`thumbs.info`, Preview).
+- **Undo**: stays the button on the message, for what was just done. Thirty steps are for Ctrl+Z; a phone has no place for a list of them, and what is deleted lies in the trash. Mended: an Undo that was stopped half-way said "Undone".
+- **Memory and rest after the laptops' 21** (GitHub, 52015853306 against main's 51899961651): each app +0.2 MB (Settings 79.9 MB in place of 79.7), first pictures the same within 4 ms, no page of 33 stays behind, nothing wakes at rest.
+  `chip` on the laptop: within the limits.
+- **Browser** once more: 52034809119, green.
