@@ -24,9 +24,8 @@ installation test. "Image" 51742851904: packages, image and 47 of 49 checks in Q
 the desktop among them; red by two checks of the charging screen, a part of the start-up image that this branch does not touch (main has 4dfa1d73 for it since).
 
 ## Open
-- "Index files for search", "Back up automatically" and "Show battery percentage" are followed by the shell of `wip/mobile-shell`, not before it is on main. Nobody has seen switch and status bar together.
-- While Wi-Fi is connected without internet, a VPN may move to mobile data and an app that waits for Wi-Fi with it.
+- (Mended 27 December, `services.md`: the three switches seen with the shell that follows them; a VPN that moves to mobile data while Wi-Fi has no internet; cards set up before without `nosuid,nodev`.)
 - Owner's choice: `kite-power` takes Battery saver whenever the phone is unplugged, so check-ins are hourly unless Balanced is chosen. TLP switches Bluetooth off at unplugging when nothing is connected.
-- A card set up before has no `nosuid,nodev`. A six-digit PIN needs `kite-phone-pam` of `wip/mobile-shell`.
+- A six-digit PIN needs `kite-phone-pam` of `wip/mobile-shell`.
 - Kit: a sheet at 160 % does not count wrapped lines, little room for a field on its side: mended on `wip/mobile-kit` (85a9fc10), not merged here.
 - Screen-reader names are checked by the harness only as far as they exist.

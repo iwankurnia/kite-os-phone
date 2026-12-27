@@ -8,8 +8,8 @@ None of this has run on the phone.
 | Where | What it offers and promises | How it was tried | Where its effect was seen | Result |
 |---|---|---|---|---|
 | Home | Storage: how full; phone, card, stick, camera; a tap opens it | screen files-home, files-card; read K/kitemedia/files/drives.py:80 | statvfs; page of the folder | ok; a real card: only the phone |
-| Home | A card's menu: Open, Take out safely, Format, Check | screen files-card-menu; read drives.py `eject`, kitefiles/drivetools.py:80 | GVfs eject; UDisks | only the phone (card in, take it out safely, format an old one) |
-| Home | A locked stick asks for its password | read drives.py `Asker` | Gio.MountOperation's reply | only the phone |
+| Home | A card's menu: Open, Take out safely, Format, Check | **used** (cards): busy, taken out, FAT32, exFAT, ext4, damaged and repaired | GVfs eject; UDisks | **mended**: Format, Check and Repair did nothing at all; taking out ended with an error; the form was higher than the screen |
+| Home | A locked stick asks for its password | **used** (cards): wrong and right password | Gio.MountOperation's reply | only the phone |
 | Home | Folder tiles, and what was kept on Home | does: a folder is kept on Home | `~/.config/gtk-3.0/bookmarks` | ok |
 | Home | Recent: a tap opens; All recent files | screen files-home; read window.py `all_recent` | Browse with Recent | ok |
 | Home | Trash: how much is in it | screen; read data.py `trash_count` | page Trash | ok |
@@ -37,9 +37,9 @@ None of this has run on the phone.
 | A folder's menu | Open in Terminal | does | kite-terminal with the folder | ok |
 | A folder's menu | Sort by (4), its order (2 each), List or Pictures, Hidden files | screen files-more; read `set_view` | `files-phone.json`, the next start | ok |
 | Trash | Put back, Delete for good, Empty, several at once | does: the trash gives back; read window.py `TrashPage` | the file is where it was | ok |
-| Shares | Add a network folder: `\\computer\folder` | screen files-connect; read drives.py `connect_to` | GVfs mount, bookmark | only the phone (a folder of a computer at home) |
-| Shares | `sftp://computer/folder` | unit: the image has ssh | GVfs starts `ssh` | mended (ssh was not in the image: every such address failed) |
-| Shares | Open, Disconnect, Keep on this list, Take off this list with Undo | screen files-shares; read `SharesPage` | GVfs, bookmarks | ok |
+| Shares | Add a network folder: `\\computer\folder` | **used** (shares): a wrong password, a file onto it, the computer switched off | GVfs mount, bookmark | mended: a refused password was asked for again without a word |
+| Shares | `sftp://computer/folder` | **used** (shares) | GVfs starts `ssh` | mended (ssh was not in the image: every such address failed) |
+| Shares | Open, Disconnect, Keep on this list, Take off this list with Undo | **used** (shares): Disconnect; the rest read `SharesPage` | GVfs, bookmarks | ok |
 | Jobs | How far a copy is; Stop; goes on without the window, in the shade | unit test_apps.py; read jobs.py `_shade` | org.freedesktop.Notifications | ok |
 | Jobs | Clash: contents together, both, skip, replace, for all | screen files-clash; unit | the engine's answer | ok |
 | Jobs | No room; card pulled out | unit: no room is said, a card that was pulled out | one sentence, nothing half there | ok |
@@ -123,7 +123,7 @@ None of this has run on the phone.
 | More | Export: PDF or PNG, pages, quality | read dialogs.py `export_dialog` | the file | ok |
 | More | Sync now | unit test_offers.py: sync is set up and the notebooks go along | the repository | ok; it is grey until sync is set up |
 | Settings | Where notebooks are; sync on or off | screen notes-settings; read notesync.py | notes.json | mended (a laptop's window) |
-| Settings | Set up sync: address, name, token | does: what is wrong is said; unit: fetched, notebooks moved, committed, pushed, token readable for its owner only | the server's repository | mended (it said "clone a repository and choose that folder": nobody can on a phone); a real server: only the phone |
+| Settings | Set up sync: address, name, token | **used** (shares): a private repository behind a token, refused and right; what is drawn is on the server | the server's repository | mended (it said "clone a repository and choose that folder": nobody can on a phone); a real server: only the phone |
 | Saving | A second and a half after the last stroke; full storage is said | read notes.py `_save_failed` | page file | ok |
 
 ## Text Editor, Terminal, Calculator
@@ -181,7 +181,7 @@ None of this has run on the phone.
 | An app | Offline, no room, costs money: said before | read `install` | the question | ok |
 | An app | Open, App info, Uninstall asks | does.py: uninstalls, once it was asked | `kite-storage flatpak-remove` | ok |
 | An app | Source: Debian or Flathub; pictures; facts | screen store-app; read | the steps | ok |
-| An app | Move to the memory card, Bring back | tests/mobile/install.sh; read | `kite-storage move` | only the phone (a card) |
+| An app | Move to the memory card, Bring back | tests/mobile/install.sh; **used** (cards): App Centre sets the card up, with the PIN | `kite-storage move` | only the phone (a card) |
 | Jobs | One after another, go on without the window, notification at the end | tests/mobile/test_system.py | processes | ok |
 | Jobs | Why it failed, in a sentence, and Try again | unit: words are asked for in English | the sentence | mended (with another language apt's and Flatpak's words were not understood: "Try again in a moment" for a full phone, and no progress) |
 | Jobs | Another program installs just now | read `reason` | the sentence | ok |

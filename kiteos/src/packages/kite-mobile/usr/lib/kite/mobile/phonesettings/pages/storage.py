@@ -6,7 +6,7 @@ import kitemobile as km
 import kiteui
 from gi.repository import Gio, GLib, Gtk
 
-from ownstorage import built_in
+from ownstorage import built_in, nothing_open
 
 from .. import desktop, host, parts
 
@@ -148,7 +148,7 @@ class Page(desk.Page):
         if mount is not None:
             actions = [("folder-open-symbolic", "Open in Files", lambda: storage.open_with_files(mount.get_root().get_path())),
                        ("view-app-grid-symbolic", "Keep apps on it", self.open_app_centre),
-                       ("media-eject-symbolic", "Eject", lambda: self.eject(mount))]
+                       ("media-eject-symbolic", "Take out safely", lambda: self.eject(mount))]
         elif volume.can_mount():
             actions = [("media-playback-start-symbolic", "Use it", lambda: self.mount(volume))]
         km.ActionSheet(self.window, volume.get_name(), actions).open()
@@ -168,12 +168,17 @@ class Page(desk.Page):
         volume.mount(Gio.MountMountFlags.NONE, Gio.MountOperation(), None, done)
 
     def eject(self, mount):
+        drive = mount.get_drive()
+
         def done(which, result, ending):
             try:
                 getattr(which, ending)(result)
-                self.window.snack("You can take it out now")
             except GLib.Error as e:
-                self.window.snack("Still in use: %s" % e.message)
+                if not nothing_open(drive):
+                    self.window.snack("Something is still using it." if e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.BUSY) else
+                                      "It cannot be taken out yet: %s" % e.message)
+                    return
+            self.window.snack("You can take it out now")
         if mount.can_eject():
             mount.eject_with_operation(Gio.MountUnmountFlags.NONE, None, None, done, "eject_with_operation_finish")
         else:

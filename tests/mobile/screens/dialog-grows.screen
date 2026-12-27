@@ -1,0 +1,8 @@
+run = /repo/tests/mobile/data/grows.py
+setup = true
+settle = 900
+step = wait 900
+step = tap Choose files
+step = wait 1200
+variants = light dark text160
+group = files

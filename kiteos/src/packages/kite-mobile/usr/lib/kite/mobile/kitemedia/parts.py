@@ -104,6 +104,7 @@ class FootPage(km.Page):
         box = self.bar_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=space.HEAD_GAP)
         super().__init__(title, foot=box, **how)
         add_class(self.foot_holder, "kk-floating")
+        km.takes_its_shadow(self.foot_holder)
         self.foot_holder.set_no_show_all(True)
         self._show_foot()
 

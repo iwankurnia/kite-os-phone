@@ -822,6 +822,11 @@ def val(path): return open(path).read().strip()
 def battery_on(): put(S + "/class/power_supply/BAT0/type", "Battery\n"); put(S + "/class/power_supply/AC/type", "Mains\n"); put(S + "/class/power_supply/AC/online", "0\n")
 def plug(): put(S + "/class/power_supply/AC/online", "1\n")
 '
+check "the charger goes in while the mode is being applied: it is applied once more (systemd forgets a start of a service that runs)" kp_py \
+    "$K"'battery_on(); put(kp.SAVER, "battery\n"); real, seen = kp.apply, []
+def busy(rerun=False):
+    real(); seen.append(val(kp.STATE)); plug(); return 0
+kp.apply = busy; assert kp.follow() == 0 and len(seen) == 2 and seen[0] == "saving" and seen[1] != "saving", seen'
 check "keyboard backlight: off when Battery saver comes on, back to its level when plugged in" kp_py \
     "$K"'battery_on(); put(led, "2\n"); assert kp.tune_keyboard("saving") == "keyboard backlight off" and val(led) == "0" and val(kp.KBD_MARK) == led + "\t2"
 plug(); assert kp.tune_keyboard("ac") == "keyboard backlight back" and val(led) == "2" and not os.path.exists(kp.KBD_MARK)'

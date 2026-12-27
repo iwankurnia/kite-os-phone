@@ -632,8 +632,11 @@ class Page(BasePage):
                 self.pending = None
                 self.busy_ssid = None
             elif new == NM.DeviceState.FAILED or \
-                    (new == NM.DeviceState.DISCONNECTED and reason == NM.DeviceStateReason.NO_SECRETS):
-                wrong = reason in (NM.DeviceStateReason.NO_SECRETS,
+                    (new == NM.DeviceState.DISCONNECTED and (reason == NM.DeviceStateReason.NO_SECRETS or
+                                                             reason == NM.DeviceStateReason.NONE and connection is not None)):
+                # (NetworkManager goes from "failed" to "disconnected, for no reason" within milliseconds, and a
+                # computer with much to do hears of the last one only)
+                wrong = reason in (NM.DeviceStateReason.NONE, NM.DeviceStateReason.NO_SECRETS,
                                    NM.DeviceStateReason.SUPPLICANT_DISCONNECT,
                                    NM.DeviceStateReason.SUPPLICANT_TIMEOUT)
                 self.pending = None
@@ -644,8 +647,10 @@ class Page(BasePage):
                                                            if wrong else ""), "error")
             elif new == NM.DeviceState.DISCONNECTED and reason in (NM.DeviceStateReason.USER_REQUESTED,
                                                                    NM.DeviceStateReason.CONNECTION_REMOVED):
-                self.pending = None             # stopped elsewhere (Quick settings)
-                self.busy_ssid = None
+                self.pending = None             # stopped elsewhere (Quick settings), or no other password was typed
+                self.busy_ssid = None           # after the first was refused: one that never worked is not kept
+                if made_here and connection is not None and reason == NM.DeviceStateReason.USER_REQUESTED:
+                    connection.delete_async(None, None, None)
         self.queue_refresh()
 
     def disconnect(self, wifi):

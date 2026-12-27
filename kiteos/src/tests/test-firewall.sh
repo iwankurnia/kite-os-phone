@@ -419,8 +419,8 @@ assert (allow, where) == ("Allow on all networks", "all") and "from Cafe." in b
 echo "== the package"
 check "dispatcher, maintainer scripts and launcher are valid sh" bash -c \
     "for f in '$PKG/usr/lib/NetworkManager/dispatcher.d/90-kite-firewall' '$PKG/DEBIAN/postinst' '$PKG/DEBIAN/prerm' '$PKG/DEBIAN/postrm' '$PKG/usr/bin/kite-firewall'; do sh -n \"\$f\" || exit 1; done"
-check "dispatcher reloads only when a network comes or goes" bash -c \
-    "grep -q 'up|down|vpn-up|vpn-down|reapply) ;;' '$PKG/usr/lib/NetworkManager/dispatcher.d/90-kite-firewall'"
+check "dispatcher reloads only when a network comes, goes, or gets or loses the internet" bash -c \
+    "grep -q 'up|down|vpn-up|vpn-down|reapply|connectivity-change) ;;' '$PKG/usr/lib/NetworkManager/dispatcher.d/90-kite-firewall'"
 check "polkit lets pkexec run exactly the helper, with an administrator's password" bash -c \
     "grep -q 'exec.path\">/usr/lib/kite/firewall/kite-firewall-helper<' '$PKG/usr/share/polkit-1/actions/org.kiteos.firewall.policy' && \
      grep -q '<allow_active>auth_admin_keep</allow_active>' '$PKG/usr/share/polkit-1/actions/org.kiteos.firewall.policy'"

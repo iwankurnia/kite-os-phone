@@ -125,6 +125,8 @@ def clear_away(page, controls=()):
             if id(value) in seen or value is None or isinstance(value, (str, int, float, bytes)):
                 continue
             seen.add(id(value))
+            if isinstance(value, Gtk.Window):       # the one it was in: the page in its place by now is whole and in use
+                continue
             if isinstance(value, Gtk.Widget):
                 found.append(value)
             elif isinstance(value, (dict, list, tuple, set)):

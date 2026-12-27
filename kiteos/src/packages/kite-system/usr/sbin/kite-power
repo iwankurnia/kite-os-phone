@@ -1059,6 +1059,20 @@ def apply(rerun=False):
     return 0
 
 
+def follow():
+    """apply(), and once more when the charger went in or out meanwhile. A
+    change of the power supply starts kite-power.service; while that runs a
+    second one is not remembered by systemd, and plugging in brings several
+    within a second. The mode stayed at the state before, until the battery
+    had something to say again."""
+    for _again in range(3):
+        was = charger()
+        code = apply()
+        if charger() == was:
+            break
+    return code
+
+
 def status():
     m = mode()
     until = "chosen, until the charger is plugged in or out, or a restart"
@@ -1121,7 +1135,7 @@ def main(args):
         verb = args[2] if len(args) == 3 else "suspend"
         return sleep_pre(verb) if args[1] == "pre" else sleep_post(verb)
     if cmd == "apply":
-        return apply()
+        return follow()
     os.makedirs(RUN, exist_ok=True)
     for path, want in ((FULL, cmd == "full"), (BALANCED, cmd == "balanced"), (SAVER, cmd == "saver")):
         if want:

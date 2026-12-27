@@ -31,6 +31,23 @@ def active(client):
     return next((a for a in client.get_active_connections() if a.get_connection_type() == "gsm"), None) if client is not None else None
 
 
+OUTSIDE = "The internet away from Wi-Fi"
+
+
+def words(on, running, starting, failed, abroad):
+    """The line under the switch. NetworkManager answers "yes" as soon as it begins to connect; whether the network then lets the
+    phone in is only in the device's state. ABROAD: roaming, and not allowed to."""
+    if running:
+        return "In use now"
+    if not on:
+        return OUTSIDE
+    if abroad:
+        return "Off while roaming"
+    if starting:
+        return "Connecting…"
+    return "Did not start. The access point (APN) may be wrong: your mobile provider knows it" if failed else OUTSIDE
+
+
 def wanted(client):
     """Is it switched on?"""
     conn = connection(client)
@@ -102,6 +119,18 @@ def switch(client, on, code, done):
     elif on and not _adding:                    # tapped again while the first one is being made: one is enough
         _adding.append(True)
         kiteui.run_async(lambda: modem.read_apns(code), add, lambda _e: add([]))
+
+
+def after_the_pin(client):
+    """The SIM card was opened just now. NetworkManager begins again by itself, unless it had waited for the PIN for two minutes."""
+    conn, modem_device = connection(client), device(client)
+    if wanted(client) and modem_device is not None and active(client) is None:
+        def started(source, result, _data):
+            try:
+                source.activate_connection_finish(result)
+            except GLib.Error as e:
+                print("mobile data after the PIN: %s" % e.message, flush=True)
+        client.activate_connection_async(conn, modem_device, None, None, started, None)
 
 
 def new(apn=None):

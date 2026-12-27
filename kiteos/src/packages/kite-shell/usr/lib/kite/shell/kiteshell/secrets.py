@@ -66,8 +66,9 @@ def _eap_fields(conn):
     return [identity, field("802-1x", "password", "Password")]
 
 
-def request(setting_name, conn, hints=()):
-    """What to ask for. CONN is the connection as a dict of settings (what
+def request(setting_name, conn, hints=(), again=False):
+    """What to ask for. AGAIN: what was typed or saved did not work (NetworkManager
+    wants new secrets), and the card says so. CONN is the connection as a dict of settings (what
     NM.Connection.to_dbus gives, unpacked). Returns {"title", "message",
     "fields", "kind"}; kind is "vpn" when the VPN plug-in has to be asked."""
     ctype = (conn.get("connection") or {}).get("type", "")
@@ -98,6 +99,9 @@ def request(setting_name, conn, hints=()):
         p = conn.get("pppoe") or {}
         fields = [field("pppoe", "username", "User name", secret=False, value=p.get("username", "")),
                   field("pppoe", "password", "Password")]
+    elif setting_name == "gsm" and "pin" in (hints or ()):
+        return {"kind": "plain", "title": "SIM card locked", "message": "That PIN was not right. After three wrong ones the card is blocked."
+                if again else "Enter the SIM card's PIN to use mobile data.", "fields": [field("gsm", "pin", "PIN")]}
     elif setting_name in ("gsm", "cdma"):
         fields = [field(setting_name, "password", "Password")]
     elif setting_name == "wireguard":
@@ -115,7 +119,10 @@ def request(setting_name, conn, hints=()):
     else:
         what = "a password"
     where = "The wired network %s" % name if wired else name
-    return {"kind": "plain", "title": title, "message": "%s asks for %s." % (where, what),
+    message = "%s did not take %s. Check it and type it again." % (where, {
+        "a user name and password": "this user name and password"}.get(what, what.replace("its", "this").replace("a ", "this "))) if again else \
+        "%s asks for %s." % (where, what)
+    return {"kind": "plain", "title": title, "message": message,
             "fields": fields}
 
 
@@ -251,8 +258,12 @@ class Request:
             log("answer: %s: %s" % (type(e).__name__, e))
 
 
+pin_elsewhere = False           # a phone opens its SIM card itself (notification, Settings): no card about it here
+
+
 class Secrets:
     def __init__(self, app):
+        self.held = []
         self.app = app
         self.agent = None
         self.queue = []
@@ -298,14 +309,17 @@ class Secrets:
             req.reply(error=agent_error(NM.SecretAgentError.NOSECRETS, "No secrets stored by the desktop"))
             return
         log("%s asks for %s" % (connection.get_id(), setting_name))
+        if pin_elsewhere and setting_name == "gsm" and "pin" in req.hints:
+            self.held.append(req)               # no answer: NetworkManager takes this one back and connects when the card is open,
+            return                              # and "none" would keep it from trying again
         self.queue.append(req)
         self.next()
 
     def cancel(self, path, setting_name):
         NM = _nm()
-        for req in list(self.queue):
+        for req in self.queue + self.held:
             if req.path == path and req.setting_name == setting_name:
-                self.queue.remove(req)
+                (self.held if req in self.held else self.queue).remove(req)
                 req.reply(error=agent_error(NM.SecretAgentError.AGENTCANCELED, "Cancelled"))
         req = self.current
         if req is not None and req.path == path and req.setting_name == setting_name:
@@ -323,7 +337,8 @@ class Secrets:
         self.current = self.queue.pop(0)
         req = self.current
         conn = unpack(req.connection)
-        what = request(req.setting_name, conn, req.hints)
+        what = request(req.setting_name, conn, req.hints,
+                       bool(req.flags & _nm().SecretAgentGetSecretsFlags.REQUEST_NEW))
         if what["kind"] == "vpn":
             self.ask_vpn(req, conn, what)
         else:

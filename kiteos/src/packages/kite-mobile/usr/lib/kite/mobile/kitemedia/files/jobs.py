@@ -40,6 +40,8 @@ class Job:
     def fraction(self):
         """0 to 1, or None while nobody knows."""
         p = self.progress
+        if hasattr(p, "describe"):              # a drive's: it says itself how far it is (kitefiles.udisks.Progress)
+            return p.describe()[0]
         if p is None or self.stage or p.phase in ("counting", "writing"):
             return None
         return p.fraction()
@@ -48,6 +50,8 @@ class Job:
         p = self.progress
         if self.cancel.is_set():
             return "Stopping…"
+        if hasattr(p, "describe"):
+            return p.describe()[1]
         if self.stage:
             return self.stage
         if p is None:
@@ -104,6 +108,10 @@ class Jobs:
             GLib.idle_add(self._over, job, result, error, done)
         threading.Thread(target=runner, name="files-job", daemon=True).start()
         return job
+
+    def task(self, title, icon, verb, work, progress=None, cancel=None, done=None):
+        """What Files' own drive tools ask for (drivetools._run: format, check, repair): WORK(cancel)."""
+        return self.start(title, icon, verb, lambda job: work(job.cancel), progress, cancel, done)
 
     def _show(self, job):
         if job in self.jobs:
