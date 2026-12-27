@@ -63,7 +63,7 @@ jobs:
       fail-fast: false
       matrix:
         on: [ubuntu-24.04-arm, ubuntu-24.04]
-        what: ${{ fromJSON(inputs.what || '["both 2 drm", "both 3 drm", "films"]') }}
+        what: ${{ fromJSON(inputs.what || '["films", "tests", "both 4 drm"]') }}
         exclude: ${{ fromJSON(inputs.only == 'arm' && '[{"on":"ubuntu-24.04"}]' || inputs.only == 'amd' && '[{"on":"ubuntu-24.04-arm"}]' || '[{"on":"none"}]') }}
     name: ${{ matrix.what }} (${{ matrix.on }})
     runs-on: ${{ matrix.on }}
