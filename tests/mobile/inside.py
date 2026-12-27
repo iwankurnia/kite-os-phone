@@ -142,7 +142,8 @@ def real_settings(env, size):
     """KITE_TEST_REAL=1: what kite-session gives Wayfire on the phone, made by the same program, all of it: Xwayland that starts when
     somebody asks, the X11 scaling, key bindings, the pointer's theme. Of the tests' own only the finger and the made-up screen; the shell
     is started by who tests it."""
-    subprocess.run(["kite-shell-config", "build"], env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    checked = "/opt/kite-san/lib/wayfire"       # sanitise/build.sh's compositor has its plug-ins there
+    subprocess.run(["kite-shell-config", "build"], env=dict(env, **({"KITE_WAYFIRE_PLUGINS": checked} if os.path.isdir(checked) else {})), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     with open(os.path.join(env["XDG_CONFIG_HOME"], "kite/wayfire.ini"), encoding="utf-8") as f:
         text = f.read()
     with open(PHONE_INI, encoding="utf-8") as f:
