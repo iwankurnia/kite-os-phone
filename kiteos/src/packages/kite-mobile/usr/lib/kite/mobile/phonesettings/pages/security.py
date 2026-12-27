@@ -18,7 +18,8 @@ class Page(desk.Page):
             ("fingerprint", "Fingerprint", "finger reader"),
             ("face", "Face", "camera"),
             ("sim", "SIM card's PIN", "sim lock"),
-            ("encryption", "Encryption", "encrypted storage luks lost stolen"))
+            ("encryption", "Encryption", "encrypted storage luks lost stolen"),
+            ("emergency-info", "Emergency information", "medical id blood group allergies medicines accident help contact ice"))
 
     def build(self):
         self.laptop = super().build()
@@ -33,11 +34,13 @@ class Page(desk.Page):
         sim = self.keep_row("sim", km.Row("SIM card's PIN", "Protects your number when somebody takes the card",
                                           icon="auth-sim-locked-symbolic",
                                           on_activate=lambda: self.window.show_page("mobile", "pin")))
+        help_ = self.keep_row("emergency-info", km.Row("Emergency information", "What a helper sees without your PIN: blood group, allergies, "
+                                                       "whom to call", icon="user-identity-symbolic", on_activate=open_help_info))
         self.crypt_state = None
         self.crypt = self.keep_row("encryption", crypt.row(self.open_crypt))
         return host.body(km.Card(self.pin, self.lock_row), km.Section("Other ways to unlock"), self.finger.card, self.face.card,
                          self.result, host.note("Your PIN or password always works too."), km.Section("Lost or stolen"),
-                         km.Card(sim, self.crypt))
+                         km.Card(sim, self.crypt), km.Section("If something happens to you"), km.Card(help_))
 
     def open_crypt(self):
         if self.crypt_state is not None:
@@ -67,6 +70,12 @@ class Page(desk.Page):
             self.face.clear()
             self.face.set_open(False)
             self.face.head.set_subtitle("Not offered: an ordinary camera can be fooled with a photo")
+
+
+def open_help_info():
+    """It is written in Contacts, where the people are."""
+    from kitecalls import ui
+    ui.start(["kite-contacts", "--emergency-info"])
 
 
 def change_secret(window):

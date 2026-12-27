@@ -31,12 +31,14 @@ def test_every_board_is_even_and_inside(width):
             assert board[-1][0][2] + m.KEY + m.ROW_GAP + m.FOOT == m.height()
 
 
+@pytest.mark.parametrize("side", (m.SIDE, m.WORDS_SIDE))
 @pytest.mark.parametrize("width", (640, 740, 932))
-def test_a_screen_that_lies_on_its_side_keeps_room_for_a_field(width):
+def test_a_screen_that_lies_on_its_side_keeps_room_for_a_field(width, side):
     assert 360 - 36 - m.height(low=True) >= 130 and m.height(low=True) < m.height()
-    tools = m.tool_places(4, width, low=True)
+    tools = m.tool_places(4, width, True, side)
     for purpose in range(14):
-        board = m.places(m.layout(m.first_page(purpose), purpose), width, low=True)
+        board = m.places(m.layout(m.first_page(purpose), purpose), width, True, side)
+        assert min(w for line in board for _k, _x, _y, w, _h in line) >= 34         # no narrower than upright
         assert board[-1][0][2] + m.LOW_KEY + m.LOW_GAP + m.FOOT == m.height(low=True)
         for r, line in enumerate(board):
             assert line[0][1] >= m.GAP - 0.01 and line[-1][1] + line[-1][3] + m.GAP <= tools[0][0] + 0.01

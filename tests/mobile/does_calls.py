@@ -6,7 +6,7 @@ import json
 import os
 import sqlite3
 
-SETTINGS = ("calls.json", "clock.json", "sound-levels.json", "notifications.json")
+SETTINGS = ("emergency-info.json", "calls.json", "clock.json", "sound-levels.json", "notifications.json")
 
 
 def kept(home):
@@ -25,6 +25,7 @@ def kept(home):
             ("phone.db", "text", "SELECT text, state FROM texts WHERE deleted IS NULL"),
             ("phone.db", "blocks", "SELECT count(*) FROM blocked"), ("phone.db", "blocked", "SELECT number FROM blocked"),
             ("phone.db", "reminder", "SELECT number FROM reminders"),
+            ("phone.db", "texts", "SELECT count(*) FROM texts WHERE deleted IS NULL"),
             ("contacts.db", "people", "SELECT count(*) FROM people WHERE deleted IS NULL"),
             ("contacts.db", "person", "SELECT name, favourite, card FROM people WHERE deleted IS NULL")):
         path = os.path.join(home, ".local/share/kite/calls", file)
@@ -136,6 +137,15 @@ CALLS = (
     ("contacts come from the SIM card", "contacts-sim", ["tap Add"], [r"\npeople 30\n", r"person Uncle Budi .*TEL[^|]*081900000421"]),
     ("contacts come from the SIM card", "contacts-sim", ["tap Add"], [r"\npeople 30\n", r"person Uncle Budi .*TEL[^|]*081900000421"]),
     ("mail without an app for it", "phone-person", ["tap rina@", "wait 600", "see No app for mail"], [""]),
+    ("texts from an old phone", "contacts-old-phone-ask", ["tap Add", "wait 2500"], [r"text Text 7 from the old phone \| sent", r"\ntexts 12\d\d\n"]),
+    ("and Undo takes them away", "contacts-old-phone-ask", ["tap Add", "wait 2500", "see 1,204 texts added", "tap Undo", "wait 1500"], [r"\ntexts \d\d\n"]),
+    # -- emergency information
+    ("what a helper should know", "contacts-help-ask", ["type Latex", "tap Save"], [r'emergency-info.json .*"allergies": "Latex"']),
+    ("whom to call", "contacts-help-ask", ["tap Cancel", "wait 600", "tap Add a person", "wait 900", "tap Dad", "wait 900"],
+     [r'emergency-info.json .*"name": "Dad", "number": "\+6281100002222"']),
+    ("somebody is taken off, and comes back", "contacts-help", ["tap Rina", "wait 500", "tap Take off", "wait 700", "tap Undo"],
+     [r'emergency-info.json .*"name": "Rina", "number": "\+6281200004417"\}, ']),
+    ("a helper calls one of them", "phone-emergency-info", ["tap Emergency information", "wait 700", "tap Dad"], [r"dial \+6281100002222"]),
     # -- Clock
     ("an alarm off", "clock-alarms", ["tap Alarm 06:30"], [r'"id": "a1"[^}]*"on": false']),
     ("a new alarm", "clock-alarms-empty", ["tap Add an alarm", "wait 700", "tap Ring on silent", "tap Save"], [r'"on": true, "silent": false']),

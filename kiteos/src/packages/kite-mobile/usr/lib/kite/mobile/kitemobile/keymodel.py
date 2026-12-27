@@ -154,6 +154,7 @@ FOOT = 24                       # the gesture bar
 # A screen that lies on its side is 360 high: 280 of keys would leave 44 for the app. There the
 # rows are lower (a key is 70 wide, a finger finds it), and the strip's four stand in a column at the right.
 LOW_TOP, LOW_KEY, LOW_GAP, SIDE = 8, 34, 6, 48 + GAP
+WORDS_SIDE = 170 + GAP          # that column where words are offered: three of them, one under the other, and Away
 LOW_SCREEN = 480                # a screen less high than that
 
 
@@ -161,10 +162,10 @@ def height(low=False):
     return LOW_TOP + 4 * (LOW_KEY + LOW_GAP) + FOOT if low else STRIP + 4 * (KEY + ROW_GAP) + FOOT
 
 
-def places(rows, width, low=False):
-    """[[(key, x, y, w, h)]]: where each key of ROWS is drawn on a board WIDTH wide."""
+def places(rows, width, low=False, side=SIDE):
+    """[[(key, x, y, w, h)]]: where each key of ROWS is drawn on a board WIDTH wide, lying down without the column SIDE."""
     top, key, row_gap = (LOW_TOP, LOW_KEY, LOW_GAP) if low else (STRIP, KEY, ROW_GAP)
-    width -= SIDE if low else 0
+    width -= side if low else 0
     units = max(sum(k.width for k in row) for row in rows)
     pitch = (width - GAP) / units                           # one key and the gap after it
     out = []
@@ -187,10 +188,10 @@ LOWER_BY = 4                    # px a finger lands under where it was aimed
 BETWEEN = 0.20                  # of a key's width on either side of a border: there the likelier letter counts
 
 
-def tool_places(count, width, low=False):
+def tool_places(count, width, low=False, column=SIDE):
     """[(x, y, w, h)]: the strip's COUNT tools, the last one at the right end; lying down one under the other."""
     if low:
-        return [(width - SIDE, LOW_TOP + i * (LOW_KEY + LOW_GAP), SIDE - GAP, LOW_KEY) for i in range(count)]
+        return [(width - column, LOW_TOP + i * (LOW_KEY + LOW_GAP), column - GAP, LOW_KEY) for i in range(count)]
     side, high = 48, STRIP - ROW_GAP / 2.0
     return [(GAP + i * side, 0, side, high) for i in range(count - 1)] + [(width - side - GAP, 0, side, high)]
 

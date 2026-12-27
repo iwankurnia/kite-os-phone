@@ -133,6 +133,9 @@ def make_app(handing=None):
             if has("timeoverlay"):
                 desc += (" ! timeoverlay font-desc=\"Sans 36\" halignment=left valignment=top text=\"KiteOS %d\""
                          % self.test)
+            held = os.environ.get("KITE_CAMERA_TEST_PICTURE")   # something held before the test camera (a QR code)
+            if held:
+                desc += " ! videoconvert ! gdkpixbufoverlay location=\"%s\" relative-x=0.35 relative-y=0.2" % held
             desc += " ! videoconvert ! capsfilter caps=\"%s\"" % raw
             if mode.kind == "jpeg":
                 desc += " ! jpegenc quality=85"

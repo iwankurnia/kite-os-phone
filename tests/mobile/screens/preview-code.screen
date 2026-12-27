@@ -1,0 +1,5 @@
+run = kite-preview $HOME/Pictures/Menu.png
+setup = python3 /repo/tests/mobile/data/media.py folders; python3 /repo/tests/mobile/data/qrcode_picture.py "The café by the pier" $HOME/Pictures/Menu.png
+step = tap More
+step = wait 400
+group = media

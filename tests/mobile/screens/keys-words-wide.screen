@@ -1,0 +1,11 @@
+# lying on its side the words stand beside the keys: what was typed, what the space puts there, another one
+run = kite-messages --to 081200004417
+setup = python3 /repo/kiteos/src/tests/calls/scene.py; mkdir -p ~/.config/kite; echo '{"languages": ["id", "en"]}' > ~/.config/kite/keyboard.json
+settle = 300
+allow = Button 'Open kite.example' takes
+size = 740x360
+variants = keys-light keyboard
+step = tap Message to
+step = press tolog
+# half of it is scrolled away over the field
+allow = Button 'You, 09:52: See you there!' takes

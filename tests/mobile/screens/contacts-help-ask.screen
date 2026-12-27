@@ -1,0 +1,4 @@
+run = kite-contacts --emergency-info
+setup = python3 /repo/kiteos/src/tests/calls/scene.py
+step = tap Allergies
+step = wait 500
