@@ -46,6 +46,13 @@ def unsaved(yes, bus=None):
              Gio.DBusCallFlags.NO_AUTO_START, TIMEOUT, None, None)
 
 
+def opening(yes, bus=None):
+    """For apps: work on a window has begun, or is done. Not paused in between, a minute at most."""
+    bus = bus or Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    bus.call(NAME, PATH, NAME, "SetOpening", GLib.Variant("(b)", (bool(yes),)), None,
+             Gio.DBusCallFlags.NO_AUTO_START, TIMEOUT, None, None)
+
+
 class Life:
     def __init__(self, on_change=None, bus=None):
         self.bus = bus or Gio.bus_get_sync(Gio.BusType.SESSION, None)

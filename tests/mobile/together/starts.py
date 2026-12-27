@@ -2,6 +2,8 @@
 
     tools/local run OUT --starts              sixteen times, three phones side by side (two minutes)
     SLOWER=60 tools/local run OUT --starts    the same on slow processors
+    tools/local run OUT --starts 40 again     Settings has a window already, behind Home: it has to come to the front.
+                                              Every third time the compositor stands still for five seconds just then
     tools/local run OUT --starts 16 without   the proof of the test: the app host does not say that it works on a window, and nobody
                                               looks whether it does
 
@@ -19,6 +21,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 LEAVE = 0.6                     # s until an app out of sight is paused, and that one gets for a call
 SIDE_BY_SIDE = 3
 LIMIT = 45                      # as the image's test
+OPEN = """
+import sys
+from gi.repository import Gio
+sys.path.insert(0, "/usr/lib/kite/shell")
+from kiteshell import appscope
+info = Gio.DesktopAppInfo.new("kite-settings.desktop")
+print("open.py:", info.launch([], appscope.launch_context(info)), flush=True)
+"""                             # as tests/vm/otherwise.py
 HOST = "/usr/lib/kite/apps/kite-apphost"
 
 
@@ -67,7 +77,37 @@ def life(without):
 
 
 # --------------------------------------------------------------------------- the test --
-def phone(number, out, times, without):
+def again(s, number, moments, shown, rows, begin):
+    """Settings, Calculator and Clock open, Home; then Settings is asked for as Start does it."""
+    begin()
+    for app in ("kite-settings", "kite-clock", "kite-calc"):
+        s.start([app])
+        s.wait(lambda app=app: shown(app), 60, "no " + app)
+    for after in moments:
+        time.sleep(.3)
+        s.call("kite-mobile/home")
+        s.wait(lambda: s.call("kite-mobile/state")["base"] == "home", 20, "not Home")
+        time.sleep(after)
+        asked = time.monotonic()
+        still = len(rows) % 3 == 2
+        if still:                               # (without a screen to ask, OPEN would wait for it)
+            s.start(["kite-settings"], XDG_ACTIVATION_TOKEN="of-nobody")
+            time.sleep(.15)
+            os.kill(s.wayfire.pid, signal.SIGSTOP)
+            time.sleep(5)
+            os.kill(s.wayfire.pid, signal.SIGCONT)
+        else:
+            s.start([sys.executable, "-c", OPEN])
+        try:
+            s.wait(lambda: (lambda st: st["base"] == "app" and st["app_id"] == "kite-settings")(s.call("kite-mobile/state")), LIMIT, "")
+            rows.append((after, time.monotonic() - asked))
+        except RuntimeError:
+            rows.append((after, None))
+        print("     phone %d: Settings again %.1f s after Home%s, %s" % (number, after, ", the compositor stands still" if still else "", "NOT there" if rows[-1][1] is None else "there %.1f s later" % rows[-1][1]), flush=True)
+    return rows
+
+
+def phone(number, out, times, without, reopened=False):
     """[(s after Home that Settings was asked for, s until its window, or None)] for the TIMES, on a phone of its own."""
     import inside
     s = inside.Session(env={"KITE_APPHOST": "1", "KITE_PROBE_TOUCH": "", "KITE_LIFE_DEBUG": "1"})
@@ -91,8 +131,9 @@ def phone(number, out, times, without):
         s.start([sys.executable, os.path.abspath(__file__), "life"] + (["without"] if without else []))
         s.wait(lambda: subprocess.run(["gdbus", "introspect", "--session", "-d", "org.kiteos.Life1", "-o", "/org/kiteos/Life1"], env=s.env,
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0, 20, "kitelife does not start")
-        for after in times:
-            end()
+
+        def begin():
+            nonlocal host
             host = s.start([HOST])
             place = os.path.join(slice_, "app-kite-apphost-%d.scope" % host.pid)
             os.makedirs(place + ".new")
@@ -101,6 +142,11 @@ def phone(number, out, times, without):
                     f.write(text)
             os.rename(place + ".new", place)
             s.wait(lambda: subprocess.run([HOST, "--status"], env=s.env, stdout=subprocess.DEVNULL).returncode == 0, 30, "no app host")
+        if reopened:
+            return again(s, number, times, shown, rows, begin)
+        for after in times:
+            end()
+            begin()
             s.start(["kite-calc"])
             s.wait(lambda: shown("kite-calc"), 40, "no Calculator")
             time.sleep(.5)
@@ -128,11 +174,12 @@ def main():
     times = int(sys.argv[2]) if len(sys.argv) > 2 else 16
     without = "without" in sys.argv[3:]
     moments = [round(LEAVE - 0.5 + 1.8 * n / times, 2) for n in range(times)]   # from half a second before the pause until it is long there
+    reopened = "again" in sys.argv[3:]
     with concurrent.futures.ThreadPoolExecutor(SIDE_BY_SIDE) as pool:
-        rows = sorted(sum(pool.map(lambda n: phone(n + 1, out, moments[n::SIDE_BY_SIDE], without), range(SIDE_BY_SIDE)), []))
+        rows = sorted(sum(pool.map(lambda n: phone(n + 1, out, moments[n::SIDE_BY_SIDE], without, reopened), range(SIDE_BY_SIDE)), []))
     took = sorted(t for _after, t in rows if t is not None)
     usual = took[len(took) // 2] if took else 0
-    late = [(after, t and round(t, 1)) for after, t in rows if t is None or t > max(2.5 * usual, usual + 3)]
+    late = [(after, t and round(t, 1)) for after, t in rows if t is None or t > max(2.5 * usual, usual + (12 if reopened else 3))]
     print("%s %d of %d starts of Settings, %.1f s usually; never or late: %s" % ("FAIL" if late else "ok  ", times - len(late), times, usual, late))
     print("%d failed" % len(late))
     return 1 if late else 0
