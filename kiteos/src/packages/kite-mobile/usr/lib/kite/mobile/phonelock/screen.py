@@ -573,6 +573,7 @@ class Screen(Gtk.Overlay):
         self.queue_draw()
 
     GLOW = 12                   # px that shadows reach beyond what they are of
+    APART = 96                  # ... that two bands have between them at least: many small ones cost more than the wallpaper there
 
     def _spots(self, part):
         """Where PART has something on it, as bands one under the other: the wallpaper between them stays as it is."""
@@ -594,7 +595,7 @@ class Screen(Gtk.Overlay):
         look_at(part, 0, self.get_allocated_height())
         bands = []
         for x, y, right, end in sorted(found, key=lambda v: v[1]):
-            if bands and y <= bands[-1][3]:
+            if bands and y <= bands[-1][3] + self.APART:
                 was = bands[-1]
                 bands[-1] = (min(was[0], x), was[1], max(was[2], right), max(was[3], end))
             else:
