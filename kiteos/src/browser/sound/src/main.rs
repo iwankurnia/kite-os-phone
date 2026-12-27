@@ -73,6 +73,18 @@ fn word(head: &[u8], n: usize) -> u32 {
     u32::from_be_bytes([head[4 * n], head[4 * n + 1], head[4 * n + 2], head[4 * n + 3]])
 }
 
+/// What a program says of itself, of one of its streams, or wants to be forgotten: who it is, only we say. The names are made
+/// others in their place (a line after the end of the list, or a stream's own line, would have counted in place of ours).
+fn nameless(body: &mut [u8]) {
+    for name in [b"application.process.id\0" as &[u8], b"application.id\0"] {
+        for at in 0..body.len().saturating_sub(name.len() - 1) {
+            if body[at..].starts_with(name) {
+                body[at + name.len() - 2] = b'_';
+            }
+        }
+    }
+}
+
 /// What a program says of itself ends with an empty name: before that, two lines that count more than those before them.
 fn truly(frame: &mut Vec<u8>, pid: i32) {
     if frame.pop_if(|last| *last == b'N').is_none() {
@@ -171,6 +183,9 @@ impl Asked {
             CREATE_RECORD => _ = known.recording.insert(tag),
             DELETE_RECORD => _ = first.is_some_and(|n| known.records.remove(&n)),
             _ => {}
+        }
+        if matches!(command, CREATE_PLAYBACK | CREATE_RECORD | SET_CLIENT_NAME | 80..=85) {
+            nameless(&mut self.waiting[HEAD..]);
         }
         if known.playing.len() + known.recording.len() + known.own.len() > 4096 {
             return Err("too many streams");
@@ -472,7 +487,30 @@ mod tests {
         asked.feed(&said, &|| false, &mut Known::default(), &mut out, &mut vec![]).unwrap();
         assert_eq!(word(&out, 0) as usize, out.len() - HEAD);
         let text = String::from_utf8_lossy(&out).into_owned();
-        assert!(text.rfind("4711") > text.find("x\0\0\0\x022") && text.contains("org.kiteos.Browser\0") && out.ends_with(b"N"), "{text:?}");
+        assert!(!text.contains("id\0L\0\0\0\x02x\0\0\0\x022"), "{text:?}");
+        assert!(text.contains("4711") && text.contains("org.kiteos.Browser\0") && out.ends_with(b"N"), "{text:?}");
+    }
+
+    #[test]
+    fn nobody_says_who_a_stream_is_but_us() {
+        let line = b"tapplication.process.id\0L\0\0\0\x03x\0\0\0\x0399\0N";
+        for command in [CREATE_PLAYBACK, CREATE_RECORD, SET_CLIENT_NAME, 80, 81, UPDATE_CLIENT, 85] {
+            // the list ends, and more comes after it: ours would stand behind the end
+            let mut said = frame(command, 1, &[]);
+            for part in [b"P" as &[u8], line, line] {
+                said.extend_from_slice(part);
+            }
+            let length = (said.len() - HEAD) as u32;
+            said[..4].copy_from_slice(&length.to_be_bytes());
+            let (mut asked, mut out) = (Asked { pid: 4711, ..Default::default() }, vec![]);
+            asked.feed(&said, &|| true, &mut Known::default(), &mut out, &mut vec![]).unwrap();
+            let text = String::from_utf8_lossy(&out).into_owned();
+            assert!(!text.contains("process.id\0L\0\0\0\x03x\0\0\0\x0399"), "{command}: {text:?}");
+            assert_eq!(word(&out, 0) as usize, out.len() - HEAD);
+        }
+        let mut short = *b"application.id";
+        nameless(&mut short);
+        nameless(&mut []);
     }
 
     #[test]

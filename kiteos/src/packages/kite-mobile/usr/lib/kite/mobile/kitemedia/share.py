@@ -13,7 +13,6 @@ without a word: the person chooses whether the copy says so too.
 import os
 import shutil
 import tempfile
-import time
 
 from gi.repository import Gdk, Gio, GLib, Gtk
 
@@ -22,7 +21,7 @@ import kiteui
 
 from kiteapps import place
 
-from . import called, launch, plural
+from . import called, launch, leftovers, plural
 
 PROGRAM = os.environ.get("KITE_SHARE", "kite-share")
 
@@ -50,30 +49,52 @@ def files(window, paths):
                    "Make an archive of it first (More, then Make an archive), and share that.")
         return
 
+    ask_place(window, paths, lambda chosen: _hand_over(window, chosen))
+
+
+def ask_place(window, paths, then, never=lambda: None):
+    """THEN(paths) to be handed on, copies without a place where that is wanted; NEVER() when the question was put away or a
+    copy could not be made. Asks nothing when none of PATHS says where it was taken."""
+    chosen = []
+
+    def sheet(title, actions, text):
+        def go(act):
+            def tapped():
+                chosen.append(True)
+                act()
+            return tapped
+        asks = km.ActionSheet(window, title, [(icon, words, go(act)) for icon, words, act in actions], text=text)
+        # (what was tapped comes a moment later)
+        asks.on_closed = lambda _why: GLib.timeout_add(400, lambda: not chosen and never() and False) and None
+        asks.open()
+
     def looked(answer):
         placed, unsure = answer
         if unsure:
             some = len(unsure) < len(paths)
-            km.ActionSheet(window, "%s may say where" % ("Some of them" if some else "It" if len(paths) == 1 else "They"), [
-                ("mark-location-symbolic", "Share anyway", lambda: _hand_over(window, paths)),
+            sheet("%s may say where" % ("Some of them" if some else "It" if len(paths) == 1 else "They"), [
+                ("mark-location-symbolic", "Share anyway", lambda: then(paths)),
                 *([("location-services-disabled-symbolic", "Share only the others",
-                    lambda: files(window, [p for p in paths if p not in unsure]))] if some else [])],
-                text="Some cameras write the place into a film second by second, and drones do. It cannot be taken out here.").open()
+                    lambda: ask_place(window, [p for p in paths if p not in unsure], then, never))] if some else [])],
+                  "Some cameras write the place into a film second by second, and drones do. It cannot be taken out here.")
             return
         if not placed:
-            _hand_over(window, paths)
+            then(paths)
             return
         one = len(paths) == 1
-        km.ActionSheet(window, "%s where %s taken" % ("It says" if one else "%d of them say" % len(placed) if len(placed) > 1 else
-                                                      "One of them says", "it was" if one or len(placed) == 1 else "they were"), [
-            ("location-services-disabled-symbolic", "Share without the place", lambda: _without_place(window, paths, placed)),
-            ("mark-location-symbolic", "Share with the place", lambda: _hand_over(window, paths))],
-            text="Photos and videos from many phones and cameras hold the place to a few metres. Whoever gets the file can read it.").open()
-    kiteui.run_async(lambda: ([p for p in paths if place.found(p)], [p for p in paths if place.unsure(p)]), looked,
-                     lambda e: km.message(window, "Nothing was shared", str(e)))
+        sheet("%s where %s taken" % ("It says" if one else "%d of them say" % len(placed) if len(placed) > 1 else
+                                     "One of them says", "it was" if one or len(placed) == 1 else "they were"), [
+            ("location-services-disabled-symbolic", "Share without the place", lambda: _without_place(window, paths, placed, then, never)),
+            ("mark-location-symbolic", "Share with the place", lambda: then(paths))],
+              "Photos and videos from many phones and cameras hold the place to a few metres. Whoever gets the file can read it.")
+
+    def failed(e):
+        km.message(window, "Nothing was shared", str(e))
+        never()
+    kiteui.run_async(lambda: ([p for p in paths if place.found(p)], [p for p in paths if place.unsure(p)]), looked, failed)
 
 
-def _without_place(window, paths, placed):
+def _without_place(window, paths, placed, then, never):
     """Copies that do not say where, in place of those that do."""
     def work():
         folder, out = tempfile.mkdtemp(prefix="photos-", dir=folder_for_now()), []
@@ -84,8 +105,11 @@ def _without_place(window, paths, placed):
             own = tempfile.mkdtemp(dir=folder)              # two may have one name
             out.append(place.without(path, os.path.join(own, os.path.basename(path))))
         return out
-    kiteui.run_async(work, lambda made: _hand_over(window, made), lambda e: km.message(
-        window, "The place could not be taken out", "Nothing was shared. (%s)" % (getattr(e, "strerror", None) or e)))
+
+    def failed(e):
+        km.message(window, "The place could not be taken out", "Nothing was shared. (%s)" % (getattr(e, "strerror", None) or e))
+        never()
+    kiteui.run_async(work, then, failed)
 
 
 def _hand_over(window, paths):
@@ -109,16 +133,9 @@ def _hand_over(window, paths):
 def folder_for_now():
     """Where a file is made that only exists to be shared; what is older than a
     day is thrown away then."""
-    # (the browser keeps GLib's idea of the cache folder away from its pages, and has none)
-    folder = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "kite", "share")
+    folder = leftovers.folder()
     os.makedirs(folder, mode=0o700, exist_ok=True)
-    for name in os.listdir(folder):
-        path = os.path.join(folder, name)
-        try:
-            if time.time() - os.stat(path).st_mtime > 86400:
-                shutil.rmtree(path) if os.path.isdir(path) and not os.path.islink(path) else os.unlink(path)
-        except OSError:
-            pass
+    leftovers.throw_away()
     return folder
 
 

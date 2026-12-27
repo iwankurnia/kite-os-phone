@@ -310,6 +310,36 @@ def inside():
         tap("Choose")
         until(lambda: browse.tab.title.startswith("got"), 6)
         check("and are with the page", browse.tab.title.count("image/jpeg") == 2, browse.tab.title)
+        # one that says where it was taken: the page is told no more than another app would be
+        import struct
+        whole = open("/tmp/kite.jpg", "rb").read()
+        gps = b"Exif\0\0II*\0" + struct.pack("<IHHHIII", 8, 1, 0x8825, 4, 1, 26, 0) + struct.pack("<HHHI4sI", 1, 1, 2, 2, b"S", 0)
+        with open(pictures + "/kite-1.jpg", "wb") as f:
+            f.write(whole[:2] + b"\xff\xe1" + struct.pack(">H", len(gps) + 2) + gps + whole[2:])
+        from kiteapps import place
+        check("(the test's photo says where)", place.found(pictures + "/kite-1.jpg"))
+        for turn, words_ in enumerate(("Share without the place", None)):
+            go("https://news.test/wants-many?place%d" % turn)
+            at("f")
+            spend(0.6)
+            tap("Choose from photos")
+            spend(1.2)
+            page = window.stack.top_page()
+            for cell in list(page.longs.cells.values()):
+                room = cell.get_allocation()
+                touch(*cell.translate_coordinates(window, room.width // 2, room.height // 2))
+            tap("Choose")
+            until(lambda: "One of them says where it was taken" in words(), 6)
+            check("it is asked whether the page may know", "Share with the place" in words(), words())
+            if words_:
+                tap(words_)
+                until(lambda: browse.tab.title.startswith("got"), 6)
+                made = [os.path.join(top, n) for top, _d, names in os.walk(os.path.expanduser("~/.cache/kite/share")) for n in names if n == "kite-1.jpg"]
+                check("and it gets a copy that does not say so", browse.tab.title.count("image/jpeg") == 3 and made and not any(map(place.found, made)), browse.tab.title, made)
+            else:
+                window.back()
+                spend(1.2)
+                check("put away: the page hears no", browse.tab.title == "Send a photo" and a._errands == 0, browse.tab.title, a._errands)
         go("https://news.test/wants-many?2")
         at("f")
         spend(0.6)
