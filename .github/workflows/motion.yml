@@ -84,7 +84,8 @@ jobs:
 
   laptops-ends:
     # What ended a laptop's session once, each done on purpose, and a crowd of programs at random (tests/film of the KiteOS release
-    # we are at), with the address sanitiser: on the phone's Wayfire, plug-ins and settings.
+    # we are at), with the address sanitiser: on our Wayfire and its patches. The plug-ins are ours too, but those of a laptop
+    # (the phone's own have the job "sanitiser").
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     steps:
@@ -97,6 +98,10 @@ jobs:
           mv laptops/$film films
           for part in compositor patches packages; do rm -rf "laptops/$part"; cp -a "kiteos/src/$part" laptops/; done
           cp -a films/. "laptops/$film/"
+          # Who does not read is cut off there; the phone keeps it all until it is read (patch 39).
+          sed -i -e '/except TimeoutError:/{n;s/return out, False/pass/}' \
+              -e 's/s.ok("who stood still is cut off", ended and 20 < len(got) < 600/s.ok("who stood still hears it all", len(got) >= 600/' "laptops/$film/ends.py"
+          grep -q 'hears it all' "laptops/$film/ends.py"
           docker build -q -t laptop-films "laptops/$film"
       - name: Graphics node (a screen in software, drawn by llvmpipe), and sandboxes in the container
         run: |

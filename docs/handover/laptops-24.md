@@ -24,7 +24,7 @@ kite-firewall 1.2.1, kite-notes 1.1.10, plug-ins 0.5.46, kite-wayfire 0.9.0-5+ki
 | The shade did not say that a Wi-Fi wants a sign-in, nor offer it | `quickshade.py` | `shell-wifi-door` |
 | **Dates were English everywhere on the phone**, whatever the region: "7 December" for "December 7" and "7. Dezember" | `kitedate` in 14 files; the reminder without GTK sets the locale itself | `test_dates.py` (one test starts each module as the phone does: `kitemobile` has to say where `kitedate` is) |
 | Calculator's "." key where people write 1,5: the answer had a comma, and "1.125" typed with it was read as 1125 | `kitemedia/calc.py` `typed` | `test_dates.py` |
-| **A menu that ends before it has drawn could end the session** (freed memory in `kite-place`; the released laptops have it too) | `kite-place.cpp` `drop_popup` | scene `menus_end_early`; found by the laptops' `crowd` on our compositor |
+| A menu that ends before it has drawn could end a **laptop's** session (freed memory in `kite-place`, which a phone does not load; released laptops have it) | `kite-place.cpp` `drop_popup`; `desktop-lessons/laptops-24.md` | the laptops' `crowd`: red in 52117536319, through in 52118601022 |
 | Files: formatting, checking and ejecting a drive ended in an exception at its last word (`window.say`) | `kitemedia/files/window.py` | `test_drives.py` |
 | Pairing: a code that is no number was dropped, and the device waited for nothing (the laptops' Q1) | `quickshade.py` `ask` | read |
 | Backup's list of what was left out scrolled inside the page, and said "external disk" | `pages/backup.py` | `set-backup-left`, `set-backup-left-all` |
