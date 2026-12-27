@@ -317,7 +317,6 @@ def make_app():
             self.tray = []            # the Pause/Resume and Stop buttons on the taskbar, while it records
             self.closed = False
             self._build()
-            self.ticker = ticker.Ticker(self.elapsed_label, self._tick, next_delay=lambda: 1 - self.session.elapsed() % 1)
             self.connect("destroy", self.on_destroy)
             self.connect("delete-event", self.on_delete)
             self.connect("map", lambda *_: self.update_tick())
@@ -338,6 +337,7 @@ def make_app():
             self.stack.add_named(self._build_capture(), "capture")
             self.stack.add_named(self._build_result(), "result")
             self.stack.add_named(self._build_recording(), "recording")
+            self.ticker = ticker.Ticker(self.elapsed_label, self._tick, next_delay=lambda: 1 - self.session.elapsed() % 1)
             self.stack.add_named(self._build_video(), "video")
             self.add(self.stack)
 

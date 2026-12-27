@@ -19,7 +19,7 @@ import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
-from kiteapps import awake  # noqa: E402
+from kiteapps import awake, ticker  # noqa: E402
 from kitefiles import trash  # noqa: E402
 from kitemobile import glass, metrics  # noqa: E402
 
@@ -89,6 +89,7 @@ def window(Base, shots, screenrec):         # noqa: N803 - a class
             self.take_button = km.BigButton("Take a screenshot", self.take, icon="camera-photo-symbolic")
             self.record_button = km.BigButton("Start recording", self.record, icon="media-record-symbolic")
             self.pages = {}
+            self.ticker = Nothing()             # the time counts on the recording's page
             self.phone.push(self._capture_page())
 
         def on_rescued(self, found):
@@ -221,6 +222,8 @@ def window(Base, shots, screenrec):         # noqa: N803 - a class
         # -- a video
         def _recording_page(self):
             self.elapsed_label = km.Number("0:00")
+            self.ticker.set_running(False)
+            self.ticker = ticker.Ticker(self.elapsed_label, self._tick, next_delay=lambda: 1 - self.session.elapsed() % 1)
             self.rec_title = km.Label("Recording", use="head", xalign=0.5)
             self.rec_detail = km.Label("", use="second", xalign=0.5, lines=2)
             self.pause_button = km.BigButton("Pause", self.toggle_pause, kind="plain")
