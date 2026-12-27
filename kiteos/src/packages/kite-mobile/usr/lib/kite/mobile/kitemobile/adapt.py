@@ -745,6 +745,14 @@ def _wrap(kind, after):
 ROOMY = 316                     # the keyboard and what a sheet leaves of the page: a dialog higher than what is left scrolls
 
 
+def _all(widget, kind):
+    if isinstance(widget, kind):
+        yield widget
+    if isinstance(widget, Gtk.Container):
+        for child in widget.get_children():
+            yield from _all(child, kind)
+
+
 def _roomy(dialog):
     """A laptop's form is higher than a phone, or than what the keyboard leaves of it: its title lay under the status bar and its
     buttons under the edge. What is in it scrolls between them."""
@@ -755,6 +763,10 @@ def _roomy(dialog):
     if not inside or area.get_preferred_height_for_width(metrics.SCREEN[0])[0] <= metrics.SCREEN[1] - ROOMY:
         return
     dialog.kite_roomy = True
+    for button in _all(area, Gtk.CheckButton):          # radio buttons are some, too
+        for label in _all(button, Gtk.Label):
+            label.set_line_wrap(True)
+            label.set_xalign(0)
     column = Gtk.Box(orientation=area.get_orientation(), spacing=area.get_spacing())
     for child in inside:
         how = {name: area.child_get_property(child, name) for name in ("expand", "fill", "padding", "pack-type")}
