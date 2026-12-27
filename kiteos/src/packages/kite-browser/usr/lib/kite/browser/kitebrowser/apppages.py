@@ -185,6 +185,8 @@ class Add(km.Page):
             shown.set_margin_top(4)
             shown.set_margin_bottom(4)
             row.add(shown)
+            km.set_name(row.get_children()[-1], {"theme": "KiteOS's icon", "letter": "A letter"}.get(kind, "The site's icon"))
+        row.get_style_context().add_class("kb-icons")
         row.select_child(row.get_child_at_index(0))
         row.connect("child-activated", lambda _b, child: setattr(self, "icon", choices[child.get_index()]))
         own = km.Row("A picture of your own", icon="image-x-generic-symbolic", on_activate=self.own_picture)

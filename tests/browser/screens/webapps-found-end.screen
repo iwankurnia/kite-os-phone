@@ -8,3 +8,5 @@ step = tap Install as an app
 step = wait 3000
 step = drag 180 600 180 60
 step = wait 700
+step = drag 180 600 180 60
+step = wait 700
