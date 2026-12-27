@@ -1,0 +1,26 @@
+# Hand-over: what was only read, used for real (`wip/services`), 27 December 2026
+
+Every row of `docs/functions/` that said "read" or "only the phone", but whose service can run in a machine, is used from the phone's own pages, by touch, and its effect
+looked at where it happens: a guest on the hotspot, a file on the card, a server's log. The machine and how to start it: [IMAGE.md](../IMAGE.md), "The services".
+
+## Found and mended
+| What | Where | Test |
+|---|---|---|
+| **Format, check and repair of a card did nothing at all** on the phone: Files' drive tools ask the window's jobs for `task()`, and the phone's had none (an exception in the journal, no word on the screen) | `kitemedia/files/jobs.py` | `tests/media/test_drives.py`; cards |
+| **A card or stick could never be "taken out safely"**: UDisks calls the program `eject`, which was not in the image; and a card's slot has nothing to push it out with, so that fails also with the program. Everything written and closed counts now | `image/packages.list`, `kitemedia/files/drives.py` | `test_drives.py`; cards |
+| **A laptop's long form** (Format) lay with its title under the status bar and its buttons under the edge; with the keyboard still less was left. It scrolls between title and buttons | `kitemobile/adapt.py` | picture `files-format` |
+| **An OpenVPN file could not be chosen**: the file chooser took only the first of an app's filters. What any of them takes can be chosen | `kitemobile/chooser.py` | vpn |
+| **A wrong Wi-Fi password** was asked for again without a word that the first was refused | `kiteshell/secrets.py` | wifi |
+| **A Wi-Fi without internet was never noticed**: it stayed the way out while mobile data stood ready; and nothing led to a hotel's sign-in page. [MOBILE-SYSTEM.md](../MOBILE-SYSTEM.md), "A Wi-Fi without internet" | `50-kite-connectivity.conf`, `phonesettings/internet.py`, `phoneshell/weblogin.py` | `test_shell_rules.py`; wifi, mobile; picture `set-network-door` |
+| **The status bar did not show a VPN** | `phoneshell/device.py` | vpn |
+| Settings: leaving a page destroyed the drop-downs of the page that took its place (Sound: "This page could not be read") | `phonesettings/host.py` | does "a page that takes another's place" (red without the change) |
+| "Rename this computer", and other questions of the laptop's, in a phone's words | `phonesettings/desktop.py` | does "the phone's name" (red without) |
+| The word over a page's foot left its shadow behind when it went | `kitemobile/widgets.py` | does "goes with its shadow" (red without) |
+| An app that drew its old size once more, late, stayed as short as the keyboard had made it, with Home under it | `kite-motion-phone.hpp` | film `typing` (red without: run 52042263127) |
+| An app that is open and is asked for by a notification or a command stayed behind Home when the compositor took more than two seconds to answer | `kitemobile/window.py` | open() in every group |
+| A VPN beside a Wi-Fi that leads nowhere did not count as mobile data, so apps that wait for Wi-Fi went out by the modem | `kitefirewall/network.py`, the dispatcher | `test_system.py`; mobile |
+| Cards set up before 27 December had no `nosuid,nodev` | `kite-storage/DEBIAN/postinst` | cards |
+| Nobody but root could `ping`, and the kernel's settings that Debian means were missing (`linux-sysctl-defaults`) | `image/packages.list` | mobile |
+| Plugged in while `kite-power` still worked, the phone stayed in Battery saver until the battery had something to say again; after five changes in ten seconds systemd refused | `kite-power`, its service | `test-hardware.sh` (184 passed) |
+| The modem's daemon knew no SIM lock (on, off, another PIN), no search for networks, no choice of one | `modem/kite-modemd` | its conversation test; mobile |
+| Networks known only by number get their provider's name | `phonesettings/modem.py` | `test_system.py` |

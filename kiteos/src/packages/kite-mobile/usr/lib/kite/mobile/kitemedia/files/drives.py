@@ -14,6 +14,7 @@ gi.require_version("Gtk", "3.0")
 import kitemobile as km  # noqa: E402
 from gi.repository import Gio, GLib, Gtk  # noqa: E402
 
+import ownstorage  # noqa: E402
 from kitefiles import drivetools, names, sidebar, udisks  # noqa: E402
 
 from kitemobile import metrics  # noqa: E402
@@ -96,7 +97,7 @@ class Drives:
             elif uri.startswith("file://") and "/gvfs/" not in (root.get_path() or ""):
                 out.append(Drive(STICK, mount.get_name(), root.get_path(), mount, ejector=mount))
         for volume in volumes:
-            if volume.get_mount() is None and volume.can_mount():
+            if volume.get_mount() is None and volume.can_mount() and not ownstorage.built_in(volume):
                 out.append(Drive(STICK, volume.get_name(), None, volume, why="Not open"))
         return out
 
