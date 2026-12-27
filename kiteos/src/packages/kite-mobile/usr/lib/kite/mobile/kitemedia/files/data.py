@@ -174,6 +174,12 @@ def pictures_below(folder, cancel=None, limit=20000):
     return out
 
 
+def album_of(path, folder):
+    """The folder in FOLDER that the photo PATH lies in or below: its album; "" for one that lies there itself."""
+    first, _, rest = os.path.relpath(path, folder).partition(os.sep)
+    return first if rest and first != os.pardir else ""
+
+
 def recent(manager_items, limit=200):
     """The files opened lately that are still there: [(uri, time)] -> [Item]."""
     out, seen = [], set()

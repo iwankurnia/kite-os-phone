@@ -1,0 +1,12 @@
+# a square frame, made smaller by its corner: it stays a square
+run = kite-preview "$HOME/Pictures/Kite festival.jpg"
+setup = python3 /repo/tests/mobile/data/media.py folders photos document broken
+settle = 1500
+variants = light dark text160
+step = tap Edit
+step = tap Crop
+step = wait 300
+step = tap Square
+step = wait 400
+step = drag 303 493 250 470
+group = media

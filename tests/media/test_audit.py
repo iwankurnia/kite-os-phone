@@ -202,3 +202,25 @@ def test_edits_of_a_locked_pdf_open_with_its_password_only():
             Seal(password, bad).open(bad)
     with pytest.raises(ValueError):
         Seal("x", {"data": ""})
+
+
+def test_a_frame_keeps_its_shape():
+    from kiteapps import preview as pv
+    wide, high = 400, 300
+    for shape in (1.0, 4 / 3.0, 9 / 16.0):
+        rect = pv.frame_of(wide, high, shape)
+        assert abs(rect[2] / rect[3] - shape) < 1e-6 and min(rect[:2]) >= 0 and rect[0] * 2 + rect[2] == wide
+        rect = (rect[0] + 20, rect[1] + 20, rect[2] * .5, rect[3] * .5)
+        for handle in ("nw", "ne", "sw", "se", "n", "s", "e", "w", "move"):
+            for dx, dy in ((30, 10), (-900, -900), (900, 900), (-900, 900), (0, 0)):
+                x, y, w, h = pv.drag_shaped(rect, handle, dx, dy, wide, high, shape, 16)
+                assert abs(w / h - shape) < 1e-6 and w > 0, (handle, dx, dy)
+                assert x > -1e-6 and y > -1e-6 and x + w < wide + 1e-6 and y + h < high + 1e-6, (handle, dx, dy, x, y, w, h)
+                if handle == "se":
+                    assert abs(x - rect[0]) < 1e-6 and abs(y - rect[1]) < 1e-6
+
+
+def test_albums_are_the_folders_in_pictures():
+    from kitemedia.files import data
+    assert [data.album_of(p, "/h/Pictures") for p in ("/h/Pictures/a.jpg", "/h/Pictures/Camera/b.jpg", "/h/Pictures/Trip/Day 1/c.jpg")] == \
+        ["", "Camera", "Trip"]

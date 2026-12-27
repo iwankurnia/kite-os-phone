@@ -52,7 +52,7 @@ volume is fixed at 100 %: a phone has one. Sleep timer; the lock screen and shad
 button (the phone may be locked upright), asks before it opens a list of addresses that is called like a film, has 10-second taps at the sides, light and loudness by a finger up and down, and
 can go on as sound when one leaves it (off at first).
 
-**Preview.** Photos by month; swipe, pinch, two taps to zoom; edits (crop, turn, level, adjust, filters, drawing) with undo;
+**Preview.** Photos by month, the folders in Pictures as albums over them; swipe, pinch, two taps to zoom; edits (crop, free or in a shape, turn, level, adjust, filters, drawing) with undo;
 PDF with find, marks, pages. A slide show is left out: that is for a screen people sit in front of. While a photo is edited
 the laptop's drawing is used, because it changes with each stroke. Edits are on the disk a second later and are offered again
 when the app was ended before they were saved; those of a PDF with a password lie there closed with that password (`sealed.py`).

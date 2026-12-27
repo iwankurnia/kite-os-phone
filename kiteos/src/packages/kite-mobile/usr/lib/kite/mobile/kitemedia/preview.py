@@ -54,7 +54,10 @@ class PhotosPage(FootPage):
     """The photos on the phone, by month."""
 
     def __init__(self, window):
-        super().__init__("Photos", order=("choose",), on_refresh=self.reload,
+        self.found, self.album, self.albums = [], "", []      # every photo; the folder of Pictures that is shown, "" for all
+        self.holder = Gtk.Box(no_show_all=True)
+        self.holder.kite_bleeds = True          # the chips bring their own margins
+        super().__init__("Photos", order=("choose",), on_refresh=self.reload, top=self.holder,
                          actions=[km.IconButton("document-open-symbolic", "Open another file", window.open_dialog)])
         self.viewer = window
         self.choosing = False
@@ -72,13 +75,46 @@ class PhotosPage(FootPage):
         def done(found):
             if self.scroller.refreshing:
                 self.refreshed()
-            self.longs.set_sections(found)
+            self.found = found
+            self._make_albums(folder)
+            self._show_album()
             if found:
                 self.set_state("ready")
             else:
                 self.set_state("empty", "No photos yet", "What Camera takes and what you copy into Pictures shows up here.",
                                "camera-photo-symbolic", ("Open a file", self.viewer.open_dialog))
-        kiteui.run_async(lambda: data.by_month(data.pictures_below(folder)), done)
+        kiteui.run_async(lambda: data.pictures_below(folder), done)
+
+    def _make_albums(self, folder):
+        """Camera, Screenshots and whatever else is a folder in Pictures, the fullest first; nothing where there is none."""
+        self.folder = folder
+        count = {}
+        for item in self.found:
+            name = data.album_of(item.path, folder)
+            count[name] = count.get(name, 0) + 1
+        albums = sorted((name for name in count if name), key=lambda name: (-count[name], name.lower()))[:12]
+        if self.album not in albums:
+            self.album = ""
+        if albums != self.albums:
+            self.albums = albums
+            for child in self.holder.get_children():
+                child.destroy()
+            if albums:
+                self.chips = km.Chips([("", "All")] + [(name, called(name)) for name in albums], self.choose_album, self.album, name="Albums")
+                self.holder.pack_start(self.chips, True, True, 0)
+                self.chips.show()
+            self.holder.set_visible(bool(albums))
+
+    def choose_album(self, name):
+        if self.choosing:
+            self.choose(False)
+        self.album = name
+        self.chips.set_active_id(name)
+        self._show_album()
+        self.scroller.get_vadjustment().set_value(0)
+
+    def _show_album(self):
+        self.longs.set_sections(data.by_month(i for i in self.found if not self.album or data.album_of(i.path, self.folder) == self.album))
 
     def describe(self, item):
         from kitefiles import thumbs
@@ -295,6 +331,12 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
 
         def _update(self, gesture, dx, dy):
             if self.win.editing:
+                mode = self.drag_mode
+                if self.win.crop_shape and isinstance(mode, tuple) and mode[0] == "handle":
+                    self.win.selection = pv.drag_shaped(mode[2], mode[1], dx / self.zoom, dy / self.zoom, self.pic_w, self.pic_h,
+                                                        self.win.crop_shape, 16)
+                    self.queue_draw()
+                    return
                 super()._update(gesture, dx, dy)
                 return
             if self.pinched or self.pixbuf is None:
@@ -1094,9 +1136,17 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                 return
             self.panel(None)
             self.set_tool("select")
-            w, h = self.image_size()
-            self.selection = (int(w * 0.08), int(h * 0.08), int(w * 0.84), int(h * 0.84))
             self.panel("crop")
+            self.shape_crop("free")
+
+        crop_shape = None                       # width to height of the frame, or None: any
+
+        def shape_crop(self, name):
+            w, h = self.image_size()
+            long = {"free": None, "square": 1.0, "4:3": 4 / 3.0, "16:9": 16 / 9.0}[name]
+            self.crop_shape = long and (long if w >= h else 1 / long)
+            self.selection = tuple(int(v) for v in pv.frame_of(w, h, self.crop_shape)) if long else \
+                (int(w * 0.08), int(h * 0.08), int(w * 0.84), int(h * 0.84))
             self.image_view.queue_draw()
 
         def panel(self, name):
@@ -1106,8 +1156,10 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                 self._straighten_closed()
             elif before in ("adjust", "filters"):
                 self._colour_closed()
-            elif before == "crop" and self.tool == "select":
-                self.set_tool(None)
+            elif before == "crop":
+                self.crop_shape = None
+                if self.tool == "select":
+                    self.set_tool(None)
             for child in self.panel_box.get_children():
                 for held in (*self.adjust_scales, self.straighten_scale, *self.filter_buttons.values()):
                     if held.get_parent() is not None and held.is_ancestor(child):
@@ -1125,7 +1177,11 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             done = ("Done", lambda: self.panel(None))
             other = None
             if name == "crop":
-                box.pack_start(km.Label("Drag the corners and the edges", use="second", lines=2, xalign=0.5), False, False, 0)
+                w, h = self.image_size()
+                shapes = km.Segmented([("free", "Free"), ("square", "Square"), ("4:3", "4:3" if w >= h else "3:4"),
+                                       ("16:9", "16:9" if w >= h else "9:16")], self.shape_crop, "free", name="Shape")
+                kiteui.add_class(shapes, "kk-inside")
+                box.pack_start(shapes, False, False, 0)
                 done, other = ("Crop", self._crop_now), ("Cancel", lambda: self.panel(None))
             elif name == "straighten":
                 box.pack_start(self.straighten_scale, False, False, 0)
