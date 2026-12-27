@@ -124,7 +124,7 @@ class Sleeper:
 
     def stop(self):
         self.stopped = True
-        for name in ("timer", "checkin_timer", "wake_timer", "ride_timer", "guard_timer", "lock_timer"):
+        for name in ("timer", "checkin_timer", "wake_timer", "ride_timer", "guard_timer"):
             if getattr(self, name):
                 GLib.source_remove(getattr(self, name))
                 setattr(self, name, 0)
@@ -156,6 +156,8 @@ class Sleeper:
         if "BlockInhibited" in changed or "BlockInhibited" in dropped:
             if self.life.front is not None:
                 self.life.front.ask()
+            if self.rule.allowed is False:
+                self.ask_allowed()                      # logind says "no" while anybody blocks sleep: is it over?
             self.found_changed("hold", "alarm")         # Clock's ring blocks as well, and lets go as it ends
 
     def found_changed(self, *kinds):
@@ -349,6 +351,7 @@ class Sleeper:
     def attempt(self):
         """Steps 1 to 5 of falling asleep (above). Each looks whether this
         attempt still counts."""
+        self.unlock()                   # our own lock for an alarm that has rung: logind would refuse because of it
         self.attempts += 1
         self.trying = self.attempts
         if self.reading:                # still waiting for a driver: this attempt gets its answer
@@ -499,6 +502,9 @@ class Sleeper:
             Gio.DBusCallFlags.NO_AUTO_START, 3000, None, None, taken)
 
     def unlock(self):
+        if self.lock_timer:
+            GLib.source_remove(self.lock_timer)
+            self.lock_timer = 0
         if self.lock is not None:
             os.close(self.lock)
             self.lock = None

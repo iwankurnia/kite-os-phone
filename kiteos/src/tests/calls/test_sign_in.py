@@ -152,6 +152,17 @@ def test_the_alarm_rings_out(phone):
     phone.desk("unit", name="kite-clock-alarm-a1.service", state="")
     os.close(ring)
     assert phone.falls_asleep(2) < 6, "it hears that the ringing is over"
+    assert not phone.seen("refused")                    # by a lock of our own
+
+
+def test_the_page_goes_dark_while_somebody_blocks_sleep(phone):
+    """logind says then that there is no sleep at all; it must be asked again when the lock is gone."""
+    phone.powerd()
+    lock = phone.blocks("sleep", "Somebody", "Copying", "block")
+    phone.dark()
+    phone.stays_awake(8)
+    os.close(lock)
+    assert phone.falls_asleep() < 10
 
 
 def test_an_alarm_that_nobody_can_name(phone):
@@ -261,7 +272,8 @@ def test_two_people_with_accounts(phone):
     with open(phone.clock_chip) as f:
         assert abs(time.time() + int(f.read()) - other) < 4                    # ours is over: the chip has the other's
     phone.desk("unit", name="kite-clock-alarm-a1.timer", due=0, state="")
-    phone.wait(lambda: "An alarm is about to ring" not in locks(), "its end", LEAD + 25)
+    phone.falls_asleep(2, LEAD + 25)                    # a short ring: the lock is let go for the next sleep, or logind would refuse it
+    assert not phone.seen("refused") and "An alarm is about to ring" not in locks()
 
 
 def test_where_it_waits(phone):
