@@ -163,6 +163,9 @@ def from_the_shade(phone):
 def a_proxy(phone):
     """The setting is known to reach the browser's engine (tests/browser): here a page comes by a proxy that writes down who asks."""
     phone.world("proxy")
+    phone.run(phone.user("setsid -f xdg-open http://192.168.77.1:8000/?before >/dev/null 2>&1"), 30)
+    phone.until("journalctl -b --no-pager -u kite-test-www | grep -q before", "the browser's first page", 240)      # its first start makes the Shields
+    phone.go_home()
     phone.settings("network")
     phone.tap("Proxy", 2)
     phone.tap("Use a proxy", 1)

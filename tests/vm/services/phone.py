@@ -123,7 +123,7 @@ class Phone:
         self.vm.key("ret")
         return True
 
-    def fill(self, field, text, rest=.5):
+    def fill(self, field, text, rest=2):          # (the keyboard comes, and the page makes room for it)
         self.tap(field, rest)
         self.type(text)
 

@@ -63,5 +63,6 @@ first day of an account no password can be kept.
 ## Only the phone can tell
 - Whether its modem takes `AT+CLCK`, `+CPWD` and `+COPS` (lock on and off, another PIN, search for and choice of a network), and says it as the modem in software does.
 - Whether its Wi-Fi can be an access point beside a network, or only instead of one.
+- That mobile data takes over from a Wi-Fi without internet: NetworkManager puts that Wi-Fi behind (seen), but the modem in software has no web behind it either and stood as far back.
 - Everything of its Bluetooth chip: `btvirt` has no air, no strength, and one code (000000) for every pairing.
 - How long a real server, printer or card takes to answer: times here are of an emulated processor.

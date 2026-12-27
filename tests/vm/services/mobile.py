@@ -186,12 +186,18 @@ def wifi_without(phone):
     phone.until(way % "wlan0", "Wi-Fi first", 60)
     phone.world("internet off")
     phone.run("nmcli networking connectivity check", 60)
-    phone.check("a Wi-Fi without internet stops being the way out: mobile data is", phone.until(way % "rmnet0", "the modem first", 60), phone.out("ip route"))
+    # NetworkManager puts one behind that has no internet (20000 more). The modem in software answers pings and has no web behind it, so it
+    # stands at the back as well: one with internet has 700, and goes before the Wi-Fi's 20600
+    phone.check("a Wi-Fi without internet is put behind every other way", phone.until(
+        "ip route show default dev wlan0 | grep -q 'metric 20600'", "the penalty", 60), phone.out("ip route"))
+    phone.run("nmcli dev disconnect wlan0")
+    phone.check("without it mobile data is the way", phone.until(way % "rmnet0", "the modem", 60), phone.out("ip route"))
     phone.check("and what costs money is known to do so", phone.until("nmcli -t -f METERED general 2>/dev/null | grep -q yes || busctl get-property "
                 "org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager Metered | grep -qE 'u [13]'", "metered", 30))
     phone.go_home()
     phone.shot("wifi-without-status-bar")
     phone.world("internet on")
+    phone.run("nmcli --wait 60 con up Harbour", 90)
     phone.run("nmcli networking connectivity check", 60)
     phone.check("when it has one again, it is the way out", phone.until(way % "wlan0", "Wi-Fi first", 60), phone.out("ip route"))
 
