@@ -50,7 +50,8 @@ class Window(km.PhoneWindow):
         card = page.column.get_children()[0]
         top = card.translate_coordinates(page, 0, 0)[1]
         end = page.top.translate_coordinates(page, 0, 0)[1] + page.top.get_allocated_height()
-        with open(os.path.expanduser("~/top.log"), "w", encoding="utf-8") as f:
+        folder = os.path.expanduser("~/fake")   # where does.py looks
+        with open(folder + "/asked.log" if os.path.isdir(folder) else os.path.expanduser("~/top.log"), "a", encoding="utf-8") as f:
             f.write("%s: the first card begins at %d, the title row ends at %d; margin %d\n" % (
                 "good" if top >= end + 8 else "BAD", top, end, page.column.get_margin_top()))
 
