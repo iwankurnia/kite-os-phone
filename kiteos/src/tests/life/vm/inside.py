@@ -317,8 +317,9 @@ def test_dbus():
 
 HOSTED = """
 import time
+import kiteui
 from gi.repository import Gtk
-class App(Gtk.Application):
+class App(kiteui.Application):          # GTK takes one plain Gtk.Application in a process
     def do_activate(self):
         time.sleep(float(open("/tmp/apps/%(name)s.takes").read()))
         window = Gtk.Window(application=self)
@@ -363,6 +364,8 @@ def test_opens_slowly():
         launch("text")
         asked = time.monotonic()
         ok = wait(lambda: view("kite-text"), 45)
+        if not ok:
+            say("the host: " + read("/tmp/host.log")[-900:])
         took = "%.1f s, asked %.1f s after it left the screen" % (time.monotonic() - asked, asked - left)
         for pid in user("pgrep", "-f", "kite-apphost$").stdout.split():
             os.kill(int(pid), signal.SIGKILL)
