@@ -665,6 +665,33 @@ def test_a_stick_that_is_pulled_out_ends_the_job(stick, monkeypatch, op):
     assert sorted(os.listdir(str(src))) == ["a", "b", "c"]
 
 
+@pytest.mark.parametrize("gone", [True, False])
+def test_the_last_of_it_fails_before_the_kernel_knows_that_the_card_is_gone(stick, monkeypatch, gone):
+    """The error comes first, the card disappears a moment later: that is a card that was pulled out, not a broken one."""
+    src, card = stick
+    real, card_dev, looked = os.stat, os.stat(str(card)).st_dev, []
+
+    class Other:
+        st_dev = card_dev + 1
+
+    def stat(p, *a, **k):
+        if failed and p == str(card):
+            looked.append(1)
+            if gone and len(looked) > 2:
+                return Other
+        return real(p, *a, **k)
+    failed = []
+
+    def write_out(_folder):
+        failed.append(1)
+        raise OSError(5, "Input/output error")
+    monkeypatch.setattr(engine.os, "stat", stat)
+    monkeypatch.setattr(engine, "write_out", write_out)
+    monkeypatch.setattr(engine.time, "sleep", lambda _s: None)
+    res = job("copy", [write(str(src / "a"))], card, error=lambda *_: pytest.fail("asked")).run()
+    assert res.unplugged == gone and ("no longer connected" if gone else "do not rely on this copy") in res.trouble
+
+
 def test_unfinished_parts_are_never_carried(tree):
     write(str(tree / "src" / (".x.txt" + engine.PART + "abcdef")), b"half")
     res = job("copy", [tree / "src"], tree / "dst").run()

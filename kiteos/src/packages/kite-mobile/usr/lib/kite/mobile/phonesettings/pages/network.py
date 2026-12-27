@@ -181,7 +181,7 @@ class Network(host.PhonePage):
     def sign_in(self):
         def show(uri):
             try:
-                Gio.AppInfo.launch_default_for_uri(uri, None)
+                Gio.AppInfo.launch_default_for_uri(uri, kiteui.launch_context(self.window))
             except GLib.Error as e:
                 self.snack("The page could not be opened: %s." % e.message)
         internet.sign_in(self.client, show)

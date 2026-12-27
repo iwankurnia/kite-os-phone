@@ -120,6 +120,7 @@ def formatted(phone):
         phone.tap("Format…", 2)
         phone.shot("format-question-" + wanted)
         phone.tap("Format", 2)
+        phone.pin_asked(limit=20)
         said = phone.see("is formatted", "could not", "Could not", limit=90)
         phone.run("udevadm settle")
         text = phone.out("blkid -p -s TYPE -s LABEL -o value /dev/mmcblk0p1 | sort | tr '\\n' ' '")
@@ -230,9 +231,12 @@ def several_parts(phone):
     phone.shot("stick-parts")
     phone.check("a stick with several partitions: each is there by its name, the locked and the empty one say what they are",
                 all(w in words for w in ("BOOTS", "Papers", "Locked")), words)
-    phone.check("a partition that Linux wrote opens by itself, too", phone.ok("findmnt -S %s2" % dev), phone.out(
-        "udisksctl info -b %s2 | grep -iE 'hint|mount|usage'; " % dev + phone.user("gio mount -li | grep -A12 Papers; timeout 60 udisksctl mount -b %s2" % dev) +
-        "; journalctl -b --no-pager -u udisks2 | tail -n 5"))
+    # (GVfs opens by itself what appears within five seconds of its drive: here the second partition may be later)
+    if not phone.ok("findmnt -S %s2" % dev):
+        phone.tap("Papers", 4)
+    phone.check("a partition that Linux wrote can be opened", phone.until("findmnt -S %s2" % dev, "the partition open", 60), phone.out(
+        phone.user("gio mount -li | grep -A12 Papers; timeout 60 udisksctl mount -b %s2" % dev)))
+    files_home(phone)
     lock = next((c for c in phone.ask("controls") if "ocked" in c or "encrypted" in c), "")
     phone.tap(lock.split(",")[0] if lock else "encrypted", 2)
     phone.shot("stick-locked")
@@ -250,7 +254,10 @@ def several_parts(phone):
         phone.tap(lock.split(",")[0] if lock else "encrypted", 2)
     phone.type("maple-harbour")
     phone.tap("Open", 3)
-    phone.check("and opens with the right one", phone.see("note.txt", limit=60), " | ".join(phone.words())[:300] + phone.out(OPEN))
+    opens = phone.see("note.txt", limit=60)
+    phone.r.note("The keyring, which remembers its password", phone.out(phone.user(
+        "busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/aliases/default org.freedesktop.Secret.Collection Locked; pgrep -af 'keyring|gcr'")))
+    phone.check("and opens with the right one", opens, " | ".join(phone.words())[:300] + phone.out(OPEN))
     phone.shot("stick-open")
     files_home(phone)
     name = next((c for c in phone.ask("controls") if c.startswith("More for") and ("BOOTS" in c)), "More for BOOTS")

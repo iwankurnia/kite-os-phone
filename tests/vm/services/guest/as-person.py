@@ -11,6 +11,11 @@ env = {"XDG_RUNTIME_DIR": "/run/user/%d" % account.pw_uid}
 for pid in pids[:1]:
     with open("/proc/%s/environ" % pid, "rb") as f:
         env = dict(os.fsdecode(part).split("=", 1) for part in f.read().split(b"\0") if b"=" in part)
+if pids:                        # into the shell's own session: polkit asks who sits at the phone, not only whose program it is
+    with open("/proc/%s/cgroup" % pids[0]) as f:
+        there = "/sys/fs/cgroup" + f.read().strip().split("::", 1)[-1]
+    with open(there + "/cgroup.procs", "w") as f:
+        f.write(str(os.getpid()))
 env.pop("KITE_PROBE", None)
 env.update(HOME=account.pw_dir, PATH="/usr/local/bin:/usr/bin:/bin:/usr/games", NO_COLOR="1")
 env.setdefault("DBUS_SESSION_BUS_ADDRESS", "unix:path=%s/bus" % env["XDG_RUNTIME_DIR"])

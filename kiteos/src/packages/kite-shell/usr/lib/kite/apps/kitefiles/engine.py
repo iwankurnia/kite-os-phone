@@ -104,6 +104,9 @@ class Conflict:
         return "src" if self.src_mtime > self.dst_mtime else "dst"
 
 
+GONE_WITHIN = 3                 # s: how much later than its first error a drive that was pulled out disappears
+
+
 class Progress:
     """Read by the window from the main loop while the job runs (plain
     attributes: a stale read is harmless)."""
@@ -471,6 +474,15 @@ class Job:
             if point != "/" and drive not in self._drives:
                 self._drives.append(drive)
 
+    def _gone_after(self, error):
+        """An error of the drive's own: a card that is pulled out fails first,
+        and the kernel hears a moment later that it is gone. Waits for that,
+        so that it is called what it is and the rest is offered again."""
+        for _again in range(GONE_WITHIN * 10 if getattr(error, "errno", None) in (errno.EIO, errno.ENODEV, errno.ENXIO) else 0):
+            self._still_there()
+            time.sleep(0.1)
+        self._still_there()
+
     def _still_there(self):
         for point, device, name in self._drives:
             try:
@@ -520,7 +532,7 @@ class Job:
             try:
                 write_out(folder)
             except OSError as e:
-                self._still_there()
+                self._gone_after(e)
                 raise _Ended("The last of it could not be written to the drive, so do not rely on this copy. %s"
                              % _message(e)) from None
 
@@ -561,7 +573,7 @@ class Job:
             self.progress.done_bytes += st.st_size if stat.S_ISREG(st.st_mode) else 0
 
     def _error(self, path, e):
-        self._still_there()
+        self._gone_after(e)
         if self._skip_errors:
             return SKIP
         answer = self.ask_error(path, _message(e))

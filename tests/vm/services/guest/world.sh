@@ -28,6 +28,9 @@ air() {
 	local cable; cable=$(basename "$(find /sys/class/net -name 'e*' | head -n 1)")
 	ip link set "$cable" netns router
 	in_router ip link set "$cable" name cable
+	# an address of its own: NetworkManager had given it one by chance while it was here, and hostapd makes five of it
+	in_router ip link set wlan1 address 02:00:00:00:10:00
+	in_guest ip link set wlan2 address 02:00:00:00:20:00
 	in_router ip addr add 10.0.2.15/24 dev cable
 	in_router ip link set cable up
 	in_router ip route add default via 10.0.2.2
