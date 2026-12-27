@@ -28,7 +28,6 @@ def screens():
     from kitecalls.ui import FAR, GAP, GLib, Gio, Gtk, HAIR, MARGIN, SMALL, add_class, km
     from kiteapps import clockring
     from kiteapps.ticker import Ticker
-    from kitemobile import curves, metrics
     from kitemobile.wheel import Wheel, wheels
 
     TZ = cd.local_zone()

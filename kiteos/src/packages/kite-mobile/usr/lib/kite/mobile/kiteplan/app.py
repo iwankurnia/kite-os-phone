@@ -5,8 +5,6 @@
 --remind and --plan show nothing: the timer starts the first (remind.py), the second sets it again."""
 import datetime as dt
 import os
-import subprocess
-import sys
 import tempfile
 import urllib.parse
 
@@ -19,7 +17,7 @@ from kitecalls import conf  # noqa: E402
 
 from . import ics, remind  # noqa: E402
 from .run import App  # noqa: E402
-from .month import Dot, Month, first_of  # noqa: E402
+from .month import Dot, Month  # noqa: E402
 from .store import Store, days_of, save_settings, settings  # noqa: E402
 
 NEXT_DAYS, NEXT_MOST = 120, 80
