@@ -312,7 +312,7 @@ class Browse(Gtk.Overlay):
         if self.tab is None or self.tab.trouble and self.tab.trouble[0] in ("certificate", "insecure", "fraud"):
             return False
         made = address.split(self.web_app["url"])
-        return engine.site_of(self.tab.url) == engine.site_of(self.web_app["scope"]) and (
+        return engine.site_of(self.tab.url) == engine.site_of(self.web_app["url"]) and (
             made.scheme == "http" or not self.tab.url.startswith("http:") and self.tab.secure is not False)
 
     def go_home(self):
@@ -387,6 +387,20 @@ class Browse(Gtk.Overlay):
         area.show()
         area.timer = GLib.timeout_add(6000, lambda: self._look_gone(area) and False)
 
+    def _on_aside(self, tab, front):
+        """An app's page works on behind other windows (a check, a connection): it leaves this window, so that it knows that
+        nobody sees it, and its picture stands in for it. refresh() puts it back."""
+        def out():
+            if tab.view is None or tab.in_sight or not tab.working or tab.view.get_parent() is not self.stage:
+                return
+            self._look(tab)
+            if self.last_look is not None:
+                GLib.source_remove(self.last_look.timer)
+                self.last_look.timer = GLib.timeout_add_seconds(86400, lambda: True)     # (until it is back)
+            self.stage.remove(tab.view)
+        if front and tab.view is not None and tab.view.get_parent() is self.stage:
+            tab.photograph(done=out)
+
     def _look_gone(self, area=None):
         if self.last_look is not None and area in (None, self.last_look):
             if area is None:
@@ -408,8 +422,12 @@ class Browse(Gtk.Overlay):
     def _stage(self, widget):
         if widget.get_parent() is None:
             self.stage.add(widget)
+            if self.web_app and self.last_look is not None and self.tab.view is widget and not self.tab.loading:
+                GLib.timeout_add(150, lambda: self._look_gone() and False)     # (it has its first picture by then)
         widget.show()
         self.stage.set_visible_child(widget)
+        if self.web_app and widget is self.tab.view and self.tab.in_sight and not widget.is_focus():
+            widget.grab_focus()                 # (a chat asks whether it has the focus: it is seen, and must not tell what one reads)
         # Our own screen goes for good, not only out of sight: a spinner left in one kept the window drawing
         # nothing sixty times a second.
         own = self.stage.get_child_by_name("own")
@@ -649,7 +667,6 @@ class Browse(Gtk.Overlay):
 
     def _on_notification(self, tab, _front, notification):
         self.app.notify(tab, notification)
-        return True
 
     # --- drawing the state --------------------------------------------------------------------
     def refresh(self):

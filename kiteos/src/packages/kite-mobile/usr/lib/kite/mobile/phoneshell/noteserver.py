@@ -49,7 +49,7 @@ class NoteServer:
     def invoke(self, note_id, key="default"):
         """-> False: it says nowhere what a tap opens (Shell.show_app_of then opens its app)."""
         note = self.server.store.find(note_id)
-        says = note is None or bool(note.file) or key in note.actions[::2]      # (one that is only in the list: notify sees to it)
+        says = note is None or bool(note.file or note.address) or key in note.actions[::2]      # (one that is only in the list: notify sees to it)
         if key == "default" and not says and note.ringing:
             return True                                 # nothing to open: the tap must not take away the only way to stop it
         self.server.invoke(note_id, key)

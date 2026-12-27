@@ -157,7 +157,7 @@ place on the page and form text, never passwords. Coming back, the picture stand
   ends paused apps when memory runs out; the browser then comes back with all tabs. It says so when there is unsent text (`org.kiteos.Life1`), and is then ended last.
 - **What goes on out of sight:** what one can hear, a camera or microphone in use, a download (it has no page), and the page a window shows when its site may send notifications (a chat as a web app).
   KiteOS still pauses the whole browser after 10 s unless Settings > Apps says "Wakes now and then" or "Always runs"; those settings are what makes such a chat work. Two windows, a web app and the browser behind
-  it: only the one in front runs. A film that filled the screen no longer keeps it lit after one has left.
+  it: only the one in front runs. (**Web apps**, their own sign-in, background and messages: [WEBAPPS.md](WEBAPPS.md).) A film that filled the screen no longer keeps it lit after one has left.
 - **One process for each site and tab**; up to five tabs of one site share one (465 MB in place of 616 for five) and leave it when they go elsewhere.
 - **WebKit kept what we had left.** In this API it holds on to the processes of up to 30 earlier pages, and the cache model that switches this off only counts when it was set before the
   context was made. Ten sites opened, two kept: 10 processes and 667 MB; set in time: 2 and 209 (`tests/browser/probe`).
@@ -189,7 +189,7 @@ place on the page and form text, never passwords. Coming back, the picture stand
   **the frames of other sites inside the page** (an embedded map, a payment form, a "sign in with" box: it could read and act in them), and **a window that a script on the page opened** until
   somebody types another address in it. WebKit's own isolation for frames is unfinished and switched off; Safari has the same gap. What stands against it: the sandbox around each process, blocking of most third-party frames before
   they load, other sites' cookies refused inside frames, and Debian's updates. For a bank it is a real difference; Brave can be installed beside this browser.
-- Nothing of ours can be reached from a page: no address of our own (new tab, errors and settings are not web pages), no object in its scripts. `page.js` lives in a separate world.
+- Nothing of ours can be reached from a page: no address of our own (new tab, errors and settings are not web pages), no object in its scripts. `page.js` lives in a separate world. (In the pages of web apps, and there only, `app.js` runs among their own scripts, as `player.js` does in YouTube's. It speaks by an event with a random name; what a page could say that way is only about itself.)
 - The bar shows the address of the page that is there; another one only while a person has asked for it. International names that could be mistaken stay `xn--`. When the bar gives way a line with the site's name stays.
 - A question names the site that asks (a frame of another site by its own name); a "yes" counts only after 0.6 s; three questions, three downloads, one new tab a tap, then no more. Answers are kept for host and
   port. A frame learns what the page around it may do only when the page shares that with it (`allow="geolocation"`), as the web's rules have it.
@@ -339,6 +339,7 @@ which was not there when the image was built.
 | The engine against servers with made-up sites and certificates: blocking, https, cookies, processes and sites, pausing, letting go, crashes, 50 tabs, sandbox, address bar | `tests/browser/engine_test.py` |
 | What a page's process is kept from, tried from inside it, with a real PipeWire; what plays, on the lock screen | `tests/browser/apart_test.py`, `taken_over.c` |
 | Printing to a real CUPS and a printer that is a program, photos, downloads, sharing, the box of HTTP, fraud, YouTube's player | `tests/browser/phone_test.py` |
+| Web apps in the whole program: looked at without a window, connected, hostile sites, a jar each, what it costs; `real:HOST` looks at the internet's own | `tests/browser/webapps_test.py`, `chat_site.py`; records: `test_webapps.py` |
 | A chat as a web app: paused by KiteOS, a message, the check-in, its notification, a finger on that | `kiteos/src/tests/life/vm`, `test_web_chat` (`life.yml`) |
 | Fields and KiteOS's keyboard, with a finger | `tests/browser/ime.py` |
 | Saved passwords: the file, a power cut after each step, a full disk, other browsers' files | `tests/browser/test_passwords.py` |

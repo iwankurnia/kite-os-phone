@@ -34,9 +34,35 @@ DEFAULTS = {
     "icon": "", "icon_kind": "letter",  # a file of ours or a name of the theme's; theme, site, own, letter
     "background": OFF, "every": 15, "longest": 3, "saver": "", "metered": False,
     "notifications": True, "looked_up": True,
+    "wide": False,                      # wants the pages that sites make for computers (where the browser is a phone's)
+    "shared": False,                    # signed in where the browser is, not by itself (where one browser can do both)
 }
 _CHOICES = {"background": (OFF, TIMES, ALWAYS), "every": EVERY, "longest": LONGEST, "saver": SAVER,
             "icon_kind": ("theme", "site", "own", "letter")}
+# What a computer with another browser than the laptops' says of itself: how its launchers begin ("%s": the app's id), which
+# choices there are and what stands there at first, and what its windows are called. KiteOS on the phone brings one; without it all is as above.
+HOST = os.environ.get("KITE_WEBAPPS_HOST", "/usr/share/kite/webapps/host.json")
+STARTS = {}
+
+
+RESTS = 1, 3                            # after a round nothing runs for so many times as long: on mains, on battery
+
+
+def _host():
+    global EVERY, LONGEST, RESTS
+    try:
+        with open(HOST, encoding="utf-8") as f:
+            says = json.load(f)
+    except (OSError, ValueError):
+        return
+    EVERY, LONGEST = tuple(says.get("every", EVERY)), tuple(says.get("longest", LONGEST))
+    RESTS = tuple(says.get("rests", RESTS))
+    _CHOICES.update(every=EVERY, longest=LONGEST)
+    DEFAULTS.update(says.get("defaults", {}))
+    STARTS.update(says.get("starts", {}))
+
+
+_host()
 
 
 def _base(variable, *default):
@@ -230,6 +256,8 @@ def _value(text):
 
 def window_class(app):
     """The app id Chromium gives the first window (part of it depends on the address: of_window())."""
+    if "window" in STARTS:
+        return STARTS["window"] % app["id"]
     from urllib.parse import urlsplit
     parts = urlsplit(app["url"])
     name = re.sub(r'[\x00-\x1f"*/:<>?\\|]', "_", (parts.hostname or "") + "_" + (parts.path or "/"))
@@ -254,12 +282,12 @@ def launcher(app):
     lines = ["[Desktop Entry]", "Type=Application", "Version=1.0",
              "Name=" + _value(clean(app["name"], 60)),
              "GenericName=Web app", "Comment=" + _value("Web app: " + clean(host, 100)),
-             "Exec=%s open %s %%u" % (PROGRAM, ident), "Icon=" + _value(icon_of(app)), "Terminal=false",
+             "Exec=" + STARTS.get("open", PROGRAM + " open %s %%u") % ident, "Icon=" + _value(icon_of(app)), "Terminal=false",
              "StartupWMClass=" + _value(window_class(app)), "StartupNotify=true", "Categories=Network;",
              "Keywords=web app;website;%s;" % _value(clean(host, 100)).replace(";", ""),
              "X-Kite-WebApp=" + ident, "Actions=check;settings;", "",
-             "[Desktop Action check]", "Name=Check for messages now", "Exec=%s check %s --now --tell" % (PROGRAM, ident), "",
-             "[Desktop Action settings]", "Name=App settings", "Exec=/usr/bin/kite-webapps --app " + ident, ""]
+             "[Desktop Action check]", "Name=Check for messages now", "Exec=" + STARTS.get("check", PROGRAM + " check %s --now --tell") % ident, "",
+             "[Desktop Action settings]", "Name=App settings", "Exec=" + STARTS.get("settings", "/usr/bin/kite-webapps --app %s") % ident, ""]
     return "\n".join(lines)
 
 

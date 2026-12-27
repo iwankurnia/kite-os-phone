@@ -84,12 +84,8 @@ def serve():
 def install():
     for folder in ("/usr/lib/kite/ui", "/usr/lib/kite/mobile", "/usr/lib/kite/browser"):
         sys.path.insert(0, folder)
-    from gi.repository import GLib
-    from kitebrowser import address, store, webapps
-    kept = store.Store(os.path.join(GLib.get_user_data_dir(), "kite-browser"))
-    kept.set_site(address.place_of("https://chat.test/"), "notifications", True)       # what somebody has said yes to
-    kept.close()
-    print(webapps.install("Chat", "https://chat.test/", "chat.test"))
+    from kitebrowser import webapps
+    print(webapps.outside(webapps.install("Chat", "https://chat.test/")["id"]))
 
 
 def notes():
@@ -102,7 +98,7 @@ def notes():
 
     def write(*_):
         with open(FOLDER + "/notes.new", "w", encoding="utf-8") as f:
-            json.dump([{k: r.get(k) for k in ("id", "summary", "body", "actions")} for r in there[0].history()], f, default=str)
+            json.dump([{k: r.get(k) for k in ("id", "app_name", "summary", "body", "actions")} for r in there[0].history()], f, default=str)
         os.replace(FOLDER + "/notes.new", FOLDER + "/notes")
 
     def tapped():

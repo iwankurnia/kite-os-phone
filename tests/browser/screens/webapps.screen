@@ -1,0 +1,4 @@
+# Web Apps: all of them, and services people know
+setup = mkdir -p $HOME && cp -a /tmp/profile/. $HOME/
+run = kite-browser --webapps
+settle = 2000

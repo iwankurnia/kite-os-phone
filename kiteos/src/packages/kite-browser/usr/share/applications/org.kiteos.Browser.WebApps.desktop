@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Web Apps
+GenericName=Websites as apps
+Comment=Turn a website into an app with its own window, icon and messages
+Exec=kite-browser --webapps
+Icon=kite-webapps
+Terminal=false
+StartupNotify=true
+StartupWMClass=org.kiteos.Browser.WebApps
+Categories=Network;Utility;
+Keywords=web app;webapp;pwa;website;site;url;address;browser;install;whatsapp;telegram;

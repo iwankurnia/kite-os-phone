@@ -1,0 +1,7 @@
+setup = mkdir -p $HOME && cp -a /tmp/profile/. $HOME/
+run = kite-browser --webapps=weather0a1b
+settle = 2000
+step = drag 180 600 180 60
+step = wait 700
+step = drag 180 600 180 60
+step = wait 700

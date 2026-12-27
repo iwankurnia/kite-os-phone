@@ -519,7 +519,7 @@ class Settings(km.Page):
         self.add(km.Section("On this phone"), km.Card(
             km.Row("Passwords", icon="dialog-password-symbolic", on_activate=self.app.show_passwords),
             km.Row("Clear browsing data", icon="edit-clear-all-symbolic", on_activate=lambda: clear_sheet(browse)),
-            km.Row("Web apps", value=str(len(webapps.installed())), icon="kite-apps-symbolic", on_activate=lambda: window.push(WebApps(browse)))))
+            km.Row("Web apps", value=str(len(webapps.installed())), icon="kite-apps-symbolic", on_activate=browse.app.show_web_apps)))
         self.add(km.Label("Pages by WebKit %s, kept up to date by Debian. This browser reports nothing to anybody." % engine.VERSION,
                           "km-t-second", lines=4))
 
@@ -552,26 +552,6 @@ class Settings(km.Page):
             if self.get_toplevel().is_toplevel():
                 self.lists.set_subtitle(self.app.filters.problem or ("New lists are in use" if new else "The lists are up to date"))
         self.app.filters.update(done, force=True)
-
-
-class WebApps(km.Page):
-    def __init__(self, browse):
-        super().__init__("Web apps")
-        self.browse = browse
-        self.fill_list()
-
-    def fill_list(self):
-        self.clear()
-        found = webapps.installed()
-        if not found:
-            self.set_state("empty", "No web apps", "“Install as an app” in the menu puts a site in Start, with a window of its own.", icon="kite-apps-symbolic")
-            return
-        self.set_state("ready")
-        self.add(km.Card(*(km.Row(a["name"], address.shown_host(a["scope"]), chevron=False, menu=lambda i=ident, n=a["name"]: self._more(i, n))
-                           for ident, a in found.items())))
-
-    def _more(self, ident, name):
-        km.ActionSheet(self.browse.window_, name, [("edit-delete-symbolic", "Remove", lambda: (webapps.remove(ident), self.fill_list()), "danger")]).open()
 
 
 class Reader(km.Page):

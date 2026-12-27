@@ -17,7 +17,7 @@ import time
 
 from gi.repository import Gio, GLib
 
-from . import activity, buswatch, cgroups, device, policy, windows
+from . import activity, buswatch, cgroups, device, policy, windows, webapps
 from .front import Front
 from .names import Names
 from .sleeper import Sleeper
@@ -61,6 +61,7 @@ XML = """
     <arg type="b" name="asked" direction="out"/></method>
   <method name="SetSetting"><arg type="s" name="name" direction="in"/><arg type="v" name="value" direction="in"/></method>
   <method name="CheckNow"/>
+  <method name="CheckWebApp"><arg type="s" direction="in"/></method>
   <method name="KeptAwake"><arg type="a(sss)" name="holders" direction="out"/></method>
   <method name="Usage"><arg type="u" name="hours" direction="in"/><arg type="a{sv}" name="usage" direction="out"/></method>
   <method name="LastNight"><arg type="a{sv}" name="night" direction="out"/></method>
@@ -498,6 +499,8 @@ class Life:
             for key in app.cg.keys:
                 self.watcher.forget(key)
         self.changed(*self.members(app))
+        if webapps.is_browser([app.lead, *self.members(app)]):
+            self.sleeper.webs.browser_gone()
         self.sleeper.look()
 
     def members(self, app):
@@ -745,8 +748,9 @@ class Life:
 
     # ------------------------------------------------- may it be paused? --
     def facts(self, app):
+        webs, mine = self.sleeper.webs, webapps.is_browser([app.lead, *self.members(app)])
         return policy.Facts(shown=app.shown, left=app.left, had_window=app.had_window, policy=self.policy_of(app),
-                            checking=app.checking, shared_host=app.name == HOST and not app.windows,
+                            checking=app.checking or webs.busy and mine, connected=mine and webs.wants_browser(), shared_host=app.name == HOST and not app.windows,
                             grace=max(app.grace, *(since + OPENING for each in app.opening.values() for since in each), 0.0))
 
     def drop_timers(self, app):
@@ -780,7 +784,7 @@ class Life:
         now = self.clock()
         what, value = policy.verdict(self.facts(app), now)
         if what == "run":
-            self.set_reasons(app, {value: []} if value in ("always", "check-in") else {})
+            self.set_reasons(app, {value: []} if value in ("always", "check-in", "connected") else {})
         elif what == "wait":
             if value - now <= SAMPLE + 0.1 and app.sample is None:
                 app.sample = (now, activity.moved(app.cg.pids()))
@@ -1397,14 +1401,16 @@ class Life:
         out = []
         for app in self.apps.values():
             if not app.shown and not app.paused:
-                out += [(app.lead, r.split(":")[0], self.words(r)) for r in app.reasons if r != "clipboard"][:1]
+                out += [(app.lead, r.split(":")[0], self.words(r)) for r in app.reasons if r not in ("clipboard", "connected")][:1]
+                if "connected" in app.reasons:
+                    out += webapps.running(self.sleeper.webs)
         return sorted(out)
 
     def info(self, name):
         app = next((a for a in self.apps.values() if name in self.members(a) or name in a.names()), None)
-        setting = self.policies.get(policy.owner(name))
+        setting = self.sleeper.webs.way(name) or self.policies.get(policy.owner(name))
         out = {"id": name, "policy": setting or policy.PAUSED, "chosen": setting is not None,
-               "shared-with": policy.browser_of(name) or "", "state": "closed", "reasons": [], "memory": 0}
+               "shared-with": (policy.browser_of(name) or "") if webapps.ident_of(name) is None else "", "state": "closed", "reasons": [], "memory": 0}
         if app is None:
             if name in self.closed:
                 out.update(state="ended", since=self.closed[name])
@@ -1463,6 +1469,10 @@ class Life:
     def do_SetPolicy(self, _sender, _call, name, choice):
         if not name or len(name) > 200 or choice not in policy.POLICIES + ("",):
             raise ValueError("policy is paused, checkin, always or nothing")
+        if self.sleeper.webs.set_way(name, choice):
+            self.asked.add(name)
+            self.save_conf()
+            return self.changed(name)
         name = policy.owner(name)
         if choice:
             self.policies[name] = choice
@@ -1490,6 +1500,8 @@ class Life:
     def do_Stop(self, _sender, _call, name):
         for app in self.find(name):
             if len(self.members(app)) == 1:
+                if webapps.is_browser([app.lead]):
+                    GLib.timeout_add_seconds(3, lambda: self.sleeper.webs.browser_gone(by_a_person=True) and False)
                 self.end(app)
                 continue
             self.close_windows(app, name)       # it shares its process with others
@@ -1564,8 +1576,10 @@ class Life:
     def do_RequestBackground(self, _sender, _call, name, choice):
         if choice not in (policy.CHECKIN, policy.ALWAYS):
             raise ValueError("policy is checkin or always")
-        name = policy.owner(name)
-        ask = name not in self.asked and name not in self.policies
+        way = self.sleeper.webs.way(name)
+        if way is None:
+            name = policy.owner(name)
+        ask = name not in self.asked and (name not in self.policies if way is None else way == policy.PAUSED)
         if ask:
             self.asked.add(name)
             self.save_conf()
@@ -1582,7 +1596,16 @@ class Life:
         self.sleeper.settings_changed()
 
     def do_CheckNow(self, _sender, _call):
-        self.sleeper.check_in()
+        self.sleeper.check_in(now=True)
+
+    def do_CheckWebApp(self, _sender, _call, ident):
+        """Somebody wants to know now: past the rest and whatever puts a check off."""
+        webs = self.sleeper.webs
+        if webs.busy:
+            webs.queue.insert(0, ident)
+        elif webs.store is not None and webs.store.is_id(ident):
+            webs.round([ident], self.sleeper.web_checked, tell=True)
+            self.sleeper.look()
 
     def do_KeptAwake(self, _sender, call):
         self.sleeper.gather(lambda: call.return_value(GLib.Variant("(a(sss))", (self.sleeper.holders(),))))

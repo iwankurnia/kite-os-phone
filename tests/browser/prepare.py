@@ -28,9 +28,10 @@ s.save_tabs([(1, "https://weather.test/", "Weather for the coast", None, None, n
              (2, "https://harbour.test/", "How a town learnt to fly", None, None, now - 600, False, None),
              (3, "https://recipes.test/soup", "Soup after the beach", None, None, now - 300, False, None)])
 s.close()
-webapps.install("Weather", "https://weather.test/", "weather.test")
-print("festival:", webapps.install("Festival", "https://kitefestival.test/", "kitefestival.test"))
-webapps.install("Club", "https://news.test/redirect", "news.test")      # leads to another site at once
+webapps.install("Weather", "https://weather.test/", ident="weather0a1b", background="times")
+webapps.records.note("weather0a1b", when=time.time() - 1500, took=24.0, usual=24.0, result="ok", proved=True, messages=1)
+webapps.install("Festival", "https://kitefestival.test/", ident="festival0a1b", background="always")
+webapps.install("Club", "https://news.test/redirect", ident="club0a1b")      # leads to another site at once
 f = filters.Filters(home + "/.cache/kite-browser/filters")
 loop = GLib.MainLoop()
 f.start(loop.quit)

@@ -52,6 +52,7 @@ cp -r "$SRC/tests/calls" "$root/test/"
 cp -r "$SRC"/packages/kite-shell/usr/lib/kite/{ui,apps} "$root/usr/lib/kite/"
 if [ -n "${BROWSER:-}" ]; then
     cp -r "$SRC"/packages/kite-browser/usr "$root/"
+    cp -r "$SRC"/packages/kite-shell/usr/lib/kite/webapps "$root/usr/lib/kite/"
     cp -r "$SRC"/packages/kite-shell/usr/share "$root/usr/"
 fi
 install -m 755 "$HERE/kite-lock" "$root/usr/bin/kite-lock"

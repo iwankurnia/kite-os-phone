@@ -31,9 +31,9 @@ def browser_of(app):
     """The browser a web app belongs to, or None. Brave gives a web app's
     window and launcher the name brave-<32 letters>-<profile>, and one opened
     by its address brave-<host>__<path>-<profile>. KiteOS's own browser calls
-    them org.kiteos.Browser.app-<name>."""
+    them kite-webapp-<name>."""
     app = (app or "").lower()
-    if app.startswith("org.kiteos.browser.app-"):
+    if app.startswith(("kite-webapp-", "org.kiteos.browser.app-", "org.kiteos.browser.webapps")):
         return "org.kiteos.Browser"
     if app in BROWSERS.values() or app.startswith(("brave-browser", "google-chrome-", "microsoft-edge-")):
         return None
@@ -55,13 +55,13 @@ def strongest(policies):
 # ------------------------------------------------------------ one app group --
 class Facts:
     """What is known of a group (one systemd scope) when it is looked at."""
-    __slots__ = ("shown", "left", "had_window", "policy", "reasons", "checking", "grace", "shared_host")
+    __slots__ = ("shown", "left", "had_window", "policy", "reasons", "checking", "grace", "shared_host", "connected")
 
     def __init__(self, shown=False, left=None, had_window=True, policy=None, reasons=(), checking=False, grace=0.0,
-                 shared_host=False):
+                 shared_host=False, connected=False):
         self.shown, self.left, self.had_window = shown, left, had_window
         self.policy, self.reasons, self.checking, self.grace = policy, tuple(reasons), checking, grace
-        self.shared_host = shared_host
+        self.shared_host, self.connected = shared_host, connected
 
 
 def verdict(f, now):
@@ -78,6 +78,8 @@ def verdict(f, now):
         return "run", "always"
     if f.checking:
         return "run", "check-in"
+    if f.connected:
+        return "run", "connected"           # (a web app in it stays connected; that keeps no phone awake)
     if f.shared_host:
         return "run", "helper"
     if f.reasons:
@@ -112,8 +114,11 @@ def next_checkin(last, mode, dark_checks=0, saver=False, now=None):
     that every waiting job shares (kiteshell.checkin) at least the gap after the
     LAST one, never in the past. None when there are none."""
     wait = gap(mode, dark_checks, saver)
-    if wait is None:
-        return None
+    return None if wait is None else on_grid(last, wait, now)
+
+
+def on_grid(last, wait, now=None):
+    """The first of the shared quarter hours at least WAIT s after LAST (about), never in the past."""
     due = math.ceil((last + wait) / GRID) * GRID
     if due - last > wait + GRID * 0.75:         # the last one ran a little after its grid point
         due -= GRID

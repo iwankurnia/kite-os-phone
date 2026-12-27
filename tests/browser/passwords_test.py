@@ -913,7 +913,7 @@ def inside():
 
     if section("a web app"):
         from kitebrowser import webapps
-        ident = webapps.install("Club", B + "/login", "example.org")
+        ident = webapps.install("Club", B + "/login")["id"]
         told = []
         for logins in ((), (MINE,)):
             a._open_app(ident)

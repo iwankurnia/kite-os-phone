@@ -164,6 +164,18 @@ def go_on(pid):
         return False
 
 
+def give_first(pid):
+    """When memory runs out all at once the kernel ends this one, and not the browser or what somebody has open. (It goes with
+    the process; one that a window shows later has the same, and is loaded again.)"""
+    try:
+        with open("/proc/%d/oom_score_adj" % pid, "r+", encoding="ascii") as f:
+            if int(f.read()) < 950:
+                f.seek(0)
+                f.write("950")
+    except (OSError, ValueError):
+        pass
+
+
 class Watcher:
     """Calls `short(level)` when programs have to wait for memory. The kernel
     wakes us (a PSI trigger); nothing is asked on a timer. Programs without

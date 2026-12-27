@@ -20,10 +20,11 @@ import urllib.parse
 
 import gi
 
+gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
 gi.require_version("Soup", "3.0")
-from gi.repository import Gio, GLib, Soup, WebKit2  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Soup, WebKit2  # noqa: E402
 
 from . import CACHE, FOR_PAGES, LIB, SHARE, address, ime, memory, shut, signin  # noqa: E402
 
@@ -210,6 +211,27 @@ def why_not(error):
     return REFUSED
 
 
+class Own:
+    """A web app's own sign-in: what its site keeps on the phone and what somebody has answered it, apart from the browser's
+    and from every other app's (docs/WEBAPPS.md). Everything else is the same: sandbox, Shields, fraud, passwords."""
+
+    def __init__(self, engine, ident, folder, cache):
+        from . import store
+        for path in (folder, cache):
+            os.makedirs(path, mode=0o700, exist_ok=True)
+            os.chmod(path, 0o700)
+        self.ident, self.store = ident, store.Store(folder)
+        self.data = WebKit2.WebsiteDataManager(base_data_directory=os.path.join(folder, "sites"), base_cache_directory=cache)
+        self.context = engine._context(self.data, self)
+        # Tracking prevention throws away what a site has stored that nobody has touched for seven days: a chat that is only
+        # looked at in the background would be signed out. Here is one site only, others' cookies are refused all the same.
+        self.data.set_itp_enabled(False)
+        self.data.get_cookie_manager().set_persistent_storage(os.path.join(folder, "sites", "cookies.db"), WebKit2.CookiePersistentStorage.SQLITE)
+
+    def close(self):
+        self.store.close()
+
+
 class Engine:
     """One browser process: its contexts, rules, memory. OWNER gets
     `download(download, private)` and `memory_changed()`."""
@@ -243,9 +265,11 @@ class Engine:
         self.icons = os.path.join(cache_dir, "icons")
         self.context.set_favicon_database_directory(self.icons)
         self._private = None
+        self.room = 360, 700                    # what a page has on the screen, for those that no window shows
+        self.owns = {}                          # a web app's ID: its Own
         self.watcher = memory.Watcher(self.short_of_memory)
 
-    def _context(self, data):
+    def _context(self, data, own=None):
         # A tab gets another process when it goes to another site. In this API of WebKitGTK that is off unless
         # it is asked for, and without it one process would see page after page of every site.
         context = WebKit2.WebContext(website_data_manager=data, process_swap_on_cross_site_navigation_enabled=True)
@@ -270,19 +294,57 @@ class Engine:
         data.set_persistent_credential_storage_enabled(False)
         data.get_cookie_manager().set_accept_policy(WebKit2.CookieAcceptPolicy.NO_THIRD_PARTY)
         if not data.is_ephemeral():
-            context.connect("initialize-notification-permissions", self._may_tell)
+            context.connect("initialize-notification-permissions", self._may_tell, own.store if own else self.store, own.ident if own else None)
+            # (not OWN itself: it holds the context, and what a signal holds nobody can let go of)
         context.connect("download-started", lambda _c, d: self.on_download and self.on_download(d, data.is_ephemeral()))
         return context
 
-    def _may_tell(self, context):
+    def _may_tell(self, context, store, ident):
         """A process for pages begins: which sites may send notifications. Without this a chat that was allowed to finds its
         permission gone after each start (`Notification.permission`), and may ask again only after a tap. WebKit keeps one
         process ready before anybody knows for which site, so each hears of all sites somebody has allowed (a page that has
         taken over its process could read these names); of a no only for what is open: who asks anew hears it then."""
-        known = self.store.sites_with("notifications") if self.store else {}
-        here = {address.place_of(url) for t in self.tabs if not t.private for url in (t.url, t.typed, t.there) if url}
+        try:
+            known = store.sites_with("notifications") if store else {}
+        except sqlite3.ProgrammingError:        # (a spare process of an app that has just been closed)
+            known = {}
+        here = {address.place_of(url) for t in self.tabs if not t.private and (t.own.ident if t.own else None) == ident for url in (t.url, t.typed, t.there) if url}
         context.initialize_notification_permissions(*([WebKit2.SecurityOrigin.new_for_uri("https://%s/" % place) for place in sorted(known)
                                                        if known[place] is answer and (answer or place in here)] for answer in (True, False)))
+
+    def own(self, ident, folder, cache):
+        """The web app IDENT's own sign-in, made when it is wanted first."""
+        if ident not in self.owns:
+            self.owns[ident] = Own(self, ident, folder, cache)
+        return self.owns[ident]
+
+    def end_own(self, ident):
+        """No page of it is left. (WebKit lets go of its files with it.)"""
+        own = self.owns.pop(ident, None)
+        if own is not None:
+            own.close()
+
+    def bring_cookies(self, own, site, done):
+        """The browser's cookies of SITE, also in OWN: an app that is made from a page somebody is signed in to begins signed in,
+        where the site goes by cookies alone. DONE(how many)."""
+        jar = own.data.get_cookie_manager()
+
+        def got(manager, result):
+            try:
+                mine = [c for c in manager.get_all_cookies_finish(result) if site_of((c.get_domain() or "").lstrip(".")) == site]
+            except GLib.Error:
+                mine = []
+            left = [len(mine)]
+
+            def added(*_):
+                left[0] -= 1
+                if left[0] <= 0:
+                    done(len(mine))
+            for cookie in mine:
+                jar.add_cookie(cookie, None, added)
+            if not mine:
+                done(0)
+        self.data.get_cookie_manager().get_all_cookies(None, got)
 
     def private_context(self):
         """For private tabs: nothing of it is ever written, and it is gone with the last of them."""
@@ -361,7 +423,8 @@ class Engine:
             if tab.view is None:
                 continue
             tab.mb = sizes[tab.pid] // len(tab.together()) if tab.pid else 0
-            out.append(memory.Facts(key=id(tab), seen=tab.seen, mb=tab.mb, visible=tab.in_sight, paused=tab.paused,
+            # (a page that is only kept so that the next check need not load it goes before all that somebody has opened)
+            out.append(memory.Facts(key=id(tab), seen=tab.seen if tab.visible or not tab.app else 0, mb=tab.mb, visible=tab.in_sight, paused=tab.paused,
                                     sound=tab.has_sound(), capture=tab.captures(), unsent=tab.unsent, busy=tab.loading,
                                     awaits=tab.awaits()))
         return out
@@ -426,14 +489,16 @@ class Engine:
         for tab in list(self.tabs):
             tab.close()
         self.sound.close()
+        for ident in list(self.owns):
+            self.end_own(ident)
 
-    def is_strict(self, host, private, answer):
+    def is_strict(self, host, private, answer, own=None):
         """ANSWER(True) when HOST has told this phone, on an earlier visit, to accept nothing but a good connection
         (HSTS), or a name above it has said so for all under it. Then a wrong certificate is somebody in between, and
         there is no "all the same"."""
-        if not private and strict_above(self.data.get_hsts_cache_directory(), host):
+        data = own.data if own else (self.private_context() if private else self.context).get_website_data_manager()
+        if not private and strict_above(data.get_hsts_cache_directory(), host):
             return answer(True)
-        data = (self.private_context() if private else self.context).get_website_data_manager()
 
         def fetched(data, result):
             try:
@@ -476,7 +541,8 @@ class Engine:
             self.sweeping = 0
         if self.to_sweep:
             self.to_sweep = False
-            self.data.clear(WebKit2.WebsiteDataTypes.DISK_CACHE, 0, None, None)
+            for data in (self.data, *(own.data for own in self.owns.values())):
+                data.clear(WebKit2.WebsiteDataTypes.DISK_CACHE, 0, None, None)
             self.forget_icons()
         return False
 
@@ -547,8 +613,12 @@ class Engine:
 class Tab:
     """One tab: its page when loaded, and what is kept of it when not."""
 
-    def __init__(self, engine, url="", private=False, title="", state=None, left=None, seen=0.0, on=None):
+    def __init__(self, engine, url="", private=False, title="", state=None, left=None, seen=0.0, on=None, app=None, own=None):
+        """APP: the ID of the web app whose page this is; OWN: its own sign-in, None for the browser's."""
         self.engine, self.private = engine, private
+        self.app, self.own, self.working = app, own, False      # working: it runs though nobody looks (behind.py)
+        self.page = None                                    # behind.Page: what this app's site has to say
+        self.way = "k" + os.urandom(12).hex() if app else ""    # the name app.js and page.js know each other by
         self.on = on or (lambda name, *args: None)
         self.url, self.title = url, title
         self.view = self.content = self.ime = None
@@ -584,10 +654,21 @@ class Tab:
         self.telltale = set()                               # addresses with a password in them: its history is not written down
         engine.tabs.append(self)
 
+    @property
+    def store(self):
+        """Where what is known of its site stands: answers, Shields, zoom."""
+        return self.own.store if self.own else self.engine.store
+
+    @property
+    def context(self):
+        return self.engine.private_context() if self.private else self.own.context if self.own else self.engine.context
+
     # --- loading and letting go -----------------------------------------------------------
     def show(self):
         """It comes on screen. Returns its web view."""
         self.visible, self.aside, self.seen = True, False, time.monotonic()
+        if self.app and self.view is not None:
+            self.view.set_is_muted(False)
         self.wake()
         if self.view is None:
             self._make()
@@ -599,6 +680,52 @@ class Tab:
     @property
     def in_sight(self):
         return self.visible and not self.aside and not self.engine.hidden
+
+    def work(self):
+        """An app's page runs though nobody looks at it: loaded without a window, or taken out of the one that is behind
+        others, so that it knows that nobody looks. (With one it would believe itself seen, and say nothing.)"""
+        self.working, self.app_gone = True, False
+        self.wake()
+        if self.view is None:
+            self.trouble, self.asked = None, True
+            self._make()
+            self.view.set_is_muted(True)
+            room = Gdk.Rectangle()                              # (without one a page is 0 wide, and some lay themselves out for that)
+            room.width, room.height = self.engine.room
+            self.view.show()                                    # (GTK gives no room to what is not; without a window it is unseen all the same)
+            self.view.size_allocate(room)
+            self._fill()
+        else:
+            self.on("aside")
+            if self.trouble:
+                self.reload()
+
+    def rest(self):
+        """Nobody looks and nothing waits any more: it stands still again."""
+        self.working = False
+        if self.view is not None and not self.in_sight and not self.has_sound() and not self.captures():
+            self.pid = memory.processes().get(self.process)
+            if all(t is self or t.paused for t in self.together()):
+                self.pause()
+        self.engine.think()
+
+    def look_again(self, seconds):
+        """After it has stood still: its connections may be dead. For SECONDS it tells of each piece that comes (app.js)."""
+        self.wake()
+        if self.view is not None:
+            self.view.evaluate_javascript("document.dispatchEvent(new CustomEvent(%s,{detail:'%d'}));''" % (json.dumps(self.way + "-look"), seconds),
+                                          -1, WORLD, None, None, None)
+
+    def _tell(self, what, *args):
+        if self.page is not None:
+            getattr(self.page, what)(*args)
+
+    def _notified(self, note):
+        if self.page is not None:
+            self.page.notification(note)
+        else:
+            self.on("notification", note)
+        return True
 
     def hide(self):
         if self.visible:
@@ -629,7 +756,7 @@ class Tab:
         if not self.url.startswith("https:") or not self.site:
             return None
         for tab in self.engine.tabs:
-            if tab is not self and tab.view is not None and tab.private == self.private and not tab.trouble and not tab.loading \
+            if tab is not self and tab.view is not None and tab.private == self.private and tab.app == self.app and not tab.trouble and not tab.loading \
                     and tab.there.startswith("https:") and site_of(tab.there) == self.site and tab.process and len(tab.together()) < 5:
                 tab.wake()
                 return tab.view
@@ -650,6 +777,15 @@ class Tab:
         how = {"user_content_manager": self.content, "settings": engine.settings()}
         # RELATED: the page that opened this one, as the web expects.
         related = related or self._neighbour()
+        if self.app and self.content.kite_way is None:
+            # Beside the app's own scripts, in the page itself and in none of its frames (app.js); what it says goes by our world.
+            self.content.kite_way = self.way
+            for text, world in ((_script("app.js").replace('"WAY"', json.dumps(self.way)), None),
+                                ("document.addEventListener(%s,(e)=>webkit.messageHandlers.kite.postMessage(JSON.stringify(['app',String(e.detail).slice(0,5000),''])))"
+                                 % json.dumps(self.way), WORLD)):
+                where = WebKit2.UserContentInjectedFrames.TOP_FRAME, WebKit2.UserScriptInjectionTime.START
+                self.content.add_script(WebKit2.UserScript.new(text, *where, None, None) if world is None else
+                                        WebKit2.UserScript.new_for_world(text, *where, world, None, None))
         if related is not None:
             # Known to be in that process from the start: else it could be stopped under this tab before it has said so.
             for tab in engine.tabs:
@@ -657,7 +793,7 @@ class Tab:
                     self.process, self.pid = tab.process, tab.pid
             how["related_view"] = related
         else:
-            how["web_context"] = engine.private_context() if self.private else engine.context
+            how["web_context"] = self.context
         if engine.named:
             self.view = v = WebKit2.WebView(**how)
         else:
@@ -671,13 +807,15 @@ class Tab:
                 ("create", self._create), ("web-process-terminated", self._gone), ("permission-request", self._permission),
                 ("query-permission-state", self._permission_state), ("user-message-received", self._told),
                 ("script-dialog", self._dialog), ("run-file-chooser", lambda _v, r: self.on("files", r)),
-                ("authenticate", lambda _v, r: self.on("password", r)), ("show-option-menu", self._option_menu),
+                ("authenticate", self._sign_in_box), ("show-option-menu", self._option_menu),
                 ("run-color-chooser", lambda _v, r: self.on("colour", r)), ("context-menu", self._context_menu),
                 ("enter-fullscreen", lambda _v: self.on("fullscreen", True) and False),
                 ("leave-fullscreen", lambda _v: self.on("fullscreen", False) and False),
-                ("insecure-content-detected", self._mixed), ("show-notification", lambda _v, n: self.on("notification", n)), ("print", lambda *_: self.on("print") or True),
+                ("insecure-content-detected", self._mixed), ("show-notification", lambda _v, n: self._notified(n)), ("print", lambda *_: self.on("print") or True),
                 ("close", lambda _v: (self.signin.closing(), self.on("close")))):
             v.connect(signal, handler)
+        if self.page is not None:
+            v.connect("resource-load-started", lambda _v, thing, request: self._tell("request", thing, request.get_uri() or ""))
         v.connect("notify::title", self._titled)
         v.connect("notify::uri", self._moved)
         v.connect("notify::estimated-load-progress", self._progressed)
@@ -706,6 +844,7 @@ class Tab:
         def asked(_content, value, reply):
             tab = speaker()
             return tab.signin.heard(value, reply) if tab is not None else signin.nobody(value, reply)
+        content.kite_way = None
         content.kite_filters, content.kite_links, content.kite_player = None, None, None
         content.connect("script-message-received::kite", said)
         content.register_script_message_handler_in_world("kite", WORLD)
@@ -811,6 +950,8 @@ class Tab:
         """The page a window shows (a chat as a web app) may go on out of sight when the person lets its site tell them
         things: we do not stop it. KiteOS stops the whole browser after 10 s all the same, unless Settings > Apps
         says otherwise, and then this is what it was said for."""
+        if self.app:
+            return self.working
         return self.visible and self.view is not None and self.there.startswith("https:") and self.answer_for("notifications") is True
 
     @property
@@ -842,7 +983,7 @@ class Tab:
         self.trouble = None
         self.asked = True
         if self.view is None:
-            return self.show()
+            return self.show() if self.visible or not self.working else self.work()
         if self.view.get_uri() and self.view.get_uri() == self.url:
             self.view.reload()
         else:
@@ -901,13 +1042,13 @@ class Tab:
         site = site or self.site
         if (site, what) in self.engine.private_sites and self.private:
             return self.engine.private_sites[site, what]
-        return self.engine.store.site(site, what, default) if site else default
+        return self.store.site(site, what, default) if site else default
 
     def keep(self, what, value):
         if self.private:
             self.engine.private_sites[self.site, what] = value
         elif self.site:
-            self.engine.store.set_site(self.site, what, value)
+            self.store.set_site(self.site, what, value)
 
     def shields_for(self, url):
         value = self.kept("shields", True, site_of(url))
@@ -962,6 +1103,14 @@ class Tab:
             kind, value, frame = json.loads(result.get_js_value().to_string())
         except (ValueError, TypeError):
             return
+        if kind == "app":
+            try:
+                word = json.loads(value)
+            except (ValueError, TypeError):
+                return
+            if isinstance(word, list) and word and len(word) <= 4:
+                self._tell("heard_of", word + [None] * (3 - len(word)) if word[0] == "piece" else word)
+            return
         if kind == "unsent":
             (self.typing_in.add if value is True and len(self.typing_in) < 50 else self.typing_in.discard)(str(frame)[:20])
             self.on("unsent")
@@ -1009,13 +1158,14 @@ class Tab:
                 left, self.left = self.left, None
                 if address.goes_on(left.get("o"), uri):         # (it may have sent us on to somebody else's)
                     view.evaluate_javascript("kite.restore(%s)" % json.dumps(json.dumps(left)), -1, WORLD, None, None, None)
-            if not self.private and self.engine.store and uri.startswith(("http://", "https://")):
+            if not self.private and not self.own and self.engine.store and uri.startswith(("http://", "https://")):
                 self.engine.store.visited(address.without_login(self.kept_url), "")
-            if self.visible and not self.private and uri.startswith("https:") and self.answer_for("notifications") is True:
+            if (self.visible or self.working) and not self.private and uri.startswith("https:") and self.answer_for("notifications") is True:
                 # (allowed after this process was made ready, see Engine._may_tell: we answer it ourselves, _permission)
                 view.evaluate_javascript("globalThis.Notification&&Notification.permission==='default'&&Notification.requestPermission();''",
                                          -1, WORLD, None, None, None)
             self.signin.committed()
+            self._tell("moved_to", uri)
             self.on("bars", True)
             self.on("committed")
         elif event == WebKit2.LoadEvent.FINISHED:
@@ -1033,7 +1183,7 @@ class Tab:
                 and address.split(uri) and address.split(uri)[:2] == address.split(self.there)[:2]:
             self._tells(uri)
             self.url = self.typed = self.there = uri
-            if not self.private and self.engine.store and self._may_tell():
+            if not self.private and not self.own and self.engine.store and self._may_tell():
                 self.engine.store.visited(address.without_login(self.kept_url), self.title)
             self.on("changed")
 
@@ -1059,7 +1209,8 @@ class Tab:
 
     def _titled(self, view, _spec):
         self.title = address.safe_text(view.get_title() or "")[:300]
-        if self.title and not self.private and self.engine.store and self._may_tell():
+        self._tell("titled", self.title)
+        if self.title and not self.private and not self.own and self.engine.store and self._may_tell():
             self.engine.store.titled(address.without_login(self.kept_url if self.url == self.there else self.there), self.title)
         self.on("changed")
 
@@ -1101,6 +1252,7 @@ class Tab:
         """An address in the list of known fraud: the page does not come; a warning stands there, and a way past it."""
         self.trouble, self.loading, self.url, self.asked = ("fraud", {"uri": uri}), False, uri, False
         self.view.stop_loading()
+        self._tell("trouble", "it is known for fraud")
         self.on("changed")
 
     def accept_fraud(self, asked):
@@ -1131,6 +1283,7 @@ class Tab:
         if connected and parts and parts.scheme == "https" and address.host_of(uri) in (self.asked_http, self.guessed) and reason not in (NO_NAME, NO_NAMES):
             kind = "insecure"                   # (a name nobody has is no better without encryption)
         self.trouble = (kind, {"uri": uri, "why": error.message, "reason": reason})
+        self._tell("trouble", error.message)
         self.on("changed")
         return True
 
@@ -1140,16 +1293,18 @@ class Tab:
         kind = "insecure" if self.asked_http == address.host_of(uri) else "certificate"
         facts = {"uri": uri, "certificate": certificate, "errors": errors}
         self.trouble = trouble = (kind, facts)
+        self._tell("trouble", "its certificate is wrong")
         self.on("changed")
 
         def strict(yes):
             if yes and self.trouble is trouble:
                 self.trouble = ("certificate", dict(facts, strict=True))
                 self.on("changed")
-        self.engine.is_strict(address.host_of(uri), self.private, strict)
+        self.engine.is_strict(address.host_of(uri), self.private, strict, self.own)
         return True
 
     capture_at = -10.0
+    app_gone = False                            # its process has ended since it was last looked at
 
     def wants_camera(self):
         """The file that is asked for just now is wanted from the camera (<input capture>): WebKit does not say, page.js does."""
@@ -1166,8 +1321,7 @@ class Tab:
         if kind not in ("certificate", "insecure") or not host or asked not in (None, host) or facts.get("strict"):
             return
         if kind == "certificate":
-            context = self.engine.private_context() if self.private else self.engine.context
-            context.allow_tls_certificate_for_host(facts["certificate"], host)
+            self.context.allow_tls_certificate_for_host(facts["certificate"], host)
             self.engine.passed.add(host)
             url = facts["uri"]
         else:
@@ -1187,6 +1341,8 @@ class Tab:
         self.signin.end()
         self._shut()
         self.typing_in.clear()
+        self.app_gone = True
+        self._tell("crash")
         if not self.in_sight:                   # nobody saw it: it loads again when it is opened
             view = self.view
             GLib.idle_add(lambda: self._drop(view) and False)
@@ -1221,7 +1377,8 @@ class Tab:
                 GLib.idle_add(lambda: view.load_uri(address.cleaned(straight)) and False)
                 return True
             policies = WebKit2.WebsitePolicies(
-                autoplay=WebKit2.AutoplayPolicy.ALLOW_WITHOUT_SOUND, custom_user_agent=DESKTOP if self.desktop else "")
+                # (nothing plays by itself where nobody looks: a film without a window is decoded all the same)
+                autoplay=WebKit2.AutoplayPolicy.DENY if self.working and not self.visible else WebKit2.AutoplayPolicy.ALLOW_WITHOUT_SOUND, custom_user_agent=DESKTOP if self.desktop else "")
             decision.use_with_policies(policies)
             return True
         if scheme == "file" and (uri == self.typed or self.url.startswith("file:")):
@@ -1286,6 +1443,9 @@ class Tab:
             for kind, name in self.PERMISSIONS:
                 if isinstance(request, kind):
                     what = name
+        if what == "notifications" and self.working and self.there.startswith("https:") and self.answer_for(what):
+            request.allow()                     # (said yes to before; nobody has to look)
+            return True
         if what is None or not self.visible or not (self.there.startswith("https:") or address.is_local(address.host_of(self.there))) \
                 or (self.private and what == "notifications"):      # they would stay in the shade, with the site's name
             request.deny()
@@ -1317,7 +1477,7 @@ class Tab:
                 allowed = always = False        # the page changed while the question stood there
             if always and not self.private:
                 for part in what.split(" and ") if what.startswith("camera") else [what]:
-                    self.engine.store.set_site(address.place_of(host), part, bool(allowed))
+                    self.store.set_site(address.place_of(host), part, bool(allowed))
             then(bool(allowed))
         return answer
 
@@ -1369,10 +1529,10 @@ class Tab:
             self.engine.sound.refuse(listens)
 
     def answer_for(self, what):
-        if self.private or not self.engine.store:
+        if self.private or not self.store:
             return None
         parts = what.split(" and ") if what.startswith("camera") else [what]
-        answers = [self.engine.store.site(address.place_of(self.there), p) for p in parts]
+        answers = [self.store.site(address.place_of(self.there), p) for p in parts]
         return False if False in answers else True if all(answers) else None
 
     def _permission_state(self, _view, query):
@@ -1388,6 +1548,12 @@ class Tab:
             self.ready_for_camera(lambda: query.finish(state))
         else:
             query.finish(state)
+        return True
+
+    def _sign_in_box(self, _view, request):
+        if self.visible:
+            return self.on("password", request)
+        request.cancel()                        # (no window: nobody could answer it, and WebKit would draw one of its own)
         return True
 
     def _dialog(self, _view, dialog):
@@ -1442,7 +1608,6 @@ class Tab:
 
 def _small_jpeg(surface, width):
     import cairo
-    from gi.repository import Gdk
     scale = surface.get_device_scale()[0]
     w, h = surface.get_width() / scale, surface.get_height() / scale
     factor = width / max(1, w)

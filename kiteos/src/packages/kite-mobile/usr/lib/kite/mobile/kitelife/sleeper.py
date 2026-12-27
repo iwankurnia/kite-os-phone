@@ -26,7 +26,7 @@ import time
 
 from gi.repository import Gio, GLib
 
-from . import activity, device, policy
+from . import activity, device, policy, webapps
 
 LOGIND = ("org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager")
 MODEM = "org.freedesktop.ModemManager1"
@@ -76,6 +76,7 @@ class Sleeper:
         self.error = ""
         self.before = None
         self.checking = []
+        self.webs = webapps.WebApps(self)
         self.lock = None                # logind's lock against sleep, for an alarm of ours that is near
         self.planning = 0               # Clock makes its timers anew: the clock was set
         self.signals = []
@@ -120,10 +121,13 @@ class Sleeper:
         self.listen(LOGIND[0], PROPERTIES, "PropertiesChanged", LOGIND[1], self.logind_changed, about=LOGIND[2])
         self.ask_calls()
         self.ask_allowed()
+        if not getattr(self.life.daemon, "waiting", False):     # (before the first sign-in there is nobody's home to look into)
+            self.webs.start()
         self.plan_checkin()
 
     def stop(self):
         self.stopped = True
+        self.webs.stop()
         for name in ("timer", "checkin_timer", "wake_timer", "ride_timer", "guard_timer"):
             if getattr(self, name):
                 GLib.source_remove(getattr(self, name))
@@ -318,7 +322,7 @@ class Sleeper:
             self.refused_plugged = False
         self.rule.set_charging(plugged and (self.life.settings["charging"] or self.refused_plugged), now)
         self.rule.set_holders(self.holders(), now)
-        self.rule.checking = bool(self.checking)
+        self.rule.checking = bool(self.checking) or self.webs.busy
         self.rule.due = self.next_event()[0]
         wait = self.rule.wait(now, time.time())
         if wait is None:
@@ -658,11 +662,12 @@ class Sleeper:
         return getattr(self.life.daemon, "power_state", "") == "saving"
 
     def next_checkin(self):
-        if self.checking or not self.waiting_apps():
+        if self.checking or self.webs.busy:
             return None
         self.last_checkin = min(self.last_checkin, time.time())     # the clock was set back: not for as long as that
-        return policy.next_checkin(self.last_checkin, self.life.settings["checkins"], self.dark_checks, self.saver(),
-                                   time.time())
+        due = [self.webs.next(), policy.next_checkin(self.last_checkin, self.life.settings["checkins"], self.dark_checks, self.saver(),
+                                                     time.time()) if self.waiting_apps() else None]
+        return min((t for t in due if t is not None), default=None)
 
     def plan_checkin(self):
         """While the phone is awake a timer does what the clock chip does asleep."""
@@ -695,23 +700,29 @@ class Sleeper:
                 time.time(), self.last_checkin, due, self.life.settings["checkins"], self.saver(), person)):
             self.check_in()
 
-    def check_in(self):
-        """All apps that check for messages do it now, together."""
-        apps = self.waiting_apps()
-        if self.checking or not apps:
-            return
+    def check_in(self, now=False):
+        """All apps that check for messages do it now, together; the web apps one after the other meanwhile."""
+        apps, webs = self.waiting_apps(), self.webs.due(now)
+        if self.checking or self.webs.busy or not (apps or webs):
+            return self.plan_checkin() if not (self.checking or self.webs.busy) else None
         self.last_checkin = time.time()
         if not self.rule.screen:
             self.dark_checks += 1
         self.checking = apps
+        self.webs.claim(webs)
         self.look()
 
         def online(there):
             if not there:
                 log("check-in: no network, left out")
+                self.webs.no_network(webs)
                 self.checked()
                 return
-            log("check-in: %s" % ", ".join(a.lead for a in apps))
+            log("check-in: %s" % ", ".join([a.lead for a in apps] + ["%d web app(s)" % len(webs)] * bool(webs)))
+            if webs:
+                self.webs.round(webs, self.web_checked)
+            if not apps:
+                return
             for app in apps:
                 app.checking = True
                 self.life.thaw(app, 0)
@@ -741,6 +752,11 @@ class Sleeper:
             if app.key in self.life.apps and not app.paused:
                 self.life.set_reasons(app, {})
                 self.life.review(app)
+        self.life.booked()
+        self.plan_checkin()
+        self.look()
+
+    def web_checked(self):
         self.life.booked()
         self.plan_checkin()
         self.look()

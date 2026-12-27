@@ -36,3 +36,6 @@ button.kb-colour { min-width: 56px; min-height: 56px; padding: 0; border-radius:
 .kb-offer { background-color: @kite_surface; border: 1px solid @kite_line; border-radius: 16px; box-shadow: 0 2px 8px alpha(black, 0.20); }
 .kb-offer-words { padding: 16px 16px 0 16px; }
 .kb-offer-row { padding: 4px 0; }
+
+/* the icons an app can have: the chosen one stands on a soft square */
+.kb-icons flowboxchild { border-radius: 16px; padding: 0; }

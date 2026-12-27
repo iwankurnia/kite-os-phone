@@ -1,85 +1,132 @@
-"""A site as an app of its own: an entry in Start that opens it in a window
-without the browser's bars. Same engine, same process, same Shields; signing in
-is shared with the browser, as people expect on a phone."""
-import hashlib
-import json
+"""Web apps: a site with a window, a name and a sign-in of its own (docs/WEBAPPS.md). The records, icons and launchers are
+KiteOS's own on every computer (kitewebapps, no GTK); here is what this browser adds: the launchers of an earlier version,
+the sign-in that comes along, an address handed over to an app, what goes when it is removed.
+
+An app is called "kite-webapp-ID" outside (its launcher, its window), ID inside."""
 import os
-import re
+import sys
+from urllib.parse import urlsplit
 
 from gi.repository import GLib
 
 from . import address
 
-PREFIX = "org.kiteos.Browser.app-"
+sys.path += [os.environ.get("KITE_WEBAPPS_LIB", "/usr/lib/kite/webapps"), "/usr/lib/kite/shell"]    # (kiteshell.checkin: the power mode)
+from kitewebapps import store as records  # noqa: E402
+
+OLD = "org.kiteos.Browser.app-"
 
 
-def _places():
-    data = GLib.get_user_data_dir()
-    return os.path.join(data, "applications"), os.path.join(data, "kite-browser", "apps"), \
-        os.path.join(data, "icons", "hicolor", "192x192", "apps")
+def ident_of(name):
+    """ID for "kite-webapp-ID", "kite-webapp-ID.desktop" or ID itself; None for anything else, and for one that is not there."""
+    name = (name or "").removesuffix(".desktop").removeprefix(records.PREFIX)
+    return name if records.is_id(name) and records.load(name) else None
 
 
-def app_id(url):
-    return PREFIX + hashlib.sha256(url.encode()).hexdigest()[:12]
+def outside(ident):
+    return records.PREFIX + ident
 
 
-def _line(text):
-    """One line of a .desktop file: no line breaks (they would add keys), backslashes doubled."""
-    return address.safe_text(text).replace("\\", "\\\\").strip()[:120]
-
-
-def install(name, url, scope=None, pixbuf=None):
-    """Returns its id. The .desktop file only names the id: the address is read from our own file,
-    so nothing of a page's wording ever stands in an Exec line."""
-    parts = address.split(url)
-    if not parts or parts.scheme not in ("https", "http") or not parts.hostname:
-        raise ValueError("not a web page")
-    ident = app_id(url)
-    applications, apps, icons = _places()
-    for folder in (applications, apps, icons):
-        os.makedirs(folder, exist_ok=True)
-    with open(os.path.join(apps, ident + ".json"), "w", encoding="utf-8") as f:
-        json.dump({"name": _line(name), "url": url, "scope": scope or address.host_of(url)}, f)
-    icon = "web-browser"
-    if pixbuf is not None:
-        pixbuf.savev(os.path.join(icons, ident + ".png"), "png", [], [])
-        icon = ident
-    text = ("[Desktop Entry]\nType=Application\nVersion=1.5\nName=%s\nComment=Web app\nExec=kite-browser --app=%s\nIcon=%s\n"
-            "Terminal=false\nStartupNotify=true\nStartupWMClass=%s\nCategories=Network;\nX-Kite-WebApp=true\n"
-            "Actions=remove;\n\n[Desktop Action remove]\nName=Remove\nExec=kite-browser --remove-app=%s\n"
-            % (_line(name) or address.host_of(url), ident, icon, ident, ident))
-    path = os.path.join(applications, ident + ".desktop")
-    with open(path + ".new", "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(path + ".new", path)
-    return ident
-
-
-def read(ident):
-    if not re.fullmatch(re.escape(PREFIX) + "[0-9a-f]{12}", ident or ""):
-        return None
-    try:
-        with open(os.path.join(_places()[1], ident + ".json"), encoding="utf-8") as f:
-            found = json.load(f)
-    except (OSError, ValueError):
-        return None
-    parts = address.split(found.get("url", ""))
-    return found if parts and parts.scheme in ("http", "https") else None
+def read(name):
+    ident = ident_of(name)
+    return records.load(ident) if ident else None
 
 
 def installed():
-    folder = _places()[1]
-    names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
-    return {n[:-5]: read(n[:-5]) for n in names if n.endswith(".json") and read(n[:-5])}
+    return records.every_app()
 
 
-def remove(ident):
-    if not read(ident):
+def install(name, url, scope=None, pixbuf=None, shared=False, icon=None, ident=None, **more):
+    """Returns its record. ICON: (kind, file or the theme's name), as kitewebapps.made has them; PIXBUF: a picture of ours."""
+    parts = address.split(url)
+    if not parts or parts.scheme not in ("https", "http") or not parts.hostname or not records.web_address(url):
+        raise ValueError("not a web page")
+    ident = ident or records.new_id(name, records.ids())
+    app = records.save(dict(more, id=ident, name=address.safe_text(name)[:60] or address.host_of(url), url=url, scope=scope or "",
+                            created=int(records.now()), shared=bool(shared)))
+    if pixbuf is not None:
+        folder = GLib.dir_make_tmp("kite-webapp-XXXXXX")
+        path = os.path.join(folder, "icon.png")
+        pixbuf.savev(path, "png", [], [])
+        icon = ("own", path)
+    app = dress(app, *(icon or ("letter",)))
+    if pixbuf is not None:
+        os.unlink(path)
+        os.rmdir(folder)
+    return app
+
+
+def dress(app, kind, source=None):
+    from kitewebapps import made
+    try:
+        return made.dress(app, kind, source)
+    except (OSError, ValueError) as why:
+        print("kite-browser: no icon for %s: %s" % (app["id"], why), file=sys.stderr, flush=True)
+        return app
+
+
+def scope_of(app):
+    """The host an app belongs to: a page elsewhere shows where one is."""
+    return urlsplit(app["scope"] or app["url"]).hostname or ""
+
+
+def belongs(app, url):
+    """URL when it may be opened in APP's window (it is on its own server), else None."""
+    url = records.web_address(url or "")
+    if url is None:
+        return None
+    a, b = urlsplit(url), urlsplit(app["url"])
+    return url if (a.scheme, a.hostname, a.port) == (b.scheme, b.hostname, b.port) else None
+
+
+def remove(name):
+    ident = ident_of(name)
+    if not ident:
         return False
-    applications, apps, icons = _places()
-    for path in (os.path.join(applications, ident + ".desktop"), os.path.join(apps, ident + ".json"), os.path.join(icons, ident + ".png")):
-        try:
-            os.unlink(path)
-        except FileNotFoundError:
-            pass
+    records.remove(ident)
     return True
+
+
+# ---- the web apps of the browser's first version: one record each in ~/.local/share/kite-browser/apps
+def bring_over(kept):
+    """They become ones of today. Their sign-in is the browser's, and stays there ("shared"); one whose site may send
+    notifications keeps the setting the browser had for all of them (KEPT: the browser's store, POLICY: kitelife's word for
+    it). Home's and the shade's pages know them by a new name: {old: new} is written down for them."""
+    data = GLib.get_user_data_dir()
+    folder = os.path.join(data, "kite-browser", "apps")
+    if not os.path.isdir(folder):
+        return {}
+    moved, background = {}, {"checkin": records.TIMES, "always": records.ALWAYS}.get(_browser_policy(), records.OFF)
+    for name in sorted(os.listdir(folder)):
+        found = records.read_json(os.path.join(folder, name))
+        old = name.removesuffix(".json")
+        if not name.endswith(".json") or not old.startswith(OLD):
+            continue
+        icon = os.path.join(data, "icons", "hicolor", "192x192", "apps", old + ".png")
+        if records.web_address(found.get("url", "")):
+            tells = kept.site(address.place_of(found["url"]), "notifications") is True
+            app = install(found.get("name", "").replace("\\\\", "\\"), found["url"], shared=True, background=background if tells else records.OFF,
+                          icon=("own", icon) if os.path.isfile(icon) else None)
+            moved[old] = outside(app["id"])
+        for path in (os.path.join(folder, name), icon, os.path.join(data, "applications", old + ".desktop")):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+    try:
+        os.rmdir(folder)
+    except OSError:
+        pass
+    return moved
+
+
+def write_moved(moved):
+    """For Home, which keeps its icons by the launchers' names (phoneshell/arrange.py reads this)."""
+    path = os.path.join(records.state_dir(), "moved.names")
+    records.write(path, "".join("%s.desktop %s.desktop\n" % pair for pair in moved.items()))
+
+
+def _browser_policy():
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    policies = records.read_json(os.path.join(base, "kite", "life.json")).get("apps")
+    return policies.get("org.kiteos.Browser") if isinstance(policies, dict) else None

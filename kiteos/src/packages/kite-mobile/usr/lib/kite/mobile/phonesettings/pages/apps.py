@@ -35,7 +35,9 @@ class Page(host.PhonePage):
                                                      on_activate=lambda: self.push(Defaults(self.window)))),
                         self.keep("startup", km.Row("Start-up apps", "Start by themselves with the phone",
                                                     icon="media-playback-start-symbolic",
-                                                    on_activate=lambda: self.push(Startup(self.window)))))
+                                                    on_activate=lambda: self.push(Startup(self.window)))),
+                        km.Row("Web apps", "Sites with a window, a sign-in and messages of their own", icon="kite-apps-symbolic",
+                               on_activate=lambda: GLib.spawn_async(["/usr/bin/kite-browser", "--webapps"])))
         self.search = km.SearchField("Search apps", lambda _t: self.refill())
         self.anchor("background", self.list)
         self.nothing = km.Label("Nothing found", xalign=0.5, use="second")
@@ -158,6 +160,9 @@ class App(host.PhonePage):
         self.fill_allowed()
 
         last = km.Card()
+        if self.app.startswith("kite-webapp-"):         # its own page has the rest: how often, its sign-in, its name and data
+            last.add_row(km.Row("Sign-in, name and data", "And how often it looks for messages", icon="kite-apps-symbolic",
+                                on_activate=lambda: GLib.spawn_async(["/usr/bin/kite-browser", "--webapps=" + self.app])))
         if self.source.removable:
             last.add_row(km.Row("Uninstall", self.source.uninstall, icon="user-trash-symbolic", on_activate=self.uninstall,
                                 chevron=False, destructive=True))

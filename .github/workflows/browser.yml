@@ -57,6 +57,9 @@ jobs:
       - name: Printing, photos, downloads, sharing, fraud
         if: ${{ !cancelled() && inputs.parts == '' }}
         run: mkdir -p out/phone && chmod 777 out/phone && bash run bash tests/browser/all.sh /out/phone phone
+      - name: Web apps
+        if: ${{ !cancelled() && inputs.parts == '' }}
+        run: mkdir -p out/webapps && chmod 777 out/webapps && bash run bash tests/browser/all.sh /out/webapps webapps
       - name: Saved passwords
         if: ${{ !cancelled() && inputs.parts == '' }}
         run: |

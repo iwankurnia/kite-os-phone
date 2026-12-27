@@ -22,6 +22,7 @@ open(path, "w", encoding="utf-8").write(text.replace(there, """    elif word == 
 """ + there))
 P
 cp -a --no-preserve=ownership /repo/kiteos/src/packages/kite-browser/usr/. /usr/
+mkdir -p /usr/lib/kite && cp -a --no-preserve=ownership /repo/kiteos/src/packages/kite-shell/usr/lib/kite/webapps /usr/lib/kite/
 python3 - <<'P' &
 import sys
 sys.path.insert(0, "/repo/tests/browser")

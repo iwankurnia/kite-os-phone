@@ -80,7 +80,7 @@ def is_due(app, age, saving=False):
 
 
 USUAL = 25                      # s a check is taken to last before one has been made
-REST_MAINS, REST_BATTERY = 1, 3 # rounds rest at least so many times as long as the last one took
+REST_MAINS, REST_BATTERY = store.RESTS      # rounds rest at least so many times as long as the last one took
 
 
 def rest(took, on_battery):

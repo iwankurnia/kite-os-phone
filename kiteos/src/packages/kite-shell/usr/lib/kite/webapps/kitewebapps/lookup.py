@@ -13,7 +13,7 @@ import os
 import re
 from urllib.parse import unquote_to_bytes, urljoin, urlsplit
 
-from . import fetch, pictures, store
+from . import fetch, pictures, share, store
 
 PAGE, MANIFEST = 1 << 20, 1 << 20       # bytes read at most (a page's head is all that counts)
 LINKS, TRIED, OFFERED = 40, 8, 6        # icons looked at in the page, fetched, offered
@@ -143,6 +143,7 @@ class Found:
         self.start = ""
         self.url, self.scope, self.name, self.names, self.colour = url, "", "", [], ""
         self.icons, self.blocked = [], ""
+        self.share = None                       # where the site takes shared words (share.py)
 
 
 def host_name(url):
@@ -207,6 +208,7 @@ def read_manifest(found, body, url, page):
             found.scope = scope
         else:
             found.scope = urljoin(start, ".")
+    found.share = share.of_manifest(data, url) if _same_site(url, page) else None
     colour = _text(data.get("theme_color")) or _text(data.get("background_color"))
     if re.fullmatch(r"#[0-9a-fA-F]{6}", colour.strip()):
         found.colour = colour.strip().upper()
