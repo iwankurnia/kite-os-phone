@@ -18,6 +18,9 @@ repository. A point leaves the first table only when it is merged and tested; it
 | `wip/audit-new` | an independent audit of all that was merged on 27 December | **merged**: `handover/audit-new.md` |
 | `wip/slow` | Settings and Home late in the image's test; the red ones of main | **merged**: `handover/slow.md` |
 | `wip/enhance-2` | emergency information on the lock screen and at the sign-in, texts and calls from Android, QR codes, words on a screen that lies on its side, account names told to the keyboard | **merged**: `handover/enhance-2.md` |
+| `wip/audit-last` | the independent audit again, until a round finds nothing serious | |
+| `wip/web-apps` | web apps as on the laptops since 2026.12.24: each with its own sign-in and its own way in the background (off, now and then, connected), one waker for all | |
+| `wip/laptops-24` | faults mended on the laptops in 2026.12.23 and .24 that our copy shares | |
 
 ## Seen in the image's test, cause not found (27 December, 12:00)
 - ~~Settings did not show its window~~: KiteOS's own fault, mended (`wip/slow`): an open app asked a busy compositor once for the front; and the small apps' process was paused in the middle of opening one (Screenshot).
