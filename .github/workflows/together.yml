@@ -62,7 +62,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           node=$(ls /dev/dri/card* | head -n1); bad=0
-          for what in first turns deaf "lock-busy quick"; do
+          for what in first turns deaf short "lock-busy quick"; do
             mkdir -p "out/${what% *}" && chmod 777 "out/${what% *}"
             docker run --rm --shm-size=1g --cap-add SYS_NICE $(printf -- '--device %s ' /dev/dri/*) -e "WLR_RENDER_DRM_DEVICE=$node" \
               -v "$PWD:/repo:ro" -v "$PWD/plugins:/plugins:ro" -v "$PWD/out/${what% *}:/out" kite-mobile-ci /repo/tests/mobile/lay-over.sh --$what || bad=1
