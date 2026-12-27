@@ -34,3 +34,15 @@
 ## Only the phone can tell
 Whether this modem finds the SIM card's contacts without being told the folder; whether the data connection is alive after an hour of sleep (the network may have ended it; ModemManager then says so and NetworkManager connects
 again); whether Wi-Fi is back after a sleep as fast as before (the hook costs two short programs a sleep); how a song sounds from this loudspeaker.
+
+## Runs
+| Workflow | Run | Shows |
+|---|---|---|
+| Modem link | 52010554866 | the real NetworkManager and ModemManager over the driver: without the policy mobile data goes as the phone falls asleep, with it packets go on; Wi-Fi (an access point in software) let go and back, once in the middle of joining, without a question for the password; the calls service on top |
+| Modem daemon | 52010554835 | its tests, the SIM card's contacts among them; the package |
+| Phone screens, all of it | 52034879854 | every screen, touch, typing, the apps' own cases. The sign-in's emergency pad changed after it: `shell-login-emergency` (three, 160 % too) and `--lock signin` on the laptop, green |
+| KiteOS tests, Encryption, Updates | 52034882659, 52034885538, 52034873510 | after the merge of 2026.12.21 |
+| Background apps | 52006987824 | the clock set under a running timer, by the real systemd; 52008379120: what `daemon-reload` does to a monotonic timer |
+| Background apps, all of it | 52034876994 | red: "and then it sleeps again" before the sign-in. A fault of this branch (its own lock refused its own sleep), and an older one beside it; both mended in 9a35ca15, see RUN_LIFE |
+| Calls and texts | 52034873659; after the last change RUN_CALLS | |
+| The laptop | | `tests/calls/test_sign_in.py` and all of `tests/life` after the last change: 103 passed |
