@@ -11,3 +11,4 @@ step = tap Open
 step = wait 2500
 says = of 2
 group = media
+allow = bright in dark mode

@@ -582,7 +582,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             else:
                 self.set_mode(None, held["scale"] * f)
             self.anchor = None
-            km.set_name(self.area, "The pages, %d %%" % round(100 * self.scale / wide))
+            km.set_name(self, "The pages, %d %%" % round(100 * self.scale / wide))
 
             def go():
                 self.get_hadjustment().set_value((held["h"] + held["at"][0]) * f - held["centre"][0])

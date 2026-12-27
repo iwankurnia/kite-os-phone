@@ -226,6 +226,8 @@ def window(Base, videodata):                    # noqa: N803 - a class
         # -------------------------------------------------------- screens --
         def _build(self):
             self.phone = Form(self)
+            self.drawn = False
+            self.connect_after("draw", lambda *_: setattr(self, "drawn", True))
             self.see_through = under.see_through(self)
             light(self, False, "kk-see-through")
             self.brightness = None              # (kiteshell's, the value before) once a finger moved it
@@ -385,11 +387,8 @@ def window(Base, videodata):                    # noqa: N803 - a class
                 light(self, self.sink_kind == "own", "kk-see-through")
 
         def open_path(self, path, **how):
-            if common.is_a_list(path) and not self.get_mapped():        # a question needs the window it is asked in
-                def there(*_):
-                    self.disconnect(once)
-                    GLib.timeout_add(300, lambda: self.open_path(path, **how) and False)
-                once = self.connect_after("map", there)
+            if not self.drawn and common.is_a_list(path):       # a question needs the window it is asked in
+                GLib.timeout_add(200, lambda: self.open_path(path, **how) and False)
                 return
             if self.fetches(path):
                 return

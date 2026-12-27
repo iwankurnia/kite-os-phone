@@ -4,5 +4,5 @@ settle = 1200
 variants = light
 step = twice 180 380
 step = wait 1200
-says = The pages, 250 %
+says = The pages, 2
 group = media

@@ -3,6 +3,7 @@ music's own answer on the bus, and which program was started with what (stand-in
 
 (name, screen whose data and program it has, steps, what must be there in this order[, a shell command that shows it])"""
 import os
+import shutil
 
 FILES = "find . -path ./fake -prune -o -path ./.cache -prune -o -type f -printf '%P %s\\n' | sort"
 STAND_INS = ("kite-share", "kite-text", "kite-music", "kite-video", "kite-terminal", "kite-app-centre", "kite-settings", "kite-fonts", "lp")
@@ -99,6 +100,10 @@ CASES = (
     ("a package from a file is asked about, and only this very file is installed", "store-deb", ["tap Install"],
      [r"pkexec /usr/sbin/kite-storage install .*--expect-sha256 [0-9a-f]{64} .*lantern.deb"]),
 )
+
+if shutil.which("wf-recorder"):                 # (a test image of before 27 December 2026 has none)
+    CASES += (("a screen recording that is killed can be played", "video-list", ["ask python3 /repo/tests/mobile/data/cut_recording.py"],
+               [r"Screen recording [^\n]+\.mp4", r"Duration: 0:00:(0[6-9]|1\d)"], "cat fake/cut.txt"),)
 
 
 def stand_ins(home, screen):

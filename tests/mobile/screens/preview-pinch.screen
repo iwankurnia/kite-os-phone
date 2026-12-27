@@ -6,3 +6,4 @@ step = pinch 180 380 50 150
 step = wait 900
 says = The photo, 30
 group = media
+allow = nothing to read
