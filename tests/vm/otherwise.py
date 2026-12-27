@@ -135,6 +135,7 @@ def first_start(vm_class, folder, out, r, sign_in, only=None):
                 part(vm, r)
             except Exception as e:                  # noqa: BLE001 - the others still tell something
                 r.check(part.__name__, False, "%s: %s" % (type(e).__name__, e))
+        x11(vm, r)
         if not only:                            # (the parts by name end programs in the middle of things)
             faults(vm, r)
         vm.off()
@@ -484,6 +485,15 @@ def aeroplane(vm, r):
     after = vm.run(look)[1]
     r.check("aeroplane mode switches the radios off, and on again", there.startswith("disabled:disabled") and
             after.splitlines()[:1] == before.splitlines()[:1], "%s | %s | %s" % tuple(" ".join(t.split()) for t in (before, there, after)))
+
+
+def x11(vm, r):
+    """How often Xwayland came and went in this session: the compositor died of its end (docs/OPEN.md). A run in which it never
+    ended says nothing about that."""
+    _code, text = vm.run("grep -h 'xwayland/server.c' /home/%s/.local/state/kite/session.log" % ACCOUNT, 30)
+    said = "Xwayland was started %d times and ended %d times in this session" % (text.count("Starting Xwayland"), text.count("Restarting Xwayland"))
+    print("     " + said, flush=True)
+    r.note(said, text)
 
 
 def faults(vm, r):
