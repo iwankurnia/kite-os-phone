@@ -436,6 +436,11 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                 self._pan_to(self.ox, self.oy)
                 self.win.need_sharp(self.zoom * self.get_scale_factor())
                 self._moved()
+                self._say_size()
+
+        def _say_size(self):
+            """For who does not see it."""
+            km.set_name(self, "The photo, %d %%" % round(100 * self.zoom / (self.fit_value() or 1)))
 
         def zoom_to(self, goal, point=None):
             from kiteapps import imglist
@@ -451,6 +456,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             def over():
                 self.fit = abs(goal - self.fit_value()) < 1e-6
                 self.win.need_sharp(self.zoom * self.get_scale_factor())
+                self._say_size()
             self._run(0.22, move, over)
 
         def _tapped(self, _gesture, count, x, y):
@@ -488,12 +494,43 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             self.pinch.connect("end", self._pinched)
             self.pinch.connect("cancel", self._pinched)
             self.held = None
+            tap = self.tap = Gtk.GestureMultiPress.new(self.area)
+            tap.connect("released", self._tapped)
+            self.closer = 0                     # the movement after two taps
             km.on_long_press(self.area, self._long)
             self.long = self.area.kite_long_press
             self.curtain = None                 # PdfPage's: the hole over the pages
 
-        def _pinch_begins(self, *_):
-            _ok, x, y = self.pinch.get_bounding_box_center()
+        def _tapped(self, _gesture, count, x, y):
+            """Two taps: twice as large where they were, and back, as a photo does."""
+            if count != 2 or self.win.tool is not None or self.held is not None or self.closer:
+                return
+            self.win.set_text_selection(None)
+            goal = ZOOM_TAP if self.mode == "width" else self._width_scale() / self.scale
+            self._pinch_begins((x, y))
+            began, seconds = [None], 0.0 if metrics.reduced_motion() else 0.22
+
+            def tick(_w, clock):
+                now = clock.get_frame_time() / 1e6
+                began[0] = began[0] or now
+                part = min(1.0, (now - began[0]) / seconds) if seconds else 1.0
+                self._pinches(None, 1.0 + (goal - 1.0) * (1.0 - (1.0 - part) ** 3.2))
+                if part < 1.0 and self.held is not None:
+                    return True
+                self.closer = 0
+                self._pinched()
+                return False
+            self.closer = self.add_tick_callback(tick)
+
+        def _width_scale(self):
+            return max(0.05, (self.get_allocated_width() - 2 * space.HEAD_GAP) / float(max(1.0, self.page_dims(
+                self.current_page())[0])))
+
+        def _pinch_begins(self, spot=None, *_):
+            if self.closer:
+                self.remove_tick_callback(self.closer)
+                self.closer = 0
+            x, y = spot if isinstance(spot, tuple) else self.pinch.get_bounding_box_center()[1:]
             spot = self.area.translate_coordinates(self, x, y)
             self.held = {"scale": self.scale, "at": spot, "factor": 1.0, "centre": spot, "h": self.get_hadjustment().get_value(),
                          "v": self.get_vadjustment().get_value(), "photo": False}
@@ -538,14 +575,14 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             if held is None:
                 return
             f = held["factor"]
-            wide = max(0.05, (self.get_allocated_width() - 2 * space.HEAD_GAP) / float(max(1.0, self.page_dims(
-                self.current_page())[0])))
+            wide = self._width_scale()
             # near the width it snaps to it: that is what one reads at
             if abs(held["scale"] * f / wide - 1.0) < 0.06 or held["scale"] * f < wide:
                 self.set_mode("width")
             else:
                 self.set_mode(None, held["scale"] * f)
             self.anchor = None
+            km.set_name(self.area, "The pages, %d %%" % round(100 * self.scale / wide))
 
             def go():
                 self.get_hadjustment().set_value((held["h"] + held["at"][0]) * f - held["centre"][0])

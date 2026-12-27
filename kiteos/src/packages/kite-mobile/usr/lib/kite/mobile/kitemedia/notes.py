@@ -98,7 +98,7 @@ class Canvas(paper.Canvas):
     """The laptop's writing surface, for fingers."""
     top_room = space.CARD_GAP
     foot_room = 2 * metrics.WITH_PICTURE + metrics.WIDE     # the last lines come out above the tools
-    cache_pixels = 9_000_000                                # 36 MB a page at most (paper.PIXELS for all)
+    cache_pixels = 4_000_000                                # 16 MB a page; zoomed further: paper.Near
     grab = 28
 
     def __init__(self, win, *args, **how):

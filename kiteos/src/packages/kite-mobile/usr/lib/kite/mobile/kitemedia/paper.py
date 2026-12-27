@@ -39,6 +39,7 @@ from . import photo, under
 EDGE = 3                        # px of ground round a page in its picture: surfaces stand on whole px, a page does not
 SOFT = 0.08                     # the soft edge of the paper, as canvas._draw has it at rest
 PIXELS = 9_000_000              # in all pictures together: 36 MB
+SLACK = 2_000_000               # and for the small ones around them
 SMALL = 3                       # a page that is needed at once is drawn at a third of its size first
 AHEAD = 3                       # so many pages before and after those in sight are there small
 COOL = 5                        # s after the last finger the compositor lets go of its copies
@@ -114,14 +115,35 @@ class Canvas(canvas.Canvas):
 
     def _keep_picture(self, pid, scale, version, surface):
         super()._keep_picture(pid, scale, version, surface)
+        self._make_room()
         held = {id(entry[2]) for entry in self.cache.values()}
         self.sheets = [pair for pair in self.sheets if id(pair[0]) in held]
 
     def _too_many(self):
-        """More than PIXELS, and one of them out of sight."""
-        seen = {pid for pid, *_rest in self._in_sight()}
-        return len(self.cache) > 1 and not seen >= set(self.cache) and \
-            sum(size_of(entry[2]) for entry in self.cache.values()) > PIXELS
+        """(_keep_picture asks:) no; _make_room() knows better which."""
+        return False
+
+    def _make_room(self):
+        """When there are more than PIXELS: the pages furthest away go, then the large pictures that are not in sight.
+        Never what _needed() would ask for again at once: that would go round and round."""
+        seen = [self._page_index(pid) for pid, *_rest in self._in_sight()] or [self._page_index(self.current)]
+        first, last = min(seen), max(seen)
+
+        def away(pid):
+            index = self._page_index(pid)
+            return max(first - index, index - last, 0)
+
+        def total():
+            return sum(size_of(entry[2]) for entry in self.cache.values())
+        for pid in sorted(self.cache, key=away, reverse=True):
+            if total() <= PIXELS or away(pid) <= AHEAD:
+                break
+            del self.cache[pid]
+        for pid in sorted(self.cache, key=away, reverse=True):
+            if total() <= PIXELS + SLACK or not away(pid):
+                break
+            if size_of(self.cache[pid][2]) > SLACK / (2 * AHEAD):
+                del self.cache[pid]
 
     def _in_sight(self):
         """[(page id, x, y, w, h)] in the view, on the screen's own pixels."""
@@ -401,7 +423,7 @@ class Canvas(canvas.Canvas):
                         held + 2 * w * h * fine ** 2 <= PIXELS and (pid, self._page_version(pid)) not in self.failed:
                     return pid, want
                 if lacks(pid):
-                    return pid, want / SMALL
+                    return pid, min(want, self._fit_zoom(self.area.get_allocated_width()) * canvas.PPMM) / SMALL
         return None
 
     def _page_surface(self, cr, pid, w, h, moving=False):
@@ -574,6 +596,10 @@ class Canvas(canvas.Canvas):
 
     def _begin(self, *args, **how):
         self.rest()                     # what is written is drawn in the window
+        if self.layer is not None and self.layer.under is not None:
+            if self.cool:               # nothing lies under it then: the compositor paints no more than the line. After the
+                GLib.source_remove(self.cool)       # window's next frame: until then one looks through it
+            self.cool = GLib.timeout_add(120, self._cooled)
         super()._begin(*args, **how)
 
     def reset_input(self, *args):

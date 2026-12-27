@@ -245,6 +245,11 @@ class App:
         found = self.app.ask("stats")
         return found.get("Pss", 0) // 1024, sum(found.get(k, 0) for k in ("Private_Dirty", "Private_Clean")) // 1024
 
+    def busy(self):
+        """ms of processor time so far."""
+        with open("/proc/%d/stat" % self.app.child.pid, "rb") as f:
+            return sum(int(v) for v in f.read().rsplit(b")", 1)[1].split()[11:13]) * 10
+
     def end(self):
         self.app.end()
         time.sleep(.5)
@@ -439,6 +444,11 @@ def notes(p):
     f("notes-draw-zoomed", lambda: p.swipe((60, 250), (300, 300), (70, 350), (290, 400), ms=700), after=.8)
     f("notes-zoom-out", lambda: two(((150, 0), (50, 0))), after=1.6)
     f("notes-draw", lambda: p.swipe((60, 250), (300, 300), (70, 350), (290, 400), ms=700), after=.8)
+    time.sleep(6)
+    before = a.busy()
+    time.sleep(3)
+    if a.busy() - before > 60:
+        raise RuntimeError("Notes works while nobody touches it: %d ms in three seconds" % (a.busy() - before))
     print("     Notes holds %d MB, %d of it its own" % a.memory(), flush=True)
     a.end()
 
