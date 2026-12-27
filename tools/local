@@ -23,6 +23,9 @@
 #                                     the compositor stands still)
 #                                     --moments [apps|first|both] [SECONDS] [SEED]: a home as an app loads and the next at once, the first
 #                                     question of a session, with programs or the compositor slow;
+#                                     --late-x [busy|killed|idle|starting] [TIMES]: Xwayland comes and goes; needs SAN=1, KiteOS's own Wayfire;
+#                                     KITE_TEST_REAL=1 before any of them: the compositor's settings as kite-session makes them, and X11
+#                                     programs that come and go;
 #                                     SLOWER=80 before it: all programs together get 80 % of one processor, nearer to a phone
 #   tools/local pin                   PINs with a real account and real PAM
 #   tools/local browser OUT [PART...] the browser: engine, screens, fields, or all (a quarter of an hour; the first time it makes its image)
@@ -135,7 +138,7 @@ case $what in
 		# The person in the container is the owner's own account outside: it may use the graphics chip as the
 		# desktop does, and nothing on the laptop has to be opened for it
 		box --userns=keep-id:uid=1001,gid=1001 --user 0 --shm-size=1g --device /dev/dri/renderD128 \
-			-e WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128 -e KITE_TEST_GPU=1 -e JOBS="${JOBS:-2}" -e PART \
+			-e WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128 -e KITE_TEST_GPU=1 -e KITE_TEST_REAL -e JOBS="${JOBS:-2}" -e PART \
 			-v "$REPO:/repo:ro" "${more[@]}" -v "$out:/out" "$IMAGE" /repo/tests/mobile/lay-over.sh "$@"
 		;;
 	browser)
@@ -226,6 +229,9 @@ case $what in
 		for what in first turns deaf starts short; do step $what run "$out/$what" --$what; done
 		step again run "$out/again" --starts 18 again
 		step lockbusy run "$out/lock-busy" --lock-busy quick
+		# KiteOS's own Wayfire, which the test image has not: the one with a memory checker in every part
+		JOBS=2 step sanitised sanitised
+		for what in busy killed starting; do SAN=1 step "x-$what" run "$out/x-$what" --late-x $what 2; done
 		step pin pin
 		step does run "$out/does" --does
 		step soak run "$out/soak" --soak

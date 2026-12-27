@@ -798,7 +798,12 @@ check "kite-session applies them before Wayfire starts, logs them, and names the
 sed -n '/^KITE_GPU_QUIRK_VARS=""/,/^export KITE_GPU_QUIRK_VARS/p' "$SESS" | sed "s#/usr/lib/kite/shell/kite-gpu-quirks#$Q/fake-gq#g" > "$Q/part.sh"
 printf '#!/bin/sh\nprintf "GSK_RENDERER=cairo\\nBAD-KEY=1\\n"\n' > "$Q/fake-gq"; chmod 755 "$Q/fake-gq"
 check "kite-session exports what kite-gpu-quirks prints (a bad key never), and notes them for kite-autostart" \
-    test "$(env -u GSK_RENDERER sh -c ". '$Q/part.sh' >/dev/null; printf '%s|%s' \"\$GSK_RENDERER\" \"\$KITE_GPU_QUIRK_VARS\"")" = "cairo|GSK_RENDERER"
+    test "$(env -u GSK_RENDERER NODEVICE_SELECT= sh -c ". '$Q/part.sh' >/dev/null; printf '%s|%s' \"\$GSK_RENDERER\" \"\$KITE_GPU_QUIRK_VARS\"")" = "cairo|GSK_RENDERER"
+mkdir -p "$Q/one" "$Q/two"; : > "$Q/one/renderD128"; : > "$Q/two/renderD128"; : > "$Q/two/renderD129"
+layer() { env -u NODEVICE_SELECT -u KITE_GPU_QUIRK_VARS KITE_DRI="$1" sh -c ". '$Q/part.sh' >/dev/null; printf '%s|%s' \"\${NODEVICE_SELECT-unset}\" \"\$KITE_GPU_QUIRK_VARS\""; }
+check "one graphics chip: Mesa's layer that chooses among several is left out (it wakes Xwayland), for services too" \
+    test "$(layer "$Q/one")" = "1|GSK_RENDERER NODEVICE_SELECT"
+check "two graphics chips: it stays" test "$(layer "$Q/two")" = "unset|GSK_RENDERER"
 check "kite-autostart passes them on to apps D-Bus and systemd start" \
     grep -q 'os.environ.get("KITE_GPU_QUIRK_VARS", "").split()' "$REPO/packages/kite-shell/usr/lib/kite/shell/kite-autostart"
 check "Report a problem's facts show the chip and its settings, and the fixes for this computer" bash -c \

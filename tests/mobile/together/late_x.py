@@ -5,11 +5,13 @@ An X11 program (here only what it says first) wakes it; ten seconds after the la
 somebody else: the compositor's own listening for the next X11 program. That one wakes Xwayland, and the compositor dies of an
 event for a thing it has freed (the image's test, 52173737487; handover/sanitise.md)."""
 import os
+import random
 import re
 import signal
 import socket
 import struct
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -87,6 +89,50 @@ def strangers(s):
             if real != int(inode, 16):
                 wrong.append("%s: waited for as file %d, %s" % (number, int(inode, 16), "is not open" if real is None else "is file %d" % real))
     return wrong
+
+
+class Visitors(threading.Thread):
+    """X11 programs that come and go while something else is tested (KITE_TEST_REAL=1): most stay a moment, now and then for longer than
+    the pause before is long, so that Xwayland ends and starts, or is just about to end."""
+
+    def __init__(self, session):
+        super().__init__(daemon=True)
+        self.s, self.rnd = session, random.Random(session.wayfire.pid)
+        self.start()
+
+    def display(self):
+        for name in os.listdir("/tmp"):
+            found = re.fullmatch(r"\.X(\d+)-lock", name)
+            try:
+                if found and int(open("/tmp/" + name, encoding="ascii").read().strip(" \0\n")) == self.s.wayfire.pid:
+                    return found[1]
+            except (OSError, ValueError):
+                pass
+        return None
+
+    def run(self):
+        came = missed = 0
+        while self.s.wayfire.poll() is None:
+            try:
+                program = visit(self.display())
+                came += 1
+                for _i in range(self.rnd.choice((1, 3, 20))):
+                    draw(program)
+                    time.sleep(.1)
+                program[0].close()
+            except (OSError, struct.error) as why:     # the compositor stands still longer than a program waits, or has ended
+                missed += 1
+                print("     an X11 program was not let in: %r" % why, flush=True)
+            if (came + missed) % 5 == 1:
+                print("     X11 programs so far: %d, not let in: %d, Xwayland started %d times" % (came, missed, self.starts()), flush=True)
+            time.sleep(self.rnd.choice((1, 9.5, 10, 10.5, 12, 15)))
+
+    def starts(self):
+        try:
+            with open(os.path.join(self.s.dir, "log"), encoding="utf-8", errors="replace") as f:
+                return f.read().count("Starting Xwayland on")
+        except OSError:
+            return 0
 
 
 def main():

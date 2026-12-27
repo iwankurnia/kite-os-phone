@@ -29,7 +29,8 @@ src() { find /usr/src/compositor -mindepth 1 -maxdepth 1 -type d -name "$1-[0-9]
 part wayland "$(src wayland)" -Ddocumentation=false -Dtests=false -Ddtd_validation=false
 part wlroots "$(src wlroots)" -Dexamples=false -Dwerror=false
 part wf-config "$(src wf-config)" -Dtests=disabled
-if [ ! -e "$WORK/wayfire-src/.patched" ]; then
+patched=.patched-$(cat "$REPO"/kiteos/src/patches/wayfire/*.patch | sha256sum | cut -c1-16)       # other patches: from the beginning
+if [ ! -e "$WORK/wayfire-src/$patched" ]; then
 	rm -rf "$WORK/wayfire-src"; cp -r "$(src wayfire)" "$WORK/wayfire-src"
 	for f in "$REPO"/kiteos/src/patches/wayfire/*.patch; do patch -s -d "$WORK/wayfire-src" -p1 < "$f"; done
 	rm -rf "$WORK/wayfire-src/subprojects"; mkdir "$WORK/wayfire-src/subprojects"      # as debian/rules
@@ -39,7 +40,7 @@ if [ ! -e "$WORK/wayfire-src/.patched" ]; then
 		"$WORK/wayfire-src/plugins/meson.build"
 	sed -i "/^plugins = \[/,/^\]/c plugins = ['command', 'idle', 'autostart', 'place', 'preserve-output', 'extra-gestures']" \
 		"$WORK/wayfire-src/plugins/single_plugins/meson.build"
-	touch "$WORK/wayfire-src/.patched"
+	touch "$WORK/wayfire-src/$patched"
 fi
 part wayfire "$WORK/wayfire-src" -Duse_system_wfconfig=enabled -Duse_system_wlroots=enabled -Dxwayland=enabled -Dtests=disabled
 mkdir -p "$WORK/plugins-src"
