@@ -16,19 +16,23 @@ gi.require_version("WebKit2", "4.1")
 import kitemobile as km  # noqa: E402
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
-from . import CACHE, SHARE, address, downloads, engine, filters, keeper, memory, pages, passpages, shut, store, ui, webapps  # noqa: E402
+from . import CACHE, SHARE, address, apppages, behind, downloads, engine, filters, keeper, memory, pages, passpages, shut, store, ui, webapps  # noqa: E402
 
 APP_ID = "org.kiteos.Browser"
 SAVE_AFTER = 5
+WEB_APPS = """<node><interface name="org.kiteos.Browser.WebApps1">
+<method name="Check"><arg type="s" direction="in"/><arg type="b" direction="in"/><arg type="s" direction="out"/></method>
+<method name="Connect"/></interface></node>"""
 LEFT_AFTER = 4                  # the shade pulled down for a moment is not leaving; KiteOS pauses after 10
 
 
 class App(km.Application):
     def __init__(self):
         super().__init__(APP_ID, None, name=APP_ID, css=os.path.join(SHARE, "browser.css"), flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
-        self.engine = self.browse = self.keeper = None
+        self.engine = self.browse = self.keeper = self.behind = None
+        self.waiting = []               # what waits for the Shields, see when_ready()
         self.tabs = []                  # the browser's own, in their order; web apps have their own window
-        self.webapps = {}
+        self.webapps, self.apps_window = {}, None
         self.downloads = downloads.Downloads(self._downloads_changed, self._download_done, self._download_started)
         self.downloads_page = None
         self._saving = self._blocked = 0
@@ -54,6 +58,10 @@ class App(km.Application):
         if self.get_dbus_connection() is not None:
             shut.listen(self.get_dbus_connection(), self.engine.may_film)
         self.engine.on_download = self._download
+        moved = webapps.bring_over(self.store)
+        if moved:
+            webapps.write_moved(moved)
+        self.behind = behind.Behind(self)
         self.keeper = keeper.Keeper(self, data)
         self.filters.on_change = self._filters_changed
         self.filters_ready = False
@@ -70,6 +78,44 @@ class App(km.Application):
         for browse in [self.browse, *(w.browse for w in self.webapps.values())]:
             if browse is not None and browse.pending is not None:
                 browse.show(browse.pending)
+        waiting, self.waiting = self.waiting, []
+        for then in waiting:
+            then()
+
+    def when_ready(self, then):
+        """THEN() once the rules are in place: no page is asked for before."""
+        if self.filters_ready:
+            then()
+        elif then not in self.waiting:
+            self.waiting.append(then)
+
+    # --- kitelife (kitelife/webapps.py) asks for web apps to be looked at
+    def do_dbus_register(self, connection, path):
+        """Before the name is ours: who starts us for a check calls at once."""
+        if not km.Application.do_dbus_register(self, connection, path):
+            return False
+        from gi.repository import Gio as gio
+        connection.register_object("/org/kiteos/Browser/WebApps", gio.DBusNodeInfo.new_for_xml(WEB_APPS).interfaces[0], self._called, None, None)
+        return True
+
+    def _called(self, _bus, _sender, _path, _interface, method, params, invocation):
+        self._ready()
+        if method == "Connect":
+            self.behind.connect()
+            return invocation.return_value(None)
+        ident, tell = params.unpack()
+
+        def over(result):
+            if tell:
+                self.behind.answer(ident)
+            invocation.return_value(GLib.Variant("(s)", (result,)))
+        return self.behind.check(ident, over)
+
+    def may_stay(self, app):
+        """Does the moment let APP stay connected? (Without a network it waits for one.)"""
+        from kiteshell import checkin
+        from kitewebapps import rules
+        return rules.reason(app, rules.Now(metered=self.behind.net.get_network_metered(), saving=checkin.read_power_state() == "saving")) is None
 
     def _later(self):
         """Once per start, when the first page is there: nothing else of ours runs by the clock."""
@@ -91,17 +137,26 @@ class App(km.Application):
     def do_command_line(self, line):
         parser = argparse.ArgumentParser(prog="kite-browser", description="KiteOS's browser")
         parser.add_argument("--private", action="store_true", help="open in a private tab")
-        parser.add_argument("--app", metavar="ID", help="open an installed web app")
-        parser.add_argument("--remove-app", metavar="ID", help="take an installed web app out of Start")
+        parser.add_argument("--app", metavar="ID", help="open a web app, at ADDRESS if one is given")
+        parser.add_argument("--check", metavar="ID", help="look whether a web app has news, without a window")
+        parser.add_argument("--webapps", metavar="ID", nargs="?", const="", help="the page of all web apps, or of one")
+        parser.add_argument("--background", action="store_true", help="wait for kitelife, without a window")
         parser.add_argument("--new-tab", action="store_true", help="open a new tab")
         parser.add_argument("address", nargs="*", help="web addresses or words to search for")
         try:
             args = parser.parse_args(line.get_arguments()[1:])
         except SystemExit as stop:
             return int(stop.code or 0)
-        if args.remove_app:
-            return 0 if webapps.remove(args.remove_app) else 1
-        if args.app and self._open_app(args.app):
+        if args.app is not None:                # (one that is gone opens nothing: not the browser at some address either)
+            return 0 if self._open_app(args.app, args.address[0] if args.address else "") else 1
+        if args.check is not None:
+            return self._check_now(args.check)
+        if args.webapps is not None:
+            self.show_web_apps(args.webapps)
+            return 0
+        if args.background:
+            self._ready()
+            self.behind.wait()
             return 0
         self.activate()
         for text in args.address:
@@ -542,45 +597,108 @@ class App(km.Application):
         return True
 
     # --- web apps ---------------------------------------------------------------------------------------
-    def install_site(self, browse, tab):
-        name = km.ask_text(browse.window_, "Install as an app", "It opens from Start, in a window of its own.", value=tab.title[:40] or tab.site,
-                           ok="Install")
-        if not name:
-            return
-        over = []
+    def show_web_apps(self, ident=""):
+        """The page of all of them, in a window of its own beside the browser's; or that of one."""
+        self._ready()
+        window = self.apps_window
+        if window is None:
+            self.style()
+            window = self.apps_window = km.PhoneWindow(application=self, title="Web Apps")
+            window.kite_app_id = "kite-webapps"
+            window.connect_after("map", lambda w: _app_id(w, "kite-webapps"))
+            self.watch(window)
+            window.apps = apppages.WebApps(self, window)
+            window.push(window.apps)
+            window.connect("destroy", lambda *_: setattr(self, "apps_window", None))
+        if webapps.ident_of(ident):
+            window.pop(window.apps)
+            window.push(apppages.App(self, window, webapps.ident_of(ident)))
+        window.present()
 
-        def made(pixbuf=None):
-            if not over:
-                over.append(True)
-                webapps.install(name, tab.url, tab.site, pixbuf)
-                browse.window_.snack("%s is in Start" % name)
-        GLib.timeout_add(800, lambda: made() and False)
-        self.icon(tab.url, 64, made)
+    def add_web_app(self, browse, tab):
+        """From the browser's menu: the page that is there."""
+        browse.window_.push(apppages.Add(self, browse.window_, tab.url, tab))
 
-    def _open_app(self, ident):
-        found = webapps.read(ident)
-        if not found:
+    def _check_now(self, name):
+        """Somebody pressed "Check for messages now" on the app's icon. kitelife holds the phone awake for it."""
+        ident = webapps.ident_of(name)
+        if not ident:
+            return 1
+        self._ready()
+
+        def answered(bus, result):
+            try:
+                bus.call_finish(result)
+            except GLib.Error:                  # a KiteOS without it
+                self.behind.check(ident, lambda _result: self.behind.answer(ident))
+        self.get_dbus_connection().call("org.kiteos.Life1", "/org/kiteos/Life1", "org.kiteos.Life1", "CheckWebApp", GLib.Variant("(s)", (ident,)),
+                                        None, Gio.DBusCallFlags.NO_AUTO_START, 5000, None, answered)
+        return 0
+
+    def _open_app(self, name, url=""):
+        """URL: of a message that was tapped, or of words that were shared."""
+        ident = webapps.ident_of(name)
+        if not ident:
             return False
         self._ready()
+        page = self.behind.page(ident)
         window = self.webapps.get(ident)
         if window is None:
             self.style()
-            window = km.PhoneWindow(application=self, title=found["name"])
+            window = km.PhoneWindow(application=self, title=page.app["name"])
             self.watch(window)
-            window.kite_app_id = ident
-            window.connect_after("map", lambda w: _app_id(w, ident))
-            browse = window.browse = ui.Browse(self, window, web_app=found)
-            tab = self._tab(found["url"])
-            browse.show(tab)
-            window.push(browse)
+            window.kite_app_id = webapps.outside(ident)
+            window.connect_after("map", lambda w: _app_id(w, webapps.outside(ident)))
+            window.browse = ui.Browse(self, window, web_app=page.app)
             self.webapps[ident] = window
+            self._go_in_app(page, url)
+            window.browse.show(page.tab)
+            window.push(window.browse)
 
             def ended(*_):
                 self.webapps.pop(ident, None)
-                tab.close()
+                view = page.tab.view
+                if view is not None and view.get_parent() is not None:
+                    view.get_parent().remove(view)          # (it may stay connected: not to go with the window)
+                page.tab.on, page.tab.visible = lambda *_args: None, False
+                self.behind.left(ident, page.title)
             window.connect("destroy", ended)
+        elif url:
+            self._go_in_app(page, url)
         window.present()
+        self.behind.opened(ident)
         return True
+
+    def _go_in_app(self, page, url):
+        url = webapps.belongs(page.app, url) if url else None
+        url = page.pressed(url) if url else None
+        if url and page.tab.view is not None:
+            page.tab.go(url)
+        elif url:
+            page.tab.url, page.tab.state, page.tab.left = url, None, None
+
+    def clear_app(self, ident, done):
+        """Everything its site has stored goes; the app stays, signed out. WebKit writes on for a moment after its pages have
+        gone, so its files go once it has let go of them."""
+        window = self.webapps.get(ident)
+        if window is not None:
+            window.destroy()
+        self.behind.end(ident)
+
+        def gone():
+            webapps.records.forget_data(ident)
+            self.behind.connect()
+            done()
+            return False
+        GLib.timeout_add_seconds(2, gone)
+
+    def forget_app(self, ident):
+        """It was removed: its window and page go, and what its site had stored, after WebKit has let go of it."""
+        window = self.webapps.get(ident)
+        if window is not None:
+            window.destroy()
+        self.behind.end(ident)
+        GLib.timeout_add_seconds(2, lambda: webapps.records.is_id(ident) and not webapps.ident_of(ident) and webapps.records.remove(ident) and False)
 
     def style(self):
         import kiteui

@@ -138,10 +138,23 @@ def checked(data):
     return tidy(out)
 
 
+def renamed(text):
+    """Web apps of the browser's first version have other launchers since (kitebrowser/webapps.py, write_moved)."""
+    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    try:
+        with open(os.path.join(base, "kite", "webapps", "moved.names"), encoding="utf-8") as f:
+            pairs = [line.split() for line in f]
+    except OSError:
+        return text
+    for old, new in (p for p in pairs if len(p) == 2):
+        text = text.replace(json.dumps(old), json.dumps(new))
+    return text
+
+
 def load(file=None):
     try:
         with open(file or path(), encoding="utf-8") as f:
-            return checked(json.load(f))
+            return checked(json.loads(renamed(f.read())))
     except (OSError, ValueError):
         return None
 

@@ -1,0 +1,7 @@
+{
+  "every": [15, 30, 60, 180],
+  "longest": [1, 2, 3],
+  "rests": [2, 10],
+  "defaults": {"every": 60, "longest": 2, "metered": true},
+  "starts": {"open": "kite-browser --app=%s %%u", "check": "kite-browser --check=%s", "settings": "kite-browser --webapps=%s", "window": "kite-webapp-%s"}
+}

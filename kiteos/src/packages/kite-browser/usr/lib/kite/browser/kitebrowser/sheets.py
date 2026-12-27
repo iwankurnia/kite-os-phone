@@ -139,7 +139,7 @@ def menu(browse):
             row("kite-text-size-symbolic", "Zoom", lambda: zoom_sheet(browse), value="%d %%" % zoom),
             km.Row("Desktop site", icon="computer-symbolic", control=desktop),
             row("document-print-symbolic", "Print", browse.print),
-            row("system-software-install-symbolic", "Install as an app", lambda: app.install_site(browse, tab), not tab.private)))
+            row("system-software-install-symbolic", "Install as an app", lambda: app.add_web_app(browse, tab), not tab.private and not tab.app)))
     sheet.add(km.Card(row("user-bookmarks-symbolic", "Bookmarks", app.show_bookmarks),
                       row("document-open-recent-symbolic", "History", app.show_history),
                       row("preferences-system-symbolic", "Settings", app.show_settings)))
@@ -198,17 +198,18 @@ def shields(browse):
                             on_activate=lambda: (sheet.close(), GLib.idle_add(lambda: blocked(browse) and False))))
     sheet.add(card)
     if not tab.private:
-        forget = km.Switch(bool(app.store.site(site, "forget", False)))
-        forget.connect("notify::active", lambda s, _p: app.store.set_site(site, "forget", True if s.get_active() else None))
-        rows = [km.Row("Forget this site when I close it", "Cookies, sign-in and everything it has stored", icon="edit-clear-symbolic", control=forget)]
+        forget = km.Switch(bool(tab.store.site(site, "forget", False)))
+        forget.connect("notify::active", lambda s, _p: tab.store.set_site(site, "forget", True if s.get_active() else None))
+        rows = [] if tab.app else [km.Row("Forget this site when I close it", "Cookies, sign-in and everything it has stored", icon="edit-clear-symbolic", control=forget)]
         for what, words, icon in (("camera", "Camera", "camera-photo-symbolic"), ("microphone", "Microphone", "audio-input-microphone-symbolic"),
                                   ("place", "Location", "mark-location-symbolic"), ("notifications", "Notifications", "preferences-system-notifications-symbolic")):
-            known = app.store.site(place, what)
+            known = tab.store.site(place, what)
             if known is not None:
                 allowed = km.Switch(known)
-                allowed.connect("notify::active", lambda s, _p, w=what: app.store.set_site(place, w, s.get_active()))
+                allowed.connect("notify::active", lambda s, _p, w=what: tab.store.set_site(place, w, s.get_active()))
                 rows.append(km.Row(words, "Allowed" if known else "Not allowed", icon=icon, control=allowed))
-        sheet.add(km.Card(*rows))
+        if rows:
+            sheet.add(km.Card(*rows))
     sheet.open()
 
 

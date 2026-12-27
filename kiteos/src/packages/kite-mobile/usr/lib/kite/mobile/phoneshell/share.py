@@ -107,6 +107,23 @@ def takers(apps, words, but=None):
             app = info.get_id() if info is not None else None
             if app in apps.all and apps.all[app] is not but and app not in [a for a, _uri in found]:
                 found.append((app, how % parts))
+    return found + web_takers(apps, words, but)
+
+
+def web_takers(apps, words, but=None):
+    """The web apps whose site says that it takes words (kitewebapps.share)."""
+    import sys
+    if "/usr/lib/kite/webapps" not in sys.path:
+        sys.path.append(os.environ.get("KITE_WEBAPPS_LIB", "/usr/lib/kite/webapps"))
+    try:
+        from kitewebapps import share, store
+    except ImportError:
+        return []
+    found = []
+    for app in store.every_app():
+        name, uri = store.PREFIX + app["id"] + ".desktop", share.address(app, words)
+        if uri and name in apps.all and apps.all[name] is not but:
+            found.append((name, uri))
     return found
 
 
