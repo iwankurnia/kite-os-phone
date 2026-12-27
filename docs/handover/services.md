@@ -27,7 +27,7 @@ looked at where it happens: a guest on the hotspot, a file on the card, a server
 | A card that takes longer than five seconds to be read did not open by itself (GVfs' own limit; here a minute, and not after it was let go of) | `phoneshell/cardslot.py` | `test_system.py`; cards, rest |
 | **A form of the laptop's did not grow** with what came into it: files to be sent by Bluetooth, and why they were not, could not be seen | `kitemobile/adapt.py` | does "a form that grows"; picture `dialog-grows` |
 | The first file sent by Bluetooth failed: obexd has its name on the bus before it answers | `kitesettings/btfiles.py` | bluetooth |
-| An app paused in the middle of what it was called for (a window that is built longer than ten seconds) | `kitelife` `still_answers` | `test_service.py` |
+| An app paused in the middle of what it was called for (a window that takes longer than ten seconds) | track `slow`'s `SetOpening`, merged here; this track's own mend is taken out again | `test_service.py`; open() in every group |
 | BlueZ's own words ("br-connection-page-timeout") on the page | `kitesettings/pages/bluetooth.py` | bluetooth |
 | A card pulled out while the last of it was written was called broken, and the rest was not offered again | `kitefiles/engine.py` | `test_files_engine.py`; cards |
 | A name or password refused by a computer at home was asked for again without a word | `kitemedia/files/drives.py` | shares |
@@ -50,8 +50,8 @@ first day of an account no password can be kept.
 
 ## What track `slow` asked
 - **An app of KiteOS's without a window:** seen many times here (Settings and Files, up to 90 s, in runs 52055539446, 52057394113 and 52072560326), each time asked for about ten seconds after
-  another app of the same process had been left, or while the process was paused in the middle of building its window. `still_answers` in kitelife was this track's mend; `slow` found the
-  same cause and mended it at both ends (`SetOpening`). **Theirs is the better one: where the two meet in `kitelife/service.py`, keep theirs.**
+  another app of the same process had been left, or while the process was paused in the middle of building its window. `slow` found the
+  same cause and mended it at both ends (`SetOpening`). That one is kept: `wip/slow` is merged into `wip/services`, and this track's smaller mend (`still_answers`) is gone.
 - **Home late after the new PIN:** not seen here. In `keys` the new PIN was typed at the sign-in and Home came, in both of its runs.
 
 ## Left, with the reason

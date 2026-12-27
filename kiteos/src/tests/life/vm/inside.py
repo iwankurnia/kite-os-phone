@@ -315,6 +315,92 @@ def test_dbus():
     end("life-bus")
 
 
+HOSTED = """
+import time
+import kiteui
+from gi.repository import Gtk
+class App(kiteui.Application):          # GTK takes one plain Gtk.Application in a process
+    def do_activate(self):
+        time.sleep(float(open("/tmp/apps/%(name)s.takes").read()))
+        window = Gtk.Window(application=self)
+        window.maximize()
+        window.show_all()
+def make_app():
+    return App(application_id="%(id)s")
+"""
+
+
+def test_opens_slowly():
+    """KiteOS's small apps share one process. One of them is opened while that is paused or about to be, and takes longer than
+    a paused app is given for a call: Settings and Screenshot on a slow machine, 27 December 2026."""
+    os.makedirs("/tmp/apps", exist_ok=True)
+    for name, app in (("kite-calc", "org.kiteos.Calculator"), ("kite-text", "org.kiteos.TextEditor")):
+        with open("/tmp/apps/" + name, "w") as f:
+            f.write(HOSTED % {"name": name, "id": app})
+    apps = ("org.kiteos.Apps", "/org/kiteos/Apps")
+
+    def takes(seconds):
+        for name in ("kite-calc", "kite-text"):
+            with open("/tmp/apps/%s.takes" % name, "w") as f:
+                f.write(str(seconds))
+
+    def launch(name):
+        bus().call(apps[0], apps[1], apps[0], "Launch", GLib.Variant("(sassa{ss})", (name, [], "/", {})), None,
+                   Gio.DBusCallFlags.NO_AUTO_START, 60000, None, None)
+        bus().flush_sync(None)
+
+    def again(ready):
+        """A host with a window of Calculator behind another app; READY() says when Text Editor is asked for."""
+        takes(0)
+        process = start("host", "/usr/bin/env", "KITE_APPS_DIR=/tmp/apps", "/usr/lib/kite/apps/kite-apphost")
+        wait(lambda: user("/usr/lib/kite/apps/kite-apphost", "--status").returncode == 0, 20)
+        launch("calc")
+        if not wait(lambda: view("kite-calc"), 20):
+            say("no window of the host: " + read("/tmp/host.log")[-900:])
+        time.sleep(1)
+        focus("life-b")
+        left = time.monotonic()
+        good = ready()
+        launch("text")
+        asked = time.monotonic()
+        ok = wait(lambda: view("kite-text"), 45)
+        if not ok:
+            say("the host: " + read("/tmp/host.log")[-900:])
+        took = "%.1f s, asked %.1f s after it left the screen" % (time.monotonic() - asked, asked - left)
+        for pid in user("pgrep", "-f", "kite-apphost$").stdout.split():
+            os.kill(int(pid), signal.SIGKILL)
+        process.wait()
+        started.pop("host", None)
+        time.sleep(0.5)
+        return good and ok, took
+
+    def paused():
+        ok = wait(lambda: "frozen 1" in read((scope("apphost") or "") + "/cgroup.events"), 25)
+        takes(14)
+        return ok
+
+    def soon(seconds):
+        def then():
+            time.sleep(seconds - 0.1)
+            takes(6)
+            time.sleep(0.1)
+            return True
+        return then
+    check("an app of a paused host opens, however long it takes", *again(paused))
+    for seconds in (8, 9.7, 10.3, 10.9, 11.5):
+        check("... and one asked for as the host is about to be paused", *again(soon(seconds)))
+    window("life-two", args=("--bus", "org.x.Two"))
+    check("(paused)", paused_now("life-two"))
+    asked = time.monotonic()
+    ask(("org.x.Two", "/x"), "Open", "i", 14, interface="org.x.Test")
+    ok = wait(lambda: view("life-two-2"), 45)
+    check("a second window of an app that says nothing, while it is at work", ok, "%.1f s" % (time.monotonic() - asked))
+    focus("life-b")
+    ok = wait(lambda: frozen("life-two"), 25)
+    check("... which is paused like any other afterwards", ok)
+    end("life-two")
+
+
 def test_clipboard():
     window("life-copy")
     focus("life-copy")
@@ -691,6 +777,11 @@ def test_ended_by_the_kernel():
     pages = read("/tmp/life/life-tabs.pages").split()
     policy = user("systemctl", "--user", "show", "-p", "OOMPolicy", "--value", os.path.basename(scope("life-tabs"))).stdout
     check("an app's scope outlives one of its processes", policy.strip() == "continue", policy.strip())
+    # Its window has only just come: an app that still takes memory itself needs some in the moment before the ended page's is
+    # free again, and is the next to go (run 52069492120). A browser with tabs has long been still.
+    before = 0
+    while before != (before := int(read(scope("life-tabs") + "/memory.current")) >> 20):
+        time.sleep(1)
     # A page that grows, with the high score a browser gives it, under a limit.
     subprocess.run("echo 900 > /proc/%s/oom_score_adj" % pages[0], shell=True)
     limit = int(read(scope("life-tabs") + "/memory.current")) + (60 << 20)
@@ -1444,7 +1535,7 @@ PHONE_TESTS = (phone_begins, phone_home, phone_launch, phone_switch, phone_task_
 
 def main():
     only = [t for t in re.findall(r"life=(\S+)", read("/proc/cmdline"))]
-    tests = [test_pause, test_show, test_without_the_plugin, test_dbus, test_clipboard, test_messages_pile_up, test_close,
+    tests = [test_pause, test_show, test_without_the_plugin, test_dbus, test_opens_slowly, test_clipboard, test_messages_pile_up, test_close,
              test_second_start, test_two_scopes, test_terminal, test_locks, test_commands_and_transfers,
              test_asked_to_go_on, test_sound, test_shared_check_in,
              test_idle_cost, test_ended_by_the_kernel, test_memory, test_crash, test_hang, test_cut_off, test_forty, test_calls, test_event_while_asking,

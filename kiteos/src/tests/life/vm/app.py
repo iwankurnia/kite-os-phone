@@ -136,9 +136,20 @@ while True:
 if args.memory:
     block = bytearray(os.urandom(1 << 20) * args.memory)
 if args.bus:
-    XML = '<node><interface name="org.x.Test"><method name="Count"><arg type="i" direction="out"/></method></interface></node>'
+    XML = ('<node><interface name="org.x.Test"><method name="Count"><arg type="i" direction="out"/></method>'
+           '<method name="Open"><arg type="i" direction="in"/></method></interface></node>')
 
-    def call(_bus, _sender, _path, _interface, _method, _params, invocation):
+    def call(_bus, _sender, _path, _interface, method, params, invocation):
+        if method == "Open":            # as an app that runs already and is started again: a second window, after much work
+            invocation.return_value(None)
+            end = time.monotonic() + params.unpack()[0]
+            while time.monotonic() < end:
+                pass
+            GLib.set_prgname(args.name + "-2")
+            second = Gtk.Window(title="The second")
+            second.maximize()
+            second.show_all()
+            return
         invocation.return_value(GLib.Variant("(i)", (count[0],)))
 
     def ready(bus, _name):

@@ -41,6 +41,8 @@ sys.path.insert(0, HERE)
 
 from kiteapps import apphost, common  # noqa: E402
 
+LIFE_NAME = "org.kiteos.Life1"
+LIFE = os.path.isdir(os.environ.get("KITE_LIFE_DIR", "/usr/lib/kite/mobile/kitelife"))
 REPLY_MS = 1000             # a launch is answered after this at the latest (see on_call)
 
 
@@ -139,6 +141,7 @@ def main(argv):
             self.timer = 0
             self.owner = 0
             self.launches = 0
+            self.bus = None
             self.life = apphost.Lifetime(self._arm, self._disarm, self.loop.quit)
             # Every toplevel takes the app id of the app it belongs to: GTK
             # sends the program name as the app id when a window is shown
@@ -284,6 +287,14 @@ def main(argv):
                 Gtk.Application.do_after_emit(app, platform)
 
         # ---- D-Bus ----
+        def opening(self, yes):
+            """On a phone whose apps pause in the background (kitelife): work on a window has begun, or is done. An app
+            paused halfway stays without its window, as the call for it has already been heard. GLib's own thread sends
+            it, also while this one is at work."""
+            if LIFE and self.bus is not None:
+                self.bus.call(LIFE_NAME, "/org/kiteos/Life1", LIFE_NAME, "SetOpening", GLib.Variant("(b)", (yes,)), None,
+                              Gio.DBusCallFlags.NO_AUTO_START, 1000, None, None)
+
         def on_call(self, _conn, _sender, _path, _iface, method, params, invocation):
             if method == "Launch":
                 name, argv, cwd, env = params.unpack()
@@ -301,9 +312,11 @@ def main(argv):
                     return False
                 guard = GLib.timeout_add(REPLY_MS, reply, apphost.OK, "")
                 self.life.busy()
+                self.opening(True)
                 try:
                     status, message = self.launch(name, argv, cwd, env)
                 finally:
+                    self.opening(False)
                     self.life.idle()
                     if not state["sent"]:
                         GLib.source_remove(guard)
@@ -325,6 +338,7 @@ def main(argv):
             state = {"ok": False}
 
             def bus_acquired(conn, _name):
+                self.bus = conn
                 conn.register_object(apphost.OBJECT_PATH, info.interfaces[0], self.on_call, None, None)
 
             def acquired(_conn, _name):

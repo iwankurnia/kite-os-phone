@@ -378,11 +378,16 @@ def power_cut(folder, out, r):
     r.check("a power cut while the partition is filled", ok and not done, "too late" if done else "")
 
 
-def otherwise_done(folder, out, r):
+def otherwise_done(folder, out, r, only=None):
     """Before all others: it leaves the storage as it was, and they write on it."""
     def signed_in(vm):
         vm.wait(otherwise.owner("kite-wf call kite-cover/state") + " | grep -q '\"active\": *false'", "the sign-in's picture gone", 70)
-    otherwise.first_start(VM, folder, out, r, signed_in)
+    otherwise.first_start(VM, folder, out, r, signed_in, only)
+
+
+def opens(folder, out, r):
+    """Not in the ordinary run: an app that is asked for at a bad moment, sixteen times."""
+    otherwise_done(folder, out, r, (otherwise.opens,))
 
 
 def first_start(folder, out, r):
@@ -1195,6 +1200,8 @@ def main():
             def with_services(folder, out, r):
                 services.run(VM, folder, out, r, sys.argv[3].partition(":")[2])
             parts = [with_services]
+        if sys.argv[3] == "opens":
+            parts = [opens]
     for part in parts:
         try:
             part(folder, out, r)

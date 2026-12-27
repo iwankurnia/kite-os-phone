@@ -17,8 +17,8 @@ repository. A point leaves the first table only when it is merged and tested; it
 | `wip/enhance` | what is worth having beyond faults: research, then the best three or four (`ENHANCE.md`) | **merged**: `handover/enhance.md`; next: emergency information on the lock screen, texts from Android, QR codes |
 
 ## Seen in the image's test, cause not found (27 December, 12:00)
-- Settings did not show its window within 45 s (runs 52006470530 and 52041238606, good when run again): twice is no chance.
-- "The new PIN signs in" waited too long for Home (52039633727).
+- ~~Settings did not show its window~~: KiteOS's own fault, mended (`wip/slow`): the process that the small apps share was paused in the middle of opening one.
+- ~~"The new PIN signs in" waited too long for Home~~: the test typed the PIN before the page asked for it. Both: `handover/slow.md`.
 - Not built or filmed together on GitHub yet: kite-wayfire with patches 25 and 26. Main's full tests come after `wip/services`.
 
 ## Only the phone can tell

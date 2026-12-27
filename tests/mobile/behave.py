@@ -369,18 +369,27 @@ def presses(session):
     def jump(x0, y0, x1, y1, rest):
         session.touch(x0, y0)
         time.sleep(0.05)
+        began = time.monotonic()
         session.touch(x1, y1)
         time.sleep(rest)
         session.lift()
+        held = (time.monotonic() - began) * 1000
         s.rest(1.6)
+        return held
     before = s.place("Citra")[0]
     jump(300, y, 200, y, 0.2)
     check("a row of tiles pulled in one jump goes as far", before - 96 <= s.place("Citra")[0] <= before - 88, (before, s.place("Citra")))
     before = s.scroll()
     jump(180, 600, 180, 400, 0.2)
     check("so does a page", 188 <= s.scroll() - before <= 196, (before, s.scroll()))
-    before = s.scroll()
-    jump(180, 600, 180, 450, 0.01)
+    for _try in range(5):
+        before = s.scroll()
+        held = jump(180, 600, 180, 450, 0.01)
+        if held < 60:
+            break
+        # a finger that rests after its way throws nothing: a compositor that took 240 ms for a touch made it rest (52077509650)
+        print("--   not counted: it was lifted after %d ms" % held, flush=True)
+        top()
     check("and one flick in one jump throws it", s.scroll() - before > 220, (before, s.scroll()))
     top()
     spot = s.place("Menu 0")
