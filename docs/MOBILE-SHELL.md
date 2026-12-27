@@ -143,7 +143,8 @@ have a shorter name for both, the one its window has: `X-KiteOS-Short-Name=Recor
 ## Costs
 - Idle: one wake a minute for the clock, more only when something changes. Bluetooth, battery, network and players arrive as signals;
   volume is followed only while Quick settings or the volume card shows.
-- Drawing: glass is the frosted wallpaper (a few kB, made once) under a tint; Home's pages are drawn once and shifted as pictures;
+- Drawing: glass is the frosted wallpaper (a few kB, made once) under a tint; Home's pages are drawn once, lie as pictures under Home's window while they move, and the compositor moves them (`strips.Slides`);
+  Start's search keeps the rows that are found again, and its page's height while somebody types;
   the frosted ground is scaled up only where something is redrawn.
 - Measured numbers are in the log of the workflow **Shell and motion** (memory with everything ready, after 200 notifications, wake-ups).
 

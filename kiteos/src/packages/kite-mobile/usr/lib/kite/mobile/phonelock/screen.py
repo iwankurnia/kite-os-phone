@@ -509,13 +509,50 @@ class Screen(Gtk.Overlay):
         return False
 
     def _blurred(self, cr):
+        import cairo
+        if self.soft is not None and self.soft[1:] == (self.bright, look.output()[1:]):
+            cr.set_source_surface(self.soft[0], 0, 0)
+            cr.get_source().set_filter(cairo.FILTER_NEAREST)
+            cr.set_operator(cairo.OPERATOR_SOURCE)
+            cr.paint()
+            cr.set_operator(cairo.OPERATOR_OVER)
+            return
         look.backdrop().paint(cr, 0, 0)
         cr.set_source_rgba(*((1, 1, 1, .30) if self.bright else (.04, .05, .12, .42)))
         cr.paint()
 
+    # The blurred ground at the screen's own size: made of a small picture it is the dearest part of each frame between the two
+    # pages. It is made while a finger lies there and has not moved yet, and goes a moment after the last movement (10 MB).
+    soft, soft_due = None, 0
+
+    def _soften(self):
+        import cairo
+        if self.themed or self.soft is not None or not self.get_mapped():
+            return False
+        scale, (width, height) = self.get_scale_factor(), look.output()[1:]
+        soft = cairo.ImageSurface(cairo.FORMAT_RGB24, width * scale, height * scale)
+        soft.set_device_scale(scale, scale)
+        self._blurred(cairo.Context(soft))
+        soft.flush()
+        self.soft = (soft, self.bright, (width, height))
+        self._harden_later()
+        return False
+
+    def _harden_later(self):
+        if self.soft_due:
+            GLib.source_remove(self.soft_due)
+        self.soft_due = GLib.timeout_add_seconds(4, self._harden)
+
+    def _harden(self):
+        if self.flat is not None:
+            return True
+        self.soft, self.soft_due = None, 0
+        return False
+
     # -- a page in the hand. No compositor moves what is on a lock screen, so its words are kept as one picture, which is
-    # painted higher and paler: nothing is laid out or drawn again.
+    # painted higher and paler: nothing is laid out or drawn again, and only where there are words.
     flat = None                 # that picture
+    spots = ()                  # where something is on it: (x, y, width, height)
     risen = 0.0                 # how far it has gone up
     passed = None               # 0 to 1, from one page to the other
     halt = None
@@ -532,18 +569,57 @@ class Screen(Gtk.Overlay):
         cr.translate(*at)                       # (its allocation counts from a window of the overlay's)
         part.draw(cr)
         flat.flush()
-        self.flat, self.risen = flat, 0.0
+        self.flat, self.risen, self.spots = flat, 0.0, self._spots(part)
         self.queue_draw()
 
+    GLOW = 12                   # px that shadows reach beyond what they are of
+    APART = 96                  # ... that two bands have between them at least: many small ones cost more than the wallpaper there
+
+    def _spots(self, part):
+        """Where PART has something on it, as bands one under the other: the wallpaper between them stays as it is."""
+        found = []
+
+        def look_at(widget, top, foot):
+            if not widget.get_mapped() or widget.get_opacity() <= 0:
+                return
+            at, size = widget.translate_coordinates(self, 0, 0), widget.get_allocation()
+            if isinstance(widget, Gtk.ScrolledWindow):          # what is scrolled out of it is not to be seen
+                top, foot = max(top, at[1]), min(foot, at[1] + size.height)
+            if isinstance(widget, Gtk.Box) and not isinstance(widget, MediaCard) or \
+                    isinstance(widget, (Gtk.Overlay, Gtk.Viewport, Gtk.ScrolledWindow, look.Fading)):
+                widget.forall(look_at, top, foot)
+                return
+            y, end = max(top, at[1] - self.GLOW), min(foot, at[1] + size.height + self.GLOW)
+            if end > y:
+                found.append((at[0] - self.GLOW, y, at[0] + size.width + self.GLOW, end))
+        look_at(part, 0, self.get_allocated_height())
+        bands = []
+        for x, y, right, end in sorted(found, key=lambda v: v[1]):
+            if bands and y <= bands[-1][3] + self.APART:
+                was = bands[-1]
+                bands[-1] = (min(was[0], x), was[1], max(was[2], right), max(was[3], end))
+            else:
+                bands.append((x, y, right, end))
+        return bands
+
     def _rise(self, far):
-        self.risen = max(0.0, far)
-        self.ground.queue_draw()
+        before, self.risen = self.risen, max(0.0, far)
+        if self.passed is not None or not self.spots:
+            self.ground.queue_draw()
+            return
+        up, down = max(before, self.risen), min(before, self.risen)
+        for x, y, right, end in self.spots:
+            y, end = int(y - up) - 1, int(end - down) + 1
+            if end > 0:
+                self.ground.queue_draw_area(int(x), max(0, y), int(right - x) + 1, end - max(0, y))
 
     def _unflatten(self):
         if self.halt is not None:
             self.halt()
         self.flat, self.risen, self.passed, self.halt = None, 0.0, None, None
         self.queue_draw()
+        if self.soft is not None:
+            self._harden_later()
 
     def _fall_back(self):
         """Let go too early: down again."""
@@ -763,6 +839,8 @@ class Screen(Gtk.Overlay):
     def _touched(self, gesture, *_a):
         self.speed = curves.Speed()
         self.speed.add(when(gesture), 0.0)
+        if self.stage != "other" and self.flat is None:
+            GLib.idle_add(self._soften)
 
     def _dragged(self, gesture, dx, dy):
         if self.stage == "card" and self._from_the_edge() and dx > metrics.SLOP and dx > abs(dy):

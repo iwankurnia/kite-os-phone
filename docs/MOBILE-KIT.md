@@ -135,6 +135,8 @@ names, **never a number of its own**:
   in the middle (`km.visual(name, size)` gives the numbers). A bar that holds things gets the CSS class `km-bar`; the harness then
   measures the same room, 12 at least, on all four sides, and no less between things than at the ends.
 - Debian's Inter has fixed weights, so the 650 of the table is 600 (SemiBold), the nearest.
+- `set_tabs(..., ahead=True)` makes the pages beside the one in front while the app is in front and nobody does anything (1.2 s after the last tab, then one each 0.4 s): the first visit to a tab took a
+  tenth of a second. Only for pages that begin nothing by being made. A paused or hidden app makes none; Clock, Music and Phone use it.
 - The tab pill (`set_tabs`) has 12 beside the words of the chosen tab, 4 from it to the edge all round and equal gaps, always. Names that
   need more: first it takes the page's whole width, then the gaps close, then the words go down the sizes 14, 13, 12. With large text they grow to
   130 %, but only as far as every name stays whole ("World clock" in 13 says more than "World …" in 18, and the page's title has the

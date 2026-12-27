@@ -27,7 +27,7 @@ class Gallery(km.PhoneWindow):
     # -- the widgets, on three tabs
     def tabs(self, active):
         self.set_tabs([("rows", "Rows"), ("controls", "Controls"), ("fields", "Fields")],
-                      {"rows": self.rows, "controls": self.controls, "fields": self.fields}, active)
+                      {"rows": self.rows, "controls": self.controls, "fields": self.fields}, active, ahead=True)
         self.set_fab("list-add-symbolic", "Add", lambda: self.snack("Added", undo=nothing))
 
     def show_rows(self):
