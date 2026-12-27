@@ -77,3 +77,14 @@ def test_a_card_that_cannot_be_pushed_out_can_be_taken_out(tmp_path):
     table.write_text("36 35 1:3 / /media/robin/CANON rw - vfat /dev/mmcblk0p1 rw\n")
     assert not ownstorage.nothing_open(drive, str(table))
     assert not ownstorage.nothing_open(object(), str(table))
+
+
+def test_a_server_nobody_has_met_is_asked_about_in_plain_words():
+    from kitemedia.files import drives
+    said = ("Identity Verification Failed\nVerifying the identity of “192.168.77.1 (192.168.77.1)” failed, this happens when you log in to a "
+            "computer the first time.\n\nThe identity sent by the remote computer is “SHA256:abc/def”. If you want to be absolutely sure it is "
+            "safe to continue, contact the system administrator.")
+    words, choices = drives.met_first(said, ["Log In Anyway", "Cancel Login"])
+    assert words.startswith("Is this the right computer?\n") and "192.168.77.1 before" in words and "SHA256:abc/def" in words
+    assert choices == ["It is the right one", "Cancel"]             # in the order they were asked: the number is the answer
+    assert drives.met_first("In use\nby Notes", ["Unmount Anyway", "Cancel"]) == ("In use\nby Notes", ["Unmount Anyway", "Cancel"])

@@ -244,6 +244,16 @@ def host_of(uri):
     return rest.split("/", 1)[0].split("@")[-1] or uri
 
 
+def met_first(message, choices):
+    """GVfs' question about a server it does not know ("Identity Verification Failed", of a computer that has done nothing wrong), in words
+    that say what to do. Anything else, and other languages, as they are."""
+    found = re.search(r"identity of “([^” ]+).*?first time.*?“(SHA256:[^”]+|[0-9a-fA-F:]{32,})”", message, re.S)
+    if found is None or len(choices) != 2:
+        return message, choices
+    return ("Is this the right computer?\nThis phone has not met %s before. It shows this code: %s\n\nAt home you can go on. Elsewhere, compare "
+            "the code with whoever looks after that computer." % found.groups(), ["It is the right one", "Cancel"])
+
+
 class Asker(Gio.MountOperation):
     """Answers GVfs' questions with sheets: name and password for a network
     folder or a locked drive, and choices ("it is in use")."""
@@ -310,6 +320,7 @@ class Asker(Gio.MountOperation):
         GLib.idle_add(self._question, message, list(choices))
 
     def _question(self, message, choices):
+        message, choices = met_first(message, choices)
         first, _nl, rest = message.partition("\n")
         actions = [(None, words, lambda n=n: self._chosen(n)) for n, words in enumerate(choices)]
         state = {"answered": False}

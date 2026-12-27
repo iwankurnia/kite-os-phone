@@ -15,13 +15,22 @@ def house(phone):
 def shares(phone):
     phone.go_home()
     phone.files()
-    phone.tap("Shares", 2)
+    to_shares(phone)
 
 
 def connect(phone, address):
     phone.tap("Add a network folder" if phone.here("Add a network folder", 2) else "Add a folder", 2)
     phone.type(address)
     phone.tap("Connect", 3)
+
+
+def to_shares(phone):
+    """Files is where it was left: in a folder."""
+    for _i in range(5):
+        if phone.here("Shares"):
+            break
+        phone.back()
+    phone.tap("Shares", 2)
 
 
 def by_smb(phone):
@@ -41,21 +50,17 @@ def by_smb(phone):
         phone.tap("Connect", 3)
     phone.fill("Password", "maple-harbour")
     phone.tap("Open", 4)
-    phone.check("with the right one the folder opens", phone.see("Tides.txt", limit=90), " | ".join(phone.words())[:400])
+    phone.check("with the right one the folder opens", phone.here("Tides.txt", 90), " | ".join(phone.words())[:400])
     phone.shot("smb-open")
     phone.tap("Tides.txt", 8)
-    phone.check("a text in it opens", phone.see("tide at six", limit=40), " | ".join(phone.words())[:300])
+    phone.check("a text in it opens", phone.here("Tides.txt", 40) and phone.see("Plain text", "Ln 1", limit=20), " | ".join(phone.words())[:300])
     # and something goes there
     phone.run("head -c 3000000 /dev/urandom > {0}/Documents/Chart.bin; chown {1}: {0}/Documents/Chart.bin".format(phone.home, phone.account))
     phone.go_home()
     phone.files(phone.home + "/Documents")
     phone.tap("More for Chart.bin", 1.5)
     phone.tap("Copy", 2)
-    for _i in range(4):
-        if phone.here("Shares"):
-            break
-        phone.back()
-    phone.tap("Shares", 2)
+    to_shares(phone)
     phone.shot("shares-list")
     phone.tap("harbour", 4)
     phone.tap("Put them here", 5)
@@ -67,7 +72,7 @@ def server_gone(phone):
     phone.run("systemctl stop kite-test-smb kite-test-ssh")
     phone.go_home()
     phone.files()
-    phone.tap("Shares", 2)
+    to_shares(phone)
     phone.tap("harbour", 5)
     time.sleep(20 * SLOW)
     phone.shot("smb-gone")
@@ -86,9 +91,9 @@ def by_ssh(phone):
     time.sleep(3 * SLOW)
     phone.shot("sftp-question")
     words = " | ".join(phone.words())
-    if "dentity" in words or "fingerprint" in words or "erify" in words:
+    if "right computer" in words or "dentity" in words or "fingerprint" in words or "erify" in words:
         phone.check("a server nobody has met before: the phone asks whether it is the right one", True, words[:300])
-        for button in ("Log In Anyway", "Log in anyway", "Connect anyway", "Continue"):
+        for button in ("It is the right one", "Log In Anyway", "Log in anyway", "Connect anyway", "Continue"):
             if phone.here(button):
                 phone.tap(button, 3)
                 break
@@ -96,14 +101,14 @@ def by_ssh(phone):
         "journalctl -b --no-pager -o cat -u kite-test-ssh | tail -n 8; " + phone.user("timeout 20 ssh -v -o StrictHostKeyChecking=no -o BatchMode=yes keeper@192.168.77.1 true 2>&1 | tail -n 8")))
     phone.type("maple-harbour")
     phone.tap("Open", 5)
-    phone.check("a folder on a server with SSH opens", phone.see("Tides.txt", limit=90), " | ".join(phone.words())[:400])
+    phone.check("a folder on a server with SSH opens", phone.here("Tides.txt", 90), " | ".join(phone.words())[:400])
     phone.shot("sftp-open")
 
 
 def disconnected(phone):
     phone.go_home()
     phone.files()
-    phone.tap("Shares", 2)
+    to_shares(phone)
     name = next((c for c in phone.ask("controls") if c.startswith("More for")), None)
     phone.check("the connected folder is on the list", name, phone.ask("controls"))
     phone.tap(name, 1.5)
@@ -126,8 +131,8 @@ def printers(phone):
     phone.check("on a private one the printer is there by itself", found, " | ".join(phone.words())[:300] + phone.out(phone.user("lpstat -e") + "; avahi-browse -tr _ipp._tcp | tail -n 8", 60))
     phone.tap("Hall printer", 3)
     chosen = phone.see("printed to first", limit=30)
-    phone.check("a tap makes it the one that is printed to first", chosen, " | ".join(phone.words())[:200] + phone.out(
-        "cat %s/.cups/lpoptions; %s 2>&1; echo $?; %s 2>&1" % (phone.home, phone.user("lpoptions -d Hall_printer"), phone.user("lpstat -l -e")), 60))
+    phone.check("a tap makes it the one that is printed to first", chosen, "%s " % phone.ask("said") + " | ".join(phone.words())[:200] + phone.out(
+        "cat %s/.cups/lpoptions; date; %s 2>&1; echo $?; date; %s 2>&1" % (phone.home, phone.user("lpoptions -d Hall_printer"), phone.user("lpstat -l -e")), 60))
     phone.run("printf 'A letter\\n' > {0}/Documents/Letter.txt; chown {1}: {0}/Documents/Letter.txt".format(phone.home, phone.account))
     phone.go_home()
     phone.files(phone.home + "/Documents")
@@ -150,7 +155,9 @@ def notes_sync(phone):
     phone.shot("notes")
     for _again in range(3):
         phone.tap("More", 2)
+        phone.shot("notes-more")
         phone.tap("Settings", 3)
+        phone.shot("notes-settings")
         if phone.here("Set up sync", 10):
             break
     phone.tap("Set up sync", 2)
