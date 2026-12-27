@@ -19,9 +19,9 @@ on:
       dev: {description: 'Development image (ssh over the USB cable)', type: boolean, default: false}
       upload: {description: Keep the images for a day, type: boolean, default: false}
       touches: {description: 'Repeat the three touches so many times (tests/vm/phonevm.py; a minute each)', default: ''}
-      only: {description: 'Only this part of the test in QEMU, e.g. kernel_update (blank: all)', default: ''}
+      only: {description: 'Only this part of the test in QEMU, e.g. kernel_update, services, services:wifi,vpn (blank: all but services)', default: ''}
 concurrency:
-  group: image-${{ github.ref }}-${{ github.event_name }}  # a push does not cancel a build asked for
+  group: image-${{ github.ref }}-${{ github.event_name }}-${{ inputs.only }}  # a push does not cancel a build asked for, nor one part another
   cancel-in-progress: true
 permissions: {contents: read}
 env:
@@ -167,7 +167,9 @@ jobs:
       - name: Test in QEMU
         id: vm
         timeout-minutes: ${{ inputs.touches && 170 || 140 }}   # 80 to 110 are usual
-        env: {TOUCHES: '${{ inputs.touches }}'}
+        env:
+          TOUCHES: '${{ inputs.touches }}'
+          KITE_SERVICES: "${{ startsWith(inputs.only, 'services') && '1' || '' }}"
         run: |
           df -h /var/tmp .
           tests/vm/prepare.sh out/image/"$DEVICE"*/rootfs.img work/vm

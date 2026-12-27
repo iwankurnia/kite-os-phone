@@ -2,6 +2,7 @@
 set -e
 case "$1" in
     remove|purge)
+        rm -f /usr/lib/systemd/system/dbus-org.freedesktop.Avahi.service
         update-alternatives --remove default.plymouth /usr/share/plymouth/themes/kite/kite.plymouth >/dev/null 2>&1 || true
         rm -rf /usr/share/plymouth/themes/kite
         # GRUB takes the small start-up image only while it is there (kite-small-start)

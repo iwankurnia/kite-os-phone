@@ -7,7 +7,8 @@ switch for data never turns the modem off: calls and texts go on.
 
 While the page is on the screen it hears both services' signals; no timer."""
 import kitemobile as km
-from gi.repository import GLib, Gtk
+import kiteui
+from gi.repository import GLib, GObject, Gtk
 
 from .. import bus, celldata, desktop, forms, host, modem
 
@@ -28,6 +29,7 @@ class Page(host.PhonePage):
     def build(self):
         self.mm = bus.Service(modem.NAME, modem.ROOT)
         self.client, self.handlers = None, []
+        self.watched, self.failed = None, False         # the modem as NetworkManager's device; its last start of data
         self.path, self.modem, self.gpp, self.sim = None, {}, {}, {}
         self.flight = False
         self.queued = self.busy = 0
@@ -66,8 +68,8 @@ class Page(host.PhonePage):
     def hidden(self):
         self.mm.quiet()
         for obj, handler in self.handlers:
-            obj.disconnect(handler)
-        self.handlers, self.client = [], None
+            GObject.signal_handler_disconnect(obj, handler)         # (a device of NetworkManager's has a disconnect() of its own)
+        self.handlers, self.client, self.watched = [], None, None
         if self.queued:
             GLib.source_remove(self.queued)
             self.queued = 0
@@ -86,6 +88,21 @@ class Page(host.PhonePage):
             for signal in ("connection-added", "connection-removed", "notify::active-connections", "device-added"):
                 self.handlers.append((client, client.connect(signal, self.queue)))
             self.refresh()
+
+    def watch(self):
+        """Why data does not start is said once, on the way from "failed" to "disconnected"."""
+        found = self.device()
+        if found is None or found is self.watched:
+            return
+        self.watched = found
+        self.handlers.append((found, found.connect("state-changed", self.on_device)))
+
+    def on_device(self, _device, new, _old, _reason):
+        if new == NM.DeviceState.FAILED:
+            self.failed = True
+        elif new == NM.DeviceState.ACTIVATED:
+            self.failed = False
+        self.queue()
 
     def on_there(self, there):
         if not self.on_screen:
@@ -168,8 +185,11 @@ class Page(host.PhonePage):
             self.pin.switch.set_active(bool(self.gpp.get("EnabledFacilityLocks", 0) & modem.SIM_LOCK))
         self.quiet = False
         active = self.active()
-        self.data.set_subtitle("In use now" if active is not None and active.get_state() == NM.ActiveConnectionState.ACTIVATED
-                               else "The internet away from Wi-Fi")
+        self.watch()
+        how = active.get_state() if active is not None else None
+        self.data.set_subtitle(celldata.words(
+            self.data.switch.get_active(), how == NM.ActiveConnectionState.ACTIVATED, how == NM.ActiveConnectionState.ACTIVATING, self.failed,
+            self.gpp.get("RegistrationState") == modem.ROAMING and gsm is not None and gsm.get_home_only()))
         for part in (self.data_card, self.net_words, self.net_card, self.calls):
             host.show(part, ready)                  # without an open SIM card there is nothing to set
         self.data_card.set_sensitive(self.client is not None)
@@ -328,7 +348,7 @@ class Operators(host.PhonePage):
 
     def __init__(self, parent):
         super().__init__(parent.window)
-        self.parent_page, self.found = parent, None
+        self.parent_page, self.found, self.names = parent, None, {}
 
     def build(self):
         self.auto = km.Row("Automatic", "Your provider's own network, abroad one of its partners",
@@ -346,7 +366,8 @@ class Operators(host.PhonePage):
         for network in self.found or ():
             status = network.get("status", 0)
             words = {2: "In use", 3: "Does not let you in"}.get(status, "")
-            row = km.Row(network.get("operator-long") or network.get("operator-code", ""), words,
+            code = network.get("operator-code", "")
+            row = km.Row(network.get("operator-long") or self.names.get(code) or "Network %s" % code, words,
                          control=host.tick() if status == 2 else None,
                          chevron=False, on_activate=lambda c=network.get("operator-code", ""): self.register(c))
             row.set_sensitive(status != 3)
@@ -369,8 +390,13 @@ class Operators(host.PhonePage):
         if error is not None:
             self.snack("The search did not work: %s." % bus.reason(error))
             return
-        self.found = answer
-        self.fill()
+
+        def show(names):
+            if self.window is not None and self.look.get_realized():
+                self.found, self.names = answer, names
+                self.fill()
+        codes = [n.get("operator-code", "") for n in answer or () if not n.get("operator-long")]
+        kiteui.run_async(lambda: modem.network_names(codes), show, lambda _e: show({}))
 
     def register(self, code):
         page = self.parent_page

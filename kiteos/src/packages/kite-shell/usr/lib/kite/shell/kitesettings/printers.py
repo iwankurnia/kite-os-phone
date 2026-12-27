@@ -90,8 +90,30 @@ def on_network(have=()):
     return parse_network(out, have) if rc == 0 else []
 
 
+def own_default(path=None):
+    """What was chosen here before (lpoptions -d); lpstat names it only when it has a queue."""
+    for line in util.read_text(path or os.path.expanduser("~/.cups/lpoptions")).splitlines():
+        if line.startswith("Default "):
+            return line.split()[1]
+    return ""
+
+
 def set_default(name):
-    return util.run(["lpoptions", "-d", name], timeout=10)[0] == 0
+    # it looks for the printers in the network first: that takes its time
+    if util.run(["lpoptions", "-d", name], timeout=25)[0] != 0:
+        return False
+    if own_default() != name:
+        # CUPS (2.4) keeps no choice, and says that all went well, while its server has no queue at all: a printer in the
+        # network has none before the first page is printed (cupsSetDests2)
+        path = os.path.expanduser("~/.cups/lpoptions")
+        others = [line for line in util.read_text(path).splitlines() if not line.startswith("Default ")]
+        try:
+            os.makedirs(os.path.dirname(path), 0o700, exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("\n".join(["Default %s" % name, *others]) + "\n")
+        except OSError:
+            return False
+    return True
 
 
 def manager():

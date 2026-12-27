@@ -245,7 +245,7 @@ def every_app(vm, r):
 
 def printer(vm, r):
     """CUPS's own printer in software, announced in the network as a real one is, and what the share sheet does with it."""
-    vm.run("systemctl start avahi-daemon; sleep 5; mkdir -p /run/paper && chmod 777 /run/paper; systemd-run -p Restart=on-failure -p RestartSec=5 --quiet --unit=kite-test-printer ippeveprinter -d /run/paper -k "
+    vm.run("mkdir -p /run/paper && chmod 777 /run/paper; systemd-run -p Restart=on-failure -p RestartSec=5 --quiet --unit=kite-test-printer ippeveprinter -d /run/paper -k "
            "-f application/pdf,image/jpeg,image/pwg-raster 'Hall printer'")
     ok = vm.wait(owner("lpstat -e") + " | grep -q Hall", "the printer in the network", 60)
     _code, text = vm.run(owner("lpstat -e") + "; systemctl is-active cups avahi-daemon; journalctl -b --no-pager -u kite-test-printer | tail -n 5", 60)

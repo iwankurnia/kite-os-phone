@@ -75,7 +75,7 @@ The J4 has the same control driver (`ss310ap`) one chip generation earlier. That
 Known from the firmware of March 2026 (A530FXXUMCZC1): the image has a VSS part (2.2 MB, at offset 0x7900000) and 1 MiB of NV.
 Only the phone can tell: which message layout fits (the daemon
 tries the other one once by itself); whether unknown file commands matter; whether calls need more than `CALL_OUTGOING`;
-whether holding, the PUK's field order and a call for help without a SIM card work as read; how often the modem wakes a sleeping phone; whether the second SIM slot answers on `umts_ipc1` only (it is not used).
+whether holding, the PUK's field order and a call for help without a SIM card work as read; whether the SIM lock (`AT+CLCK`, `+CPWD`) and the choice of a network (`+COPS`) are answered as our own modem in software answers them; how often the modem wakes a sleeping phone; whether the second SIM slot answers on `umts_ipc1` only (it is not used).
 
 ## The IMEI and the NV data
 

@@ -92,10 +92,14 @@ class Drives:
         drive = volume.get_drive()
         return bool(drive and (drive.is_removable() or drive.is_media_removable()))
 
+    def just_come(self, volume):
+        """GVfs says so of what appears within five seconds of its drive (later it is a drive somebody works on)."""
+        return volume.should_automount()
+
     def consider(self, volume, quiet=False):
         if not settings()["automount"]:
             return
-        if not wanted(self.removable(volume), volume.can_eject(), volume.should_automount(),
+        if not wanted(self.removable(volume), volume.can_eject(), self.just_come(volume),
                       volume.get_mount() is not None):
             return
         key = volume.get_identifier("unix-device") or volume.get_name()

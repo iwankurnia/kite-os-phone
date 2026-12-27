@@ -21,6 +21,9 @@ struct Cp {
     /// the PIN was wrong too often
     puk: bool,
     tries: u8,
+    /// the SIM card asks for its PIN when it starts, and what that is
+    lock: bool,
+    code: &'static str,
     /// the records of the SIM card's contacts
     contacts: Vec<Vec<u8>>,
     seen: Vec<(u16, u8, Vec<u8>)>,
@@ -67,6 +70,11 @@ impl Cp {
             }
             (SMS_DELIVER_REPORT, EXEC) => d.len() == 5 && d[4] == 0,
             (SEC_PIN_STATUS, SET) => d.len() == 19 && d.starts_with(&[3, 4, 0, b'1', b'2', b'3', b'4', 0]),
+            (SEC_PHONE_LOCK, SET) => d.len() == 42 && d[0] == 3 && d[2] == 4 && d[3..].starts_with(self.code.as_bytes()),
+            (SEC_CHANGE_LOCKING_PW, SET) => {
+                d.len() == 81 && d[..3] == [3, 4, 4] && d[3..].starts_with(self.code.as_bytes()) && d[42..].starts_with(b"4321\0")
+            }
+            (NET_PLMN_SEL, SET) => d.len() == 8 && (d == b"\x0300102#\xff" || d == [2, 0, 0, 0, 0, 0, 0, 0xff]),
             _ => true,
         };
         let mut out = vec![];
@@ -76,7 +84,7 @@ impl Cp {
             let [lo, hi] = code.to_le_bytes();
             out.push(self.say(m.mseq, GEN_PHONE_RES, RESP, &[group, index, m.kind, lo, hi]));
             if !fits {
-                if m.cmd == SEC_PIN_STATUS {
+                if matches!(m.cmd, SEC_PIN_STATUS | SEC_PHONE_LOCK | SEC_CHANGE_LOCKING_PW) {
                     self.tries -= 1;
                 }
                 return out;
@@ -111,6 +119,13 @@ impl Cp {
             }
             (SEC_LOCK_INFORMATION, GET) => {
                 out.push(self.say(q, m.cmd, RESP, &[1, 3, if self.puk { 2 } else { 1 }, self.tries]));
+            }
+            (SEC_PHONE_LOCK, GET) => out.push(self.say(q, m.cmd, RESP, &[3, u8::from(self.lock)])),
+            (SEC_PHONE_LOCK, SET) => self.lock = d[1] == 1,
+            (SEC_CHANGE_LOCKING_PW, SET) => self.code = "4321",
+            (NET_PLMN_LIST, GET) => {
+                let list = [&[3][..], b"\x0300101#\x04\0\0", b"\x0200102#\x04\0\0", b"\x04001030\x04\0\0"].concat();
+                out.push(self.say(q, m.cmd, RESP, &list));
             }
             (PWR_PHONE_STATE, EXEC) => {
                 self.radio = d[0] == 2;
@@ -184,7 +199,7 @@ impl Phone {
         };
         Phone {
             m: Modem::new(cfg, Texts::open(dir).unwrap()),
-            cp: Cp { layout, mseq: 0, radio: false, pin: false, data: false, mute: vec![], refuse: vec![], puk: false, tries: 3, contacts: vec![], seen: vec![] },
+            cp: Cp { layout, mseq: 0, radio: false, pin: false, data: false, mute: vec![], refuse: vec![], puk: false, tries: 3, lock: false, code: "1234", contacts: vec![], seen: vec![] },
             now: 0,
             events: vec![],
             good: 0,
@@ -285,7 +300,7 @@ fn modemmanager_finds_a_modem() {
         ("AT+CEREG=2", "OK"),
         ("AT+CEREG?", "+CEREG: 2,0|OK"),
         ("AT+CGDCONT=?", "+CGDCONT: (1-1),\"IP\",,,(0),(0)|OK"),
-        ("AT+CLCK=?", "+CME ERROR: 4"),
+        ("AT+CLCK=?", "+CLCK: (\"SC\")|OK"),
         ("AT+CIND=?", "+CME ERROR: 4"),
         ("AT+CNMI=2,1,2,1,0", "OK"),
         ("nonsense", "+CME ERROR: 3"),
@@ -823,8 +838,13 @@ fn pin() {
     assert_eq!(p.at("AT+CPIN=\"1111\""), "");
     assert_eq!(p.later(10_000), "+CME ERROR: 31");
     p.cp.mute.clear();
+    // ModemManager writes a PIN as it is, also after it has chosen UCS2 for what is text
+    p.at("AT+CSCS=\"UCS2\"");
+    assert_eq!(p.at("AT+CPIN=\"9999\""), "+CME ERROR: 16");
+    p.cp.tries = 3;
     assert_eq!(p.at("AT+CPIN=\"1234\""), "OK");
     assert_eq!(p.at("AT+CPIN?"), "+CPIN: READY|OK");
+    p.at("AT+CSCS=\"IRA\"");
     // never a second time by accident
     assert_eq!(p.at("AT+CPIN=\"1234\""), "+CME ERROR: 3");
     // no card
@@ -834,6 +854,48 @@ fn pin() {
     p.modem_says(SEC_SIM_ICCID, &unhex("0A98100000000000000001").unwrap());
     assert_eq!(p.at("AT+CRSM=176,12258,0,0,10"), "+CRSM: 144,0,\"98100000000000000001\"|OK");
     assert_eq!(p.at("AT+CRSM=176,28589,0,0,4"), "+CME ERROR: 4");
+}
+
+#[test]
+fn the_cards_lock() {
+    let mut p = Phone::registered(Layout::J4);
+    assert_eq!(p.at("AT+CLCK=?"), "+CLCK: (\"SC\")|OK");
+    assert_eq!(p.at("AT+CLCK=\"SC\",2"), "+CLCK: 0|OK");
+    assert_eq!(p.at("AT+CLCK=\"SC\",1,\"9999\""), "+CME ERROR: 16");
+    assert_eq!(p.at("AT*EPIN?"), "*EPIN: 2,0,0,0|OK");
+    assert_eq!(p.at("AT+CLCK=\"SC\",1,\"1234\""), "OK");
+    assert_eq!(p.at("AT+CLCK=\"SC\",2"), "+CLCK: 1|OK");
+    assert_eq!(p.at("AT+CPWD=\"SC\",\"1234\",\"4321\""), "OK");
+    assert_eq!(p.at("AT+CPWD=\"SC\",\"1234\",\"4321\""), "+CME ERROR: 16");
+    assert_eq!(p.at("AT+CLCK=\"SC\",0,\"4321\""), "OK");
+    // nothing that is no PIN costs a try
+    let asked = p.sent(SEC_PHONE_LOCK).len();
+    assert_eq!(p.at("AT+CLCK=\"SC\",1,\"12a4\""), "+CME ERROR: 16");
+    assert_eq!(p.at("AT+CLCK=\"FD\",2"), "+CME ERROR: 3");
+    assert_eq!(p.sent(SEC_PHONE_LOCK).len(), asked);
+    p.at("AT+CSCS=\"UCS2\"");
+    assert_eq!(p.at("AT+CLCK=\"SC\",2"), "+CLCK: 0|OK");
+    assert_eq!(p.at("AT+CPWD=\"SC\",\"1234\",\"4321\""), "+CME ERROR: 16");
+    // a modem that does not know the question
+    p.cp.mute.push(SEC_PHONE_LOCK);
+    assert_eq!(p.at("AT+CLCK=\"SC\",2"), "");
+    assert_eq!(p.later(2_500), "+CME ERROR: 31");
+}
+
+#[test]
+fn networks_to_choose_from() {
+    let mut p = Phone::registered(Layout::J4);
+    assert_eq!(p.at("AT+COPS=0"), "OK");
+    assert!(p.sent(NET_PLMN_SEL).is_empty(), "nobody has chosen: nothing to undo");
+    assert_eq!(p.at("AT+COPS=?"), "+COPS: (2,\"Test Net\",\"\",\"00101\"),(1,\"\",\"\",\"00102\"),(3,\"\",\"\",\"001030\")|OK");
+    assert_eq!(p.at("AT+COPS=1,2,\"00102\""), "OK");
+    assert_eq!(p.at("AT+COPS=0"), "OK");
+    assert_eq!(p.sent(NET_PLMN_SEL).last().unwrap().2[0], 2);
+    assert_eq!(p.at("AT+COPS=1,2,\"00103\""), "+CME ERROR: 30");
+    p.cp.refuse.push(NET_PLMN_LIST);
+    p.cp.mute.push(NET_PLMN_LIST);
+    assert_eq!(p.at("AT+COPS=?"), "");
+    assert_eq!(p.later(170_000), "+CME ERROR: 31");
 }
 
 #[test]

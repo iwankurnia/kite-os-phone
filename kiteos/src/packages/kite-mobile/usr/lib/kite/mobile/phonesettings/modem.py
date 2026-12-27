@@ -172,6 +172,27 @@ def read_apns(operator, path=PROVIDERS):
     return only
 
 
+def network_names(codes, path=PROVIDERS):
+    """{code: name} for those of CODES ("51010") that the providers' list knows. This phone's modem finds networks by their
+    numbers only. A country with several names for one number has the first."""
+    wanted, out = {(c[:3], c[3:]): c for c in codes if len(c) >= 5}, {}
+    if not wanted or not os.path.isfile(path):
+        return out
+    try:
+        for _event, provider in ElementTree.iterparse(path):
+            if provider.tag != "provider":
+                continue
+            name = (provider.findtext("name") or "").strip()
+            for ident in provider.iter("network-id"):
+                code = wanted.get((ident.get("mcc"), ident.get("mnc")))
+                if code and name:
+                    out.setdefault(code, name)
+            provider.clear()
+    except (ElementTree.ParseError, OSError):
+        pass
+    return out
+
+
 def check_apn(form):
     apn = (form.get("apn") or "").strip()
     if not apn:

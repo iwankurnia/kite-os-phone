@@ -6,6 +6,14 @@
  * does on request what modems do at the worst moment:
  *
  *   echo crash > /sys/module/samsung_sipc/parameters/sim	(or sms, call, second, end)
+ *
+ * What a network and a SIM card can refuse is said the same way:
+ *
+ *   locked		the card asks for its PIN (1234; after three wrong ones for the
+ *			PUK 12345678) from now on, as after a start
+ *   gone, denied, abroad, home	no network, one that does not let us in, roaming, all well
+ *   weak, strong	the signal
+ *   apn-none		no access point is right; any other time only "test.apn" is
  */
 #include <linux/icmp.h>
 #include <linux/if_arp.h>
@@ -45,7 +53,10 @@ static const struct sipc_config dev_cfg = {
 #define NV_LEN		5000
 #define NV_OFFSET	0x80000
 
-enum { DO_CRASH, DO_SMS, DO_CALL, DO_END, DO_SECOND };
+enum {
+	DO_CRASH, DO_SMS, DO_CALL, DO_END, DO_SECOND, DO_LOCKED, DO_GONE, DO_DENIED, DO_ABROAD, DO_HOME,
+	DO_WEAK, DO_STRONG, DO_APN_NONE,
+};
 
 static struct sim dev_sim;
 static unsigned long dev_do;
@@ -56,6 +67,10 @@ static size_t dev_nv_got;
 /* its calls, by their number: 0 none, 1 active, 2 held, 3 dialling, 5 rings, 6 waits */
 #define MT		0x80
 static u8 dev_call[2], dev_call_id[2];
+/* its SIM card, and what the network thinks of it (as in NET_REGIST: 2 home, 3 searching, 4 refused, 6 roaming) */
+static char dev_pin[9] = "1234";
+static bool dev_pin_on, dev_pin_wanted, dev_apn_none, dev_apn_good;
+static u8 dev_pin_tries = 3, dev_where = 2, dev_dbm = 71;
 
 static void say(struct sim *m, u8 aseq, u16 cmd, u8 kind, const void *data, size_t len)
 {
@@ -129,6 +144,52 @@ static void regist(struct sim *m, u8 domain, u8 status)
 	u8 d[13] = { 0x21, domain, status, 0, 0x34, 0x12, 0x78, 0x56, 0x34, 0x02, 0, 0xcd, 0xab };
 
 	say(m, 0, 0x0805, 3, d, sizeof(d));
+}
+
+/* the network, as it is now */
+static void network(struct sim *m)
+{
+	u8 stat = dev_radio ? dev_where : 1;
+
+	regist(m, 2, stat);
+	regist(m, 3, stat);
+	if (stat == 2 || stat == 6) {
+		say(m, 0, 0x0706, 3, &dev_dbm, 1);
+		say(m, 0, 0x080c, 3, "\1\2" "00101#\5Sim Net", 16);
+	}
+}
+
+/* SEC_PIN_STATUS: {state, lock}; 0x82: open */
+static void sim_card(struct sim *m, u8 seq, u8 kind)
+{
+	u8 d[2] = { 0x82, 0 };
+
+	if (dev_pin_wanted) {
+		d[0] = 1;
+		d[1] = dev_pin_tries ? 1 : 2;
+	}
+	say(m, seq, 0x0501, kind, d, sizeof(d));
+	if (!dev_pin_wanted)
+		SAY(m, 0, 0x050c, 3, 10, 0x98, 0x10, 0, 0, 0, 0, 0, 0, 0, 1);
+}
+
+/* a PIN of @len at @p: right, or one try less */
+static bool pin_good(const u8 *p, u8 len)
+{
+	if (dev_pin_tries && len == strlen(dev_pin) && !memcmp(p, dev_pin, len)) {
+		dev_pin_tries = 3;
+		return true;
+	}
+	if (dev_pin_tries && !--dev_pin_tries)
+		dev_pin_wanted = true;
+	return false;
+}
+
+static void pin_new(const u8 *p, u8 len)
+{
+	len = min_t(u8, len, sizeof(dev_pin) - 1);
+	memcpy(dev_pin, p, len);
+	dev_pin[len] = 0;
 }
 
 static void call_list(struct sim *m, u8 seq)
@@ -210,10 +271,22 @@ static void request(struct sim *m, const u8 *b, size_t len)
 		ok = len == 85 && d[0] >= 1 && d[0] <= 4 && (dev_call[0] || dev_call[1]);
 	else if (cmd == 0x0201)
 		ok = len == 92 && !(dev_call[0] == 1 || dev_call[1] == 1);
+	else if (cmd == 0x0501 && kind == 3 && dev_pin_tries)		/* {3, length, 0, PIN} */
+		ok = len == 19 && pin_good(d + 3, d[1]);
+	else if (cmd == 0x0501 && kind == 3)				/* the new PIN, then the PUK */
+		ok = len == 19 && d[2] == 8 && !memcmp(d + 11, "12345678", 8);
+	else if (cmd == 0x0502 && kind == 3)				/* {3, on, length, PIN} */
+		ok = len == 42 && pin_good(d + 3, d[2]);
+	else if (cmd == 0x0503)						/* {3, lengths, old, new} */
+		ok = len == 81 && dev_pin_on && pin_good(d + 3, d[1]);
+	else if (cmd == 0x0802)
+		ok = len == 8 && (d[0] == 2 || !memcmp(d + 1, "00101#", 6) || !memcmp(d + 1, "00102#", 6));
 	if (kind != 2) {
 		u8 r[5] = { b[4], b[5], kind, ok ? 0 : 1, 0x80 };
 
 		say(m, seq, 0x8001, 2, r, sizeof(r));
+		if (!ok && (cmd >> 8) == 5 && !dev_pin_tries)
+			sim_card(m, 0, 3);
 		if (!ok)
 			return;
 	}
@@ -224,12 +297,7 @@ static void request(struct sim *m, const u8 *b, size_t len)
 	case 0x01071:
 		dev_radio = d[0] == 2;
 		say(m, 0, cmd, 3, dev_radio ? "\2" : "\1", 1);
-		regist(m, 2, dev_radio ? 2 : 1);
-		regist(m, 3, dev_radio ? 2 : 1);
-		if (dev_radio) {
-			SAY(m, 0, 0x0706, 3, 71);
-			say(m, 0, 0x080c, 3, "\1\2" "00101#\5Sim Net", 16);
-		}
+		network(m);
 		break;
 	case 0x01021:
 		pr_info("sipc-sim: asked to switch off\n");
@@ -237,8 +305,43 @@ static void request(struct sim *m, const u8 *b, size_t len)
 		sipc_switched_off(m->s);
 		break;
 	case 0x05012:
-		SAY(m, seq, cmd, 2, 0x82, 0);
-		SAY(m, 0, 0x050c, 3, 10, 0x98, 0x10, 0, 0, 0, 0, 0, 0, 0, 1);
+		sim_card(m, seq, 2);
+		break;
+	case 0x05013:
+		if (!dev_pin_tries) {
+			dev_pin_tries = 3;
+			pin_new(d + 3, d[1]);
+		}
+		dev_pin_wanted = false;
+		sim_card(m, 0, 3);
+		break;
+	case 0x05022: {
+		u8 r[2] = { 3, dev_pin_on };
+
+		say(m, seq, cmd, 2, r, sizeof(r));
+		break;
+	}
+	case 0x05023:
+		dev_pin_on = d[1];
+		break;
+	case 0x05033:
+		pin_new(d + 42, d[2]);
+		break;
+	case 0x05082: {
+		/* {number, lock, 1 PIN or 2 PUK, tries} */
+		u8 r[4] = { 1, 3, dev_pin_tries ? 1 : 2, dev_pin_tries ?: 10 };
+
+		say(m, seq, cmd, 2, r, sizeof(r));
+		break;
+	}
+	case 0x08042:
+		say(m, seq, cmd, 2, "\3" "\x03" "00101#\4\0\0" "\x02" "00102#\4\0\0" "\x04" "00103#\4\0\0", 31);
+		break;
+	case 0x08023:
+		network(m);
+		break;
+	case 0x0d013:
+		dev_apn_good = !dev_apn_none && !strncmp(d + 3, "test.apn", 9);
 		break;
 	case 0x0a022:
 		say(m, seq, cmd, 2, "\17" "001010000000000", 16);
@@ -261,7 +364,10 @@ static void request(struct sim *m, const u8 *b, size_t len)
 			get_unaligned_le16(d + 1), d[3], d[4]);
 		break;
 	case 0x0d043:
-		if (d[0])
+		if (d[0] && !dev_apn_good)
+			/* 27: missing or unknown APN (3GPP TS 24.008) */
+			SAY(m, 0, 0x0d10, 3, 1, 3, 27, 0);
+		else if (d[0])
 			SAY(m, 0, 0x0d09, 3, 1, 7, 0, 10, 20, 30, 41, 10, 20, 30, 40, 0, 0, 0, 0);
 		else
 			SAY(m, 0, 0x0d10, 3, 1, 3, 2, 0);
@@ -343,6 +449,38 @@ static void dev_work(struct sim *m)
 	while ((n = sim_get(m, L_DATA, b, &word)) > 0)
 		packet(m, b, word);
 
+	if (test_and_clear_bit(DO_LOCKED, &dev_do)) {
+		dev_pin_on = true;
+		dev_pin_wanted = true;
+		sim_card(m, 0, 3);
+	}
+	if (test_and_clear_bit(DO_GONE, &dev_do)) {
+		dev_where = 3;
+		network(m);
+	}
+	if (test_and_clear_bit(DO_DENIED, &dev_do)) {
+		dev_where = 4;
+		network(m);
+	}
+	if (test_and_clear_bit(DO_ABROAD, &dev_do)) {
+		dev_where = 6;
+		network(m);
+	}
+	if (test_and_clear_bit(DO_HOME, &dev_do)) {
+		dev_where = 2;
+		dev_apn_none = false;
+		network(m);
+	}
+	if (test_and_clear_bit(DO_WEAK, &dev_do)) {
+		dev_dbm = 109;
+		network(m);
+	}
+	if (test_and_clear_bit(DO_STRONG, &dev_do)) {
+		dev_dbm = 71;
+		network(m);
+	}
+	if (test_and_clear_bit(DO_APN_NONE, &dev_do))
+		dev_apn_none = true;
 	if (test_and_clear_bit(DO_CRASH, &dev_do))
 		sim_cmd(m, SIPC_CMD_CRASH_EXIT);
 	if (test_and_clear_bit(DO_SMS, &dev_do))
@@ -392,7 +530,9 @@ static int sim_param(const char *val, const struct kernel_param *kp)
 {
 	static const char * const what[] = {
 		[DO_CRASH] = "crash", [DO_SMS] = "sms", [DO_CALL] = "call", [DO_END] = "end",
-		[DO_SECOND] = "second",
+		[DO_SECOND] = "second", [DO_LOCKED] = "locked", [DO_GONE] = "gone", [DO_DENIED] = "denied",
+		[DO_ABROAD] = "abroad", [DO_HOME] = "home", [DO_WEAK] = "weak", [DO_STRONG] = "strong",
+		[DO_APN_NONE] = "apn-none",
 	};
 	int i = sysfs_match_string(what, val);
 

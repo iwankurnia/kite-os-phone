@@ -146,6 +146,9 @@ keep_disk_encryption() {
 
 case "$1" in
     configure)
+        # avahi (printers, scanners in the network) is not enabled, but starts when somebody asks. CUPS and lpstat ask over
+        # D-Bus, which knows it by this name, and "disable" takes the name away: no printer was ever found.
+        ln -sfn avahi-daemon.service /usr/lib/systemd/system/dbus-org.freedesktop.Avahi.service
         build_plymouth_theme "$@"
         mask_ctrl_alt_del
         modem_by_hardware

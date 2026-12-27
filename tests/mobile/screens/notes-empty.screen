@@ -1,5 +1,3 @@
+# The first time: nothing written yet; what the menu has works all the same
 run = kite-notes
-setup = python3 /repo/tests/mobile/data/media.py folders
 settle = 400
-variants = light dark
-group = tools

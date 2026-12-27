@@ -730,6 +730,105 @@ def test_quick_settings_tell_what_failed_and_leave_the_modem_alone(monkeypatch):
     assert made._face_data() == {"on": False, "words": "Mobile data", "icon": "network-transmit-receive-symbolic", "here": False, "locked": False}
 
 
+def test_a_locked_sim_card_is_not_a_network_to_sign_in_to(monkeypatch):
+    """After each start with mobile data on it was "Sign in to Mobile data. It asks for a password"."""
+    import types
+
+    from kiteshell import secrets
+    conn = {"connection": {"type": "gsm", "id": "Mobile data"}}
+    asked = secrets.request("gsm", conn, ["pin"])
+    assert asked["title"] == "SIM card locked" and asked["fields"][0]["key"] == "pin"
+    assert secrets.request("gsm", conn, ["password"])["fields"][0]["key"] == "password"
+    answered, shown = [], []
+    monkeypatch.setattr(secrets, "_nm", lambda: types.SimpleNamespace(
+        SecretAgentGetSecretsFlags=types.SimpleNamespace(ALLOW_INTERACTION=1), SecretAgentError=types.SimpleNamespace(AGENTCANCELED=3)))
+    monkeypatch.setattr(secrets, "agent_error", lambda code, text: text)
+    monkeypatch.setattr(secrets, "pin_elsewhere", True)
+    part = secrets.Secrets.__new__(secrets.Secrets)
+    part.held, part.queue, part.current, part.next = [], [], None, lambda: shown.append(part.queue)
+    part.ask(None, types.SimpleNamespace(get_id=lambda: "Mobile data"), "/7", "gsm", ["pin"], 1, lambda *a: answered.append(a[3]), None)
+    assert not shown and not answered                           # an answer would keep NetworkManager from trying again
+    part.cancel("/7", "gsm")
+    assert answered == ["Cancelled"] and not part.held
+
+
+def test_mobile_data_goes_on_after_the_pin(monkeypatch):
+    from phoneshell import device
+    later, begun = [], []
+    monkeypatch.setattr(device.GLib, "timeout_add_seconds", lambda _s, call: later.append(call))
+    monkeypatch.setattr(device.celldata, "after_the_pin", begun.append)
+    monkeypatch.setattr(device.flight, "is_on", lambda: False)
+    made = device.Device.__new__(device.Device)
+    made.sim, made.tell, made.status = "", lambda: None, type("Status", (), {"client": "NM"})()
+    for sim in ("ready", "pin", "pin", "ready", "ready"):
+        made.modem = type("Modem", (), {"state": {"sim": sim}})()
+        made._modem_changed()
+    assert len(later) == 1 and later[0]() is False and begun == ["NM"]
+
+
+def test_a_wifi_that_wants_to_be_signed_in_to():
+    import types
+
+    from phonesettings import internet
+    from phoneshell import weblogin
+    assert internet.words(internet.LIMITED) == "Connected, no internet" and internet.words(internet.FULL) == "Connected"
+
+    class Wifi:
+        levels, name = (4, 1), "Harbour"
+
+        def get_connectivity(self, kind):
+            import socket
+            return self.levels[kind == socket.AF_INET6]
+
+        def get_active_connection(self):
+            return types.SimpleNamespace(get_id=lambda: self.name) if self.name else None
+
+    wifi, happened = Wifi(), []
+    assert internet.level(wifi) == internet.FULL                # IPv4 alone is enough
+    mobile = types.SimpleNamespace(get_connection_type=lambda: "gsm", get_id=lambda: "Mobile data",
+                                   get_setting_connection=lambda: types.SimpleNamespace(get_autoconnect=lambda: True))
+    modem = type("Modem", (), {})()
+    running = [mobile]
+
+    class Client:
+        get_devices = staticmethod(lambda: [wifi, modem])
+        get_connections = staticmethod(lambda: [mobile])
+        get_active_connections = staticmethod(lambda: running)
+
+        def deactivate_connection_async(self, active, _cancel, done, _data):
+            running.remove(active)
+            done(self, None)
+
+        def activate_connection_async(self, conn, *_):
+            running.append(conn)
+
+    asks = weblogin.WebLogin.__new__(weblogin.WebLogin)
+    asks.client, asks.asks, asks.NM = Client(), "", types.SimpleNamespace(DeviceWifi=Wifi)
+    asks.say, asks.take_back = lambda name: happened.append("ask " + name), lambda: happened.append("away")
+    from phonesettings import celldata
+    was, celldata.device = celldata.device, lambda _client: modem
+    try:
+        asks.changed()
+        assert happened == []
+        wifi.levels = (2, 1)
+        asks.changed()
+        asks.changed()
+        assert happened == ["ask Harbour"]                      # once
+        internet.sign_in(asks.client, happened.append)          # mobile data waits: the page is the Wi-Fi's
+        assert not running and happened[-1] == internet.PAGE
+        wifi.levels = (4, 1)
+        asks.changed()
+        assert happened[-1] == "away" and running == [mobile]
+        wifi.levels = (2, 1)
+        asks.changed()
+        running.clear()
+        wifi.name = ""                                          # left without having signed in
+        asks.changed()
+        assert running == [mobile]
+    finally:
+        celldata.device = was
+
+
 def test_the_first_starts_choices_wait_for_who_keeps_them(tmp_path, monkeypatch):
     """Often was chosen, kitelife started after the shell, and the phone looked normally (52065276523)."""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
