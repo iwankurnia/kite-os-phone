@@ -12,7 +12,7 @@ Branch `wip/kernel-rest`, 27 December 2026. Nothing here has run on a phone. Pat
 | Wi-Fi | places of sent frames from our own numbers | 0511 |
 | Sound DSP | a copy of its list of controls | 0512 |
 | Power firmware | offsets kept to its SRAM: slow, but it starts | 0513 |
-| Notification light | this phone has one; it blinks for what came in the dark, by the chip itself, and goes out when the phone is switched off | `chips/s2mu004/leds-s2mu004-rgb.c`, `phoneshell/missed.py`, Settings > Notifications |
+| Notification light | this phone has one (Samsung's user manual for the SM-A530F, "LED indicator"; its device tree, `s2mu004_led`); it blinks for what came in the dark, by the chip itself, and goes out when the phone is switched off | `chips/s2mu004/leds-s2mu004-rgb.c`, `phoneshell/missed.py`, Settings > Notifications |
 | Networks saw the factory's address | an address of its own for each | `60-kite-phone.conf` |
 | Sensors' raw values | for root | `81-kite-jackpotlte-sensors.rules` |
 
