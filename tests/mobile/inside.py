@@ -721,6 +721,9 @@ def report(results, out):
             page.append("<img src='%s-%s.png' title='%s'>" % (r["name"], variant, variant))
         for line in r.get("log", []):
             lines.append("   log  %s" % line[:220])
+        if any(line.startswith("Traceback") for line in r.get("log", [])):      # Terminal's search was dead, and its picture good
+            bad += not r["draft"]
+            lines.append("   %s an exception in the app, see the log above" % ("todo" if r["draft"] else "FAIL"))
     lines.append("%d screens, %d findings" % (len(results), bad))
     with open(os.path.join(out, "report-%d.txt" % PART), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")

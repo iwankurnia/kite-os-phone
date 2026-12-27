@@ -129,6 +129,14 @@ class Busy:
         self.seen.clear()
 
 
+class Said:
+    """In place of a label: what it would show."""
+    words = ""
+
+    def set_text(self, words):
+        self.words = words
+
+
 def tab(Base):                              # noqa: N803 - a class
     class PhoneTab(Base):
         def __init__(self, win, *args, **how):
@@ -141,6 +149,15 @@ def tab(Base):                              # noqa: N803 - a class
         def _build_find(self):
             self.find_bar = Nothing()
             self.find_entry = self.win.find_entry
+            self.find_note, self.nothing = Said(), False
+
+        def find(self, forward):
+            """There is no room for words beside the field: said once below, not again with each letter."""
+            before = self.nothing
+            super().find(forward)
+            self.nothing = bool(self.find_note.words)
+            if self.nothing and not before:
+                self.win.phone.snack(self.find_note.words)
 
         def show_find(self):
             self.win.show_find()
