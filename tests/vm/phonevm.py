@@ -23,6 +23,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "../../kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kitemobile"))
 import keymodel as K  # noqa: E402  (where the phone's keyboard has its keys)
+import crashes  # noqa: E402
 import encryption  # noqa: E402
 import film  # noqa: E402
 import otherwise  # noqa: E402
@@ -1258,6 +1259,11 @@ def main():
             parts = [with_services]
         if sys.argv[3] == "opens":
             parts = [opens]
+        if sys.argv[3].partition(":")[0] in ("dies", "crash_is_kept"):       # dies:SEED, several beside each other
+            def by_name(folder, out, r):
+                what, _, seed = sys.argv[3].partition(":")
+                otherwise_done(folder, out, r, (lambda vm, r: getattr(otherwise, what)(vm, r, int(seed or 0), out),))
+            parts = [by_name]
     for part in parts:
         try:
             part(folder, out, r)
@@ -1265,6 +1271,7 @@ def main():
             r.check(part.__name__, False, "%s: %s" % (type(e).__name__, e))
         if VM.running.process.poll() is None:
             VM.running.kill()
+        crashes.look(out, r, getattr(part, "__name__", str(part)))
         if part is second_start:
             encryption.switched_off(folder, r)
         if part is damaged:

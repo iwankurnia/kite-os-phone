@@ -78,6 +78,11 @@ jobs:
         if: steps.apps.outputs.cache-hit != 'true'
         run: bash kiteos/build.sh apps out/kiteos
 
+      # With them a crash of the window manager can be read later, too (kiteos/src/scripts/explain-crash.sh)
+      - uses: actions/upload-artifact@v4
+        with: {name: symbols-arm64, path: out/kiteos-native/symbols, retention-days: 7, if-no-files-found: warn}
+        continue-on-error: true
+
   modem:
     needs: scripts
     runs-on: ubuntu-24.04
@@ -104,7 +109,7 @@ jobs:
           apt-get update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates curl \
             mmdebstrap apt-utils gpg gpg-agent dpkg-dev e2fsprogs busybox-static cpio zstd xz-utils openssh-client kmod fdisk mount \
-            python3 procps qemu-system-arm qemu-utils qemu-system-gui- \
+            python3 procps binutils qemu-system-arm qemu-utils qemu-system-gui- \
             python3-pil gcc make bc libc6-dev libssl-dev libpam0g-dev mkbootimg device-tree-compiler patch python3-lz4 librsvg2-bin fonts-inter
       - uses: actions/checkout@v4
         with: {fetch-depth: 50}
