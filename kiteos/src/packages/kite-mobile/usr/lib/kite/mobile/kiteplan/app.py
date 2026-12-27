@@ -447,7 +447,9 @@ class EditPage(km.Page):
         else:
             now = dt.datetime.now().astimezone()
             day = day or window.day()
-            hour = now.hour + 1 if day == now.date() else 9
+            # the next full hour, or the one after when its reminder would have passed by now
+            ahead = now + dt.timedelta(minutes=min(60, max(0, self.now["reminder"] or 0)))
+            hour = (24 if ahead.date() != day else ahead.hour + 1) if day == now.date() else 9
             if hour > 23:
                 day, hour = day + dt.timedelta(days=1), 9
             self.all_day = False
