@@ -236,8 +236,11 @@ def inside(out, parts):
         webapps.remove(first)
         left = lambda: [os.path.join(top, name) for place in (records.data_dir(first), records.cache_dir(first)) for top, dirs, files in os.walk(place) for name in (dirs + files or ["."])]  # noqa: E731
         check("removed: its record, launcher, sign-in and pictures are gone", wait(lambda: not left() and not os.path.exists(records.launcher_path(first)), 10), left())
-        time.sleep(12)
-        check("and nothing of it comes back", not left(), left())
+        time.sleep(12)                          # WebKit writes on: the empty folders of its storage, some seconds later
+        came = left()
+        end()
+        start()
+        check("and what comes after that is gone with the browser's next start at the latest", wait(lambda: not left(), 10), left(), "came back: %s" % came)
         end()
     if part("stay"):
         ident = add("Chat", background="always")

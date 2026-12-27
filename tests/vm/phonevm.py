@@ -1108,8 +1108,8 @@ def usual(folder, out, r):
     code, text = vm.run("dpkg -i /usr/share/kite-test/*.deb", 120)          # (says that it is Debian's kernel, which runs here)
     r.check("the usual kernel lies there and is not offered as a new one", code == 0 and kernel_state(vm) in ("current", "refused"), kernel_state(vm))
     vm.run("ssh-keygen -q -t ed25519 -N '' -f /run/key && kite-dev-key file /run/key.pub; systemctl restart ssh.socket")
-    # (nobody has signed in: the names at home are shut, and stay the same)
-    keep = "{ cat /etc/machine-id; grep ^" + ACCOUNT + ": /etc/shadow; find /home /etc/NetworkManager/system-connections -printf '%y %s %P\\n' | sort; } > /root/kept."
+    # (nobody has signed in: the names at home are shut, and stay the same. Over them lies the empty home of before the sign-in)
+    keep = "mkdir -p /run/under; mountpoint -q /run/under || mount --bind / /run/under; { cat /etc/machine-id; grep ^" + ACCOUNT + ": /etc/shadow; find /run/under/home /etc/NetworkManager/system-connections -xdev -printf '%y %s %P\\n' | sort; } > /root/kept."
     vm.run(keep + "before")
     code, text = vm.run("echo no | kite-usual", 30)
     r.check("without a yes nothing is changed", code != 0 and "Nothing was changed" in text and boot_holds(folder, "boot-old.img"), text[-300:])
@@ -1134,7 +1134,7 @@ def usual(folder, out, r):
     r.check("nobody can come in by the cable: no port, no key, no door in the firewall", text == "", text)
     r.check("the kernel in BOOT is the package's, and the newest", kernel_state(vm) == "current" and boot_holds(folder, "boot-new.img"), kernel_state(vm))
     vm.run(keep + "after")
-    code, text = vm.run("wc -l < /root/kept.before; diff /root/kept.before /root/kept.after")
+    code, text = vm.run("wc -l < /root/kept.before; diff -a /root/kept.before /root/kept.after")
     r.check("what is on the phone stays", code == 0, text[:800])
     r.check("asked again, it says that this is the usual one", "already" in vm.run("kite-usual", 30)[1])
     r.check("nothing is half installed", vm.run("dpkg --audit")[1] == "" and vm.run("systemctl --failed --no-legend --plain")[1] == "",

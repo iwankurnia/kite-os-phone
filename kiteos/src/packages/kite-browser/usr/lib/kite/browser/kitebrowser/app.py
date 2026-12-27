@@ -61,6 +61,7 @@ class App(km.Application):
         moved = webapps.bring_over(self.store)
         if moved:
             webapps.write_moved(moved)
+        webapps.sweep()                         # (before any page of theirs could be there again)
         self.behind = behind.Behind(self)
         self.keeper = keeper.Keeper(self, data)
         self.filters.on_change = self._filters_changed
@@ -120,7 +121,6 @@ class App(km.Application):
     def _later(self):
         """Once per start, when the first page is there: nothing else of ours runs by the clock."""
         self.store.tidy()
-        webapps.sweep()
         self.filters.update()
         engine.media_register()
         self.engine.camera_asks()               # (the first start, and after a crash in the moment of an answer)
