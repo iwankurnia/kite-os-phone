@@ -26,7 +26,7 @@ A second tap on the icon would have woken it.
 
 **Tests:** `test_opens_slowly` (Background apps, real scopes and freezer) and four in `tests/life/test_service.py`; `only=opens` of the Image workflow: Settings
 asked for at sixteen moments around the pause, in the real image. **On the laptop, in a minute:** `tools/local run OUT --starts`, the real compositor, app host, Settings
-and kitelife, three phones side by side; part of `tools/local round`. (With the laptop's processors at 60 % in all: `SLOWER=60`.)
+and kitelife, three phones side by side; part of `tools/local round`. With `SLOWER=60`, all of it on 60 % of one processor: 5 of 16 took 31 to 38 s without the mend.
 
 ## 2. "The new PIN signs in" gave up waiting for Home: the test, mended
 Run 52039633727. Its picture `13-open-again` shows "Choose a new PIN" with "One moment..." where the good runs show the pad. The test waited for `open=yes`,
