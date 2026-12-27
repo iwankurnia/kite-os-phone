@@ -48,3 +48,13 @@ Yes, a small one, over what this one changed: `sync.py` (`_after_a_cut` deletes 
 ## Only the phone can tell
 1. FIRST-DAY.md, step 6: that the cable's other end gets in. The adapter in the test is a made-up one that calls itself a gadget; the phone's USB port has never been a device.
 2. "End call" at once, with the phone's own modem.
+
+## Runs
+| | |
+|---|---|
+| GitHub | Phone screens 52102746934, Phone apps 52102749889, Background apps 52102752985, Calls and texts 52102756660, KiteOS tests 52102759664, Modem link 52101124690 (the cable, without and with the rule), Image, development, `only=opens` 52102762753: green. After them only `sync.py`'s `_end_merge` was moved under the lock (Notes' tests, 124, green on the laptop) |
+| Laptop, `round` | every step green but two. `lint`: two lines of this branch's own test, mended, green after it. `turns`, "normal-to-90: evenly": red with the same figures on `wip/services`, and nothing of the compositor is changed here. The film was looked at: the picture turns evenly; the measure takes the other of two pictures for one frame while they fade. `services` is at it |
+| Laptop, beside it | `--lock-busy broken`: 9 of 9 |
+| At rest, `--rest`, after the keyboard was up three times | compositor 101.6 MB, awake 2 times in half a minute; shell 82.7 MB, 2; keyboard 43.5 MB, 0; no processor time that is counted. The table of `audit-new.md` has 92.6 and 82.0, 80.3 and 77.2, 42.9 and 37.8: two rounds of tests ran beside this one, and nothing of these three was changed |
+| New at rest | nothing: no process, no timer. A commit of Notes takes some 40 ms more (it waits for the disk), in its own thread |
+| Not run | the whole image in QEMU; an image with this branch on a real computer's USB port |
