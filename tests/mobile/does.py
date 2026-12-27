@@ -218,7 +218,8 @@ def case(what):
                 return name, "", ""
             if time.monotonic() > end:
                 session.picture(os.path.join(sys.argv[1], "does-%s.png" % re.sub(r"\W+", "-", name)))
-                return name, "nobody asked for %s" % " then ".join(wanted), "\n".join(asked.splitlines()[-12:])
+                return name, "nobody asked for %s" % " then ".join(wanted), "\n".join(
+                    ["the last tap: " + getattr(app, "found", "none")] + asked.splitlines()[-12:])
             time.sleep(0.2)
     except Exception as e:
         try:
@@ -251,7 +252,7 @@ def main():
         print("%s %s%s" % ("FAIL" if fault else "ok  ", name, ": " + fault if fault else again), flush=True)
         if fault:
             bad += 1
-            print("\n".join("       " + line[:300] for line in more.splitlines()))
+            print("\n".join("       " + line[:700] for line in more.splitlines()))
     return 1 if bad else 0
 
 
