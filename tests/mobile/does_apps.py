@@ -102,8 +102,8 @@ CASES = (
 )
 
 if shutil.which("wf-recorder"):                 # (a test image of before 27 December 2026 has none)
-    CASES += (("a screen recording that is killed can be played", "video-list", ["ask python3 /repo/tests/mobile/data/cut_recording.py"],
-               [r"Screen recording [^\n]+\.mp4", r"Duration: 0:00:(0[6-9]|1\d)"], "cat fake/cut.txt"),)
+    CASES += (("a screen recording that is killed can be played", "video-play-bare", ["ask python3 /repo/tests/mobile/data/cut_recording.py"],
+               [r"Screen recording [^\n]+\.mp4", r"plays ([4-9]|1\d) s"], "cat fake/cut.txt"),)
 
 
 def stand_ins(home, screen):

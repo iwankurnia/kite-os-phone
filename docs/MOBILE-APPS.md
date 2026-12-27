@@ -73,7 +73,7 @@ the keyboard. **Terminal** has the keys a phone's keyboard lacks, in two rows of
 wide). A command that works keeps the phone awake with another app in front; ssh or vim that waits does not.
 
 **Calculator** as drawn; gaps of 8, so four keys are exactly 76 wide at 360. **Screenshot** saves at once and films the
-screen (720 wide, 20 a second), in Matroska pieces that a power cut only shortens, made one MP4 at the end; no area or window to choose, Preview crops. **Sound Recorder**: the red button in the middle
+screen (720 wide, 20 a second), in pieces that a power cut only shortens, made one MP4 at the end; no area or window to choose, Preview crops. **Sound Recorder**: the red button in the middle
 of the foot; paused, it lets go of the microphone, and the sign in the status bar goes out. **Font Viewer**: a list and one font. **Paint** says that it is made for a bigger screen and opens Notes or
 Preview: its ribbon and tools would have needed a new app, which those two already are. So it is neither in Start nor under "Open
 with" and "Share" (`kitemobile.LEFT_OUT`).

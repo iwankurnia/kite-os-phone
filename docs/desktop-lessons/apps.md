@@ -116,7 +116,7 @@ Changed in shared files, so a merge brings them, or they can be taken over one b
   own again (each step drew the whole line). `window.py`: another thread waits for the disk; who writes on and on is saved every three seconds (never, until a pause, before). `model.py`: a long notebook is opened
   without reading it.
 - **`kiteapps/place.py`:** HEIC, AVIF, PNG, WebP, TIFF and RAW. **`common.is_a_list`:** Music went to the internet for a file that is a list of addresses when it looked through a folder.
-- **`screenrec.py`:** Matroska pieces, so a power cut costs seconds; `common.safe_meanwhile` for Camera and Sound Recorder too. **`recorder.py`:** a pause lets go of the microphone.
+- **`screenrec.py`:** pieces that a power cut only shortens; `common.safe_meanwhile` for Camera and Sound Recorder too. **`recorder.py`:** a pause lets go of the microphone.
 
 ## Smaller
 

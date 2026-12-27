@@ -33,7 +33,7 @@ under the window (`kitemedia/paper.py`), and the window is clear there but for w
 ## The others
 | Point | Now | Test |
 |---|---|---|
-| Screen recording and a power cut | recorded in Matroska pieces, an MP4 without encoding again at Stop; `rescue()` makes one of what a power cut left, but for its last seconds. No room for that: the piece stays an `.mkv` | a piece cut in the middle becomes a film with sound; on GitHub also the real wf-recorder, killed |
+| Screen recording and a power cut | recorded as a transport stream (`.ts`), an MP4 without encoding again at Stop; `rescue()` makes one of what a power cut left. Written through a pipe: into a file FFmpeg writes only every 256 KB, and the real wf-recorder, killed after nine seconds of a quiet screen, left nothing at all. No room for the MP4: the `.ts` stays | a piece cut in the middle becomes a film with sound; the real wf-recorder, killed while a film plays |
 | Camera's films, Sound Recorder | could be played before already (fragments, MP3 frames); now all three are written out every five seconds while they grow, not after Linux' half minute | |
 | Edits of a PDF with a password | on the disk, closed with that password (AES-256-GCM, scrypt), and asked for when it is opened again | `preview-kept-locked`, `test_audit.py` |
 | Where a photo was taken | one `kiteapps/place.py`: JPEG and what lies behind it, HEIC, AVIF, JPEG XL, PNG, WebP, TIFF, RAW and CR3, MP4, MOV. Without exiv2, which the image has not: 450 lines, and nothing is decoded. A track of places (action cameras) cannot be taken out: Share says so | files made by hand after the standards, and hundreds of damaged ones |
@@ -63,3 +63,7 @@ Shared with the laptops: `kitenotes/canvas.py`, `model.py`, `window.py`, `render
 - Notes: scroll and zoom a full page, then write at once; `kite-wf call kite-mobile/frames` as in `audit-fluid.md`. If the first line after a scroll comes late, `SETTLE_MS` in `kitenotes/canvas.py` smaller.
 - The microphone's sign goes out in a pause, and the first word after "Go on" is in the recording.
 - A screen recording, stopped, and one ended by holding the power button.
+
+## Runs
+Laptop, `tools/local round`: lint, unit, 300 screens, touch 152, typing 54, together, PINs, effects: all green; KiteOS's own tests (4,317) and Notes' (12 suites) before, by themselves.
+GitHub, on this branch: Phone apps 52044699607 (d60d49c; 52040485731 before it was red for two names nobody used, its screens green), KiteOS tests 52040488367 (a65c656), Phone screens 52040482672 (a65c656).

@@ -847,7 +847,7 @@ def make_app():
             os.close(fd)
             launcher = Gio.SubprocessLauncher.new(Gio.SubprocessFlags.STDOUT_SILENCE)
             launcher.set_stderr_file_path(self.rec_log)   # a file, never a pipe that could fill up
-            proc = launcher.spawnv(screenrec.guarded(argv))
+            proc = launcher.spawnv(screenrec.guarded(screenrec.piped(argv)))
             proc.wait_async(None, self._recorder_ended)   # the child watch: no polling
             self.safe()
             self.safe = common.safe_meanwhile(lambda: self.session.piece)
@@ -989,6 +989,8 @@ def make_app():
                 self.overdue = 0
             self.safe()
             self.safe = lambda: None
+            if self.session.piece:
+                screenrec.settled(self.session.piece)
             status = proc.get_exit_status() if proc.get_if_exited() else None
             log = self._read_log()
             self.drop_log()

@@ -21,19 +21,20 @@ The recorder is Debian's wf-recorder 0.5 (wlr-screencopy). Battery first:
   watch, and the tray buttons are D-Bus objects that wait for a click.
 
 Pausing: wf-recorder 0.5 cannot pause. A recording is therefore one or
-more pieces, piece-001.mkv, piece-002.mkv ..., in a hidden folder beside the
+more pieces, piece-001.ts, piece-002.ts ..., in a hidden folder beside the
 video it becomes (".Screen recording <date>.parts" in ~/Videos/Screen
 recordings: the same disk, not RAM). Pause ends the piece (SIGINT, which
 makes wf-recorder finish its file); Resume starts the same command again
 into the next piece; Stop ends the last one. Then the pieces become one MP4
-without re-encoding, by GStreamer (splitmuxsrc, h264parse, aacparse, mp4mux):
+without re-encoding, by GStreamer (tsdemux, splitmuxsrc, mp4mux):
 join_now(), run off the main loop.
 
-The pieces are Matroska: an MP4 says at its very end where everything in it
-is, so one that a power cut or a kill ends cannot be played. Of a Matroska
-file only the last five seconds go. The way into an MP4 reads and writes it
-once more, a second for 100 MB; without room for that, one piece stays what it
-is. What was cut off is made a video when Screenshot is opened next (rescue()).
+The pieces are MPEG transport streams, as television sends them: whatever is
+there plays. An MP4 says at its very end where everything in it is, so one
+that a power cut or a kill ends cannot be played; Matroska holds five seconds
+back. They are written through a pipe (piped()), or nothing of the first
+seconds would be there. The way into an MP4 reads and writes it once more, a second for 100 MB; without room
+for that, one piece stays what it is. What was cut off is made a video when Screenshot is opened next (rescue()).
 
     recorder_command(path, geometry, va_device, audio, fps)   the argv
     guarded(argv)          the argv run under setpriv --pdeathsig INT, so
@@ -70,9 +71,10 @@ X264_COLOURS = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
 FALLBACK_SECONDS = 5            # a VA-API run that fails sooner is tried again in software
 STOP_TERM_SECONDS = 10          # after SIGINT: SIGTERM if it has not ended by then
 STOP_KILL_SECONDS = 5           # then SIGKILL after this many more
-PIECE_EXT = ".mkv"
+PIECE_EXT = ".ts"
 PIECE_GLOB = "piece-*" + PIECE_EXT
 ROOM = 20 * 1000 * 1000         # bytes that stay free when the pieces become one
+WHOLE_NAME, WHOLE_GLOB = "whole-%03d.mp4", "whole-*.mp4"      # the pieces of a video with pauses, on their way
 JOINED = "joined.mp4"           # the join is written here first, then renamed into place
 
 # kernel driver of the render node -> VA-API drivers that encode H.264 on it
@@ -111,31 +113,33 @@ def kept_dir(target):
 
 
 def piece_name(parts, n):
-    """piece-001.mkv ...: the names sort in recording order (the join reads
-    them by PIECE_GLOB)."""
+    """piece-001.ts ...: the names sort in recording order (the join reads
+    them so)."""
     return os.path.join(parts, "piece-%03d%s" % (n, PIECE_EXT))
 
 
 def piece_plays(path):
-    """Is there anything in PATH to be played? A Matroska file that has begun
-    its first cluster; an MP4 (the pieces of before) only when it is whole."""
+    """Is there anything in PATH to be played? Packets of 188 bytes, each with
+    its mark; an MP4 (the pieces of before) only when it is whole."""
     if not path.endswith(PIECE_EXT):
         return mp4_complete(path)
     try:
         with open(path, "rb") as f:
-            head = f.read(65536)
+            head = f.read(188 * 20)
     except OSError:
         return False
-    return head.startswith(b"\x1a\x45\xdf\xa3") and b"\x1f\x43\xb6\x75" in head
+    return len(head) == 188 * 20 and set(head[::188]) == {0x47}
 
 
 def piece_sounds(path):
-    """Has a Matroska piece sound?"""
+    """Has a piece sound? Its table of what is in it names AAC (0F, a number of 13 bits, no descriptions)."""
+    import re
     try:
         with open(path, "rb") as f:
-            return b"A_AAC" in f.read(65536)
+            head = f.read(188 * 20)
     except OSError:
         return False
+    return any(re.search(rb"\x02[\xb0-\xbf].{10,60}\x0f[\xe0-\xff].\xf0", head[n:n + 188], re.DOTALL) for n in range(0, len(head), 188))
 
 
 def mp4_complete(path):
@@ -272,6 +276,26 @@ def recorder_command(out_path, geometry=None, va_device=None, audio=None, fps=No
         # pactl's names are PulseAudio's (PipeWire answers as pipewire-pulse)
         cmd += ["--audio-backend=pulse", "--audio=" + audio]
     return cmd + ["-f", out_path]
+
+
+PIPED = ('pipe=${XDG_RUNTIME_DIR:-/tmp}/kite-recording.$$; mkfifo -m 600 "$pipe" || exit 1; cat "$pipe" > "$1" & shift; exec 3> "$pipe"; rm "$pipe"; exec "$@"')
+
+
+def piped(argv):
+    """ARGV ("... -f PIECE") so that every picture is in PIECE at once. FFmpeg
+    collects 256 KB before it writes into a file, a quarter of a minute of a
+    screen that hardly changes (measured, 2026-12-27); into a pipe it writes
+    each picture. `cat` has the other end, and ends with it; the process that
+    is started becomes wf-recorder itself, so signals reach it. (The pipe is not
+    beside the video: a memory card's file system may have none.)"""
+    return ["sh", "-c", PIPED, "sh", argv[-1], *argv[:-2], "-m", "mpegts", "-f", "pipe:3"]
+
+
+def settled(path, seconds=2.0):
+    """wf-recorder has ended: wait until the last of it is in PATH (a few ms)."""
+    end = time.monotonic() + seconds
+    while in_use([os.path.realpath(path)]) and time.monotonic() < end:
+        time.sleep(0.005)
 
 
 def guarded(argv, which=None):
@@ -616,7 +640,7 @@ def rescue(folder):
             if time.time() - newest < 60 or in_use(pieces):
                 continue
             for path in list(pieces):
-                if os.path.basename(path) == JOINED or not piece_plays(path):
+                if not os.path.basename(path).startswith("piece-") or not piece_plays(path):
                     os.unlink(path)
                     pieces.remove(path)
             if not pieces:
@@ -638,12 +662,20 @@ def gst_quote(text):
     return '"%s"' % text.replace("\\", "\\\\").replace('"', '\\"')
 
 
+def whole_description(piece, out_path, audio):
+    """The GStreamer pipeline that makes a PIECE an MP4, copying the H.264
+    (and AAC) as they are: no decoding, no encoding."""
+    desc = ("filesrc location=%s ! tsdemux name=src mp4mux name=mux ! filesink location=%s "
+            "src. ! queue ! h264parse ! mux.video_0" % (gst_quote(piece), gst_quote(out_path)))
+    return desc + (" src. ! queue ! aacparse ! mux.audio_0" if audio else "")
+
+
 def join_description(parts, out_path, audio):
-    """The GStreamer pipeline that joins PARTS/piece-*.mp4 into OUT_PATH,
-    copying the H.264 (and AAC) as they are: no decoding, no encoding."""
+    """And the one that joins PARTS/whole-*.mp4 into OUT_PATH, picture and
+    sound beginning together again in each."""
     desc = ("splitmuxsrc name=src location=%s mp4mux name=mux ! filesink location=%s "
             "src.video_0 ! queue ! h264parse ! mux.video_0"
-            % (gst_quote(os.path.join(parts, PIECE_GLOB)), gst_quote(out_path)))
+            % (gst_quote(os.path.join(parts, WHOLE_GLOB)), gst_quote(out_path)))
     if audio:
         desc += " src.audio_0 ! queue ! aacparse ! mux.audio_0"
     return desc
@@ -674,16 +706,41 @@ def join_now(pieces, target, audio):
     the main loop."""
     if not pieces:
         return False, "there is nothing to join", None
-    parts = os.path.dirname(pieces[0])
-    ok, message = False, ""
-    if len(pieces) > 1 or pieces[0].endswith(PIECE_EXT):
+    parts, many = os.path.dirname(pieces[0]), len(pieces) > 1
+    out, ok, message = os.path.join(parts, JOINED), False, ""
+    if all(p.endswith(PIECE_EXT) for p in pieces):
         try:
-            room = shutil.disk_usage(parts).free - sum(os.path.getsize(p) for p in pieces) - ROOM
+            sizes = sum(os.path.getsize(p) for p in pieces)
+            room = shutil.disk_usage(parts).free - sizes * (2 if many else 1) - ROOM
         except OSError as e:
             return False, e.strerror or str(e), None
-        ok, message = _join(parts, os.path.join(parts, JOINED), target, audio, join_timeout(pieces)) if room > 0 else \
-            (False, "there is not enough room to make one video of them")
-    if ok or len(pieces) > 1:
+        audio, wholes = audio and all(map(piece_sounds, pieces)), []
+        try:
+            if room <= 0:
+                message = "there is not enough room to make one video of them"
+            elif not many:
+                ok, message = _run(whole_description(pieces[0], out, audio), out, join_timeout(pieces))
+            else:
+                for n, piece in enumerate(pieces, 1):
+                    wholes.append(os.path.join(parts, WHOLE_NAME % n))
+                    ok, message = _run(whole_description(piece, wholes[-1], audio), wholes[-1], join_timeout([piece]))
+                    if not ok:
+                        break
+                else:
+                    ok, message = _run(join_description(parts, out, audio), out, join_timeout(pieces))
+            if ok:
+                with open(out, "rb") as f:      # the pieces go afterwards
+                    os.fsync(f.fileno())
+                os.replace(out, target)
+        except OSError as e:
+            ok, message = False, e.strerror or str(e)
+        finally:
+            for path in [*wholes, out]:
+                if os.path.exists(path):
+                    os.unlink(path)
+    elif many:
+        message = "they are of another kind"
+    if ok or many:
         return ok, message, target if ok else None
     try:
         name = plain_name(target, pieces[0])
@@ -693,13 +750,14 @@ def join_now(pieces, target, audio):
     return True, "", name
 
 
-def _join(parts, out, target, audio, timeout):
+def _run(description, out, timeout):
+    """(ok, message): the pipeline DESCRIPTION has written OUT."""
     try:
         import gi
         gi.require_version("Gst", "1.0")
         from gi.repository import Gst
         Gst.init(None)
-        pipeline = Gst.parse_launch(join_description(parts, out, audio))
+        pipeline = Gst.parse_launch(description)
     except (ImportError, ValueError) as e:
         return False, "GStreamer is not available (%s)" % e
     except Exception as e:                        # noqa: BLE001 - GLib.Error: an element is missing
@@ -715,14 +773,8 @@ def _join(parts, out, target, audio, timeout):
     if msg.type == Gst.MessageType.ERROR:
         err, _debug = msg.parse_error()
         return False, err.message
-    try:
-        if os.path.getsize(out) <= 0:
-            return False, "the joined video is empty"
-        with open(out, "rb") as f:              # the pieces go afterwards
-            os.fsync(f.fileno())
-        os.replace(out, target)
-    except OSError as e:
-        return False, e.strerror or str(e)
+    if not mp4_complete(out):
+        return False, "the joined video is empty"
     return True, ""
 
 
