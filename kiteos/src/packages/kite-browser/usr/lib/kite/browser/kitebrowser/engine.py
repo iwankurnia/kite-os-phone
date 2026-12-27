@@ -682,6 +682,7 @@ class Tab:
             self.view.set_is_muted(True)
             room = Gdk.Rectangle()                              # (without one a page is 0 wide, and some lay themselves out for that)
             room.width, room.height = self.engine.room
+            self.view.show()                                    # (GTK gives no room to what is not; without a window it is unseen all the same)
             self.view.size_allocate(room)
             self._fill()
         else:
