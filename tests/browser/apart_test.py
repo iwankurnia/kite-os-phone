@@ -173,7 +173,8 @@ def inside():
     # the browser itself has been let look for cameras, as the shell's card does it the first time ("" is its name here: no scope)
     bus.call_sync("org.freedesktop.impl.portal.PermissionStore", "/org/freedesktop/impl/portal/PermissionStore", "org.freedesktop.impl.portal.PermissionStore",
                   "SetPermission", GLib.Variant("(sbssas)", ("devices", True, "camera", "", ["yes"])), None, 0, 3000, None)
-    with open("/proc/%d/root/.flatpak-info" % page.pid, encoding="utf-8") as f:
+    from kitebrowser import memory
+    with open("/proc/%d/root/.flatpak-info" % memory.processes()[page.process], encoding="utf-8") as f:
         check("pages have a name of their own for the portals", "name=%s\n" % shut.PAGES in f.read())
     check("and the browser has kept its", GLib.get_prgname() == "org.kiteos.Browser" and Gio.Application.get_default() is app, GLib.get_prgname())
     events.clear()
