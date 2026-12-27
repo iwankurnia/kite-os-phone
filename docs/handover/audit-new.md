@@ -68,7 +68,7 @@ a start of the phone and a set clock cost one short Python program each more (th
 | | |
 |---|---|
 | GitHub, 174f296 | Browser 52069661487 (the Rust tests of the sound's guard among it), KiteOS tests 52069664549, Modem link 52069667221 (a network that was left stays left, real NetworkManager), Phone apps 52069672808, Background apps 52069676582, Calls and texts 52069679225: green |
-| GitHub | Phone screens 52069669938: two red. "Its reminder has a timer" fails in the last quarter of each hour, since `enhance`: the proposed event's reminder had passed. Mended in the app: an hour whose reminder still comes. `app-chooser-rtl`: the connection to the program was reset; cause not seen, green in the next run and on the laptop. Again: PHONESCREENS |
+| GitHub | Phone screens 52069669938: two red. "Its reminder has a timer" fails in the last quarter of each hour, since `enhance`: the proposed event's reminder had passed. Mended in the app: an hour whose reminder still comes. `app-chooser-rtl`: the connection to the program was reset; cause not seen, green in the next run and on the laptop. Again at the last code: 52073578287, green |
 | GitHub | Shell and motion 52069682202: red by this audit's own test, which counted the fault it had made; 52072596962 green |
-| Laptop | unit 459, KiteOS's shell tests 4,336, notes, `life`, `--lock-busy broken`, pictures with "lock" in the name (32, 0 findings), the browser's `engine` and `phone` |
+| Laptop | unit 452, lint, KiteOS's shell tests 4,336, notes, `life`, `--lock-busy broken`, pictures with "lock" in the name (32, 0 findings), the browser's `engine` and `phone` |
 | Not run | the whole `round` in one go (five agents shared the laptop), the image in QEMU |
