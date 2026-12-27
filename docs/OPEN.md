@@ -26,8 +26,8 @@ repository. A point leaves the first table only when it is merged and tested; it
 ## Seen in the image's test, cause not found (27 December, 12:00)
 - ~~Settings did not show its window~~: KiteOS's own fault, mended (`wip/slow`): an open app asked a busy compositor once for the front; and the small apps' process was paused in the middle of opening one (Screenshot).
 - ~~"The new PIN signs in" waited too long for Home~~: the test typed the PIN before the page asked for it. Both: `handover/slow.md`.
-- **The compositor died twice in the image's test**, both in the first minutes of a session: as the first sheet and keyboard came (52092111093), and as Calculator was opened a second after App Centre had been left (52137245690). No trace of either, **no cause found**. With the whole compositor under a memory checker, and by reading, one fault
-  was found and mended, which can hardly have been it: `handover/sanitise.md`. What dies now leaves a core, a trace and Wayfire's own record: `handover/audit-final.md`.
+- **The compositor died twice** (27 December), both in the first minutes of a session, and no image goes to the owner before this is found: as the first sheet and keyboard came (52092111093), and as Calculator was opened a second after Home was asked for over App Centre (52137245690, main with the laptops' patches 26 to 38 in: they do not explain it).
+  The phone writes a record (`~/.local/state/kite/wayfire-crash-*.log`), the test threw it away; `wip/audit-final` keeps it now. The whole compositor under a memory checker, and read: **no cause found**, one other fault mended (`handover/sanitise.md`).
 - ~~The film `turns`: one frame in mid-turn 10° the wrong way~~: the measure, not the turn (`handover/audit-final.md`).
 
 ## Only the phone can tell
