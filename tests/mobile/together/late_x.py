@@ -1,4 +1,4 @@
-"""Xwayland that starts late, goes when nobody needs it, and is wanted again: tools/local run OUT --late-x [busy|killed|idle] [TIMES]
+"""Xwayland that starts late, goes when nobody needs it, and is wanted again: tools/local run OUT --late-x [busy|killed|idle|starting] [TIMES]
 
 An X11 program (here only what it says first) wakes it; ten seconds after the last one has gone Xwayland ends by itself. In wlroots
 0.18.2 two then close the file on which the window manager spoke with it, and by the second time its number belongs to
@@ -102,6 +102,18 @@ def main():
     try:
         display = "".join(c for c in s.wait(lambda: (sorted(os.listdir("/tmp/.X11-unix")) or [None])[-1], 10, "no place for X11 programs") if c.isdigit())
         for n in range(times):
+            if how == "starting":                   # it goes before it was ready
+                early = socket.socket(socket.AF_UNIX)
+                early.connect("/tmp/.X11-unix/X%s" % display)
+                pid = s.wait(xwaylands, 10, "Xwayland does not start")[0]
+                os.kill(s.wayfire.pid, signal.SIGSTOP)      # busy again: it hears of Xwayland's first words and its end at once
+                time.sleep(.7)
+                os.kill(pid, signal.SIGKILL)
+                time.sleep(.3)
+                os.kill(s.wayfire.pid, signal.SIGCONT)
+                time.sleep(4)                       # (the memory checker takes its time to say what it found)
+                check("the compositor lives through a start that fails", lives() and not strangers(s))
+                break
             try:
                 program = visit(display)
             except OSError as e:

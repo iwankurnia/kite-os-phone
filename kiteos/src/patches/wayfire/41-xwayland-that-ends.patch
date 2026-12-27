@@ -1,0 +1,97 @@
+Description: Xwayland that ends does not end the session
+ Xwayland starts with the first X11 program and ends ten seconds after the last. wlroots 0.18.2 then closed the
+ window manager's file twice, xcb for the connection and the server for itself. When a busy compositor heard of
+ both ends of Xwayland at once, the second time it was another file's number: that of the socket on which the
+ next X11 program is waited for. Its event source was freed and epoll still gave it: the session was over (seen
+ three times in the phone's test, 27 and 28 December 2026; upstream's 879243e3, "xwm: Fix double-close"). Now the
+ server lets go of the number as soon as the connection has it. And an Xwayland that goes before it was ready had
+ its client destroyed twice.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-28
+
+--- a/src/view/xwayland.cpp
++++ b/src/view/xwayland.cpp
+@@ -4,6 +4,7 @@
+ #include "../core/core-impl.hpp"
+ #include "../core/seat/cursor.hpp"
+ #include <wayfire/view.hpp>
++#include <utility>
+ #include <wayfire/nonstd/tracking-allocator.hpp>
+ 
+ #include "wayfire/unstable/wlr-view-events.hpp"
+@@ -223,6 +224,43 @@
+ static wlr_xwayland *xwayland_handle = nullptr;
+ static wf::wl_listener_wrapper on_xwayland_surface_created;
+ static wf::wl_listener_wrapper on_xwayland_ready;
++
++/**
++ * Two mends of wlroots 0.18.2, from the outside: what is changed are fields of its public headers. Both listen to
++ * the server itself, after wlroots' own listeners, which were there first.
++ */
++static wf::wl_listener_wrapper on_server_start, on_server_ready;
++
++/** Xwayland that goes before it was ready: wlroots leaves that to the handler of its pipe, which then destroys the
++ *  client once more, and that has been freed. */
++struct xwayland_client_watch_t
++{
++    wl_listener gone;
++    wlr_xwayland_server *server;
++    wl_client *client;
++};
++
++static void watch_xwayland_client(wlr_xwayland_server *server)
++{
++    auto watch = new xwayland_client_watch_t{};
++    watch->server = server;
++    watch->client = server->client;
++    watch->gone.notify = [] (wl_listener *listener, void*)
++    {
++        xwayland_client_watch_t *watch = wl_container_of(listener, watch, gone);
++        // (else it is the next one's already, or none. The server itself is freed with the display, whose clients
++        // go before it.)
++        if (xwayland_handle && (watch->server->client == watch->client))
++        {
++            watch->server->client = nullptr;
++        }
++
++        wl_list_remove(&watch->gone.link);
++        delete watch;
++    };
++    wl_client_add_destroy_listener(server->client, &watch->gone);
++}
++
+ #endif
+ 
+ void wf::init_xwayland(bool lazy)
+@@ -265,6 +303,17 @@
+     {
+         on_xwayland_surface_created.connect(&xwayland_handle->events.new_surface);
+         on_xwayland_ready.connect(&xwayland_handle->events.ready);
++        on_server_start.set_callback([] (void*) { watch_xwayland_client(xwayland_handle->server); });
++        on_server_start.connect(&xwayland_handle->server->events.start);
++        on_server_ready.set_callback([] (void*)
++        {
++            // The window manager's connection has it now, also when that has failed, and closes it. Closed by the
++            // server as well, as Xwayland ended, it was somebody else's file by then: libwayland's copy of the
++            // socket where the next X11 program is waited for. Its event source was freed with epoll still
++            // knowing it, and the session ended. (wlroots 879243e3, "xwm: Fix double-close")
++            xwayland_handle->server->wm_fd[0] = -1;
++        });
++        on_server_ready.connect(&xwayland_handle->server->events.ready);
+         wf::xw::init_x11_plane(xwayland_handle);
+     }
+ 
+@@ -278,8 +327,11 @@
+     {
+         on_xwayland_surface_created.disconnect();
+         on_xwayland_ready.disconnect();
++        on_server_start.disconnect();
++        on_server_ready.disconnect();
+         wf::xw::fini_x11_plane();
+-        wlr_xwayland_destroy(xwayland_handle);
++        auto handle = std::exchange(xwayland_handle, nullptr);
++        wlr_xwayland_destroy(handle);
+     }
+ 
+ #endif
