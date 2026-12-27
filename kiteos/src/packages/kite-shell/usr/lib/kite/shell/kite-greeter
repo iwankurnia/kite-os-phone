@@ -113,6 +113,8 @@ def screens():
 def phone_ui():
     """On a phone: the sign-in's look from package kite-mobile (phonelock),
     with the same outside as kitelock.ui; else None."""
+    if os.environ.get("KITE_LOCK_PLAIN"):
+        return None
     folder = os.environ.get("KITE_MOBILE_LIB", "/usr/lib/kite/mobile")
     if not os.path.isdir(os.path.join(folder, "phonelock")):
         return None
@@ -859,7 +861,16 @@ def main(args):
         procname.set_name("kite-greeter")
     except Exception:                           # noqa: BLE001 - called python3 then
         pass
-    return run(windowed=bool(args))
+    try:
+        return run(windowed=bool(args))
+    except Exception:                           # noqa: BLE001
+        # A phone's page that fails would fail at each start, and nobody could sign in: the laptop's, which is plain
+        if os.environ.get("KITE_LOCK_PLAIN") or phone_ui() is None:
+            raise
+        import traceback
+        traceback.print_exc()
+        os.environ["KITE_LOCK_PLAIN"] = "1"
+        os.execv(sys.executable, [sys.executable, os.path.realpath(__file__)] + args)
 
 
 if __name__ == "__main__":

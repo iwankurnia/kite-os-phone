@@ -9,6 +9,7 @@ Emergency call is one tap from there, always."""
 import json
 import os
 import time
+import sys
 
 import gi
 
@@ -790,6 +791,17 @@ class Screen(Gtk.Overlay):
 
     # -- stages
     def show_stage(self, stage, animate=True):
+        """Another page. The movement to it is not worth a phone that stays shut."""
+        try:
+            self._show_stage(stage, animate)
+        except Exception as e:                              # noqa: BLE001
+            if not animate:
+                raise
+            print("phonelock: %s: %s" % (type(e).__name__, e), file=sys.stderr, flush=True)
+            self.halt = self.flat = self.passed = None
+            self._show_stage(stage, False)
+
+    def _show_stage(self, stage, animate):
         stage = "front" if stage == "clock" else stage
         if self.login and stage == "front":
             stage = "card"
@@ -898,6 +910,8 @@ class Screen(Gtk.Overlay):
         from phoneshell import glance
         import datetime
         self.date.set_text(glance.date_text(now or datetime.datetime.now()))
+        if getattr(self, "bus", None) is not None:              # a lock may last a night: yesterday's rain is none
+            self._ask("Glance", self.show_glance)
 
     def watch_shell(self):
         """Notifications and the weather come from the shell, already without
@@ -924,10 +938,10 @@ class Screen(Gtk.Overlay):
                       Gio.DBusCallFlags.NO_AUTO_START, 2000, None, came)
 
     def show_glance(self, lines):
-        for kind, line in lines:
-            if kind == "weather":
-                self.weather.set_text(line["text"])
-                self.weather.show()
+        said = next((line["text"] for kind, line in lines if kind == "weather"), "")
+        if said != self.weather.get_text():
+            self.weather.set_text(said)
+        self.weather.set_visible(bool(said))
 
     def show_notes(self, found):
         for child in self.list.get_children():

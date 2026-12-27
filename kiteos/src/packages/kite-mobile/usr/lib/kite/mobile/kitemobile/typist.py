@@ -9,9 +9,11 @@ What it does and what it leaves alone
     Two words are offered only after the app said what stands before the cursor, and only a
     word that is really there is taken away: an app that says nothing gets letters, no more.
     Not in passwords, addresses, numbers (keymodel.secret) and terminals; in a private tab nothing is learned.
+    A piece of something else (x7kqzt9, name@somewhere, a/path) is no word: it is neither changed nor learned.
 
 What it keeps: ~/.local/share/kite/keyboard/words.json, for its owner to read only: words it did
 not know that were typed twice, and which word followed which. Never sentences, nothing leaves the phone.
+What was typed once is known to this program only, and gone with it: it may have been a password a page shows.
 Settings > Keyboard shows, switches off and forgets it.
 """
 import json
@@ -27,11 +29,13 @@ except ImportError:                         # the tests, by themselves
 FOLDER = "/usr/share/kite/mobile/words"
 LETTERS_IN = "'-"
 MARKS = ".,?!:;)"
+OPENS = "\"'([{<\u201c\u201e\u2018\u00ab\u00bf\u00a1-\u2013\u2014*~"     # may stand right before a word; a digit, @, / or _ makes it a piece of something else
+DOTS = "\u25cf\u2022\u2219\u2217\u2731\u26ab*"                         # what a hidden field shows for a letter
 LANGUAGES = ("en", "id")
 OTHER = 26                                  # what a word of the language costs that was not written lately
 KNOWN_AT_MOST, PAIRS_AT_MOST = 1500, 3000
 SAVE_AFTER = 40                             # words, and whenever the keyboard goes
-STALE_S = 1.2
+STALE_S, TRAIL = 10, 200                    # how long an app may be late with its news, and how many letters behind
 
 
 def data_path():
@@ -86,9 +90,14 @@ def save_settings(**changes):
 def _write(path, what):
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     new = "%s.%d" % (path, os.getpid())
-    with os.fdopen(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-        json.dump(what, f, ensure_ascii=False)
-    os.replace(new, path)
+    try:
+        with os.fdopen(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+            json.dump(what, f, ensure_ascii=False)
+        os.replace(new, path)
+    except OSError:
+        if os.path.exists(new):
+            os.unlink(new)
+        raise
 
 
 class Memory:
@@ -97,17 +106,23 @@ class Memory:
     def __init__(self, path=None):
         self.path = path or data_path()
         self.words, self.pairs, self.unsaved = {}, {}, 0
-        self.stamp = None
+        self.stamp, self.unread = None, False
         self.load()
 
     def load(self):
+        self.unread = False
         try:
             with open(self.path, encoding="utf-8") as f:
                 self.stamp = os.fstat(f.fileno()).st_mtime_ns
                 said = json.load(f)
             self.words = {str(w): int(n) for w, n in said["words"].items()}
             self.pairs = {str(w): {str(x): int(n) for x, n in more.items()} for w, more in said["pairs"].items()}
-        except (OSError, ValueError, KeyError, AttributeError, TypeError):
+        except FileNotFoundError:
+            self.words, self.pairs = {}, {}
+        except OSError as e:                    # it is there: not to be written over with the little that is known since
+            self.words, self.pairs, self.unread = {}, {}, True
+            print("kite-mobile-keyboard: the words cannot be read: %s" % e, flush=True)
+        except (ValueError, KeyError, AttributeError, TypeError):
             self.words, self.pairs = {}, {}
 
     def again(self):
@@ -116,7 +131,7 @@ class Memory:
             now = os.stat(self.path).st_mtime_ns
         except OSError:
             now = None
-        if now != self.stamp:
+        if now != self.stamp or self.unread:
             self.unsaved = 0
             self.load()
             self.stamp = now
@@ -142,10 +157,10 @@ class Memory:
         return self.words.get(word, 0) >= 2 or self.words.get(word.lower(), 0) >= 2
 
     def save(self):
-        if self.unsaved:
+        if self.unsaved and not self.unread:
             self.unsaved = 0
             try:
-                _write(self.path, {"words": self.words, "pairs": self.pairs})
+                _write(self.path, {"words": {w: n for w, n in self.words.items() if n >= 2}, "pairs": self.pairs})
                 self.stamp = os.stat(self.path).st_mtime_ns
             except OSError as e:
                 print("kite-mobile-keyboard: the words are not kept: %s" % e, flush=True)
@@ -255,18 +270,23 @@ class Typist:
         self.chosen = chosen
         self.reset()
 
-    def field(self, purpose=K.NORMAL, hints=0, fresh=True, search=False):
-        """Another field, or other news of this one. SEARCH: one looks for names of all kinds there, and nothing is put right."""
-        self.on = bool(self.chosen["suggest"] and self.chosen["languages"] and purpose in (K.NORMAL, K.ALPHA, K.NAME) and
+    def field(self, purpose=K.NORMAL, hints=0, fresh=True, search=False, since=None):
+        """Another field, or other news of this one. SEARCH: one looks for names of all kinds there, and nothing is put right.
+        SINCE: when it got the focus; a busy compositor may take seconds to say what it is for."""
+        self.on = bool(not self.unsure and self.chosen["suggest"] and self.chosen["languages"] and purpose in (K.NORMAL, K.ALPHA, K.NAME) and
                        not K.secret(purpose, hints))
         self.name = purpose == K.NAME or search         # nobody's name is a slip
+        self.hidden = False
         if fresh:
-            self.quiet = time.monotonic() - self.kept_out < 1.0
+            self.quiet = self.kept_out > (since if since is not None else time.monotonic()) - 1.0
             self.reset()
 
     def reset(self):
         self.text = None                                # before the cursor, as far as we know; None: nobody said
         self.told = False                               # the app says what stands there
+        self.open, self.stale = True, []                # the cursor's place is not known: text is what was typed since; STALE: what stood
+        #                                                 there before, and news of it may still be on its way
+        self.lost, self.doubt, self.agreed = False, 0, ""                 # so often the app has to agree with us before it is told; what it last agreed to
         self.behind = ""
         self.past = []                                  # (when, text) as it was: news of the app that is late
         self.search, self.word = W.Search(self.words), ""
@@ -274,6 +294,19 @@ class Typist:
         self.undo = None                                # (what stands there now, what was typed)
         self.spaced = False                             # the last space came with a word that was tapped
         self.shown = None
+        self.jumped, self.begun = 0.0, time.monotonic() # when the app said that the cursor is somewhere else; when the field was entered
+
+    def left(self):
+        """The focus is on its way to another field: what is known of this one counts no longer, and what that one is for nobody
+        has said yet."""
+        self.on, self.unsure = False, True
+        self.reset()
+
+    def tapped(self, when):
+        """A finger was in the app at WHEN, and may have moved the cursor: until the app says where it is nothing is taken away
+        that might stand somewhere else by now. It may have been quicker than the news of the tap."""
+        if max(self.jumped, self.begun) < when - 0.6:
+            self.moved()
 
     def keys_at(self, places):
         self.places = places
@@ -284,16 +317,45 @@ class Typist:
             self.told = False
             self._begin(None)
             return
-        self.behind = behind
         now = time.monotonic()
-        self.told = True
+        if self.open:
+            self._found_again(before, behind, now)
+            return
+        self.behind = behind
         if self.text is not None and self._same(before, self.text):
-            self.text = before
+            if self.doubt and self.agreed != before[-64:]:
+                self.doubt, self.agreed = self.doubt - 1, before[-64:]
+            self.text, self.told = before, not self.doubt
             return
         self.past = [(t, x) for t, x in self.past if now - t < STALE_S]
         if any(self._same(before, x) for _t, x in self.past):
             return                                      # how it was a moment ago: more has been typed since
+        # Something else than we thought. If the app has put it there it is right; if it is only late, more of what was typed is on
+        # its way: nothing is taken away until it has agreed with us twice.
+        in_flight = bool(self.past or self.doubt)
+        self.jumped = now
+        self.hidden = self.hidden or bool(self.word) and before[-1:] in tuple(DOTS)     # hidden, and GTK 3 does not say so by itself
         self._begin(before)
+        self.doubt, self.told = 2 * in_flight, not in_flight
+
+    def _found_again(self, before, behind, now):
+        """The first news after the cursor was put somewhere: not that of before (a busy app is seconds late), and what was typed
+        since may be in it or still on its way. Where that cannot be told nothing is taken away, until the next news."""
+        typed = self.text or ""
+        if any(self._same(before, x) for x in self.stale):
+            return
+        known = next((x for x in (typed, *(x for _t, x in reversed(self.past))) if before.endswith(x)), "")
+        if len(known) == 1 or not typed.startswith(known):
+            return
+        begin, word, lost = before[:len(before) - len(known)], self.word, self.lost
+        search, by_hand = self.search, self.by_hand
+        self.behind = behind
+        self._begin(before + typed[len(known):])
+        if word and self.word == word:                          # with the places it was touched at
+            self.search, self.by_hand = search, by_hand
+        self.past = [(now, (begin + typed[:n])[-64:]) for n in range(len(known), len(typed))]
+        self.doubt = 2 if lost else 1 if typed else 0
+        self.told, self.jumped = not self.doubt, now
 
     @staticmethod
     def _same(one, other):
@@ -301,7 +363,11 @@ class Typist:
         return one[len(one) - size:] == other[len(other) - size:] and (len(one) == len(other) or size == 48)
 
     def _begin(self, text):
-        """The cursor is somewhere else."""
+        """The cursor is somewhere else; TEXT None: nobody has said where."""
+        # (put elsewhere before we had found it again: news of the place before may come first)
+        self.lost = text is None and (self.open or self.doubt > 0)
+        self.open, self.doubt, self.agreed = text is None, 0, (text or "")[-64:]
+        self.stale = [*self.stale, *(x for _t, x in self.past), (self.text or "")[-64:]][-TRAIL:] if self.open else []
         self.text, self.undo, self.spaced, self.shown = text, None, False, None
         self.past = []
         self.search, self.word, self.by_hand = W.Search(self.words), "", False
@@ -311,15 +377,15 @@ class Typist:
             self.by_hand = self.word[1:] != self.word[1:].lower()
 
     def _put(self, text):
-        self.past = [*self.past[-12:], (time.monotonic(), self.text if self.text is not None else "")]
+        self.past = [*self.past[-TRAIL:], (time.monotonic(), (self.text or "")[-64:])]
         self.text = (self.text or "") + text
 
-    quiet, kept_out = False, -9.0
+    quiet, kept_out, hidden, unsure = False, -9.0, False, False
     gone = ""                                           # the letters taken away last: the protocol counts them in bytes
 
     def _cut(self, count):
         self.gone = (self.text or "")[-count:] if count else ""
-        self.past = [*self.past[-12:], (time.monotonic(), self.text or "")]
+        self.past = [*self.past[-TRAIL:], (time.monotonic(), (self.text or "")[-64:])]
         self.text = (self.text or "")[:-count or None]
 
     def _letter(self, letter, x=None, y=None):
@@ -330,7 +396,7 @@ class Typist:
     # -- what is typed
     def typed(self, text, x=None, y=None, by_hand=False):
         """TEXT is about to be typed by a key touched at X, Y. BY_HAND: with a capital the person asked for."""
-        if not self.on:
+        if not self.on or self.hidden:
             return None
         self.shown = None
         undo, self.undo = self.undo, None
@@ -362,9 +428,14 @@ class Typist:
                 self.search, self.word, self.by_hand = W.Search(self.words), "", False
                 self.undo = better + text, was
                 return answer
-        self._done()
+        self._done(text == " " or text in MARKS or text == "\n")
         self._put(text)
         return None
+
+    def _piece(self):
+        """The word hangs on something that is none: the rest of a password, an address, a number of an order."""
+        before = (self.text or "")[:-len(self.word) or None] if self.word else (self.text or "")
+        return bool(before) and not before[-1].isspace() and before[-1] not in OPENS
 
     space_at = 0.0
 
@@ -374,14 +445,14 @@ class Typist:
     def _ends(self, text):
         return self.told and (self.text or "").endswith(text)
 
-    def _done(self):
-        """The word stands as it is."""
-        if self.word:
+    def _done(self, whole=True):
+        """The word stands as it is. WHOLE: what comes after it ends a word."""
+        if self.word and whole:
             self._learn(self.word, sure=True)
         self.search, self.word, self.by_hand = W.Search(self.words), "", False
 
     def backspace(self):
-        if not self.on:
+        if not self.on or self.hidden:
             return None
         self.shown, self.spaced = None, False
         undo, self.undo = self.undo, None
@@ -406,7 +477,7 @@ class Typist:
                 for letter in _split(self.text):
                     self._letter(letter)
         else:
-            self.word, self.search = "", W.Search(self.words)
+            self.word, self.search, self.lost = "", W.Search(self.words), True     # a letter went, and nobody knows which
         return None
 
     def moved(self):
@@ -459,7 +530,8 @@ class Typist:
     def better(self):
         """The word to put in place of what was typed, or None."""
         word = self.word
-        if not self.on or not self.chosen["correct"] or self.name or not self.told or not self._ends(word) or self.behind[:1].isalnum():
+        if not self.on or not self.chosen["correct"] or self.name or not self.told or not self._ends(word) or self.behind[:1].isalnum() or \
+                self._piece():
             return None
         node = self.words.find(word.lower())
         if self.known():
@@ -485,7 +557,7 @@ class Typist:
     def offers(self):
         """[(word, kind)] for the strip: "typed" what stands there and would be changed, "sure" what the space will put there,
         "word" all else. At most three, the best in the middle of three."""
-        if not self.on:
+        if not self.on or self.hidden:
             return []
         if self.shown is None:
             self.shown = self._offers()
@@ -560,7 +632,7 @@ class Typist:
             en, ind = self.words.en[node], self.words.id[node]
             says = (1 if ind == W.NONE else -1 if en == W.NONE else max(-1.0, min(1.0, (ind - en) / 25.0)))
             self.bias = max(-1.0, min(1.0, 0.75 * self.bias + 0.35 * says))
-        if not self.learns() or not low or self.name:
+        if not self.learns() or not low or self.name or self._piece():
             return
         if node is None and sure and self.told and 2 <= len(low) <= 24 and not (len(word) > 1 and word.isupper()):
             self.memory.heard(low)

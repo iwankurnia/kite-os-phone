@@ -914,3 +914,25 @@ def test_a_folder_is_not_merged_into_itself_through_a_link(tmp_path):
         job("copy", [tmp_path / "data" / "Videos"], home, conflict=ask).run()
         assert asked == [(engine.KEEP, engine.SKIP)]
         os.unlink(str(home / "Videos"))
+
+
+def test_a_drive_that_says_the_end_too_early_costs_nothing(tree, monkeypatch, plain_copy):
+    """A card that goes, or a network folder that is cut off, can answer "that was all" in the middle: the half of it must
+    not count as the copy a move deletes the source for."""
+    src, dst = str(tree / "src"), str(tree / "dst")
+    whole = b"y" * (3 * engine.CHUNK)
+    write(os.path.join(src, "film.mp4"), whole)
+    real, reads = os.read, []
+
+    def short(fd, count):
+        if count == engine.CHUNK:
+            reads.append(fd)
+            if len(reads) == 2:
+                return b""
+        return real(fd, count)
+    monkeypatch.setattr(engine, "_same_device", lambda _a, _b: False)
+    monkeypatch.setattr(os, "read", short)
+    result = job("move", [os.path.join(src, "film.mp4")], dst).run()
+    monkeypatch.undo()
+    assert result.failed and read(os.path.join(src, "film.mp4")) == whole
+    assert not os.path.exists(os.path.join(dst, "film.mp4")) and not leftovers(dst)

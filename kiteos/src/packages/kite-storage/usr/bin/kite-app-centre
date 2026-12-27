@@ -4087,7 +4087,7 @@ def askpass(prompt):
     text.pack_start(label("Enter your password to make changes:"), False, False, 0)
     if prompt and prompt.strip():
         text.pack_start(label(prompt.strip(), dim=True), False, False, 0)
-    entry = Gtk.Entry(visibility=False, activates_default=True)
+    entry = Gtk.Entry(visibility=False, activates_default=True, input_purpose=Gtk.InputPurpose.PASSWORD)
     text.pack_start(entry, False, False, 0)
     row.pack_start(text, True, True, 0)
     box.pack_start(row, False, False, 0)

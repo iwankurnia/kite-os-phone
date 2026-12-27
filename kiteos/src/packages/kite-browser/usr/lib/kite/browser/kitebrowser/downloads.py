@@ -109,10 +109,17 @@ class Downloads:
             item = Item()
             item.key, item.at, item.host, item.url, item.path, item.name, item.size, item.state, item.why = key, at, host, url, path, name, size, state, why
             if state == RUNNING:
-                item.state = CUT
+                item.state = CUT if os.path.exists((path or "") + PART) or not self._whole(path) else DONE     # (all there, only nobody wrote it down)
                 self._sweep(item)
                 self._keep(item)
             self.items.append(item)
+
+    @staticmethod
+    def _whole(path):
+        try:
+            return os.path.getsize(path) > 0
+        except (OSError, TypeError):
+            return False
 
     def _keep(self, item):
         if self.store is None or item.private or not item.name:

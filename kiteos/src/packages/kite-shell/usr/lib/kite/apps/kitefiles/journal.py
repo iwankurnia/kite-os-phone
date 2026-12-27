@@ -204,9 +204,9 @@ def _entries():
             good = entry.op in ("copy", "move") and entry.sources and isinstance(entry.sources, list) and \
                 all(isinstance(p, str) and p.startswith("/") for p in entry.sources + [entry.dest, entry.point])
             working = data["boot"] == _boot() and data["born"] is not None and _born(int(data["pid"])) == data["born"]
-        except FileNotFoundError:
+        except OSError:                     # gone, or not to be read just now: no reason to forget it
             continue
-        except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError):
+        except (ValueError, KeyError, TypeError, OverflowError, RecursionError):
             good = working = False
         if good:
             out.append((entry, working))

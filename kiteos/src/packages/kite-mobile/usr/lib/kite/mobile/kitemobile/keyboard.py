@@ -130,9 +130,9 @@ class Keys(Gtk.DrawingArea):
         return False
 
     # -- what the field wants
-    def set_field(self, purpose=K.NORMAL, hints=0, action="", fresh=True):
+    def set_field(self, purpose=K.NORMAL, hints=0, action="", fresh=True, since=None):
         """The field's PURPOSE and HINTS; ACTION is what Enter does ("Search",
-        "Next", "" for a sign). FRESH: another field, so its first page."""
+        "Next", "" for a sign). FRESH: another field, so its first page. SINCE: when it got the focus."""
         same = (purpose, action) == (self.purpose, self.action)
         self.purpose, self.hints, self.action = purpose, hints, action
         if fresh:
@@ -149,7 +149,7 @@ class Keys(Gtk.DrawingArea):
             self._changed()
         if self.words is not None:
             side = self._side()
-            self.words.field(purpose, hints, fresh, action == "Search")
+            self.words.field(purpose, hints, fresh, action == "Search", since)
             if self.low and side != self._side():       # the column at the keys' right has words now, or none any more
                 self._changed()
             self._think()
@@ -714,7 +714,7 @@ class Keys(Gtk.DrawingArea):
 
     def _used(self, picture):
         """The ones used last come first, and not under the finger: when their page is opened the next time."""
-        if self.last is not None:                   # not in a private field
+        if self.last is not None and (self.words is None or self.words.learns()):       # not in a private field or tab
             used = [picture, *(p for p in self.used if p != picture)][:K.EMOJI_ROWS * K.EMOJI_COLUMNS]
             if self.group != K.RECENT:
                 self.used = used

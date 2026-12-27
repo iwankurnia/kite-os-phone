@@ -24,6 +24,7 @@ Units on disk are whole numbers: lengths in hundredths of a millimetre
 "t" is when the item last changed (milliseconds since 1970): when both
 computers changed the same item, the newer change wins.
 """
+import contextlib
 import copy
 import json
 import os
@@ -54,6 +55,16 @@ CUSTOM_MIN_MM, CUSTOM_MAX_MM = 50, 1000
 class DamagedPage(ValueError):
     """A page's file is there but cannot be read as a page. It is never
     written over (Notebook.damaged)."""
+
+
+class Changed(OSError):
+    """Somebody else (a pull) has written the file since it was looked at: it is read, and merged, before it is written."""
+
+    def __init__(self, path):
+        super().__init__(0, "It was changed meanwhile", path)
+
+
+ANYTHING = object()                     # write_text(): whatever stands there now
 
 
 def now_ms():
@@ -89,10 +100,13 @@ def dumps_notebook(nb):
     return json.dumps(nb, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
 
 
-def write_text(path, text):
+def write_text(path, text, seen=ANYTHING, guard=contextlib.nullcontext()):
     """Atomically: a reader (git, the other window) sees the old file or the
     new one, never half of it; nor does a power cut leave an empty one (the
-    words are on the disk before the name is)."""
+    words are on the disk before the name is). SEEN: the mark() of what may be
+    written over; anything else there is Changed (waiting for the disk takes long
+    enough for a pull to come in between). GUARD is held for the look and the new
+    name (sync.Files: git writes its merge at no such moment)."""
     folder = os.path.dirname(path)
     os.makedirs(folder, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".kite-notes-", dir=folder)
@@ -101,7 +115,10 @@ def write_text(path, text):
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, path)
+        with guard:
+            if seen is not ANYTHING and mark(path) != seen:
+                raise Changed(path)
+            os.replace(tmp, path)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -222,7 +239,9 @@ class Notebook:
     def __init__(self, path, data):
         self.path = path
         self.data = data
+        self.own_mark = mark(self.own_path)     # of notebook.json as it was read or written last
         self.forget_pages()
+        self.guard = contextlib.nullcontext()       # held while a file gets its name (write_text)
         self.codec = None           # crypt.ItemCodec while an encrypted notebook is unlocked
         self.moved = {}             # former name -> name of the files a password gave a new one
 
@@ -233,6 +252,10 @@ class Notebook:
         self.marks = {}             # id -> mark() of its file at that moment
         self.heads = {}             # id -> what a page says of itself but its items, for those not read
         self.damaged = {}           # id -> why its file cannot be read: shown empty, never written
+
+    @property
+    def own_path(self):
+        return os.path.join(self.path, "notebook.json")
 
     def let_go(self, page_id):
         """A page that was read is not needed for now; page() reads it again.
@@ -555,7 +578,9 @@ class Notebook:
     def reload(self):
         """Read notebook.json again and forget the pages read so far (after a
         merge brought changes in)."""
-        self.data = clean_notebook(read_json(os.path.join(self.path, "notebook.json")))
+        seen = mark(self.own_path)
+        self.data = clean_notebook(read_json(self.own_path))
+        self.own_mark = seen
         self.forget_pages()
 
     def asset_path(self, asset):
@@ -573,12 +598,13 @@ class Notebook:
         return page_pattern(self.data, self.head(page_id))
 
     # -- writing --
-    def save_notebook(self):
+    def save_notebook(self, seen=ANYTHING):
         self.data["modified"] = now_ms()
-        write_text(os.path.join(self.path, "notebook.json"), dumps_notebook(self.data))
+        write_text(self.own_path, dumps_notebook(self.data), seen, self.guard)
+        self.own_mark = mark(self.own_path)
 
-    def save_page(self, page_id):
-        write_text(self.page_path(page_id), self.page_text(page_id))
+    def save_page(self, page_id, seen=ANYTHING):
+        write_text(self.page_path(page_id), self.page_text(page_id), seen, self.guard)
         self.saved[page_id] = list(self.page(page_id)["items"])
         self.marks[page_id] = mark(self.page_path(page_id))
 
@@ -651,11 +677,18 @@ class Notebook:
         if not os.path.exists(path):
             os.makedirs(os.path.dirname(path), exist_ok=True)
             tmp = path + ".part"
-            with open(tmp, "wb") as f:
-                f.write(data)
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp, path)
+            try:
+                with open(tmp, "wb") as f:
+                    f.write(data)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp, path)
+            except OSError:             # a full disk: half a film's worth of nothing would keep it full
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+                raise
         return name
 
     def used_assets(self):

@@ -265,6 +265,11 @@ def test_what_can_be_played_of_a_piece(tmp_path):
     good, bare = str(tmp_path / "a.ts"), str(tmp_path / "b.ts")
     ts(good)
     ts(bare, begun=False)
+    os.chmod(good, 0)
+    if os.geteuid():                                # what cannot be read just now is not thrown away for it
+        with pytest.raises(OSError):
+            screenrec.piece_plays(good)
+    os.chmod(good, 0o600)
     assert screenrec.piece_plays(good) and not screenrec.piece_plays(bare) and not screenrec.piece_plays(str(tmp_path / "none.ts"))
 
 

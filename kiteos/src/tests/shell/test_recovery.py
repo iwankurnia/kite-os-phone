@@ -955,6 +955,31 @@ def test_a_lock_screen_that_ends_before_it_locked_is_tried_again(lock, tmp_path,
     assert os.read(caller_read, 64) == b"locked\n"
 
 
+FAULTS = r"""
+import os, sys
+if not os.environ.get("KITE_LOCK_PLAIN"):
+    raise ValueError("the phone's own page")
+os.write(int(sys.argv[1]), b"locked\n")
+"""
+
+
+def test_a_lock_screen_that_always_fails_gives_way_to_the_plain_one(lock, tmp_path, monkeypatch):
+    """A fault in the phone's page left the phone open, or shut with nothing to open it."""
+    fake = tmp_path / "screen.py"
+    fake.write_text(FAULTS)
+    monkeypatch.delenv("KITE_LOCK_PLAIN", raising=False)
+    caller_read, caller_write = os.pipe()
+    saved = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
+    try:
+        status = lock.watch(caller_write, screen_cmd=[sys.executable, str(fake)], hang_check=FakeKeys())
+    finally:
+        for s, handler in saved.items():
+            signal.signal(s, handler)
+    assert status == lock.UNLOCKED and os.read(caller_read, 64) == b"locked\n"
+    monkeypatch.setenv("KITE_LOCK_PLAIN", "1")
+    assert lock.phone_ui() is None
+
+
 # ------------------------------------------------------------- Task Manager --
 def test_task_manager_offers_restart_on_the_shell_row(world):
     kt = load_tasks()

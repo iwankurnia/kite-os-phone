@@ -76,9 +76,11 @@ def rtc():
     return None
 
 
-def first_of_all(when):
+def first_of_all(when, now=None):
     """Several people may have accounts on the phone, and a kite-powerd each, but there is one clock chip: each writes
-    down here when it wants to be awake. -> the first of WHEN and what the others wrote, while they live."""
+    down here when it wants to be awake. -> the first of WHEN and what the others wrote, while they live and it is still to
+    come: a time that is over, of somebody who has not looked since, would wake the phone two seconds after each time it slept."""
+    now = time.time() if now is None else now
     own, wanted = str(os.getuid()), [when]
     if when is None:
         try:
@@ -97,7 +99,7 @@ def first_of_all(when):
                 pid, other = map(int, f.read().split())
         except (OSError, ValueError):
             continue
-        if os.path.isdir("/proc/%d" % pid):
+        if other > now and os.path.isdir("/proc/%d" % pid):
             wanted.append(other)
     return min((w for w in wanted if w is not None), default=None)
 
@@ -112,7 +114,7 @@ def set_alarm(when, now=None):
             except OSError:
                 pass                    # somebody else's
             fcntl.flock(lock, fcntl.LOCK_EX)
-            return _set_alarm(first_of_all(when), now)
+            return _set_alarm(first_of_all(when, now), now)
     except OSError:                     # no such folder, or no room in it: only ours
         return _set_alarm(when, now)
 
