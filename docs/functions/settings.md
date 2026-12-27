@@ -32,12 +32,12 @@ Short paths: `set/` = `kite-mobile/.../phonesettings/pages/`, `desk/` = `kite-sh
 | The network in use | each line copies itself; Disconnect | read; Disconnect **used** (wifi): it does not come back by itself | the clipboard; `Disconnect` | ok |
 | The network in use | Forget this network, with a question | **used** (wifi): gone with its password | `Delete` | ok |
 | SIM and mobile network | state; Enter the PIN, the PUK | **used** (mobile): the real ModemManager and our daemon, a modem in software that refuses | `SendPin`; `SendPuk` read | **mended**: our daemon refused every PIN once ModemManager had chosen its character set |
-| SIM and mobile network | Mobile data | **used** (mobile): on, off, an access point nobody knows, through a sleep | the connection's `autoconnect` | ok; only the phone: its own modem |
+| SIM and mobile network | Mobile data | **used** (mobile): on, off, an access point nobody knows, through a sleep | the connection's `autoconnect` | mended: what the network refuses is said under the switch; only the phone: its own modem |
 | SIM and mobile network | Data while roaming, Save mobile data | **used** (mobile): abroad data stops, and goes on when it is allowed | `gsm.home-only`, `metered` | ok |
 | SIM and mobile network | Network type (each of the modem's) | does: the network type | `SetCurrentModes` | ok; only the phone |
 | SIM and mobile network | Mobile provider: Automatic, Search, a network found | **used** (mobile): search, one that does not let the card in, automatic | `Register`, `Scan` | new in the daemon (`AT+COPS`); only the phone: whether its modem says it like that |
 | SIM and mobile network | Access point: automatic, the provider's, one's own | **used** (mobile): one's own | `gsm.apn`, connects again | ok |
-| SIM and mobile network | Ask for its PIN; Change its PIN | **used** (mobile): on, off, another PIN, a wrong one | `EnablePin`, `ChangePin` | new in the daemon (`AT+CLCK`, `+CPWD`); only the phone: whether its modem says it like that |
+| SIM and mobile network | Ask for its PIN; Change its PIN | **used** (mobile): on, off, another PIN, a wrong one | `EnablePin`, `ChangePin` | **mended**: its question never came onto the screen; new in the daemon (`AT+CLCK`, `+CPWD`); only the phone: whether its modem says it like that |
 | Mobile hotspot | on, off, with a question when Wi-Fi is left | **used** (hotspot, mobile): a guest joins and is on the internet, by Wi-Fi and by the SIM card | NetworkManager's connection | ok in software radios; only the phone: whether its Wi-Fi can be an access point nobody knows yet |
 | Mobile hotspot | Name and band; password: show, copy; connected devices | does: the hotspot takes another name (twice) | `Update`; the clipboard; `iw event` | ok |
 | Bluetooth | on, off; found while the page is open; the phone's name | does: the phone is found while Bluetooth is open, not after | `Discoverable`, `Alias` | ok |

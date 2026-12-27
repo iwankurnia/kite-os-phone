@@ -175,8 +175,8 @@ and 3.7.0; the backup and flash scripts do what they say on a phone made of file
 | Running when idle | 18 system services, none of ours |
 
 ### The services
-`gh workflow run image.yml --ref BRANCH -f only=services` (or some groups: `-f only=services:wifi,cards`; several runs go side by side). Not in the ordinary run: it takes an
-hour and a half. Its machine has stand-ins from Debian (`tests/vm/services/setup.sh`), and each of KiteOS's programs with a window runs in `tests/mobile/probe.py`, so
+`gh workflow run image.yml --ref BRANCH -f only=services` (or some groups: `-f only=services:wifi,cards`; several runs go side by side). Not in the ordinary run: all of it
+takes three hours, one group half an hour to an hour after a quarter of an hour of building, so start one run for each. Its machine has stand-ins from Debian (`tests/vm/services/setup.sh`), and each of KiteOS's programs with a window runs in `tests/mobile/probe.py`, so
 that the finger finds a control by its name. The world around the phone is `guest/world.sh`.
 
 | Group | The real service | Behind it |
@@ -189,6 +189,7 @@ that the finger finds a control by its name. The world around the phone is `gues
 | `mobile` | ModemManager, our daemon **and our driver** | the modem in software of `chips/samsung-sipc`, which refuses when it is told to |
 | `shares` | GVfs, CUPS, git | Samba, sshd, a repository behind a token, a printer that says on the network that it is there |
 | `rest` | Xwayland, UPower, the index, rsync | two old X11 programs, a battery that pretends (`test_power`) |
+| `keys` | gnome-keyring, PAM, the encrypted home | a password kept on the first day, still there after another PIN |
 
 **Not proven, because only the phone can tell:** that S-Boot starts this image, everything about the phone's own drivers,
 the memory for the kernel's last messages over a restart (its address worked on a twin tablet), the rescue shell over
