@@ -112,6 +112,13 @@ def test_a_name_field_offers_and_never_corrects(tmp_path):
     assert field.write("Besol ") == "Besol " and not field.typist.memory.words
 
 
+def test_a_search_offers_and_never_corrects(tmp_path):
+    field = Field(tmp_path)
+    field.typist.field(K.NORMAL, 0, False, search=True)             # what Enter does is told after the field
+    assert field.write("besol") == "besol" and "besok" in field.words()
+    assert field.write(" ") == "besol "
+
+
 def test_an_app_that_does_not_say_what_stands_there_gets_letters_only(tmp_path):
     field = Field(tmp_path, says=False)
     assert field.write("besol") == "besol" and field.words() == []

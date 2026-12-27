@@ -18,6 +18,7 @@ from gi.repository import Gio, GLib, Gtk  # noqa: E402
 from kitecalls import conf  # noqa: E402
 
 from . import ics, remind  # noqa: E402
+from .run import App  # noqa: E402
 from .month import Dot, Month, first_of  # noqa: E402
 from .store import Store, days_of, save_settings, settings  # noqa: E402
 
@@ -736,30 +737,6 @@ class ChoicePage(km.Page):
         self.of.store.settings = settings()
         self.of.store.reread()
         self.of.changed()
-
-
-class App(kiteui.Application):
-    """One window for all starts of the program."""
-
-    def __init__(self, app_id, make, name, css=None):
-        super().__init__(application_id=app_id, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
-        self.make, self.css, self.window = make, css, None
-        GLib.set_prgname(name)
-
-    def do_command_line(self, line):
-        folder, arguments = line.get_cwd(), line.get_arguments()[1:]
-        if self.window is None:
-            kiteui.init()
-            from kitemobile import look
-            look.load()
-            if self.css:
-                look.app_css(self.css)
-            self.window = self.make(self)
-            self.window.connect("destroy", lambda *_: setattr(self, "window", None))
-        self.window.arrive([os.path.join(folder, a) if not a.startswith(("-", "/", "file:")) and folder and os.path.exists(os.path.join(folder, a)) else a
-                            for a in arguments])
-        self.window.present()
-        return 0
 
 
 def main(argv):

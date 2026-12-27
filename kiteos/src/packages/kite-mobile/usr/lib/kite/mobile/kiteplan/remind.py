@@ -188,7 +188,11 @@ def plan(store=None, now=None, run=None):
     if said_until() is None:
         _say_until(now)
     write_lines(store, dt.datetime.fromtimestamp(now).astimezone())
-    ahead = coming(store, now)
+    ahead = []
+    for days in (3, 30, AHEAD):                         # a year of everything is only looked through when there is little
+        ahead = coming(store, now, days)
+        if ahead and ahead[0][0] <= now + days * 86400:
+            break
     again = now + (LINES - 1) * 86400                   # nothing to remind of till then: the line is known for two weeks only
     if ahead and ahead[0][0] <= again:
         return set_timer(ahead[0][0], run)

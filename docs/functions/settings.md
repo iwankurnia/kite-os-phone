@@ -94,6 +94,8 @@ Short paths: `set/` = `kite-mobile/.../phonesettings/pages/`, `desk/` = `kite-sh
 | While the screen is off | Often, Normally, Rarely, Only when I open the app | does: how often apps check (after a restart of the service, too) | `SetSetting` | ok |
 | While the screen is off | Stay awake while charging; Stop, for what keeps it awake; last night | read life.py | `SetSetting`, `Stop` | ok; hours as above |
 | Keyboard | Open it by itself | does: the keyboard does not open by itself | `osk_auto`, read by kitemobile/osk.py | ok |
+| Keyboard | Suggest words, Correct slips, Learn my words, Indonesian, English | test_words (each switch); screen set-page-keyboard | `~/.config/kite/keyboard.json`, read each time the keyboard comes up | ok |
+| Keyboard | Forget learned words | asks; test_words (forget) | `~/.local/share/kite/keyboard` is empty | ok |
 | Keyboard | Try it here | a field | | ok |
 | Keyboard | Languages and layouts, order, remove | read; test_keys (the letters stand as) | `wayfire.ini input`; the keyboard on the screen takes the first one's order | mended: the keyboard on the screen never looked; now QWERTY, QWERTZ or AZERTY by the first layout, and the page says so |
 | Keyboard | key that changes the layout, repeat | read | `wayfire.ini input` | ok; only with a keyboard |

@@ -10,7 +10,7 @@ km.PhoneWindow
 import kiteui  # noqa: E402
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango, PangoCairo  # noqa: E402
 from kitemobile import metrics  # noqa: E402
-from kiteplan.app import App  # noqa: E402
+from kiteplan.run import App  # noqa: E402
 
 from . import data  # noqa: E402
 

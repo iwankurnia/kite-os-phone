@@ -49,6 +49,18 @@ Worth: how many people meet it, how often. Work in steps of S (hours), M (a day 
 - **BMKG as the weather's source.** It is Indonesia's own and open, but its public files answer for a village's code (`adm4`), three days, one attribution; there is no place by coordinates, and nothing outside the country [11]. Its terms ask
   who builds on it by program to arrange that first [12]. Open-Meteo has any place, hours and days, no key. For **warnings** BMKG is the one source: a good next step, with their consent.
 
+## Built
+All on 27 December, on `wip/enhance`; the hand-over has runs and what is open ([handover/enhance.md](handover/enhance.md)).
+
+| | What | Where |
+|---|---|---|
+| 1 | Words over the keys, slips put right, both languages at once, learned words, private tabs, a switch for each | [MOBILE-KIT.md](MOBILE-KIT.md), "Words" |
+| 4 | Emoji on the keyboard | the same |
+| 2 | Calendar with reminders, files, invitations, Indonesia's holidays, birthdays | [CALENDAR.md](CALENDAR.md) |
+| 3 | Weather, from Open-Meteo, for a place one names | [WEATHER.md](WEATHER.md) |
+
+**Then, in this order:** emergency information on the lock screen (6: small, and matters most on the worst day), bringing texts over from Android (5), QR codes in Camera (8), then disaster warnings (7) as soon as the modem has made its first call.
+
 ## Sources
 Read on 27 December 2026; [5], [7], [10] and [12] from the search engine's summary only.
 1. <https://etbe.coker.com.au/2026/04/14/furilabs-flx1s-finally-working/>

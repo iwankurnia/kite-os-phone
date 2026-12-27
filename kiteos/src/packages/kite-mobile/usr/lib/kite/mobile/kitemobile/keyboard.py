@@ -146,7 +146,7 @@ class Keys(Gtk.DrawingArea):
             self.page = K.first_page(purpose)
             self._changed()
         if self.words is not None:
-            self.words.field(purpose, hints, fresh)
+            self.words.field(purpose, hints, fresh, action == "Search")
             self._think()
 
     def set_before(self, text, behind="", marked=False):

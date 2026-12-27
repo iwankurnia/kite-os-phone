@@ -255,11 +255,11 @@ class Typist:
         self.chosen = chosen
         self.reset()
 
-    def field(self, purpose=K.NORMAL, hints=0, fresh=True):
-        """Another field, or other news of this one."""
+    def field(self, purpose=K.NORMAL, hints=0, fresh=True, search=False):
+        """Another field, or other news of this one. SEARCH: one looks for names of all kinds there, and nothing is put right."""
         self.on = bool(self.chosen["suggest"] and self.chosen["languages"] and purpose in (K.NORMAL, K.ALPHA, K.NAME) and
                        not K.secret(purpose, hints))
-        self.name = purpose == K.NAME                   # nobody's name is a slip
+        self.name = purpose == K.NAME or search         # nobody's name is a slip
         if fresh:
             self.quiet = time.monotonic() - self.kept_out < 1.0
             self.reset()
