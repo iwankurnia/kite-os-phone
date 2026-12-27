@@ -184,9 +184,7 @@ impl Asked {
             DELETE_RECORD => _ = first.is_some_and(|n| known.records.remove(&n)),
             _ => {}
         }
-        if matches!(command, CREATE_PLAYBACK | CREATE_RECORD | SET_CLIENT_NAME | 80..=85) {
-            nameless(&mut self.waiting[HEAD..]);
-        }
+        nameless(&mut self.waiting[HEAD..]);
         if known.playing.len() + known.recording.len() + known.own.len() > 4096 {
             return Err("too many streams");
         }

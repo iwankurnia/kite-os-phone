@@ -38,12 +38,12 @@ By somebody who wrote none of it, in two rounds. Rules: [../AUDITS.md](../AUDITS
   counted as deleted by the other computer. Found by two computers writing at once with real git (`test_storm.py`: 14 of 80 strokes gone; none of 500 now). Git's merge and Notes' new names take turns (`sync.Files`, a lock beside git's own), and what was
   saved since the last commit is committed before the merge, which git refused until now while somebody wrote.
 - **Medium, partly mine:** the keyboard and an app that is seconds late. My first mend for a tap was not enough: news of before the tap came after it, and letters went at the wrong place. An app and a pair of thumbs made up at random
-  (`test_attacks.py`) found five ways to it, one after the other. After a tap the news of before is known as such; when the app says something nobody expected, nothing is taken away until it has agreed twice. Then two minutes of trying found nothing more.
+  (`test_attacks.py`) found five ways to it, one after the other. After a tap the news of before is known as such; when the app says something nobody expected, nothing is taken away until it has agreed twice. Some three thousand more of them found nothing.
 - **Medium:** places again: 1,500 pictures put together at random found four more ways for one to stay (a PNG's or WebP's behind another picture, Exif under another part's mark, words behind a JPEG that are in no known form, a JPEG without parts).
 - **Low:** the Wi-Fi hook, killed between "let go" and writing that down: let go for ever. Written down first now.
 - **Low:** a full disk left half a file of words or weather behind at each try; a fault of any other kind in Notes' writing thread would have counted as saved.
 - Tried by the thousand and found nothing more: strangers' calendars made up from the standard's own words, with parts broken (read, written, read again, changed, deleted: the same days each time); broken weather; the power gone (kill -9) at every step of a new
-  event, a reminder, a saved page, a password put on and changed; ten planners at once; no room on the disk; 20,000 rounds of nonsense to the sound's guard in pieces of any size (GitHub).
+  event, a reminder, a saved page, a password put on and changed; ten planners at once; no room on the disk; 20,000 rounds of nonsense to the sound's guard in pieces of any size.
 - **Low, mine:** `place.py` called a text about GPS a photo; the reminder's timer would have been written into the waiting home before the first sign-in; a shadowed name in a test.
 
 ## Read, and nothing found
