@@ -4,6 +4,7 @@ A phone that is asked to lock and does not is open to whoever finds it. So the c
 kite-lock starts and at every moment of its start, for a moment or for longer than anybody waits, or gets hardly any of the
 processor; then the lock has to be there soon after it goes on, by itself, and the right PIN has to open it."""
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -261,7 +262,8 @@ def main():
     finally:
         b.go_on()
         log = locks.keep_log(b.s, out, "lock-busy")
-        check("nothing went wrong in the lock screen", "Traceback" not in log.replace("made to fail", ""))
+        log = re.sub(r"Traceback \(most(?:(?!Traceback).)*?made to fail\n", "", log, flags=re.S)           # (broken() did that)
+        check("nothing else went wrong in the lock screen", "Traceback" not in log)
         b.s.close()
     print("%d failed" % len(failed))
     return 1 if failed else 0
