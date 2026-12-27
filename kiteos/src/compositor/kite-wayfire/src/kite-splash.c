@@ -815,7 +815,7 @@ static int show(struct screen screen, const struct kite_cover *cover, int active
 	uint32_t shown = 0, again = 0;
 	int asked = !ask, another = 0;
 	uint64_t drawn = 0, since_said = now;
-	int settled = !starting;           /* drawn once more since the console is quiet */
+	int once_more = starting;          /* to be drawn again now that the console is quiet */
 	char said[KEY] = {0};
 	const int say_fd = (!starting || say_always) ? -1 : (access(say_file, W_OK) ? open(say_file, O_RDONLY | O_CLOEXEC) :
 		open(say_file, O_RDWR | O_CLOEXEC));
@@ -985,9 +985,9 @@ static int show(struct screen screen, const struct kite_cover *cover, int active
 			hush = 0;
 		}
 
-		if (!settled && !whole)
+		if (once_more && !whole)
 		{
-			settled = 1;               /* a line the console has written meanwhile may be where nobody looks */
+			once_more = 0;             /* a line the console has written meanwhile may be where nobody looks */
 			whole   = *quiet;
 		}
 
