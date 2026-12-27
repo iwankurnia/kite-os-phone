@@ -147,6 +147,8 @@ class SignIn:
         elif kind == "field":
             place, sends = self.place(message), self.sends(message)
             ime = self.tab.ime
+            if ime is not None and self.tab.in_sight and message.get("for") != "new":
+                ime.name_field()                # whether or not a name is kept for it: the keyboard puts nothing right there
             if self.ask is not None and self.ask.held and self.ask.open:
                 pass                            # (the sheet or the PIN's card has just gone: its answer is still on its way)
             elif place and sends is not False and self.tab.in_sight and ime is not None and ime.by_hand():
@@ -155,6 +157,9 @@ class SignIn:
                 ask.sends = sends
                 self.tab.on("signin-field", ask)
                 return True
+        elif kind == "plain":
+            if self.tab.ime is not None:
+                self.tab.ime.name_field(False)
         elif kind == "left":
             if self.ask is not None and not self.ask.held:
                 self._put_away()

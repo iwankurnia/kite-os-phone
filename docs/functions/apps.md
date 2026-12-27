@@ -53,6 +53,7 @@ None of this has run on the phone.
 | Volume keys | Take the photo | does: action `shutter`; read K/phoneshell/app.py `shutter` | the photo | ok; the key itself: only the phone |
 | Timer | Off, 3 s, 10 s; tap again: cancel | screen camera-timer | the number | ok |
 | Other camera, light, microphone | Front and back; light for the photo, all the time for a video; sound on or off | screen camera-light, -light-video; read K/kitemedia/torch.py | logind SetBrightness; the pipeline | only the phone (both cameras, light, sound in a video) |
+| A QR code before the lens | Says what it is in a chip over the modes; a tap: what is in it, and Open, Join, Add, Open in Phone or Messages, Copy. Nothing by itself; a payment is words only | pictures camera-code-*; does (three); `tests/media/test_qr.py` | xdg-open, NetworkManager, Contacts | new, 27 December; through a real lens: only the phone |
 | Tap | Focuses there | unit: the lens ends where the picture is sharpest | lens position | only the phone |
 | Last picture | Opens it; without one: Photos | read camera.py `open_last` | launch.open_files | ok |
 | Settings | Picture size, Mirror, Keep them mirrored, Photos or Videos in Files | screen camera-settings; read kite-camera `prefs`, `open_folder` | camera.json; caps of the pipeline | mended (it said "Photos and videos: Pictures › Camera"; videos are in Videos › Camera) |
@@ -100,6 +101,7 @@ None of this has run on the phone.
 | More | Copy | read kite-preview `copy` | clipboard | ok |
 | More | Save as another kind | does: a photo is saved as another kind | a PNG of 2016 x 1512 | mended (it asked for a name and never for the kind, and saved the same kind again) |
 | More | Resize, Flip left to right | read kite-preview `resize_dialog`, `flip` | the picture | ok |
+| More | Read a QR code in it: as in Camera; which one, if there are several | does; `tests/media/test_qr.py` | as in Camera | new, 27 December |
 | More | Use as wallpaper | does | `desktop.json`, which the shell watches (phoneshell/look.py:81) | ok |
 | Details | Name, folder, kind, size, camera | screen preview-details | page | ok |
 | Kinds | JPEG, PNG, GIF, WebP, BMP, TIFF, SVG, ICO, PPM | unit: every kind that a launcher names | GdkPixbuf's readers in the image | ok |

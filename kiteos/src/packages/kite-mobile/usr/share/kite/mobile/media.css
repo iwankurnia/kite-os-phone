@@ -128,6 +128,9 @@ button.kk-round.on, button.kk-round:checked { background-color: @kite_accent_sof
 .km-window .kk-cam-modes button.km-segment label { color: #ffffff; }
 .kk-cam-modes button.km-segment:checked { background-color: alpha(white, 0.92); color: #1b1b1b; }
 .km-window .kk-cam-modes button.km-segment:checked label { color: #1b1b1b; }
+.km-window button.kk-cam-code { min-height: 48px; padding: 0 16px; border-radius: 24px; background-color: alpha(white, 0.94); }
+.km-window button.kk-cam-code label, .km-window button.kk-cam-code image { color: #1b1b1b; }
+.km-window button.kk-cam-code:active { background-color: #d9d9d9; }
 label.kk-cam-note { color: alpha(white, 0.8); }
 label.kk-cam-count { color: #ffffff; text-shadow: 0 0 2px alpha(black, 0.6), 0 2px 12px alpha(black, 0.5); }
 

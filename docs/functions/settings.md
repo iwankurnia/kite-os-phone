@@ -22,6 +22,7 @@ Short paths: `set/` = `kite-mobile/.../phonesettings/pages/`, `desk/` = `kite-sh
 | Network | Aeroplane mode | read desk/hotspot.py `set_flight_mode`, ks/flight.py | the shell's action `flight-mode`: rfkill, NetworkManager, BlueZ | mended: it had another name here ("Flight mode") than in Quick settings and Phone. Only the phone: the modem goes quiet and comes back |
 | Network | Wi-Fi on, off | does: Wi-Fi goes off | `WirelessEnabled` | ok |
 | Network | a network: join, with password, for work (802.1x), cancel | **used** (wifi): right and wrong password, WPA3, open, for work (802.1x, PEAP with its certificate) | `AddAndActivateConnection` | ok; mended: a refused password was asked for again without a word; one that never worked was kept |
+| Network | the network one is on: Let somebody join, a QR code with its password | picture `set-network-code`; `tests/media/test_qr.py` reads such a code back | `GetSecrets` | new, 27 December |
 | Network | saved network's menu: Forget | **used** (wifi) | `Delete` | ok |
 | Network | Show all networks | picture `set-network-all` | the list | ok |
 | Network | Join a hidden network | **used** (wifi) | `AddAndActivateConnection` | ok |
@@ -47,7 +48,7 @@ Short paths: `set/` = `kite-mobile/.../phonesettings/pages/`, `desk/` = `kite-sh
 | VPN | menu: Remove, with a question; Import a file; WireGuard by hand | **used** (vpn): both kinds, a file that is none, a wrong key, typed in by hand, removed | `nmcli connection import` | **mended**: an .ovpn file could not be chosen |
 | Printers | the printers on the Wi-Fi, "by themselves" | **used** (shares): found on a private network, chosen, printed on from Share | `lpstat -e` | **mended**: only printers with a queue were asked for, and nothing makes one; and nobody could start avahi: the list stayed empty for ever |
 | Printers | why none is found on a public network, to Firewall | picture `set-printers-public` | the firewall's `state.json` | new: a network is public until somebody says otherwise, and then no printer's answer comes in |
-| Printers | tap: printed to first; Look again | does: a printer is printed to first | `lpoptions -d` | mended: when it did not work nobody said so |
+| Printers | tap: printed to first; Look again | **used** (shares); does: a printer is printed to first | `lpoptions -d`, and written by KiteOS while CUPS has no queue | **mended**: the choice never held on a phone |
 
 ## Screen and sound
 | Where | What it offers and promises | How it was tried | Where its effect was seen | Result |

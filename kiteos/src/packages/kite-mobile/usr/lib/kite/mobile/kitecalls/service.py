@@ -1728,6 +1728,16 @@ def do_not_disturb():
         return False
 
 
+def show_help_info():
+    """What a helper may see lies outside the home, too: again after a home came back from a backup."""
+    from . import helpinfo
+    try:
+        helpinfo.publish()
+    except OSError as e:
+        log("emergency information: %s" % e.strerror)
+    return False
+
+
 def main():
     os.umask(0o077)
     loop = GLib.MainLoop()
@@ -1746,6 +1756,7 @@ def main():
         return 3
     # the objects first: who starts us over D-Bus asks the moment the name is there
     phone.append(Phone(session, system))
+    GLib.idle_add(show_help_info, priority=GLib.PRIORITY_LOW)
     Gio.bus_own_name_on_connection(session, PEOPLE, Gio.BusNameOwnerFlags.NONE, None, None)
     Gio.bus_own_name_on_connection(session, NAME, Gio.BusNameOwnerFlags.DO_NOT_QUEUE, lambda *_: log("ready"), lost)
     for number in (signal.SIGTERM, signal.SIGINT):

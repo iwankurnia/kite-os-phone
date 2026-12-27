@@ -21,6 +21,12 @@ cd.save(data)
 print(cd.sync_units(data["alarms"]), cd.unit_base(data["alarms"][0]["id"]))
 """ % ALARM
 
+HELP = "Badger-stings"
+# what a helper may see: written by the owner, read at the sign-in by the sign-in's own account (kitecalls/helpinfo.py)
+WRITE_HELP = """python3 -c 'import sys; sys.path.insert(0, "/usr/lib/kite/mobile"); from kitecalls import helpinfo as h; """ \
+    """print(h.save({"allergies": "%s", "people": [{"name": "A", "number": "0855 0000 0001"}]}))'""" % HELP
+READ_HELP = """python3 -c 'import sys; sys.path.insert(0, "/usr/lib/kite/mobile"); from kitecalls import helpinfo as h; print(h.shown("%s"))'"""
+
 
 def as_owner(account, command):
     return "setpriv --reuid=%s --regid=%s --init-groups env HOME=/home/%s XDG_RUNTIME_DIR=/run/user/1000 " \
@@ -41,6 +47,10 @@ def after_setup(vm, r, account):
     ok = vm.wait("grep -q '\"hour\"' /var/lib/kite/waiting/1000/waiting.json", "the alarm in the clear", 60)
     code, clear = vm.run("cat /var/lib/kite/waiting/1000/waiting.json; stat -c %a /var/lib/kite/waiting/1000/waiting.json")
     r.check("the alarm's time lies in the clear, its name does not", ok and ALARM not in clear, text + " " + clear[:300])
+    _code, text = vm.run(as_owner(account, WRITE_HELP), 60)
+    code, rights = vm.run("stat -c '%a %U %G' /var/lib/kite/help/1000 /var/lib/kite/help/1000/info.json")
+    r.check("emergency information has its place outside the home", "True" in text and rights.split() == ["2750", account, "_greetd", "640", account, "_greetd"],
+            text + " " + rights)
     return good
 
 
@@ -51,6 +61,9 @@ def before_the_pin(vm, r, account):
             "open=no" in text and FILE not in text and text.endswith("tmpfs"), " ".join(text.split()))
     ok = vm.wait(as_owner(account, "systemctl --user is-active -q kite-calls.service"), "the calls service", 120)
     r.check("the calls service runs before the sign-in", ok)
+    _code, text = vm.run("runuser -u _greetd -- env HOME=/tmp " + READ_HELP % account, 60)
+    _code, other = vm.run("runuser -u nobody -- env HOME=/tmp " + READ_HELP % account, 60)
+    r.check("the sign-in can read the emergency information with the home shut, and nobody else", HELP in text and "None" in other, text + " " + other)
     ok = vm.wait(as_owner(account, "systemctl --user show 'kite-clock-alarm-*.service' -p ExecMainStartTimestampMonotonic") + " | grep -q '=[1-9]'",
                  "the alarm", 300)
     _code, text = vm.run(as_owner(account, "systemctl --user list-timers --all --no-pager") + "; journalctl -b --no-pager -o cat | grep -i 'kite-clock\\|kite-waiting' | tail -n 20", 60)

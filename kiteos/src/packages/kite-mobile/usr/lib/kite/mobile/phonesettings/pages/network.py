@@ -228,6 +228,9 @@ class Network(host.PhonePage):
             self.settings.add_row(km.SwitchRow("Save data here", "Apps are told that data costs money on this network",
                                                bool(form["metered"]), lambda on: self.set_metered(conn, on)))
             self.settings.add_row(km.Row("Address and DNS", words, on_activate=lambda: self.edit(conn)))
+            if kind_of(conn):
+                self.settings.add_row(km.Row("Let somebody join", "A QR code for another phone's camera, with the password in it", icon=None,
+                                             on_activate=lambda: self.as_code(conn)))
         self.settings.show_all()
         self.details.clear()
         rows = []
@@ -280,6 +283,28 @@ class Network(host.PhonePage):
             return
         conn.commit_changes_async(True, None, saved, None)
 
+    def as_code(self, conn):
+        from kiteqr import draw, words
+        kind = kind_of(conn)
+
+        def show(password):
+            draw.show(self.window, self.ssid, words.wifi_words(self.ssid, password, kind, conn.get_setting_wireless().get_hidden()),
+                      "Whoever scans it can join, and read the password." if password else "Whoever scans it can join.")
+
+        def secrets(which, result, _data):
+            try:
+                found = which.get_secrets_finish(result).unpack().get("802-11-wireless-security", {}).get("psk", "")
+            except GLib.Error:
+                found = ""
+            if not found:
+                self.snack("The password of this network cannot be read")
+            elif self.on_screen:
+                show(found)
+        if kind == "open":
+            show("")
+        else:
+            conn.get_secrets_async("802-11-wireless-security", None, secrets, None)
+
     def disconnect(self):
         self.window.back()
         self.parent_page.disconnect(self.wifi)
@@ -290,6 +315,14 @@ class Network(host.PhonePage):
             for conn in [c for c in self.client.get_connections() if desk.connection_ssid(c) == self.ssid]:
                 conn.delete_async(None, None, None)
             self.window.back()
+
+
+def kind_of(conn):
+    """How the network is locked, as a QR code can say it: "psk", "sae", "open"; "" where each has a name of their own."""
+    if conn.get_setting_wireless() is None:
+        return ""
+    security = conn.get_setting_wireless_security()
+    return "open" if security is None else {"wpa-psk": "psk", "sae": "sae"}.get(security.get_key_mgmt(), "")
 
 
 def copy_row(page, title, value):

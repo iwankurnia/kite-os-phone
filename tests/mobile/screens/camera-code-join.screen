@@ -1,0 +1,15 @@
+run = /repo/tests/mobile/data/with.py KITE_CAMERA_TEST=2 KITE_CAMERA_TEST_PICTURE=$HOME/code.png kite-camera
+setup = python3 /repo/tests/mobile/data/phone.py; python3 /repo/tests/mobile/data/media.py folders; python3 /repo/tests/mobile/data/qrcode_picture.py "WIFI:T:WPA;S:Lantern;P:maple-harbour;;"
+env = KITE_SYS=$HOME/fake/sys
+env = KITE_BACKLIGHT_DIR=$HOME/fake/sys/class/backlight
+env = KITE_UPDATES_STATE=$HOME/fake/updates.json
+env = KITE_UPDATE_CONF=$HOME/fake/update.conf
+env = KITE_DEVICE_PARTS=/repo/devices/samsung-jackpotlte/package/usr/share/kite/device/parts.conf
+env = PATH=$HOME/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin
+env = KITE_POWER_STATE=$HOME/fake/run/power
+settle = 2500
+step = tap QR code
+step = wait 700
+group = media
+# as wide as its two words, in the middle over the shutter, as drawn
+allow = Segmented 'Photo or video'

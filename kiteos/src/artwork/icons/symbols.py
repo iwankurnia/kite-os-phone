@@ -1012,7 +1012,7 @@ def _sun(p, *arrow):
 # These have a form for 20 px too, beside all of status and categories (kite-icons.py, SYM_20): every
 # name KiteOS's own code uses, as a row of any app shows its symbol at that size (kiteui.Row). A test
 # says which are missing here.
-AT_20 = set("""actions/view-paged actions/media-playlist-consecutive devices/auth-sim devices/auth-sim-missing devices/auth-sim-locked devices/usb actions/chart-line places/compass
+AT_20 = set("""places/user-identity actions/qr-code actions/view-paged actions/media-playlist-consecutive devices/auth-sim devices/auth-sim-missing devices/auth-sim-locked devices/usb actions/chart-line places/compass
 actions/call-start actions/call-stop actions/call-incoming actions/call-outgoing actions/call-missed actions/chat-message-new
 actions/contact-new actions/document-import actions/go-top actions/non-starred emblems/emblem-important
 devices/input-dialpad actions/go-jump places/folder-remote places/folder-publicshare devices/input-tablet devices/multimedia-player devices/camera-web
