@@ -58,3 +58,10 @@ What the browser is and why: [BROWSER.md](../BROWSER.md), brought up to date wit
 - That a page sees the phone's own cameras (libcamera behind the portal), and how long the first look for them takes.
 - A real printer on the Wi-Fi; the chip's film decoder, for which the list of codecs is made anew at the first start.
 - What `kite-browser-sound` costs while a film plays (a copy of the sound; 1.2 MB of memory were measured here, no timer).
+
+## Read these closely
+- `kite-browser-sound` (`kiteos/src/browser/sound`): it stands between every page and the sound server, and reads what a page sends.
+- `kite-web.c`, `wall_off` (Landlock in each thread) and `ready_for_camera` (GStreamer's functions by name).
+- `phoneshell/ask.py`, `ask_browser`, and `shut.speaks_for`: how the browser finds out which page the portal asks for.
+- `kiteshell/notify.py`, `keep_alive`: every app's notifications on a phone now stay open for their sender until they are read or cleared.
+- `kitemobile/window.py`, `_settle`: every page of every app goes through it.
