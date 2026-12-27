@@ -134,7 +134,8 @@ def first_start(vm_class, folder, out, r, sign_in, only=None):
                 part(vm, r)
             except Exception as e:                  # noqa: BLE001 - the others still tell something
                 r.check(part.__name__, False, "%s: %s" % (type(e).__name__, e))
-        faults(vm, r)
+        if not only:                            # (the parts by name end programs in the middle of things)
+            faults(vm, r)
         vm.off()
     finally:
         if vm_class.running.process.poll() is None:
@@ -305,7 +306,8 @@ def dies(vm, r, seed, _out, rounds=40):
         for line in lines[shown:]:
             print("     " + line, flush=True)
         shown = max(shown, len(lines))
-        if lines and lines[-1] == "(over)" or vm.run("systemctl is-active -q kite-test-dies", 20)[0]:
+        # (a machine that is busy answers late or not at all: that is no end)
+        if lines and lines[-1] == "(over)" or vm.run("systemctl is-active kite-test-dies", 20)[1].split()[-1:] in (["inactive"], ["failed"]):
             break
     vm.run("systemctl stop kite-test-dies; true")
     done = [v for v in lines if v[:2].strip().isdigit()]

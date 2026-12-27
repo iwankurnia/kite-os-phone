@@ -38,6 +38,7 @@ case ${1:-} in
     --starts) program=together/starts.py; shift ;;
     --deaf) program=together/deaf.py; shift ;;
     --short) program=together/short.py; shift ;;
+    --dies) program=together/dies.py; shift; [ ! -d /sanitised/root ] || cp -a --no-preserve=ownership /sanitised/root/. / ;;
     --lock-busy) program=together/lock_busy.py; shift
         chown -R kite /usr/lib/kite/mobile/phonelock ;;         # it breaks the page on purpose
     --perf) program=perf.py; shift ;;
