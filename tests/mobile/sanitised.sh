@@ -27,4 +27,4 @@ DESTDIR=/out/root meson install -C b --no-rebuild > /dev/null
 cp b/libkite-reel.so "/out/root/usr/lib/$(uname -m)-linux-gnu/wayfire/"
 cp "$(realpath "$(gcc -print-file-name=libasan.so)")" /out/libasan.so
 cp "$(command -v addr2line)" /out/ 2> /dev/null || true
-ls -l /out "/out/root/usr/lib/$(uname -m)-linux-gnu/wayfire" | head -n 60
+find /out -name "*.so" -size +0 | wc -l
