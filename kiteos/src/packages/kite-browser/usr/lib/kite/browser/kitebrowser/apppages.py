@@ -247,9 +247,11 @@ class Add(km.Page):
         share.keep(app, found.share)
         size = ZOOM.get(lookup.drawn(self.start))
         if size:
-            self.app.behind.page(app["id"]).tab.set_zoom(size)
+            self.app.behind.size(app["id"], size)
 
         def done(*_):
+            if app["id"] not in self.app.behind.pages:
+                self.app.engine.end_own(app["id"])
             self.window_.pop()
             self.window_.snack("%s is in Start" % app["name"], action="Open", on_action=lambda: self.app._open_app(app["id"]))
         if self.tab is not None and not self.shared:
@@ -338,11 +340,11 @@ class App(km.Page):
         self.app._check_now(self.ident)
 
     def zoom(self):
-        return self.app.behind.page(self.ident).tab.kept("zoom", 1.0) or 1.0
+        return self.app.behind.size(self.ident)
 
     def size(self):
         km.choose(self.window_, "Size of the page", [(str(s), "%d %%" % round(100 * s)) for s in SIZES], str(self.zoom()),
-                  lambda s: (self.app.behind.page(self.ident).tab.set_zoom(float(s)), self.fill_page()))
+                  lambda s: (self.app.behind.size(self.ident, float(s)), self.fill_page()))
 
     def rename(self):
         name = km.ask_text(self.window_, "Name of the app", value=self.record["name"], ok="Save")

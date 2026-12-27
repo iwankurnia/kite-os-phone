@@ -10,7 +10,7 @@ import time
 
 from gi.repository import Gio, GLib, WebKit2
 
-from . import address, engine, memory, webapps
+from . import address, engine, memory, store, webapps
 from .webapps import records
 
 from kitewebapps import background, rules, send  # noqa: E402
@@ -402,6 +402,23 @@ class Behind:
             self.permit(tab, app)
         self.pages[ident].app = app
         return self.pages[ident]
+
+    def size(self, ident, level=None):
+        """How large its page is drawn; LEVEL sets it. Its page need not be there for this."""
+        app, page = records.load(ident), self.pages.get(ident)
+        if page is not None:
+            if level is not None:
+                page.tab.set_zoom(level)
+            return page.tab.kept("zoom", 1.0) or 1.0
+        site = engine.site_of(app["url"])
+        kept = self.app.store if app["shared"] else store.Store(records.profile_dir(ident))
+        try:
+            if level is not None:
+                kept.set_site(site, "zoom", None if abs(level - 1) < 0.01 else level)
+            return kept.site(site, "zoom", 1.0) or 1.0
+        finally:
+            if kept is not self.app.store:
+                kept.close()
 
     @staticmethod
     def permit(tab, app):

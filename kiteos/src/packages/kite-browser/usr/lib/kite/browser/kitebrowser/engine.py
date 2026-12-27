@@ -331,9 +331,16 @@ class Engine:
                 mine = [c for c in manager.get_all_cookies_finish(result) if site_of((c.get_domain() or "").lstrip(".")) == site]
             except GLib.Error:
                 mine = []
+            left = [len(mine)]
+
+            def added(*_):
+                left[0] -= 1
+                if left[0] <= 0:
+                    done(len(mine))
             for cookie in mine:
-                jar.add_cookie(cookie, None, None)
-            done(len(mine))
+                jar.add_cookie(cookie, None, added)
+            if not mine:
+                done(0)
         self.data.get_cookie_manager().get_all_cookies(None, got)
 
     def private_context(self):
