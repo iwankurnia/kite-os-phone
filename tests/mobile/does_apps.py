@@ -97,7 +97,7 @@ CASES = (
      [r"SUMMARY:Team sync(?:(?!BEGIN:VEVENT).)*EXDATE"], CALENDAR),
     ("Undo brings an event back", "cal-month", ["tap Dinner with Rina", "wait 500", "tap Delete", "wait 700", "tap Undo", "wait 900"],
      [r"SUMMARY:Dinner with Rina"], CALENDAR),
-    ("an event is changed", "cal-month", ["tap Dinner with Rina", "wait 500", "tap Edit", "wait 500", "over Supper", "tap All day", "wait 500", "tap Save", "wait 900"],
+    ("an event is changed", "cal-month", ["tap Dinner with Rina", "wait 500", "tap Edit", "wait 500", "tap Name", "over Supper", "tap All day", "wait 500", "tap Save", "wait 900"],
      [r"DTSTART;VALUE=DATE:\d{8}\s+DTEND;VALUE=DATE:\d{8}(?:(?!BEGIN:VEVENT).)*SUMMARY:Supper"], CALENDAR),
     ("an invitation is taken", "cal-take", ["tap Add to my calendar", "wait 900"], [r"SUMMARY:Planning for the new year", r"ORGANIZER"], CALENDAR),
     ("an event is shared as a file", "cal-month", ["tap Dinner with Rina", "wait 500", "tap Share", "wait 500"], [r"kite-share \S*Dinner with Rina.ics"]),

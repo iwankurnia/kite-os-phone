@@ -56,10 +56,10 @@ jobs:
         id: plugins
         with:
           path: plugins
-          key: plugins-${{ runner.arch }}-${{ hashFiles('kiteos/src/compositor/**', 'kiteos/src/scripts/build-compositor.sh') }}
+          key: plugins-film-${{ runner.arch }}-${{ hashFiles('kiteos/src/compositor/**', 'kiteos/src/scripts/build-compositor.sh') }}
       - name: KiteOS's plug-ins for Wayfire
         run: |
-          ls plugins/*.deb 2>/dev/null || docker run --rm -v "$PWD:/repo" -w /repo debian:trixie \
+          ls plugins/*.deb 2>/dev/null || docker run --rm -e KITE_FILM=1 -v "$PWD:/repo" -w /repo debian:trixie \
             bash -c 'bash kiteos/src/scripts/build-compositor.sh /repo/plugins'
       - uses: actions/cache/save@v4
         if: steps.plugins.outputs.cache-hit != 'true'

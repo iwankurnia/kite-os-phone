@@ -258,15 +258,19 @@ class MonthPage(km.Page):
     def chosen(self, day):
         for child in self.under.get_children():
             child.destroy()
-        self.under.pack_start(km.Section(said_day(day, self.today)), False, False, 0)
+        name = km.Section(said_day(day, self.today))
+        if day != self.today:
+            line = Gtk.Box()
+            back = km.TextButton("Today", lambda: self.month.go(dt.date.today()))
+            km.set_name(back, "Go to today")
+            line.pack_start(name, True, True, 0)
+            line.pack_end(back, False, False, 0)
+            name = line
+        self.under.pack_start(name, False, False, 0)
         found = self.of.store.days(day, day).get(day, [])
         card = km.Card(*(row_of(self.of, m, day) for m in found)) if found else \
             km.Card(km.Row("Nothing planned", chevron=False))
         self.under.pack_start(card, False, False, 0)
-        if day != self.today:
-            back = km.TextButton("Go to today", lambda: self.month.go(dt.date.today()))
-            back.set_halign(Gtk.Align.CENTER)
-            self.under.pack_start(back, False, False, 0)
         self.under.show_all()
 
     def more(self):
@@ -452,6 +456,8 @@ class EditPage(km.Page):
         if not m:
             self.typing = True
             self.on_shown = self.name.entry.grab_focus
+        else:                                                           # GTK marks all of the first field as a page arrives
+            self.name.entry.connect("map", lambda e: GLib.idle_add(lambda: e.select_region(-1, -1) and False))
 
     def _now(self):
         return self.all_day, self.start, self.end, list(self.before), self.rule
@@ -564,7 +570,7 @@ class EditPage(km.Page):
         nth = -1 if number == 5 else number
         out = [(None, "Never"), ("FREQ=DAILY", "Every day"), ("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "Every weekday"),
                ("FREQ=WEEKLY", "Every week, on %s" % day.strftime("%A")), ("FREQ=WEEKLY;INTERVAL=2", "Every 2 weeks"),
-               ("FREQ=MONTHLY", "Every month, on the %d." % day.day),
+               ("FREQ=MONTHLY", "Every month, on day %d" % day.day),
                ("FREQ=MONTHLY;BYDAY=%d%s" % (nth, name), "Every month, on the %s %s" % (
                    {1: "first", 2: "second", 3: "third", 4: "fourth", -1: "last"}[nth], day.strftime("%A"))), ("FREQ=YEARLY", "Every year")]
         if self.rule and self.rule not in dict(out):

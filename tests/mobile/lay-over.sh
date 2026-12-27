@@ -13,7 +13,7 @@ find /usr/lib/kite /usr/bin -name '*.py' -newer /etc/debian_version -exec chmod 
 for deb in /repo/plugins/*.deb /plugins/*.deb; do                          # KiteOS's own Wayfire plug-ins, built from the checkout
     if [ -f "$deb" ]; then dpkg-deb -x "$deb" /; fi
 done
-for film in /plugins/*.so; do                          # the camera of together/film_lock.py (tools/local plugins)
+for film in /repo/plugins/*.so /plugins/*.so; do        # with KITE_FILM: the camera of the films, Wayfire's own plug-ins with our patches
     if [ -f "$film" ]; then install -m 644 "$film" "/usr/lib/$(uname -m)-linux-gnu/wayfire/"; fi
 done
 glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || true
