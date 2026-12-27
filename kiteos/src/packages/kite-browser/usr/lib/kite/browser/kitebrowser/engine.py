@@ -294,18 +294,21 @@ class Engine:
         data.set_persistent_credential_storage_enabled(False)
         data.get_cookie_manager().set_accept_policy(WebKit2.CookieAcceptPolicy.NO_THIRD_PARTY)
         if not data.is_ephemeral():
-            context.connect("initialize-notification-permissions", self._may_tell, own)
+            context.connect("initialize-notification-permissions", self._may_tell, own.store if own else self.store, own.ident if own else None)
+            # (not OWN itself: it holds the context, and what a signal holds nobody can let go of)
         context.connect("download-started", lambda _c, d: self.on_download and self.on_download(d, data.is_ephemeral()))
         return context
 
-    def _may_tell(self, context, own=None):
+    def _may_tell(self, context, store, ident):
         """A process for pages begins: which sites may send notifications. Without this a chat that was allowed to finds its
         permission gone after each start (`Notification.permission`), and may ask again only after a tap. WebKit keeps one
         process ready before anybody knows for which site, so each hears of all sites somebody has allowed (a page that has
         taken over its process could read these names); of a no only for what is open: who asks anew hears it then."""
-        store = own.store if own else self.store
-        known = store.sites_with("notifications") if store else {}
-        here = {address.place_of(url) for t in self.tabs if not t.private and t.own is own for url in (t.url, t.typed, t.there) if url}
+        try:
+            known = store.sites_with("notifications") if store else {}
+        except sqlite3.ProgrammingError:        # (a spare process of an app that has just been closed)
+            known = {}
+        here = {address.place_of(url) for t in self.tabs if not t.private and (t.own.ident if t.own else None) == ident for url in (t.url, t.typed, t.there) if url}
         context.initialize_notification_permissions(*([WebKit2.SecurityOrigin.new_for_uri("https://%s/" % place) for place in sorted(known)
                                                        if known[place] is answer and (answer or place in here)] for answer in (True, False)))
 

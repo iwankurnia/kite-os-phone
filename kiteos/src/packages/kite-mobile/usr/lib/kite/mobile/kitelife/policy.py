@@ -33,7 +33,7 @@ def browser_of(app):
     by its address brave-<host>__<path>-<profile>. KiteOS's own browser calls
     them kite-webapp-<name>."""
     app = (app or "").lower()
-    if app.startswith(("kite-webapp-", "org.kiteos.browser.app-")):
+    if app.startswith(("kite-webapp-", "org.kiteos.browser.app-", "org.kiteos.browser.webapps")):
         return "org.kiteos.Browser"
     if app in BROWSERS.values() or app.startswith(("brave-browser", "google-chrome-", "microsoft-edge-")):
         return None

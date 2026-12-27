@@ -610,8 +610,8 @@ class App(km.Application):
         if window is None:
             self.style()
             window = self.apps_window = km.PhoneWindow(application=self, title="Web Apps")
-            window.kite_app_id = "kite-webapps"
-            window.connect_after("map", lambda w: _app_id(w, "kite-webapps"))
+            window.kite_app_id = APP_ID + ".WebApps"
+            window.connect_after("map", lambda w: _app_id(w, APP_ID + ".WebApps"))
             self.watch(window)
             window.apps = apppages.WebApps(self, window)
             window.push(window.apps)

@@ -7,7 +7,9 @@ import threading
 import time
 
 import kiteui  # noqa: F401 - before the kit's metrics, which it loads in its own order
+import kitedate
 import kitemobile as km
+import kitetime
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 from kitemobile.metrics import TILE
 
@@ -315,8 +317,9 @@ class App(km.Page):
 
     @staticmethod
     def clock(when):
+        """As the person writes the time of day, and the day when it was another one."""
         at = time.localtime(when)
-        return time.strftime("%H:%M" if at[:3] == time.localtime()[:3] else "%-d %B, %H:%M", at)
+        return kitetime.clock(at) if at[:3] == time.localtime()[:3] else "%s, %s" % (kitedate.date(at), kitetime.clock(at))
 
     def change(self, **what):
         records.change(self.ident, **what)

@@ -7,6 +7,6 @@ Exec=kite-browser --webapps
 Icon=kite-webapps
 Terminal=false
 StartupNotify=true
-StartupWMClass=kite-webapps
+StartupWMClass=org.kiteos.Browser.WebApps
 Categories=Network;Utility;
 Keywords=web app;webapp;pwa;website;site;url;address;browser;install;whatsapp;telegram;

@@ -273,6 +273,8 @@ def inside(out, parts):
             watcher.join()
             time.sleep(3)
             after = cost()
+            left = [p for p in memory._children(browser[0].pid) if open("/proc/%d/comm" % p).read().startswith(("tab-", "WebKitWebPro"))]
+            check("nothing of %d app(s) is left in memory" % n, len(left) <= 2, len(left))
             rows.append((n, took, before[0], most[0], after[0], round(after[1] - before[1], 2)))
             end()
         for n, took, idle, most, left, cpu in rows:

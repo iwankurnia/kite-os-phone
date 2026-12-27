@@ -42,7 +42,7 @@ _CHOICES = {"background": (OFF, TIMES, ALWAYS), "every": EVERY, "longest": LONGE
 # What a computer with another browser than the laptops' says of itself: how its launchers begin ("%s": the app's id), which
 # choices there are and what stands there at first, and what its windows are called. KiteOS on the phone brings one; without it all is as above.
 HOST = os.environ.get("KITE_WEBAPPS_HOST", "/usr/share/kite/webapps/host.json")
-STARTS = {"open": PROGRAM + " open %s %%u", "check": PROGRAM + " check %s --now --tell", "settings": "/usr/bin/kite-webapps --app %s"}
+STARTS = {}
 
 
 RESTS = 1, 3                            # after a round nothing runs for so many times as long: on mains, on battery
@@ -282,12 +282,12 @@ def launcher(app):
     lines = ["[Desktop Entry]", "Type=Application", "Version=1.0",
              "Name=" + _value(clean(app["name"], 60)),
              "GenericName=Web app", "Comment=" + _value("Web app: " + clean(host, 100)),
-             "Exec=" + STARTS["open"] % ident, "Icon=" + _value(icon_of(app)), "Terminal=false",
+             "Exec=" + STARTS.get("open", PROGRAM + " open %s %%u") % ident, "Icon=" + _value(icon_of(app)), "Terminal=false",
              "StartupWMClass=" + _value(window_class(app)), "StartupNotify=true", "Categories=Network;",
              "Keywords=web app;website;%s;" % _value(clean(host, 100)).replace(";", ""),
              "X-Kite-WebApp=" + ident, "Actions=check;settings;", "",
-             "[Desktop Action check]", "Name=Check for messages now", "Exec=" + STARTS["check"] % ident, "",
-             "[Desktop Action settings]", "Name=App settings", "Exec=" + STARTS["settings"] % ident, ""]
+             "[Desktop Action check]", "Name=Check for messages now", "Exec=" + STARTS.get("check", PROGRAM + " check %s --now --tell") % ident, "",
+             "[Desktop Action settings]", "Name=App settings", "Exec=" + STARTS.get("settings", "/usr/bin/kite-webapps --app %s") % ident, ""]
     return "\n".join(lines)
 
 
