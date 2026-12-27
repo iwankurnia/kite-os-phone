@@ -41,7 +41,7 @@ def test_kitedate_is_found_as_on_the_phone():
     mobile = ROOT / "kite-mobile/usr/lib/kite/mobile"
     for path in sorted(mobile.rglob("*.py")):
         text = path.read_text(encoding="utf-8")
-        if "import kitedate" not in text or path.parts[-2] == "kitemobile":
+        if not any(line.startswith(("import", "from")) and "kitedate" in line for line in text.splitlines()) or path.parts[-2] == "kitemobile":
             continue
         name = ".".join(path.relative_to(mobile).with_suffix("").parts)
         done = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, %r); import importlib; importlib.import_module(%r)" % (str(mobile), name)],

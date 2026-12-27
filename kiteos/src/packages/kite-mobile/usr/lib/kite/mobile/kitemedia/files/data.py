@@ -6,9 +6,7 @@ import time
 
 from gi.repository import Gio
 
-import kitemobile  # noqa: F401  (says where the next one is)
-import kitedate
-from kiteapps.common import kitetime
+from kiteapps.common import kitedate, kitetime
 from kitefiles import attrs, names, places, thumbs, trash
 
 HOME = os.path.expanduser("~")
