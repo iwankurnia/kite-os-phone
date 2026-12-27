@@ -21,6 +21,7 @@ Short paths: `set/` = `kite-mobile/.../phonesettings/pages/`, `desk/` = `kite-sh
 | Network | Aeroplane mode | read desk/hotspot.py `set_flight_mode`, ks/flight.py | the shell's action `flight-mode`: rfkill, NetworkManager, BlueZ | mended: it had another name here ("Flight mode") than in Quick settings and Phone. Only the phone: the modem goes quiet and comes back |
 | Network | Wi-Fi on, off | does: Wi-Fi goes off | `WirelessEnabled` | ok |
 | Network | a network: join, with password, for work (802.1x), cancel | does: a network with a password is joined (after a restart of the service, too); 802.1x read | `AddAndActivateConnection` | ok; mended in the kit: a saved network that connects showed no turning wheel beside its menu |
+| Network | the network one is on: Let somebody join, a QR code with its password | picture `set-network-code`; `tests/media/test_qr.py` reads such a code back | `GetSecrets` | new, 27 December |
 | Network | saved network's menu: Forget | read; the question is in words | `Delete` | ok |
 | Network | Show all networks | picture `set-network-all` | the list | ok |
 | Network | Join a hidden network | does: a hidden network is joined | `AddAndActivateConnection` | ok |

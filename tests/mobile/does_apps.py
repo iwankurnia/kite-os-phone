@@ -6,7 +6,7 @@ import os
 import shutil
 
 FILES = "find . -path ./fake -prune -o -path ./.cache -prune -o -type f -printf '%P %s\\n' | sort"
-STAND_INS = ("kite-share", "kite-text", "kite-music", "kite-video", "kite-terminal", "kite-app-centre", "kite-settings", "kite-fonts", "lp")
+STAND_INS = ("kite-share", "kite-text", "kite-music", "kite-video", "kite-terminal", "kite-app-centre", "kite-settings", "kite-fonts", "lp", "xdg-open", "kite-contacts")
 MUSIC = ("gdbus call --session --dest org.mpris.MediaPlayer2.kitemusic --object-path /org/mpris/MediaPlayer2 --method "
          "org.freedesktop.DBus.Properties.Get org.mpris.MediaPlayer2.Player %s")
 KIND = "file='Pictures/Kite festival.%s'; python3 -c \"import sys; from PIL import Image; i = Image.open(sys.argv[1]); print(i.format, i.size)\" \"$file\""
@@ -56,6 +56,14 @@ CASES = (
     ("a photo is shared", "preview-view", ["tap Share"], [r"kite-share \S*/Pictures/Kite festival.jpg"]),
     # -- Camera
     ("a photo is taken", "camera-taken", [], [r"Pictures/Camera/Photo [^\n]+\.jpg [1-9]"], FILES),
+    # a code before the lens: nothing by itself, then what one taps
+    ("a code opens nothing by itself", "camera-code-link", ["see kite.example", "wait 1500"], [r"\A(?!.*xdg-open)"]),
+    ("a code's address opens", "camera-code-link", ["tap QR code", "wait 900", "see https://kite.example/festival?from=poster", "tap Open"],
+     [r"xdg-open https://kite.example/festival\?from=poster"]),
+    ("a code's contact goes to Contacts, which asks", "camera-code-person", ["tap Add to contacts"], [r"kite-contacts \S*/from-a-code.vcf"]),
+    ("a code's network is joined", "camera-code-join", ["tap Join", "wait 900"], [r"AddAndActivateConnection2? .*maple-harbour"]),
+    ("a payment is words", "camera-code-pay", ["see WARUNG AYU", "see KiteOS pays nobody", "wait 300"], [r"\A(?!.*(?:xdg-open|kite-contacts))"]),
+    ("a code in a photo", "preview-code", ["tap Read a QR code", "wait 1500", "see The café by the pier"], [""]),
     ("a video is recorded", "camera-video", ["tap Stop recording", "wait 1500"], [r"Videos/Camera/Video [^\n]+\.mp4 [1-9]\d{3}"], FILES),
     ("the volume key takes a photo", "camera", ["ask gapplication action org.kiteos.Camera shutter"], [r"Pictures/Camera/Photo [^\n]+\.jpg [1-9]"], FILES),
     # -- Music, Video

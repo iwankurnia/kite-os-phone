@@ -92,6 +92,9 @@ its end. **pictures** = `tests/mobile/screens`. The numbers of a finding (H1, M2
 | the same | without a SIM card, in aeroplane mode, in another call | service test_help_* | kite-modemd, NetworkManager | ok; whether a network takes it: **do not try** |
 | the same | says before that it may not work | pictures phone-emergency-nosim, -none | | ok |
 | Sign-in, first start | a pad of its own, Call, End call | picture shell-login-emergency; read phoneshell/emergency.py | ModemManager CreateCall | mended (M6: it took nine numbers whatever the country; the card's own were never found) ; left (L7) |
+| Lock, power menu, Phone | **Emergency information** (27 December): what the owner wrote for a helper; a tap calls one of the people named there | does "a helper calls one of them"; pictures shell-lock-help, phone-emergency-info; `test_help.py` | dial | new |
+| Sign-in | the same with the home shut; its call goes to ModemManager as an ordinary one, never as an emergency call; End call | pictures shell-login-help, -way, -calling; `test_help.py` | CreateCall, HangupAll; the image's test reads the copy as `_greetd` | new |
+| Contacts, Manage; Settings, Security | write it: name, birth, blood group, allergies, medicines, illnesses, five people; Show it when locked; See what a helper sees; Call first; Take off, Undo | does (three); pictures contacts-help, -ask | emergency-info.json, `/var/lib/kite/help/UID/info.json` | new |
 
 ## Messages
 | Where | What it offers and promises | How it was tried | Where its effect was seen | Result |
@@ -121,6 +124,8 @@ its end. **pictures** = `tests/mobile/screens`. The numbers of a finding (H1, M2
 | Manage | Bring contacts over; a file from another app is shown first | does "a file somebody sent is taken in"; parts test_import_* | contacts.db | ok |
 | Manage | Save a copy; Duplicates, Merge, Undo | does (two); parts test_duplicates_and_merge | Documents | ok |
 | Manage | SIM card: bring its contacts over | does "contacts come from the SIM card" | contacts.db | new; the card itself only on the phone |
+| Manage; Messages, menu; Settings, Backup | **Move from an Android phone** (27 December): the steps; opens the files of SMS Backup & Restore, says what is in them and what stays behind; Add, Stop, Undo; twice makes nothing double | does (two); `test_oldphone.py` (24); pictures contacts-old-phone, -ask | phone.db | new; a real file of the app has not been tried: written after its maker's description |
+| A person, menu | Show as a QR code: name, numbers, mail | picture phone-person-code; `tests/media/test_qr.py` reads it back | | new |
 | anywhere | a file of contacts that is damaged | service test_a_file_of_contacts_that_is_none | put aside, new one | mended (H4: whoever was added was gone with the next start, for ever) |
 
 ## Clock

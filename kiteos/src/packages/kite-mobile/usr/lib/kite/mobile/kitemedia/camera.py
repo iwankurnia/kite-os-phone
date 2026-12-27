@@ -35,6 +35,7 @@ FLASH_LEAD = 550                # ms the light is on before the photo: the expos
 SIZES = ((2304, 1728), (1920, 1080), (1600, 1200), (1280, 960), (1280, 720), (640, 480))
 PHOTO_PIXELS = 4200000          # the largest picture asked for all the time (2304 x 1728)
 VIDEO_LONG = 1280               # a video's longer side: what the processor encodes without the chip's help
+CODE_STAYS = 1500               # ms a code's name stays after the last look that found it
 COVERED_AFTER = 2100            # ms (with Sight's own) without the focus: another app or Home is in front
 
 
@@ -234,6 +235,19 @@ def window(Base, cd, _gst, handing=None):       # noqa: N803 - a class
 
             self.message = Gtk.Box()
             kiteui.add_class(self.message, "kk-cam-message", "kk-on-black")
+            # what a QR code before the lens says; a tap says more. Over the modes, where the thumb is
+            self.code_button, self.code, self.code_gone, self.looking = Gtk.Button(), None, 0, None
+            kiteui.add_class(self.code_button, "kk-cam-code")
+            inside = Gtk.Box(spacing=space.HEAD_GAP)
+            self.code_icon = kiteui.icon_image("qr-code-symbolic", metrics.MINOR)
+            self.code_label = km.Label("", use="tab")
+            inside.pack_start(self.code_icon, False, False, 0)
+            inside.pack_start(self.code_label, False, False, 0)
+            self.code_button.add(inside)
+            inside.show_all()
+            self.code_button.set_no_show_all(True)
+            self.code_button.connect("clicked", lambda *_: self.show_code())
+            lay(self.code_button, centre, end, through=False)
             self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE)
             self.stack.add_named(over, "live")
             self.stack.add_named(self.message, "message")
@@ -345,11 +359,11 @@ def window(Base, cd, _gst, handing=None):       # noqa: N803 - a class
             top, _right, bottom, _left = self.phone.insets()
             self.top_row.set_margin_top(top)
             self.top_row.set_margin_start(space.MARGIN)     # at the other end the button brings its own
+            foot = space.CARD_GAP + (bottom if self._across else 0)
             if self._across:
                 self.bar.set_margin_bottom(0)
-                self.modes.set_margin_bottom(space.CARD_GAP + bottom)
-            else:
-                self.modes.set_margin_bottom(space.CARD_GAP)
+            self.modes.set_margin_bottom(foot)
+            self.code_button.set_margin_bottom(foot + metrics.OFTEN + space.CARD_GAP)
             light(self.bar, True, "kk-over-gestures")
 
         # ------------------------------------------- what is said and seen --
@@ -414,6 +428,51 @@ def window(Base, cd, _gst, handing=None):       # noqa: N803 - a class
             self.settings_button.set_visible(place != "settings")
             if self.light_on and (not running or self.facing() != "back"):
                 self._light(False)
+            self._look(live and not video and not busy and not handing and not self.count_id)
+
+        # --------------------------------------------------- a QR code --
+        def _look(self, on):
+            """Codes are looked for while a photo could be taken, and at no other time (kiteqr/look.py has what it costs)."""
+            tee = self.pipeline.get_by_name("cam-tee") if on and getattr(self, "pipeline", None) is not None else None
+            if self.looking is not None and self.looking.tee is not tee:
+                self.looking.stop()
+                self.looking = None
+                self._show_code([])
+            if tee is not None and self.looking is None:
+                from kiteqr import look
+                self.looking = look.Looking(tee, self._show_code)
+
+        def _show_code(self, found):
+            """The chip stays for as long as the code is there, and a moment more: a hand shakes."""
+            if self.code_gone:
+                GLib.source_remove(self.code_gone)
+                self.code_gone = 0
+            if not found:
+                if self.code is not None and self.looking is not None:
+                    self.code_gone = GLib.timeout_add(CODE_STAYS, self._no_code)
+                elif self.code is not None:
+                    self._no_code()
+                return
+            raw = self.code.raw if self.code is not None and self.code.raw in found else found[0]
+            if self.code is None or self.code.raw != raw:
+                from kiteqr import sheet, words
+                self.code = words.parse(raw)
+                self.code_label.set_text(self.code.title)
+                self.code_icon.set_from_icon_name(sheet.ICONS[self.code.kind], Gtk.IconSize.BUTTON)
+                self.code_icon.set_pixel_size(metrics.MINOR)
+                km.set_name(self.code_button, "QR code: %s" % ", ".join(t for t in (self.code.title, self.code.second) if t))
+                km.haptic("tick")
+            self.code_button.show()
+
+        def _no_code(self):
+            self.code, self.code_gone = None, 0
+            self.code_button.hide()
+            return False
+
+        def show_code(self):
+            if self.code is not None:
+                from kiteqr import sheet
+                sheet.show(self, self.code.raw, self.phone.snack)
 
         def _show_message(self, state):
             others = [c for c in self.cameras.list if self.cam is None or c.id != self.cam.id]
@@ -840,6 +899,7 @@ def window(Base, cd, _gst, handing=None):       # noqa: N803 - a class
             if self.lens is not None:
                 self.lens.close()
             self.line.close()
+            self._look(False)
             if self.lock_sub:
                 self.session_bus.signal_unsubscribe(self.lock_sub)
                 self.lock_sub = 0

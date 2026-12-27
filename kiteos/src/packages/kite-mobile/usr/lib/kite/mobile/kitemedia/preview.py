@@ -1445,12 +1445,36 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                        ("document-save-as-symbolic", "Save as another kind", self.export_dialog),
                        ("kite-preview-resize-symbolic", "Resize", self.resize_dialog),
                        ("preferences-desktop-wallpaper-symbolic", "Use as wallpaper", self.set_wallpaper),
-                       ("object-flip-horizontal-symbolic", "Flip left to right", lambda: self.flip("h"))]
+                       ("object-flip-horizontal-symbolic", "Flip left to right", lambda: self.flip("h")),
+                       ("qr-code-symbolic", "Read a QR code in it", self.read_code)]
             km.ActionSheet(self, called(self.path or "Photo"), actions).open()
 
         def _open_with(self):
             from . import launch
             launch.open_with([self.path], self, but="kite-preview.desktop")
+
+        def read_code(self):
+            """Only when somebody asks: each photo looked at would cost for nothing."""
+            from kiteqr import find, sheet
+            path = self.path
+
+            def work():
+                largest = 3000                          # points: more shows no more of a code, and is much memory
+                _kind, wide, high = GdkPixbuf.Pixbuf.get_file_info(path)
+                if max(wide, high) > largest:
+                    return find.in_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(path, largest, largest, True))
+                return find.in_pixbuf(GdkPixbuf.Pixbuf.new_from_file(path))
+
+            def done(found):
+                if not found:
+                    km.message(self, "No QR code found", "It has to be whole in the photo, sharp, and not too small.")
+                elif len(found) == 1:
+                    sheet.show(self, found[0], self.phone.snack)
+                else:
+                    from kiteqr import words
+                    km.choose(self, "%d codes" % len(found), [(raw, words.parse(raw).title, words.parse(raw).second or None) for raw in found], None,
+                              lambda raw: sheet.show(self, raw, self.phone.snack))
+            kiteui.run_async(work, done, lambda _e: km.message(self, "The photo cannot be read"))
 
         def details(self):
             page = km.Page("Details")

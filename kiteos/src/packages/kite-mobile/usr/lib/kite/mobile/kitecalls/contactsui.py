@@ -608,13 +608,18 @@ class PersonPage(km.Page):
             self.phone.people_changed()
             self.of.pop()
             self.of.snack("%s deleted" % person.shown(), undo=lambda: (people.put_back([person.uid]), self.phone.people_changed()))
-        actions = [("document-edit-symbolic", "Edit", self.edit), ("document-send-symbolic", "Save as a .vcf file", self.export)] if person else [
+        actions = [("document-edit-symbolic", "Edit", self.edit), ("document-send-symbolic", "Save as a .vcf file", self.export),
+                   ("qr-code-symbolic", "Show as a QR code", self.as_code)] if person else [
             ("edit-copy-symbolic", "Copy the number", lambda: ui.copy(self.of, self.phone.pretty(self.number), "Number copied"))]
         if phones:
             actions.append(("action-unavailable-symbolic", "Unblock" if blocked else "Block", bar))
         if person:
             actions += [None, ("edit-delete-symbolic", "Delete", gone, "danger")]
         km.ActionSheet(self.of, person.shown() if person else self.phone.pretty(self.number), actions).open()
+
+    def as_code(self):
+        from kiteqr import draw, words
+        draw.show(self.of, self.person.shown(), words.person_words(self.person), "For another phone's camera: name, numbers and mail, no note.")
 
     def export(self):
         folder = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOCUMENTS) or os.path.expanduser("~")

@@ -1,0 +1,6 @@
+run = /repo/tests/mobile/data/with.py KITE_CAMERA_TEST=2 KITE_CAMERA_TEST_PICTURE=$HOME/code.png kite-camera
+setup = python3 /repo/tests/mobile/data/media.py folders; python3 /repo/tests/mobile/data/qrcode_picture.py link
+settle = 2500
+group = media
+# as wide as its two words, in the middle over the shutter, as drawn
+allow = Segmented 'Photo or video'

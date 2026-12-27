@@ -137,8 +137,8 @@ CALLS = (
     ("contacts come from the SIM card", "contacts-sim", ["tap Add"], [r"\npeople 30\n", r"person Uncle Budi .*TEL[^|]*081900000421"]),
     ("contacts come from the SIM card", "contacts-sim", ["tap Add"], [r"\npeople 30\n", r"person Uncle Budi .*TEL[^|]*081900000421"]),
     ("mail without an app for it", "phone-person", ["tap rina@", "wait 600", "see No app for mail"], [""]),
-    ("texts from an old phone", "contacts-old-phone-ask", ["tap Add", "wait 2500"], [r"\ntexts 12\d\d\n", r"text Text 7 from the old phone \| sent"]),
-    ("and Undo takes them away", "contacts-old-phone-ask", ["tap Add", "wait 2500", "tap Undo", "wait 1500"], [r"\ntexts \d\d\n"]),
+    ("texts from an old phone", "contacts-old-phone-ask", ["tap Add", "wait 2500"], [r"text Text 7 from the old phone \| sent", r"\ntexts 12\d\d\n"]),
+    ("and Undo takes them away", "contacts-old-phone-ask", ["tap Add", "wait 2500", "see 1,204 texts added", "tap Undo", "wait 1500"], [r"\ntexts \d\d\n"]),
     # -- emergency information
     ("what a helper should know", "contacts-help-ask", ["type Latex", "tap Save"], [r'emergency-info.json .*"allergies": "Latex"']),
     ("whom to call", "contacts-help-ask", ["tap Cancel", "wait 600", "tap Add a person", "wait 900", "tap Dad", "wait 900"],
