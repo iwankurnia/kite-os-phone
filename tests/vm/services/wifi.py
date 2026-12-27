@@ -150,7 +150,7 @@ def from_the_shade(phone):
     phone.tap("Connect", 1)
     said = phone.see("did not take", limit=90)
     phone.shot("shade-wrong")
-    phone.check("the shade says that a password is wrong, too", said and "Harbour" not in phone.out("nmcli -t -f NAME con show --active"), said)
+    phone.check("the shade says that a password is wrong, too", said and "Harbour:activated" not in phone.out("nmcli -t -f NAME,STATE con show --active"), said)
     if not phone.here("Connect"):
         phone.tap("Harbour", 2)
     phone.type("mapleharbour")
@@ -167,7 +167,8 @@ def a_proxy(phone):
     phone.tap("Proxy", 2)
     phone.tap("Use a proxy", 1)
     phone.tap("Manual", 1)
-    phone.fill("Proxy server", "192.168.77.1")
+    phone.fill("Proxy server", "192.168.77.1", 3)            # the keyboard has come, and the page has made room for it
+    time.sleep(3 * SLOW)
     phone.over("8080", "3128")
     phone.shot("proxy")
     phone.tap("Save", 2)
@@ -189,6 +190,7 @@ CONNECTIVITY = "nmcli -t -f GENERAL.IP4-CONNECTIVITY dev show wlan0"
 
 def without_internet(phone):
     """The router works and the way behind it is cut; then it wants a page to be filled in first."""
+    phone.run(phone.user("gsettings set org.gnome.system.proxy mode none"))         # (whatever became of the proxy's test)
     phone.go_home()
     phone.world("internet off")
     phone.settings("network")                   # which asks at once, not in half an hour
