@@ -98,7 +98,11 @@ def look(path, pid, check):
     before = memory(pid)
     cut, asked = never(path)
     check("one that never reads is cut off", cut, "after %.1f MB" % (asked / 1048576))
-    check("and costs nothing afterwards", memory(pid) - before < 8, "%d MB before, %d after" % (before, memory(pid)))
+    # malloc may keep the 4 MB, and what was needed to make them, for the next time (8 MB, once in five runs): not for each one more
+    once = memory(pid)
+    for _ in range(4):
+        never(path)
+    check("and costs nothing afterwards", once - before < 14 and memory(pid) - once < 8, "%d MB before, %d after, %d after four more" % (before, once, memory(pid)))
     began, s = time.monotonic(), ask(path)
     s.settimeout(5)
     say(s, "list-methods")

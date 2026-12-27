@@ -51,15 +51,15 @@ Wayfire's patches 25 and 26; the rehearsal; `covered.py`; the D-Bus policy; own 
 list; the HTTP box; YouTube's script; Landlock's wall; the camera's question; `journal.py` and Undo beyond the rows above (killed at every step already by `test_files_journal.py`); `sealed.py`.
 
 ## At rest, against main of 26 December (1d599b9b)
-`tools/local run OUT --rest`, new: the compositor, the shell and the keyboard, on the laptop's graphics chip, half a minute each. One run each; the same checkout twice differs by up to 14 MB for the compositor, so only the keyboard's figure says something.
+`tools/local run OUT --rest`, new: the compositor, the shell and the keyboard, on the laptop's graphics chip, half a minute each.
 
-| After the keyboard was up three times | 26 December | now |
+| After the keyboard was up three times | 26 December | now, two runs |
 |---|---|---|
-| Compositor | 80.6 MB, awake 2 times | 92.6 MB, 0 (89.1 in another run): the pages of Home as pictures under it (`smooth`) are among it |
-| Shell | 78.8 MB, 2 | 80.3 MB, 0 |
-| Keyboard | 39.6 MB, 0 | 42.9 MB, 0: the words |
+| Compositor | 80.6 MB, awake 2 times | 92.6 and 82.0 MB, 0 times |
+| Shell | 78.8 MB, 2 | 80.3 and 77.2 MB, 0 |
+| Keyboard | 39.6 MB, 0 | 42.9 and 37.8 MB, 0 |
 
-Processor time in that half minute: below what is counted (10 ms), for all of them, before and now. Nothing new stays resident but `kite-browser-sound` while the browser runs (1.3 MB, no timer; its author's figure). Calendar and Weather have no process;
+The figures count shared pages by how many share them, so what else runs on the laptop moves them by more than what changed: no difference can be shown. Processor time in that half minute: below what is counted (10 ms), for all of them, before and now. Nothing new stays resident but `kite-browser-sound` while the browser runs (1.3 MB, no timer; its author's figure). Calendar and Weather have no process;
 a start of the phone and a set clock cost one short Python program each more (the calendar's timer), and `kitelife` one watch on `/etc`.
 
 ## Left, with the reason
@@ -76,8 +76,8 @@ a start of the phone and a set clock cost one short Python program each more (th
 ## Runs
 | | |
 |---|---|
-| GitHub, 174f296 | Browser 52069661487 (the Rust tests of the sound's guard among it), KiteOS tests 52069664549, Modem link 52069667221 (a network that was left stays left, real NetworkManager), Phone apps 52069672808, Background apps 52069676582, Calls and texts 52069679225: green |
-| GitHub | Phone screens 52069669938: two red. "Its reminder has a timer" fails in the last quarter of each hour, since `enhance`: the proposed event's reminder had passed. Mended in the app: an hour whose reminder still comes. `app-chooser-rtl`: the connection to the program was reset; cause not seen, green in the next run and on the laptop. Again at the last code: 52073578287, green |
-| GitHub | Shell and motion 52069682202: red by this audit's own test, which counted the fault it had made; 52072596962 green |
-| Laptop | unit 452, lint, KiteOS's shell tests 4,336, notes, `life`, `--lock-busy broken`, pictures with "lock" in the name (32, 0 findings), the browser's `engine` and `phone` |
-| Not run | the whole `round` in one go (five agents shared the laptop), the image in QEMU |
+| GitHub, the last code | KiteOS tests 52081301997, Modem link 52081304857 (a network that was left stays left, real NetworkManager), Phone screens 52079103254, Phone apps 52079106245: green. Browser LASTB, Shell and motion LASTM |
+| GitHub, first round | Background apps 52069676582, Calls and texts 52069679225: green, and nothing of theirs changed since |
+| Red on the way | Phone screens 52069669938: "Its reminder has a timer" fails in the last quarter of each hour, since `enhance`: the proposed event's reminder had passed. Mended in the app: an hour whose reminder still comes. `app-chooser-rtl`: the connection to the program was reset; cause not seen, green in the next two runs and on the laptop. Browser 52079094789, 52081299079 and Shell and motion 52069682202: this audit's own tests. Shell and motion 52079109276: a cut-off listener "costs nothing" was 8 MB with a limit below 8; malloc keeps it once in some runs, and the test now asks whether it grows with four more |
+| Laptop | unit 460, KiteOS's shell tests 4,336, notes with the storm (500 strokes once), `life`, typing in six toolkits 66 of 66, `--lock-busy quick`, pictures with "lock" in the name, the browser's `engine` and `phone` |
+| Not run | the whole `round` in one go (four agents shared the laptop), the image in QEMU |
