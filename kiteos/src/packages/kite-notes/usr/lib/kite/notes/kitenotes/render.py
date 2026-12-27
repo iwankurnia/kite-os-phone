@@ -287,6 +287,7 @@ def pixbuf(path, opener=None):
 def forget_caches():
     _main["pixbufs"].clear()
     _main["pdfs"].clear()
+    _bounds.clear()                     # it holds items of a notebook that is locked again
 
 
 def draw_image(cr, nb, item, scale):
@@ -564,6 +565,20 @@ def item_bounds(item):
         h = item.get("h") or text_height_units(item)
         return (x, y, x + item.get("w", 10000), y + max(h, item.get("size", 120) * 4))
     return (x, y, x + item.get("w", 1), y + item.get("h", 1))
+
+
+_bounds = {}                            # id(item) -> (item, its bounds)
+
+
+def known_bounds(item):
+    """item_bounds() of an item that is on a page: those are never changed,
+    an edit makes a new one. (Every step of the eraser asks for all of them.)"""
+    found = _bounds.get(id(item))
+    if found is None or found[0] is not item:
+        if len(_bounds) > 4000:
+            _bounds.clear()
+        found = _bounds[id(item)] = (item, item_bounds(item))
+    return found[1]
 
 
 def union(a, b):

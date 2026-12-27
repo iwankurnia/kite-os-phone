@@ -72,7 +72,7 @@ def changed_box(before, after):
         return None                     # another order: what lies over what
     box = None
     for item in [i for i in before if id(i) not in are] + [i for i in after if id(i) not in were]:
-        box = render.union(box, render.item_bounds(item))
+        box = render.union(box, render.known_bounds(item))
     return box and (box[0] - PAD, box[1] - PAD, box[2] + PAD, box[3] + PAD)
 
 
@@ -246,7 +246,7 @@ class Canvas(Gtk.Overlay):
         """The page with only what can be seen in BOX (a letter's tail reaches out of its item)."""
         page = self.nb.page(pid)
         box = (box[0] - PAD, box[1] - PAD, box[2] + PAD, box[3] + PAD)
-        return dict(page, items=[i for i in page.get("items", ()) if touches(render.item_bounds(i), box)])
+        return dict(page, items=[i for i in page.get("items", ()) if touches(render.known_bounds(i), box)])
 
     def _fit_zoom(self, width):
         """The page width filling the view (never above 150 %), on a narrow
@@ -1321,12 +1321,15 @@ class Canvas(Gtk.Overlay):
         radius = self.prefs["eraser"]["size"]
         self._set_hover((pid, ux, uy, radius))
         page = self.nb.page(pid)
-        items = page["items"]
+        items, spot = page["items"], (ux - radius, uy - radius, ux + radius, uy + radius)
+        near = [i for i in items if i.get("type") == "stroke" and touches(render.known_bounds(i), spot)]
+        if not near:
+            return
         changed = False
         if self.prefs["eraser"]["mode"] == "partial":
-            out = []
+            out, close = [], set(map(id, near))
             for item in items:
-                if item.get("type") == "stroke":
+                if id(item) in close:
                     pieces = edit.erase_partial(item, ux, uy, radius)
                     if pieces is not None:
                         out.extend(pieces)
@@ -1334,7 +1337,7 @@ class Canvas(Gtk.Overlay):
                         continue
                 out.append(item)
         else:
-            hit = set(edit.items_at(items, ux, uy, radius))
+            hit = set(edit.items_at(near, ux, uy, radius))
             out = [i for i in items if i["id"] not in hit]
             changed = bool(hit)
         if changed:

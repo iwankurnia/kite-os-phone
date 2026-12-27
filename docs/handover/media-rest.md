@@ -17,11 +17,11 @@ under the window (`kitemedia/paper.py`), and the window is clear there but for w
 
 - The first line after a scroll has to bring the pages back into the window, as each scroll did sixty times a second until now.
 - A page that is not there yet is drawn a third as large first (a third of the time), on another thread, one at a time; then sharp. The three before and after are there small.
-- **Memory:** 44 MB of pictures at most but for what is in sight; far pages of a notebook leave the memory too. 99 MB before, 89 after, after the same way through 40 pages.
+- **Memory:** 44 MB of pictures at most but for what is in sight; far pages of a notebook leave the memory too. 99 MB before, 89 after, the same way through 40 pages; 119 when rubbing out, lasso and typing come after it.
 - **It could have gone round in circles** (drawing what was thrown away a moment before, for ever, with the battery): it did, zoomed in, in the first version. `test_paper.py` runs every size and place until
   nothing is asked for, and the films fail when Notes works while nobody touches it.
 - Zoomed further than one picture holds (1.6 times), what is in sight has a second, sharp one: people zoom in to write. Until now each of their lines drew the page anew.
-- Rubbing out, undo, the lasso and typing draw their own part of a page again and no longer all of it.
+- Rubbing out, undo, the lasso and typing draw their own part of a page again and no longer all of it. A swipe of the eraser over a full page: 260 ms; no film of how it was.
 
 ## Nothing written is lost
 - **Typed words** are on the disk a second after the first one that is not there. The laptops' version waited for a pause of a second, and then another 1.5: who typed on was never saved.
@@ -65,5 +65,7 @@ Shared with the laptops: `kitenotes/canvas.py`, `model.py`, `window.py`, `render
 - A screen recording, stopped, and one ended by holding the power button.
 
 ## Runs
-Laptop, `tools/local round`: lint, unit, 300 screens, touch 152, typing 54, together, PINs, effects: all green; KiteOS's own tests (4,317) and Notes' (12 suites) before, by themselves.
-GitHub, on this branch: Phone apps 52044699607 (d60d49c; 52040485731 before it was red for two names nobody used, its screens green), KiteOS tests 52040488367 (a65c656), Phone screens 52040482672 (a65c656).
+Laptop, `tools/local round` before main was merged a second time: lint, unit, 300 screens, touch 152, typing 54, together, PINs, effects, soak, measurements, chip and KiteOS's own tests: all green.
+GitHub at the same state: Phone apps 52044699607, KiteOS tests 52040488367. Phone screens 52040482672 was stopped: 4 parts of 4 had their pictures, touch and typing green, and then a test of mine waited for ever for wf-recorder.
+After the merge (0f654e2), all green: Phone screens 52049848592, Phone apps 52049851907, KiteOS tests 52049855902; on the laptop the films, 87 screens and 23 effects of these apps. The last commit after that (the eraser knows where each
+line is) ran on the laptop only: Notes' tests, films and screens.
