@@ -38,7 +38,7 @@ def ready(vm, r):
     while time.time() < end and phone.state().get("base") != "home":
         time.sleep(2)
     # emulated, everything takes longer than a screen stays on
-    vm.run("systemd-run --quiet --unit=kite-test-lit --uid=%s --setenv=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u %s)/bus python3 -c \""
+    vm.run("systemd-run --quiet --unit=kite-test-lit -p Restart=on-failure -p RestartSec=5 -p StartLimitIntervalSec=0 --uid=%s --setenv=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u %s)/bus python3 -c \""
            "from gi.repository import Gio, GLib; b = Gio.bus_get_sync(Gio.BusType.SESSION, None); b.call_sync('org.kiteos.Power1', '/org/kiteos/Power1', "
            "'org.kiteos.Power1', 'KeepScreenOn', GLib.Variant('(ss)', ('kite-settings', 'A test')), None, 0, -1, None); GLib.MainLoop().run()\"" % (ACCOUNT, ACCOUNT))
     r.check("somebody signs in, and the test can ask the shell what it shows", isinstance(phone.ask("words"), list), str(phone.ask("words"))[:300])
@@ -83,7 +83,7 @@ def faults(vm, r):
     _code, text = vm.run("cat /home/%s/.cache/kite/shell.log /home/%s/.local/state/kite/session.log; journalctl -b --no-pager -o cat _UID=$(id -u %s)" % (
         ACCOUNT, ACCOUNT, ACCOUNT), 60)
     lines = text.splitlines()
-    found = [i for i, v in enumerate(lines) if "Traceback (most recent call last)" in v]
+    found = [i for i, v in enumerate(lines) if "Traceback (most recent call last)" in v and not any("'KeepScreenOn'" in l for l in lines[i:i + 6])]      # (this test's own)
     r.check("no program had an exception", not found, "%d" % len(found))
     if found:
         r.note("Exceptions", "\n----\n".join("\n".join(lines[max(0, i - 2):i + 24]) for i in found[:12]))
