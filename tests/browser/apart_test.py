@@ -50,7 +50,9 @@ def main():
             pass
         os.chmod("/dev/" + name, 0o666)
     screen = wayfire.Wayfire(out + "/wayfire.log")
-    env = wayfire.env(WAYLAND_DISPLAY=screen.display, KITE_BROWSER_LIB=MINE, KITE_BROWSER_SHARE=SHARE, PYTHONUNBUFFERED="1", RESULT=out)
+    env = wayfire.env(WAYLAND_DISPLAY=screen.display, KITE_BROWSER_LIB=MINE, KITE_BROWSER_SHARE=SHARE, PYTHONUNBUFFERED="1", RESULT=out, XDG_CURRENT_DESKTOP="KiteOS")
+    # The portal offers a camera only where somebody can ask for it (the interface "Access"): KiteOS's own list says who
+    subprocess.run(wayfire.USER + ["install", "-D", "-t", "/home/kite/.config/xdg-desktop-portal", REPO + "/kiteos/src/packages/kite-shell/usr/share/xdg-desktop-portal/kiteos-portals.conf"], check=True)
     sys.exit(subprocess.run(["timeout", "-k", "5", "400"] + wayfire.USER + ["dbus-run-session", "--", sys.executable, os.path.abspath(__file__), "--inside"],
                             env=env, check=False).returncode)
 
@@ -58,9 +60,7 @@ def main():
 def inside():
     sys.path.insert(0, MINE)
     log = open("/tmp/sound.log", "w", encoding="utf-8")
-    if os.path.exists("/tmp/sound.first"):
-        os.environ.update(GST_DEBUG="webkitpipewire*:5,webkit*capture*:4", GST_DEBUG_FILE="/tmp/gst.log", GST_DEBUG_NO_COLOR="1")
-    open("/tmp/sound.first", "a", encoding="ascii").close()
+    os.environ.update(GST_DEBUG="webkitpipewire*:5,webkit*capture*:4", GST_DEBUG_NO_COLOR="1")
     for program in ("pipewire", "wireplumber", "pipewire-pulse"):
         subprocess.Popen([program], stdout=log, stderr=log)
         time.sleep(1)
@@ -184,24 +184,13 @@ def inside():
     events.clear()
     films = new("https://shop.test/")
 
-    def bus_of(tab):
-        pid = memory.processes().get(tab.process)
-        with open("/proc/%s/environ" % pid, "rb") as f:
-            env = dict(line.partition("=")[::2] for line in f.read().decode(errors="replace").split("\0"))
-        address = env.get("DBUS_SESSION_BUS_ADDRESS", "")
-        path = address.partition("path=")[2].partition(",")[0]
-        there = os.path.exists("/proc/%s/root%s" % (pid, path))
-        print("     its bus:", address, there, "proxies", subprocess.run("ps -eo pid,stat,args | grep -c [x]dg-dbus-proxy", shell=True, capture_output=True, text=True, check=False).stdout.strip(),
-              os.listdir(os.environ["XDG_RUNTIME_DIR"]), {k: v for k, v in env.items() if k.startswith(("GST", "XDG_R"))}, flush=True)
-    bus_of(page)
-    bus_of(films)
     js(films, WANTS.replace("audio:true", "video:true").replace("getAudioTracks", "getVideoTracks").replace("hears", "sees"))
     until(lambda: [v for v in events if v[0] == "permission"], 10)
     asked = [v for v in events if v[0] == "permission"]
     check("a page asks for the camera", asked and asked[0][1] == "camera", events[-3:], films.title)
     if not asked:
         subprocess.run("gdbus call --session -d org.freedesktop.portal.Desktop -o /org/freedesktop/portal/desktop -m org.freedesktop.DBus.Properties.Get org.freedesktop.portal.Camera IsCameraPresent;"
-                       "pw-dump | grep -E 'media.role|media.class|node.name|testcam'; tail -n 25 /tmp/sound.log; tail -n 25 /tmp/gst.log", shell=True, check=False)
+                       "pw-dump | grep -E 'media.role|media.class|testcam'; ps -eo args | grep [p]ortal", shell=True, check=False)
     if asked:
         asked[0][2](True)
         until(lambda: films.title.startswith(("sees", "no")), 15)
@@ -229,7 +218,6 @@ def inside():
             heard.clear()
             tab = new("https://news.test" + path, private=private)
             js(tab, "v.play();''")
-            bus_of(tab)
             until(lambda: listen.current() is not None, 8)
             until(lambda: False, 1)
             now = listen.current()

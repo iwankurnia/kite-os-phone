@@ -15,4 +15,4 @@ RUN apt-get update -q && apt-get install -y -q --no-install-recommends gnome-key
 # printing to a real CUPS with a printer that is a program (ippeveprinter), and a real sound server for the microphone
 RUN apt-get update -q && apt-get install -y -q --no-install-recommends cups-daemon cups-client cups-filters cups-ipp-utils avahi-daemon poppler-utils \
     pipewire pipewire-pulse wireplumber pulseaudio-utils libasound2-plugins alsa-utils gstreamer1.0-pipewire strace && rm -rf /var/lib/apt/lists/*
-RUN apt-get update -q && apt-get install -y -q --no-install-recommends libpulse-dev xdg-desktop-portal && rm -rf /var/lib/apt/lists/*
+RUN apt-get update -q && apt-get install -y -q --no-install-recommends libpulse-dev xdg-desktop-portal xdg-desktop-portal-gtk && rm -rf /var/lib/apt/lists/*

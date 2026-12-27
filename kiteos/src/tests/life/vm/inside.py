@@ -1404,7 +1404,7 @@ def main():
              test_idle_cost, test_ended_by_the_kernel, test_memory, test_crash, test_hang, test_cut_off, test_forty, test_calls, test_event_while_asking,
              test_sleep, test_check_in_asleep, test_clock_rings, test_woken_early, test_before_the_sign_in, test_web_chat, test_accounts, test_clock_set, test_sign_out, shutdown]
     if PHONE:
-        tests, only = list(PHONE_TESTS), []
+        tests, only = [test_web_chat] if "test_web_chat" in only else list(PHONE_TESTS), []
     try:
         nobody = only == ["test_before_the_sign_in"]
         if not nobody:

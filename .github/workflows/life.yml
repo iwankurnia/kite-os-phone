@@ -134,4 +134,4 @@ jobs:
           sudo BROWSER=1 kiteos/src/tests/life/vm/prepare.sh "$PWD/rootfs.tar" plugins/*.deb "$PWD/vm"
           sudo chown -R "$USER" vm rootfs.tar
       - name: Test
-        run: kiteos/src/tests/life/vm/run.py vm life=test_web_chat
+        run: kiteos/src/tests/life/vm/run.py vm life=phone life=test_web_chat
