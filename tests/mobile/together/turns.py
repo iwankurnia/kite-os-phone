@@ -5,6 +5,7 @@ On 26 December 2026 both turned the other way round: a film of it looked lively,
 down into place. Here a window has a red band at its top and a blue one at its foot, whichever way the screen stands. The
 line from the one to the other goes from the old "up" to the new one by the short way, evenly; and the bands of the two
 pictures lie on each other all the time. `wrong` turns the wrong way on purpose; then this test has to fail."""
+import cmath
 import math
 import os
 import subprocess
@@ -42,8 +43,27 @@ def window():
     Gtk.main()
 
 
+def lean(grey, width, height, near):
+    """Which way the edges in a picture run, as the angle next to NEAR. All edges of both pictures are a quarter or none apart,
+    whatever the screen cuts off of them and however far the one has faded.
+
+    Until 27 December the line between the two bands was taken for it. In mid-turn the screen cuts their ends off, on one side
+    more than on the other, and the fading picture's go out of the count at once: of pictures drawn by kite-turn.hpp's own
+    formulas that measure said up to 28 degrees too little, and now and then 10 in one frame. This one is right within 2."""
+    turn = 0j
+    for y in range(1, height - 1):
+        for i in range(y * width + 1, (y + 1) * width - 1):
+            a, b, c, d = grey[i - width - 1], grey[i - width + 1], grey[i + width - 1], grey[i + width + 1]
+            across = 2 * (grey[i + 1] - grey[i - 1]) + b + d - a - c
+            down = 2 * (grey[i + width] - grey[i - width]) + c + d - a - b
+            if across * across + down * down > 6000:
+                turn += complex(across, down) ** 4 / (across * across + down * down) ** 1.5
+    angle = math.degrees(cmath.phase(turn)) / 4
+    return angle + 90 * round((near - angle) / 90)
+
+
 def bands(path):
-    """(angle of the line from the blue band to the red one, how far they are apart), or None."""
+    """(angle of the line from the blue band to the red one, how far they are apart, the picture in grey, its size), or None."""
     from PIL import Image
     with Image.open(path) as p:
         small = p.convert("RGB").resize((p.width // 4, p.height // 4))
@@ -55,7 +75,7 @@ def bands(path):
             return None
         found[name] = [sum(v) / len(spots) for v in zip(*spots)]
     (rx, ry), (bx, by) = found["red"], found["blue"]
-    return math.degrees(math.atan2(ry - by, rx - bx)), 4 * math.hypot(rx - bx, ry - by)
+    return math.degrees(math.atan2(ry - by, rx - bx)), 4 * math.hypot(rx - bx, ry - by), list(small.convert("L").getdata()), small.size
 
 
 def turned_by(a, b):
@@ -98,11 +118,13 @@ def main():
             seen = [bands(os.path.join(folder, n)) for n in sorted(os.listdir(folder))]
             check("%s: both bands are always there" % name, len(seen) >= 8 and None not in seen, "%d frames, %d without" % (len(seen), seen.count(None)))
             seen = [v for v in seen if v is not None]
-            steps = [turned_by(a[0], b[0]) for a, b in zip(seen, seen[1:])]
-            whole_way = sum(steps)
-            # (the app lays itself out for the other way up, and its bands change places a little as the one picture fades: 5 back)
-            check("%s: a quarter, evenly and by the short way" % name, 85 <= abs(whole_way) <= 95 and
-                  all(v * math.copysign(1, whole_way) > -8 for v in steps) and max(map(abs, steps)) < 30,
+            whole_way = turned_by(seen[0][0], seen[-1][0])          # (at rest nothing is cut off)
+            angles = [seen[0][0]]
+            for _angle, _apart, grey, size in seen[1:]:
+                angles.append(lean(grey, *size, angles[-1]))
+            steps = [b - a for a, b in zip(angles, angles[1:])]
+            check("%s: a quarter, evenly and by the short way" % name, 85 <= abs(whole_way) <= 95 and abs(sum(steps) - whole_way) < 5 and
+                  all(v * math.copysign(1, whole_way) > -3 for v in steps) and max(map(abs, steps)) < 30,
                   "%.0f degrees: %s" % (whole_way, " ".join("%.0f" % v for v in steps)))
             check("%s: the old picture and the new one lie on each other" % name, min(v[1] for v in seen) > .5 * min(seen[0][1], seen[-1][1]),
                   "bands %.0f apart at least, %.0f and %.0f at rest" % (min(v[1] for v in seen), seen[0][1], seen[-1][1]))

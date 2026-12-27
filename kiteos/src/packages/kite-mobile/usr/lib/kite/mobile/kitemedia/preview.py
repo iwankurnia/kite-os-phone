@@ -1451,6 +1451,9 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
 
         def throw_away(self, paths, after=None):
             """To the trash at once, with the way back in sight."""
+            if self.writing is not None:            # its save would put it there again after it went
+                self.writing.append(lambda: self.throw_away(paths, after))
+                return
             thrown, gone = [], []
             for path in paths:
                 item = away.throw(self, path)

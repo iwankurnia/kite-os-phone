@@ -446,8 +446,14 @@ class Behind:
         ident, then = self.queue.pop(0)
         self.current = ident
         self._hold(True)
+        late = [0]
 
         def over(result):
+            if self.current != ident:
+                return
+            if late[0]:
+                GLib.source_remove(late[0])
+                late[0] = 0
             self.current = None
             then(result)
             self._next()
@@ -466,8 +472,21 @@ class Behind:
             return None
 
         def ready():
-            page.begin("check", page.app["longest"] * 60, over)
+            if self.current == ident:
+                page.begin("check", page.app["longest"] * 60, over)
             return False
+
+        def too_late():
+            """It should have been over long ago: something here went wrong. Everybody else would wait behind it, the browser
+            never end, and the phone be kept awake for minutes at each round."""
+            late[0] = 0
+            print("kite-browser: the look at %s did not end" % ident, flush=True)
+            page.stop()
+            page.then = None
+            page.tab.rest()
+            over(rules.BROKEN)
+            return False
+        late[0] = GLib.timeout_add_seconds(page.app["longest"] * 60 + 30, too_late)
         if not self.app.filters_ready:            # the Shields first
             self.app.when_ready(ready)
         else:
