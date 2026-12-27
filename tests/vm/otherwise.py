@@ -2,6 +2,7 @@
 PIN, the battery taken out in the middle, another name. Then what needs the real system: every app of Start opens, a
 printer in the house prints, a card is there by itself, an app is installed from the network, aeroplane mode and back."""
 import os
+import random
 import re
 import shlex
 import subprocess
@@ -134,7 +135,8 @@ def first_start(vm_class, folder, out, r, sign_in, only=None):
                 part(vm, r)
             except Exception as e:                  # noqa: BLE001 - the others still tell something
                 r.check(part.__name__, False, "%s: %s" % (type(e).__name__, e))
-        faults(vm, r)
+        if not only:                            # (the parts by name end programs in the middle of things)
+            faults(vm, r)
         vm.off()
     finally:
         if vm_class.running.process.poll() is None:
@@ -232,7 +234,10 @@ def lives():
     return os.path.exists("/proc/%s/exe" % pid) or os.path.isdir("/proc/" + pid)
 
 def call(*words):
-    subprocess.run(words, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+    try:
+        subprocess.run(words, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+    except subprocess.TimeoutExpired:           # (a busy machine: the next round is one all the same)
+        print("   %s took over a minute" % " ".join(words)[:60], file=said)
 
 def home():
     call("kite-shell-action", "home")
@@ -254,8 +259,9 @@ def front(what, seconds):
         time.sleep(.3)
     return False
 
+first_ever = len(sys.argv) > 3
 for n in range(rounds):
-    fresh = rnd.random() < .7
+    fresh = not first_ever and rnd.random() < .7
     if fresh:                                   # as it was: the first time App Centre and the small apps are opened
         call("busctl", "--user", "call", "org.kiteos.Life1", "/org/kiteos/Life1", "org.kiteos.Life1", "CloseAll")
         time.sleep(1)
@@ -305,13 +311,69 @@ def dies(vm, r, seed, _out, rounds=40):
         for line in lines[shown:]:
             print("     " + line, flush=True)
         shown = max(shown, len(lines))
-        if lines and lines[-1] == "(over)" or vm.run("systemctl is-active -q kite-test-dies", 20)[0]:
+        # (a machine that is busy answers late or not at all: that is no end)
+        if lines and lines[-1] == "(over)" or vm.run("systemctl is-active kite-test-dies", 20)[1].split()[-1:] in (["inactive"], ["failed"]):
             break
     vm.run("systemctl stop kite-test-dies; true")
-    done = [v for v in lines if v[:2].strip().isdigit()]
-    r.note("Seed %d" % seed, "\n".join(lines) or vm.run("journalctl -b --no-pager -u kite-test-dies | tail -n 30")[1])
-    r.check("%d rounds, and the compositor is the same" % len(done), done and not any(v.startswith("DEAD") for v in lines), lines[-2] if len(lines) > 1 else "")
+    done, died = [v for v in lines if v[:2].strip().isdigit()], [v for v in lines if v.startswith("DEAD")]
+    said = vm.run("journalctl -b --no-pager -u kite-test-dies | tail -n 40", 60)[1]
+    r.note("Seed %d" % seed, "\n".join(lines) + "\n\n" + said)
+    if not died and len(done) < rounds:         # not a word about the compositor: the test itself came to nothing
+        print(said, flush=True)
+    r.check("the provocation made its %d rounds" % rounds, bool(died) or len(done) == rounds, "%d of them" % len(done))
+    r.check("%d rounds, and the compositor is the same" % len(done), done and not died, " ".join(died))
     time.sleep(6)                               # (crashes.WATCH writes)
+
+
+def signs_in(vm, sign_in):
+    """From the login page to Home. True when it is there."""
+    home = "pgrep -u %s -f kite-mobile-shell$" % ACCOUNT
+    if not vm.wait("pgrep -f shell/kite-greeter$", "the login page", 120):
+        return False
+    time.sleep(8 * SLOW)
+    for _again in range(3):
+        vm.touch(180, 60)
+        vm.pin(PIN, (84, 180, 276), (319, 407, 495, 583))
+        if vm.wait(home, "Home", 60):
+            if sign_in is not None:
+                sign_in(vm)
+            return True
+    return False
+
+
+def anew(vm, r, seed, _out):
+    """Not in the ordinary run (only=anew:SEED): both deaths of 27 December came within the first minutes of a session. So a new one each
+    time: signed in, App Centre as the first app (or a small one), Home, the second; and out again."""
+    rnd, end = random.Random(seed), time.time() + 100 * 60
+    vm.run("cat > /run/dies.py <<'E'\n%s\nE\nchmod 644 /run/dies.py" % DIES)
+    sessions, rounds, wrong = 0, 0, []
+    stays_lit(vm)
+    while time.time() < end:
+        pid = vm.run("pidof -s wayfire")[1].split()[-1:]
+        time.sleep(rnd.choice((0, 2, 8, 20, 45)))   # everything of the session is ready, or not yet
+        vm.run("rm -f /tmp/dies.log; systemctl reset-failed kite-test-dies 2>/dev/null; systemd-run --quiet --collect --unit=kite-test-dies /bin/bash -c %s"
+               % shlex.quote(owner("python3 /run/dies.py %d 2 first" % rnd.randrange(10 ** 6))))
+        until, lines = time.time() + 400, []
+        while time.time() < until:
+            time.sleep(6)
+            lines = vm.run("cat /tmp/dies.log 2>/dev/null", 20)[1].splitlines()
+            if lines and lines[-1] == "(over)" or vm.run("pidof -s wayfire", 20)[1].split()[-1:] not in (pid, ["wayfire"]):
+                break
+        now = vm.run("pidof -s wayfire")[1].split()[-1:]
+        sessions += 1
+        rounds += sum(v[:2].strip().isdigit() for v in lines)
+        print("     session %d (%s): %s" % (sessions, " ".join(pid), " / ".join(v.strip() for v in lines if v[:2].strip().isdigit()) or "nothing"), flush=True)
+        if now != pid:
+            wrong.append("session %d: %s became %s" % (sessions, pid, now))
+            break
+        vm.run("systemctl stop kite-test-dies 2>/dev/null; touch /run/kite-test-ends; loginctl terminate-user %s" % ACCOUNT, 60)
+        if not signs_in(vm, None):
+            wrong.append("no sign-in after session %d" % sessions)
+            break
+        stays_lit(vm)
+    r.check("the provocation has made some sessions", sessions >= 8 or bool(wrong), "%d sessions, %d rounds" % (sessions, rounds))
+    r.check("%d sessions, %d rounds: the compositor lived in each" % (sessions, rounds), not wrong, "; ".join(wrong))
+    time.sleep(6)
 
 
 def crash_is_kept(vm, r, _seed, out):
@@ -328,6 +390,7 @@ def crash_is_kept(vm, r, _seed, out):
         known = crashes.look(out, quiet, "being killed on purpose")
     text = known[0] if known else ""
     r.check("a compositor that dies leaves its record", "segmentation fault" in text and "/usr/bin/wayfire + 0x" in text, text[:400])
+    r.check("and which memory it was in", re.search(r"the place: 0x[0-9a-f]+ in [0-9a-f]+-[0-9a-f]+ r-xp .*\nthe instruction there: 0x[0-9a-f]{8}", text) is not None, text[:900])
     r.check("with the lines of the source", re.search(r"main\.cpp:\d+", text) is not None, text[:1500])
 
 
