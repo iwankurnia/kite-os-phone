@@ -584,7 +584,7 @@ class Tab:
         else:
             how["web_context"] = engine.private_context() if self.private else engine.context
         self.view = v = WebKit2.WebView(**how)
-        self.ime = ime.InputMethod(v)
+        self.ime = ime.InputMethod(v, self.private)
         self.ime.on_open = lambda: self.on("typing")
         for signal, handler in (
                 ("load-changed", self._load_changed), ("load-failed", self._load_failed),

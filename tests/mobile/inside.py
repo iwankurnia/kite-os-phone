@@ -39,6 +39,8 @@ VARIANTS = {                    # name -> (theme, text size, keyboard, wallpaper
     "end160": ("light", 1.6, False, SILK),      # the same with large text
     "text160": ("light", 1.6, False, SILK),
     "keyboard": ("dark", 1.0, True, SILK),
+    "keys-light": ("light", 1.0, True, SILK),
+    "keys160": ("light", 1.6, True, SILK),
     # the hard ones: light mode on a dark picture, dark mode on a bright one, a busy one
     "on-dark": ("light", 1.0, False, "nightfall.jpg"),
     "on-bright": ("dark", 1.0, False, "dunes.jpg"),
@@ -139,7 +141,7 @@ class Session:
 
     def __init__(self, width=WIDTH, height=HEIGHT, env=None, xwayland=False, motion=True, without=(), extra=""):
         self.motion = motion and os.path.exists(PHONE_INI)
-        self.high = height // SCALE
+        self.wide, self.high = width // SCALE, height // SCALE
         self.dir = tempfile.mkdtemp(prefix="kite-")
         self.home, run = os.path.join(self.dir, "home"), os.path.join(self.dir, "run")
         os.makedirs(self.home)
@@ -484,8 +486,32 @@ class App:
         self.session.still()
 
 
+def press(session, words, purpose=None):
+    """Types WORDS with a finger on the keyboard on the screen."""
+    sys.path.insert(0, os.environ.get("KITE_UI_KIT", "/usr/lib/kite/mobile/kitemobile"))
+    import keymodel as K
+    session.wait(session.keyboard_top, 4, "no keyboard")
+    time.sleep(0.4)
+    top = session.keyboard_top()
+    pictures = [("recent", "")] + [(line.split(":")[0], "") for line in open("/usr/share/kite/mobile/words/emoji.txt", encoding="utf-8")
+                                   if not line.startswith("#")]
+    board = K.places(K.layout(K.LETTERS, purpose or K.NORMAL), session.wide)
+    wanted = [words] if words in ("EMOJI", "ABC") else words
+    for letter in wanted:
+        if letter == "ABC":
+            board = K.places(K.emoji_layout([], 0, pictures), session.wide)
+        for line in board:
+            for key, x, y, w, h in line:
+                if letter in (key.text or None, {K.BACK: "\b", K.ENTER: "\n", K.SPACE: " "}.get(key.kind)) or \
+                        key.kind == K.PAGE and key.label == {"EMOJI": K.EMOJI}.get(letter, letter):
+                    session.tap(x + w / 2, top + y + h / 2)
+                    time.sleep(0.06)
+    time.sleep(0.4)
+
+
 def step(session, app, line):
     """One step of a screen: tap NAME | long NAME | see NAME | drag X0 Y0 X1 Y1 | key NAME | type TEXT | wait MS
+    | press WORDS (on the keyboard on the screen, where its keys are drawn; EMOJI and ABC are its keys, too)
     | until KEY VALUE (of the compositor's state: "until base tasks") | turn (the phone on its side, or upright again; taps are only for upright)"""
     word, _, rest = line.partition(" ")
     if word in ("tap", "long", "see"):
@@ -514,6 +540,8 @@ def step(session, app, line):
                 if "no field has the focus" not in str(e) or time.time() > until:
                     raise
                 time.sleep(0.1)
+    elif word == "press":
+        press(session, rest)
     elif word == "wait":
         time.sleep(int(rest) / 1000.0)
     elif word == "until":                       # not a guess in ms: a slow machine takes three times as long

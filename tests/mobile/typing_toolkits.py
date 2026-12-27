@@ -33,6 +33,7 @@ class Phone:
             print("     displays: %s" % answer, flush=True)
             self.session.env["DISPLAY"] = str(answer.get("xwayland"))
         self.session.env["KITE_KEYBOARD_LOG"] = "1"
+        self.session.env["LANG"] = "id_ID.UTF-8"                # Indonesian and English words
         self.board, self.top = self.session.keyboard(), 0
 
     def cost(self):
@@ -119,6 +120,21 @@ def toolkit(out, name, *command, xwayland=False, **env):
             phone.type("\b")
             check("%s: Backspace takes a letter away" % name, phone.fields().get("first", "").lower() == "hallo di", phone.fields())
             check("%s: the window makes room" % name, phone.fields().get("height", 740) <= 740 - phone.top - K.height() + 2, phone.fields())
+            phone.type("\b" * 12)
+            phone.type("besol ")
+            check("%s: a slip is put right with the space" % name, phone.fields().get("first", "").lower() == "besok ", phone.fields())
+            phone.picture("words")
+            phone.type("\b")
+            check("%s: Backspace brings back what was typed" % name, phone.fields().get("first", "").lower() == "besol", phone.fields())
+            phone.type(" terima")
+            time.sleep(0.3)
+            phone.type(" ")
+            time.sleep(0.3)
+            phone.session.tap(200, phone.session.keyboard_top() + 22)        # the one word that is offered after it
+            time.sleep(0.3)
+            check("%s: a word of the strip is put there" % name, phone.fields().get("first", "").lower() == "besol terima kasih ",
+                  phone.fields())
+            phone.type("\b" * 20)
             top = phone.session.keyboard_top()
             phone.session.tap(330, top + 20)
             check("%s: the button on the strip puts it away" % name, phone.up(False))

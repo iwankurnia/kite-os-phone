@@ -1,0 +1,35 @@
+# Written by hand for KiteOS (no other source): what a list of film subtitles does not have, or not often enough.
+# LANGUAGE COUNT WORDS...   the count is what the word would have had among the subtitles' 65 (id) and 700 (en) million words.
+# A word with a capital letter is always written so.
+id 20000 nggak gak udah aja banget gimana kayak sih kok yuk makasih dong deh nih tuh kan loh lho
+id 9000 ga gue lu lo gw enggak ngga gitu gini emang kalo klo sama kak bang mas mbak pak bu
+id 6000 yg dgn dg tdk jg krn utk sdh blm bgt dr pd sy km kpd tp jd bs lg skrg org hrs dlm spt trs trus ttg tsb
+id 6000 rapat unduh unggah pengaturan tanggal kirim terkirim undangan lampiran surel berkas dokumen laporan tagihan pembayaran transfer rekening saldo cicilan pulsa kuota
+id 5000 aplikasi layar kunci sandi masuk keluar daftar akun profil pesan panggilan kontak foto video berbagi tautan jaringan sinyal baterai pengingat jadwal kalender cuaca hujan mendung cerah berawan gerimis banjir macet
+id 5000 ojek ojol angkot parkir tol stasiun bandara halte alamat kelurahan kecamatan kabupaten provinsi kota desa gang nomor lantai lobi kasir
+id 5000 sarapan nasi goreng bakso soto sate mie ayam bebek rendang sambal gorengan kopi teh warung pesan antar bungkus pedas manis
+id 4000 lebaran puasa sahur buka bersama takjil mudik ketupat halal bihalal salat sholat subuh zuhur asar magrib isya jumatan masjid gereja pura wihara arisan kondangan
+id 4000 assalamualaikum waalaikumsalam alhamdulillah insyaallah masyaallah astagfirullah bismillah amin aamiin
+id 3000 wkwk wkwkwk haha hehe hihi hmm otw btw oke ok sip siap mantap keren capek ngantuk laper
+id 3000 kuliah kampus dosen tugas ujian skripsi sekolah guru murid rapor kelas les seragam ijazah wisuda
+id 3000 dokter klinik apotek obat resep vaksin periksa rawat inap jalan rujukan asuransi klaim
+id 3000 pagi siang sore malam kemarin besok lusa nanti tadi barusan sekarang minggu bulan tahun depan
+id 8000 Senin Selasa Rabu Kamis Jumat Sabtu Januari Februari Maret April Mei Juni Juli Agustus September Oktober November Desember
+id 8000 Indonesia Jakarta Bandung Surabaya Semarang Yogyakarta Jogja Makassar Denpasar Bali Bogor Depok Tangerang Bekasi Palembang Pekanbaru Batam Pontianak Banjarmasin Balikpapan Samarinda Manado Kupang Mataram Ambon Jayapura Lampung Aceh Papua Jawa Sumatra Kalimantan Sulawesi Lombok Banten Cirebon
+id 2500 Tangsel Bengkulu Jambi Palangkaraya Kendari Gorontalo Ternate Mamuju Merauke Cikarang Karawang Purwokerto Sidoarjo Gresik Madura
+id 3000 Singapura Malaysia Jepang Korea Tiongkok Arab Saudi Belanda Inggris Jerman Prancis Amerika Australia Thailand Vietnam Filipina India
+id 4000 Allah Tuhan Islam Kristen Katolik Hindu Buddha Ramadan Idulfitri Iduladha Natal Nyepi Waisak Imlek Maulid Muharam Alkitab Alquran Quran Pancasila
+id 3000 Gojek Tokopedia Shopee Traveloka Bukalapak Telkomsel Indosat Pertamina
+id 3000 WhatsApp Instagram Telegram YouTube Facebook TikTok Google KiteOS
+id 3000 cek dicek mengecek ngecek
+id 900 dibayar dikirim diterima disetujui ditolak dibatalkan ditunda dijadwalkan dilampirkan diunduh diunggah diperbarui terlampir terkait berikut sehubungan demikian mohon dimohon konfirmasi mengonfirmasi menindaklanjuti ditindaklanjuti menginformasikan melampirkan
+id 900 nyampe nungguin ngobrol ngopi nyoba nyari nanya ngerti ngirim ngasih ngambil bikin dibikin dapet pake pengen males cape seneng bener entar ntar kemaren doang mulu melulu
+en 90000 online email website download upload app apps wifi password login screenshot
+en 60000 don't doesn't didn't isn't wasn't wouldn't couldn't aren't shouldn't weren't hasn't haven't hadn't can't won't ain't mustn't needn't
+en 400000 I'm I've I'll I'd it's that's you're we're they're he's she's what's there's let's who's where's how's here's you've we've they've you'll we'll they'll he'll she'll it'll that'll you'd we'd they'd he'd she'd
+en 60000 okay ok lol btw asap covid selfie emoji
+en 30000 WhatsApp Instagram Telegram YouTube Facebook TikTok Google KiteOS iPhone Android Linux Wikipedia
+en 60000 Indonesia Indonesian Jakarta Bali
+en 50000 Monday Tuesday Wednesday Thursday Friday Saturday Sunday January February April June July August September October November December
+en 20000 attached attachment regards sincerely invoice deadline feedback follow-up update updates reschedule confirm confirmed confirmation kindly
+id 1500 dana ovo zoom grab medan malang solo padang serang palu sorong

@@ -1,0 +1,9 @@
+# the keyboard's strip: what was typed, what the space puts there, another one
+run = kite-messages --to 081200004417
+setup = python3 /repo/kiteos/src/tests/calls/scene.py
+settle = 300
+allow = Button 'Open kite.example' takes
+variants = keys-light keyboard keys160
+env = LANG=id_ID.UTF-8
+step = tap Message to
+step = press tolog
