@@ -321,6 +321,9 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                         self.start = (x, y)
                         self.drag_mode = ("handle", handle, self.win.selection)
                         return
+                    if rect:                    # beside the frame: it stays (a mouse begins a new one there)
+                        self.drag_mode = None
+                        return
                 super()._begin(gesture, x, y)
                 return
             self._halt()
@@ -1178,7 +1181,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             other = None
             if name == "crop":
                 w, h = self.image_size()
-                shapes = km.Segmented([("free", "Free"), ("square", "Square"), ("4:3", "4:3" if w >= h else "3:4"),
+                shapes = km.Segmented([("free", "Free"), ("square", "1:1"), ("4:3", "4:3" if w >= h else "3:4"),
                                        ("16:9", "16:9" if w >= h else "9:16")], self.shape_crop, "free", name="Shape")
                 kiteui.add_class(shapes, "kk-inside")
                 box.pack_start(shapes, False, False, 0)

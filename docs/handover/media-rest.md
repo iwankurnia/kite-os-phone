@@ -44,7 +44,8 @@ under the window (`kitemedia/paper.py`), and the window is clear there but for w
 ## Mended on the way
 - The list of videos says how long each is; the shared thumbnails keep it (`Thumb::Movie::Length`), so it is looked at once.
 - **Photos has albums:** the folders in Pictures (Camera, Screenshots, ...) as chips over the months. Until now a screenshot had to be looked for among all.
-- **Crop has shapes:** free, square, 4:3, 16:9 (upright for an upright photo); the frame keeps it while its corners are pulled.
+- **Crop has shapes:** free, 1:1, 4:3, 16:9 (upright for an upright photo); the frame keeps it while its corners are pulled. A finger beside the frame leaves it
+  alone: it began a new one, and the frame was gone.
 - Music's rows ended in "Paper Ski...": the album, and the length behind it was never seen. Now artist and length.
 - `kitemobile/motion.py`, `kitemedia/under.py`: the two Wayland calls of every frame no longer hand Python to another thread each time; beside one that loads pictures the next call waited up to 5 ms.
 
