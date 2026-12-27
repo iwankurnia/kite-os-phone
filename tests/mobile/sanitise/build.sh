@@ -13,7 +13,7 @@ export CCACHE_DIR=$WORK/ccache PATH=/usr/lib/ccache:$PATH
 export PKG_CONFIG_PATH=$P/lib/pkgconfig
 export CXXFLAGS="-g -O1 -fno-omit-frame-pointer -fno-optimize-sibling-calls -D_GLIBCXX_ASSERTIONS"
 export CFLAGS="-g -O1 -fno-omit-frame-pointer -fno-optimize-sibling-calls"
-san=(-Db_sanitize=address,undefined -Db_lundef=false)
+san=('-Db_sanitize=address,undefined' -Db_lundef=false)
 if [ -n "${WITHOUT:-}" ]; then san=(); else CXXFLAGS+=" -D_GLIBCXX_SANITIZE_VECTOR=1 -fno-sanitize=vptr"; CFLAGS+=" -fno-sanitize=vptr"; fi
 part() { # NAME SOURCE [meson options]: built, and installed where the next one finds it
 	local name=$1 from=$2; shift 2

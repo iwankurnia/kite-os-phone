@@ -36,8 +36,8 @@ All of `kite-motion-*.hpp`, `kite-cover`, `kite-damage`, `kite-rest`, `kite-hang
 - **Assertions a program could reach**: wlroots' for a window that shows itself with its first commit and hides (patch 27 closes it for xdg-shell; layer-shell's own is behind its reset and cannot fail), `wlr_text_input_v3_send_enter/leave` (patch 26 closes it), two for a dialog's screen (31, 38), "transformer is missing a parent" (each of ours is taken off once). No other was found in the two moments.
 
 ## What the two deaths have in common, from what was kept of them
-- Both came within the first minutes of a session: the second 169 s after the shell began, at 17:51:25, just as Calculator was being asked for. Both as something was moved for the first time that had not been before (a sheet with the keyboard; a card on its way to its icon), on a machine without KVM.
-- Memory was not short in the second (2.4 of 3 GB free half a minute later). Nothing in KiteOS ends a compositor that is slow: every program that sends signals was looked for. The compositor has no real-time priority, so no limit of that kind either.
+- Both came within the first minutes of a session: the second 169 s after the shell began, at 17:51:25 by the shell's log, within seconds of Calculator being asked for. Both as something was moved for the first time that had not been before (a sheet with the keyboard; a card on its way to its icon), on a machine without KVM.
+- Memory was not short in the second (2.4 of 3 GB free half a minute later). Nothing in KiteOS ends a compositor that is slow: the packages' scripts were searched for whoever sends signals or ends sessions. The compositor has no real-time priority, so no limit of that kind either.
 - What no run here has: QEMU's emulated processor. New movements mean new drawing programs, which llvmpipe compiles as it goes; a fault of the emulator or of llvmpipe's there would look like this, and would not be the phone's. **This is a guess**: only a record from the image can say it (`audit-final` keeps them now).
 
 ## Only the phone can tell
