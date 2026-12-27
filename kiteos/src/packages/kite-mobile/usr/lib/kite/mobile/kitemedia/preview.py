@@ -1455,6 +1455,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
 
         def read_code(self):
             """Only when somebody asks: each photo looked at would cost for nothing."""
+            from gi.repository import GdkPixbuf
             from kiteqr import find, sheet
             path = self.path
 

@@ -521,8 +521,10 @@ def step(session, app, line):
     if word in ("tap", "long", "see"):
         app.ask("bring", words=rest)
         app.quiet()
-    if word == "see":
-        pass
+    if word == "see":                           # brought into sight above; and it has to be there
+        there = "\n".join("%s\n%s" % (w.get("text") or "", w.get("name") or "") for v in app.tree()["windows"] for w in v["widgets"])
+        if rest not in there:
+            raise RuntimeError("%r is not on the screen; there is: %s" % (rest, there.replace("\n", " | ")[:600]))
     elif word == "tap":
         session.tap(*app.find(rest))
     elif word == "long":
