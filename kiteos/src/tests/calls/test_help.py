@@ -4,8 +4,10 @@ import json
 import os
 import pwd
 import stat
+import types
 
 import pytest
+from gi.repository import GLib
 from kitecalls import conf, helpinfo
 from rig import Rig
 
@@ -156,6 +158,66 @@ def test_a_person_is_no_call_for_help(rig, monkeypatch):
     one.call_person("+6281200004417", said.append, lambda: over.append(1))
     rig.wait(lambda: over, "the end")
     assert "Use another phone" in said[-1]
+
+
+class SlowModem:
+    """A bus whose answers come when the test says so."""
+
+    def __init__(self):
+        self.waiting, self.asked = [], []
+
+    def call(self, _name, _path, _interface, method, params, *more):
+        self.asked.append(method)
+        if more[-1] is not None:
+            self.waiting.append((method, more[-1]))
+
+    def signal_subscribe(self, *_a):
+        return 1
+
+    def signal_unsubscribe(self, _which):
+        pass
+
+    def answers(self, method, value=None):
+        """VALUE, or an error without one."""
+        def call_finish(_result):
+            if value is None:
+                raise GLib.Error("refused")
+            return types.SimpleNamespace(unpack=lambda: value)
+        call = next(c for m, c in self.waiting if m == method)
+        self.waiting = [w for w in self.waiting if w[1] is not call]
+        call(types.SimpleNamespace(call_finish=call_finish, call=self.call, signal_subscribe=self.signal_subscribe), None)
+
+
+def test_one_that_cannot_be_read_is_kept(home):
+    """The page shows nothing then, and the first word somebody writes would be all there is."""
+    helpinfo.save(INFO)
+    with open(helpinfo.own_file(), "r+b") as f:
+        f.truncate(90)
+    was = open(helpinfo.own_file(), "rb").read()
+    assert not helpinfo.anything(helpinfo.load())
+    helpinfo.save(dict(helpinfo.load(), blood="A+"))
+    assert open(helpinfo.own_file() + ".unread", "rb").read() == was and helpinfo.load()["blood"] == "A+"
+
+
+@pytest.mark.parametrize("when", ["before it is made", "while it is dialled"])
+def test_ended_before_the_modem_was_ready(monkeypatch, when):
+    """A thumb that was wrong, and quicker than the modem: nothing is dialled after "End call", and not another way either."""
+    from phoneshell import emergency
+    one = emergency.Caller.__new__(emergency.Caller)
+    one.bus, one.path, said, over = SlowModem(), "/modem", [], []
+    monkeypatch.setattr(one, "call_past_mm", lambda *_a: pytest.fail("called for help after it was ended"))
+    one.call("112", said.append, lambda: over.append(1))
+    if when == "before it is made":
+        one.hang_up()
+        one.bus.answers("CreateCall", ("/call",))
+        assert "Start" not in one.bus.asked and one.bus.asked[-1] == "DeleteCall"
+    else:
+        one.bus.answers("CreateCall", ("/call",))
+        one.hang_up()
+        one.bus.answers("Start")
+    assert said[-1] == "Call ended" and over == [1]
+    one.call("112", said.append, lambda: over.append(2))        # and the next one is none of the first's
+    assert said[-1] == "Calling 112…" and over == [1]
 
 
 def test_the_service_calls_them_like_anybody(rig):

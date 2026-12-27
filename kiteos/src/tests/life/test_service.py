@@ -457,9 +457,43 @@ class Service(unittest.TestCase):
         app, now = self.app("one"), self.life.clock()
         app.had_window, app.left = True, now - 100
         self.assertEqual(policy.verdict(self.life.facts(app), now)[0], "pause")
-        app.opening[":1.9"] = now
+        app.opening[":1.9"] = [now]
         self.assertEqual(policy.verdict(self.life.facts(app), now + 55)[0], "wait")
         self.assertEqual(policy.verdict(self.life.facts(app), now + 61)[0], "pause")
+
+    def test_two_windows_at_once(self):
+        """The first that is done does not take the other's minute away."""
+        app, now = self.app("one"), [100.0]
+        self.life.clock = lambda: now[0]
+        self.life.ask_pid = lambda _name, then: then()
+        self.life.pids_on_bus[":1.9"] = 10
+        self.life.follow_name = lambda _name: None
+        call = type("Call", (), {"return_value": lambda *_a: None})()
+        for opening, at_work in ((True, 1), (True, 2), (False, 1), (False, 0), (False, 0)):
+            self.life.do_SetOpening(":1.9", call, opening)
+            self.assertEqual(len(app.opening.get(":1.9", ())), at_work)
+        self.life.do_SetOpening(":1.9", call, True)     # one that never said it was done
+        now[0] += service.OPENING + 1
+        self.life.do_SetOpening(":1.9", call, True)
+        self.assertEqual(app.opening[":1.9"], [now[0]])
+        for _ in range(500):
+            self.life.do_SetOpening(":1.9", call, True)
+        self.assertLess(len(app.opening[":1.9"]), 30)
+
+    def test_a_reason_that_comes_as_it_is_about_to_be_paused(self):
+        """A download, a call, "keep going": paused with it, the app would stand still and the phone stay awake for it."""
+        app = self.app("one")
+        stop = self.about_to_pause("one")
+        app.reasons = {"sound": []}
+        stop()
+        self.assertFalse(app.paused)
+        app.reasons = {}
+        stop = self.about_to_pause("one")
+        self.life.pids_on_bus[":1.5"] = 10
+        self.life.daemon, self.life.review = Daemon(Hold("sleep", "one")), lambda _app: None      # (its look takes a moment)
+        self.life.holds_changed()
+        stop()
+        self.assertFalse(app.paused)
 
     def test_started_again_while_it_still_runs(self):
         """The one that runs is asked over a socket of its own: it has its ten seconds from now."""

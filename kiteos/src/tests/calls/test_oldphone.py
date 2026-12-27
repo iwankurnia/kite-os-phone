@@ -185,3 +185,11 @@ def test_a_call_finds_room_meanwhile(file, book, tmp_path):
     other.close()
     assert len(texts) == 12000 == seen[-1] and max(waits) < 0.5 and not book.kept
     assert len(book.bring(found.texts, [])[0]) == 8000
+
+
+def test_what_would_fill_the_memory(file):
+    """Elements in one another without end, and one text of a hundred thousand parts."""
+    with pytest.raises(NotOne):
+        read(file("<a>" * 200000))
+    found = read(file(mms("0813", [words("y" * 1000)] * 100000)))
+    assert len(found.texts) == 1 and len(found.texts[0].text) <= 2 * oldphone.LONGEST

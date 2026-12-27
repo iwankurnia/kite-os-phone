@@ -420,10 +420,7 @@ def which(window, what, then, changed=False):
 
 def leave(event, m, how):
     """EVENT without M ("one") or without M and all after it."""
-    key = m.event.replaces() if m.event.part.get("RECURRENCE-ID") else None
-    start = m.start if key is None else key
-    if isinstance(start, dt.datetime) and event.start.tzinfo is not None:
-        start = start.astimezone(event.start.tzinfo)
+    start = event.stands_for(m)
     if how == "one":
         event.leave_out(start)
     else:

@@ -197,6 +197,26 @@ for policy in without with; do
 		nmcli --wait 60 device connect wlan1 || fail "and cannot be joined by hand"
 		grep -i "asking for new key\|no secrets" /run/nm.log && fail "it asks for the password"
 		until_true 30 "and can be switched off" nmcli --wait 20 connection down Mobile
+		# the development image's USB cable: the phone's end is a gadget's adapter, which NetworkManager leaves alone of itself
+		dev=$kite_test/../../packages/kite-device-phone-dev/usr/lib
+		echo 'SUBSYSTEM=="net", KERNEL=="usb0", ENV{DEVTYPE}="gadget"' > /run/udev/rules.d/84-test.rules
+		install -Dm600 "$dev/NetworkManager/system-connections/kite-usb.nmconnection" /run/NetworkManager/system-connections/kite-usb.nmconnection
+		nmcli connection reload
+		for rule in without with; do
+			[ $rule = without ] || cp "$dev/udev/rules.d/86-kite-usb.rules" /run/udev/rules.d/
+			udevadm control --reload
+			echo '7 1' > /sys/bus/netdevsim/new_device || fail "no made-up adapter"
+			ip link set "$(ls /sys/bus/netdevsim/devices/netdevsim7/net)" name usb0 || fail "its name"
+			udevadm trigger --action=add /sys/class/net/usb0; udevadm settle
+			ip link set usb0 up
+			if [ $rule = without ]; then
+				sleep 5
+				ip -4 addr show dev usb0 | grep 172.16.42.1 && fail "NetworkManager takes a gadget's adapter by itself now: the rule is not needed"
+			else
+				until_true 20 "the phone's end of the USB cable has its address" bash -c 'ip -4 addr show dev usb0 | grep 172.16.42.1/24'
+			fi
+			echo 7 > /sys/bus/netdevsim/del_device
+		done
 	fi
 	kill $N
 	wait $N

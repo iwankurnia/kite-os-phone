@@ -57,6 +57,7 @@ class NotesWindow(kiteui.Window):
         self.save_source = 0
         self.unsaved_since = 0          # when the first change came that is not on the disk
         self.writing = None             # what another thread writes just now (_write_aside)
+        self.asking, self.news_waiting = False, []      # for a password changed elsewhere; what a pull brought meanwhile
         self.uncommitted = False        # it was saved while somebody wrote on
         self.saved_nb = None
         self.thumbs = {}                # page id -> (version, surface)
@@ -946,12 +947,17 @@ class NotesWindow(kiteui.Window):
         self._pages_changed()
 
     def set_page_pattern(self, pid, pattern):
+        def save():
+            page = self.nb.page(pid)    # (now, and not before: a pull may have changed it)
+            if pattern:
+                page["pattern"] = pattern
+            else:
+                page.pop("pattern", None)
+            self.nb.save_page(pid)
+        self._try("Couldn't save the page's paper", save)
+        if self.nb is None:
+            return
         page = self.nb.page(pid)
-        if pattern:
-            page["pattern"] = pattern
-        else:
-            page.pop("pattern", None)
-        self._try("Couldn't save the page's paper", lambda: self.nb.save_page(pid))
         self.saved_items[pid] = list(page["items"])
         self.canvas.page_changed(pid)
         self.thumbs.pop(pid, None)
@@ -976,6 +982,8 @@ class NotesWindow(kiteui.Window):
         writes them and waits for the disk. Who needs them there asks
         _written() (save_now, everything that changes the notebook's files)."""
         self._written()
+        if self.asking:                 # the key is about to be another: after the answer
+            return
         self._news_first()
         nb = self.nb
         self._refresh_thumbs()
@@ -1088,17 +1096,23 @@ class NotesWindow(kiteui.Window):
         return True
 
     def _news_first(self):
-        """Before notebook.json is written: a pull may have changed it, and its
-        news is still on its way. Written over, the other computer's new pages
-        would be gone, or the password it has put on, without which nobody opens
-        what it has encrypted. False when the notebook was closed for it."""
+        """Before notebook.json or whole pages are written: a pull may have changed
+        them, and its news is still on its way. Written over, the other computer's
+        new pages and strokes would be gone, or the password it has put on, without
+        which nobody opens what it has encrypted. False when the notebook was closed for it."""
         nb = self.nb
         if nb is None:
             return True
         seen = model.mark(nb.own_path)
-        if seen is not None and seen != nb.own_mark:
-            self._files_changed([nb.own_path])
-            nb.own_mark = seen          # also one that cannot be read: what is here is whole, and written
+        news = [nb.own_path] if seen is not None and seen != nb.own_mark else []
+        for pid in nb.pages:
+            there = model.mark(nb.page_path(pid))
+            if there is not None and there != nb.marks.get(pid):
+                news.append(nb.page_path(pid))
+        if news:
+            self._files_changed(news)
+            if seen is not None:
+                nb.own_mark = seen      # also one that cannot be read: what is here is whole, and written
         return self.nb is nb
 
     def _merge_disk_first(self, pid):
@@ -1682,10 +1696,13 @@ class NotesWindow(kiteui.Window):
             # a pull may have landed while the dialog was open
             if not self._try("Couldn't read the notebook", nb.reload)[0]:
                 return
-        nb.set_title(answer["title"])
-        nb.data["paper"] = answer["paper"]
-        nb.data["cover"] = answer["cover"]
-        if not self._try("Couldn't save the notebook", nb.save_notebook)[0]:
+
+        def save():                     # (what is changed before it, a pull's news may take away)
+            nb.set_title(answer["title"])
+            nb.data["paper"] = answer["paper"]
+            nb.data["cover"] = answer["cover"]
+            nb.save_notebook()
+        if not self._try("Couldn't save the notebook", save)[0]:
             return
         if self.syncer:
             self.syncer.saved([nb.path], self._message_for(nb, "paper"))
@@ -1988,11 +2005,15 @@ class NotesWindow(kiteui.Window):
             return True
         error = None
         while True:
-            password = dialogs.ask_password(self, "The password of “%s” was changed on another computer" % (
-                self.nb_title.get_text() or "this notebook"), error=error)
+            self.asking = True
+            try:
+                password = dialogs.ask_password(self, "The password of “%s” was changed on another computer" % (
+                    self.nb_title.get_text() or "this notebook"), error=error)
+            finally:
+                self.asking = False
             if password is None:
                 self.dirty.clear()
-                self.dirty_nb = False
+                self.dirty_nb, self.news_waiting = False, []
                 nb.lock()
                 self.keys.pop(nb.id, None)
                 self.show_library()
@@ -2017,6 +2038,9 @@ class NotesWindow(kiteui.Window):
         prefix = nb.path.rstrip(os.sep) + os.sep
         mine = [p for p in paths if p.startswith(prefix) or p == nb.path]
         if not mine:
+            return
+        if self.asking:                 # for the password: this comes after the answer
+            self.news_waiting += mine
             return
         self.canvas.finish_text()
         self._written(tell=False)
@@ -2060,6 +2084,11 @@ class NotesWindow(kiteui.Window):
         self.set_title(nb.title)
         self._fill_pages()
         self.canvas.pages_changed()
+        waiting, self.news_waiting = self.news_waiting, []
+        if waiting:
+            self._files_changed(waiting)
+        if self.dirty and not self.save_source:
+            self._schedule_save()
 
     # ================================================================ keys and closing
     def _key(self, _w, event):

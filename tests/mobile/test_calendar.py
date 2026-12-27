@@ -267,6 +267,33 @@ def test_no_leave_to_set_the_clock_chip_is_no_reason_to_miss_it(place, clock):
     assert "WakeSystem" not in (place / "XDG_CONFIG_HOME" / "systemd" / "user" / "kite-clock-calendar.timer").read_text()
 
 
+def test_a_full_disk_and_the_next_reminder(place, monkeypatch):
+    """No room for a single letter: what is due is said, and the timer of the next one lies in the memory."""
+    import builtins
+    import errno
+    import types
+
+    from kiteplan import remind
+    from kiteplan.store import Store
+    store = Store()
+    put(store, "Dentist", "2027-02-01T09:00", reminders=[15])
+    put(store, "Team", "2027-02-01T11:00", reminders=[15])
+    now = at("2027-02-01T08:46").timestamp()
+    remind._say_until(now - 600)
+    real, calls = builtins.open, []
+
+    def full(path, mode="r", *more, **named):
+        if "w" in mode:
+            raise OSError(errno.ENOSPC, "No space left on device", path)
+        return real(path, mode, *more, **named)
+    monkeypatch.setattr(remind, "open", full, raising=False)
+    said = remind.remind(store, now, tell=lambda m, *_a, **_n: calls.append(m.event.title),
+                         run=lambda argv, **_how: calls.append(argv) or types.SimpleNamespace(returncode=0))
+    assert [m.event.title for m in said] == ["Dentist"] and calls[0] == "Dentist"
+    made = next(argv for argv in calls[1:] if argv[0] == "systemd-run")
+    assert "--on-calendar=" + time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(at("2027-02-01T10:45").timestamp())) in made and made[-1] == "--remind"
+
+
 def test_the_line_on_home(place):
     from kiteplan import remind
     from kiteplan.store import Store
@@ -511,3 +538,42 @@ def test_a_reminder_that_passes_while_the_timer_is_set(place, clock, monkeypatch
 def test_the_timer_is_set_at_each_start():
     unit = open(os.path.join(HERE, "..", "..", "kiteos", "src", "packages", "kite-mobile", "usr", "lib", "systemd", "user", "kite-clock-restore.service")).read()
     assert "kite-calendar --plan" in unit
+
+
+def test_a_day_named_by_its_date_and_a_time_named_in_a_row_of_days():
+    """Outlook and others: EXDATE and RECURRENCE-ID as a date in a row of hours, and one day of a row of whole days moved to an hour."""
+    text = """BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:hours
+DTSTART;TZID=Asia/Jakarta:20270104T090000
+DTEND;TZID=Asia/Jakarta:20270104T100000
+RRULE:FREQ=WEEKLY;COUNT=4
+EXDATE;VALUE=DATE:20270111
+END:VEVENT
+BEGIN:VEVENT
+UID:hours
+RECURRENCE-ID;VALUE=DATE:20270118
+DTSTART;TZID=Asia/Jakarta:20270119T130000
+DTEND;TZID=Asia/Jakarta:20270119T140000
+END:VEVENT
+BEGIN:VEVENT
+UID:days
+DTSTART;VALUE=DATE:20270104
+RRULE:FREQ=WEEKLY;COUNT=3
+EXDATE;TZID=Asia/Jakarta:20270111T000000
+END:VEVENT
+BEGIN:VEVENT
+UID:days
+RECURRENCE-ID;TZID=Asia/Jakarta:20270118T000000
+DTSTART;TZID=Asia/Jakarta:20270118T080000
+DTEND;TZID=Asia/Jakarta:20270118T090000
+END:VEVENT
+END:VCALENDAR"""
+    begin, end = dt.datetime(2027, 1, 1, tzinfo=JAKARTA), dt.datetime(2027, 2, 10, tzinfo=JAKARTA)
+    said = lambda e: [m.start.strftime("%d %H") if isinstance(m.start, dt.datetime) else m.start.strftime("%d") for m in e.between(begin, end)]        # noqa: E731
+    hours, days = (ics.Calendar.read(text).by_uid(uid) for uid in ("hours", "days"))
+    assert said(hours) == ["04 09", "19 13", "25 09"] and said(days) == ["04", "18 08"]
+    moved = days.between(begin, end)[-1]                        # and that day is deleted, as the app does it
+    days.leave_out(days.stands_for(moved))
+    days.calendar.tidy(days)
+    assert said(days) == ["04"] and said(ics.Calendar.read(days.calendar.text()).by_uid("days")) == ["04"]

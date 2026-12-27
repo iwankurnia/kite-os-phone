@@ -20,6 +20,7 @@ MOST_BYTES = 8 << 30            # a file with years of pictures; read, not kept
 MOST_RECORDS = 300000
 MOST_WORDS = 96 << 20           # letters kept of all texts together
 LONGEST = 20000                 # of one text
+DEEPEST = 12                    # elements in one another; the app writes five
 AT_ONCE = 4 << 20               # bytes without a record: somebody's bomb, or no such file
 OLDEST = 631152000000           # 1990
 
@@ -135,7 +136,7 @@ class _Reader:
     def __init__(self, region):
         self.found, self.region, self.words, self.count = Found(), region, 0, 0
         self.kind = self.mms = None
-        self.quiet = 0                                  # bytes since something came
+        self.quiet = self.deep = 0                      # bytes since something came; elements that are open
         self.latest = int(time.time() * 1000) + 86400000
         self.parser = expat.ParserCreate()
         self.parser.StartElementHandler, self.parser.EndElementHandler = self.start, self.end
@@ -153,6 +154,9 @@ class _Reader:
     # -- what is in it
     def start(self, name, about):
         self.quiet = 0
+        self.deep += 1
+        if self.deep > DEEPEST:
+            raise NotOne("The app writes no such file.")
         if self.kind is None:
             if name not in ("smses", "calls"):
                 raise NotOne("It has neither texts nor calls in it.")
@@ -164,7 +168,9 @@ class _Reader:
         elif self.mms is not None and name == "part":
             kind = about.get("ct", "")
             if kind == "text/plain":
-                self.mms["text"].append(self.said(about.get("text")))
+                words = self.said(about.get("text"))
+                if words and sum(map(len, self.mms["text"])) < LONGEST:       # of all its parts together: they are kept until it ends
+                    self.mms["text"].append(words)
             elif kind != "application/smil":
                 self.mms["pictures"] += 1
         elif self.mms is not None and name == "addr" and about.get("type") == "137":
@@ -173,6 +179,7 @@ class _Reader:
             self.call(about)
 
     def end(self, name):
+        self.deep -= 1
         if name == "mms" and self.mms is not None:
             self.picture_text(self.mms)
             self.mms = None

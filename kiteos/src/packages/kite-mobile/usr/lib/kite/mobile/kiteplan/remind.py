@@ -170,6 +170,31 @@ def set_timer(epoch, run=None, wakes=True):
     return False
 
 
+def set_timer_somewhere(epoch, run=None, wakes=True):
+    """set_timer(); where the disk has no room for its files one that lies in the memory. After a restart it is planned anew anyhow."""
+    try:
+        return set_timer(epoch, run, wakes)
+    except OSError as e:
+        print("kite-calendar: the timer: %s" % e, file=sys.stderr, flush=True)
+    if epoch is None:
+        return False
+    import subprocess
+    from kiteapps import clockdata as cd
+    run, unit = run or subprocess.run, UNIT + "-once"
+    cd.systemctl(["stop", unit + ".timer"], run)
+    for wake in (True, False) if wakes else (False,):
+        argv = ["systemd-run", "--user", "--quiet", "--collect", "--unit=" + unit, "--on-calendar=" + cd.utc_calendar(epoch),
+                "--timer-property=AccuracySec=1s", "--timer-property=RemainAfterElapse=no", *["--property=" + line for line in cd.PHONE_PLACE],
+                *(["--timer-property=" + cd.WAKE.strip()] if wake else []), PROGRAM, "--remind"]
+        try:
+            if run(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20).returncode == 0:
+                return True
+        except (OSError, subprocess.SubprocessError):
+            pass
+        cd.systemctl(["reset-failed", unit + ".timer"], run)
+    return False
+
+
 def _said_path():
     return os.path.join(folder(), ".said")
 
@@ -183,16 +208,25 @@ def said_until():
 
 
 def _say_until(epoch):
-    os.makedirs(folder(), mode=0o700, exist_ok=True)
-    with open(_said_path() + ".new", "w", encoding="utf-8") as f:
-        f.write("%d" % epoch)
-    os.replace(_said_path() + ".new", _said_path())
+    """A full disk does not keep the next reminder from coming; what was said is then said once more with it."""
+    try:
+        os.makedirs(folder(), mode=0o700, exist_ok=True)
+        with open(_said_path() + ".new", "w", encoding="utf-8") as f:
+            f.write("%d" % epoch)
+        os.replace(_said_path() + ".new", _said_path())
+    except OSError as e:
+        print("kite-calendar: what was said: %s" % e, file=sys.stderr, flush=True)
 
 
 @contextlib.contextmanager
 def alone():
-    os.makedirs(folder(), mode=0o700, exist_ok=True)
-    with open(os.path.join(folder(), ".lock"), "w") as f:
+    try:
+        os.makedirs(folder(), mode=0o700, exist_ok=True)
+        f = open(os.path.join(folder(), ".lock"), "w")
+    except OSError:                                     # no room for it: better two at once than none
+        yield
+        return
+    with f:
         fcntl.flock(f, fcntl.LOCK_EX)
         yield
 
@@ -222,10 +256,10 @@ def _plan(store, now, run, soon=0):
     if soon or ahead and ahead[0][0] <= again:
         # one that came while this was worked out would be a time that is over for systemd: it would never ring, and no other after it
         first = min([now + soon] * bool(soon) + [when for when, _m in ahead[:1]])
-        return set_timer(max(first, time.monotonic() - began + 3), run, wakes=not soon)
+        return set_timer_somewhere(max(first, time.monotonic() - began + 3), run, wakes=not soon)
     if not ahead and not store.calendars and not store.holidays and not store.born:
-        return set_timer(None, run)
-    return set_timer(again, run, wakes=False) or not ahead
+        return set_timer_somewhere(None, run)
+    return set_timer_somewhere(again, run, wakes=False) or not ahead
 
 
 def due(store, now):
