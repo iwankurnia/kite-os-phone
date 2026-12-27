@@ -23,6 +23,8 @@ import urllib.request
 
 FORECAST = "https://api.open-meteo.com/v1/forecast"
 SEARCH = "https://geocoding-api.open-meteo.com/v1/search"
+if os.environ.get("KITE_WEATHER_SERVER"):               # the tests: a server of their own, or none
+    FORECAST = SEARCH = os.environ["KITE_WEATHER_SERVER"]
 HOME = "https://open-meteo.com/"
 CURRENT = "temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,wind_speed_10m"
 HOURLY = "temperature_2m,precipitation_probability,precipitation,weather_code,is_day"

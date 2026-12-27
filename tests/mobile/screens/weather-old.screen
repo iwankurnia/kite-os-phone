@@ -1,5 +1,6 @@
 run = kite-weather
+# nobody there: no test asks the real server
+env = KITE_WEATHER_SERVER=http://127.0.0.1:9/
 setup = python3 /repo/tests/mobile/data/weather.py old dry
 variants = light
-# there is no network in the test: what was known stays, and says how old it is
 says = As it was said

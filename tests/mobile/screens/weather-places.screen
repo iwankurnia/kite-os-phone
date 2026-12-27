@@ -1,4 +1,6 @@
 run = kite-weather
+# nobody there: no test asks the real server
+env = KITE_WEATHER_SERVER=http://127.0.0.1:9/
 setup = python3 /repo/tests/mobile/data/weather.py
 variants = light text160
 step = tap Places
