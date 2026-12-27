@@ -44,3 +44,15 @@ Found on the phone's machine, in programs that laptops share. Read in kite-os 20
 - **Evidence:** no `connectivity` setting in kite-os. On the phone: [MOBILE-SYSTEM.md](../MOBILE-SYSTEM.md), "A Wi-Fi without internet".
 - **Change:** kite-shell: the setting with half an hour instead of five minutes, the words in Settings, the card with a button. Medium. It asks a server of Debian's, which
   `apt` does anyway: the owner's choice.
+
+## Files sent to a laptop by Bluetooth never arrive
+- **What:** Settings > Bluetooth > Receive files waits, and the sender is told that this computer takes no files. obexd 5.82 (Debian's, with the address book of Evolution) asks for
+  Evolution while it starts (plug-ins `irmc` and `pbap`), which turns its main loop: "BlueZ is there" comes before obexd has made its list of services, so it registers none of them.
+- **Evidence:** `test_obexd.py`, `test_debians_own_way_offers_nothing`: the laptop's own obexd with a made-up BlueZ; image run 52072560326.
+- **Change:** `kite-shell`: `usr/lib/systemd/user/obex.service.d/kite.conf` starts it without these two, and without what nobody means to offer (folders, messages, PC suite). Small.
+
+## A pairing begun on the other device is never asked about
+- **What:** the Bluetooth page registers an agent, but not as the default one; BlueZ asks only that one when nobody here has begun. **Change:** `RequestDefaultAgent`, one call. `does.py`.
+
+## A SIM card's PIN is asked for as "Sign in to ... asks for a password"
+- **What:** laptops with a modem: NetworkManager asks for `gsm.pin`; the card did not know that one. **Change:** `kiteshell/secrets.py` `request`: "SIM card locked".

@@ -170,6 +170,12 @@ def all_at_once(phone):
     phone.world("guest leave")
     phone.check("off: the phone joins its Wi-Fi network again, and the internet comes by that", phone.until(
         "ip route get 8.8.8.8 | grep -q wlan0", "Wi-Fi first", 120), phone.out("ip route; nmcli -t -f NAME,DEVICE con show --active"))
+    if not phone.ok("ip route get 8.8.8.8 | grep -q wlan0"):
+        phone.r.note("Wi-Fi after the hotspot", phone.out(
+            "nmcli dev; d=$(busctl call org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager GetDeviceByIpIface s wlan0 | cut -d '\"' -f 2); "
+            "busctl get-property org.freedesktop.NetworkManager $d org.freedesktop.NetworkManager.Device Autoconnect; iw dev wlan0 info; nmcli -f SSID,SIGNAL,FREQ dev wifi list --rescan no; "
+            "journalctl -b --no-pager -o short-monotonic -u NetworkManager -u wpa_supplicant | grep -v 'set-hw\|SIPC' | tail -n 60; iw dev wlan0 scan | grep SSID; "
+            "nmcli dev wifi rescan; sleep 20; nmcli -f SSID,SIGNAL,FREQ dev wifi list --rescan no; nmcli dev", 120))
     phone.check("mobile data stays ready beside it", phone.ok(DATA + " | grep -q ':activated'"), phone.out(DATA))
 
 
@@ -261,6 +267,7 @@ def blocked(phone):
     sim(phone, "locked")
     phone.run("systemctl start kite-modem")
     phone.see("SIM card locked", limit=120)
+    phone.check("with mobile data on nobody is asked to sign in to it", not phone.see("Sign in to", limit=15), " | ".join(phone.words())[:300])
     for code in ("1111", "2222", "3333"):
         phone.tap("Enter the PIN", 2)
         if code == "3333":
@@ -275,6 +282,7 @@ def blocked(phone):
     phone.shot("sim-puk-form")
     phone.tap("Unblock", 5)
     phone.check("which opens it with a new PIN", phone.see("Sim Net", limit=120), " | ".join(phone.words())[:300])
+    phone.check("and mobile data goes on by itself", phone.until(DATA + " | grep -q ':activated'", "data", 90), phone.out(DATA + "; " + STATE + " | grep state"))
 
 
 TESTS = (locked, the_lock, data, no_network, networks, fallen, all_at_once, wifi_without, through_a_sleep, kept_off, tile, blocked)

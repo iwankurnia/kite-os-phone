@@ -50,7 +50,8 @@ class Device:
         self.status.listen(self.tell)
         self.bluetooth = quick.Bluetooth(self.tell)
         self.bluetooth.start()
-        self.modem = radios.Modem(self.tell)
+        self.sim = ""
+        self.modem = radios.Modem(self._modem_changed)
         self.players = mpris.Players(self.tell)
         self.players.start()
         self.power = quick.PowerChoice()
@@ -82,6 +83,17 @@ class Device:
                 callback()
             except Exception as e:
                 log("%s: %s" % (type(e).__name__, e))
+        return False
+
+    def _modem_changed(self):
+        before, self.sim = self.sim, (self.modem.state or {}).get("sim", self.sim)
+        if before in ("pin", "puk") and self.sim == "ready":
+            GLib.timeout_add_seconds(8, self._opened)
+        self.tell()
+
+    def _opened(self):
+        if not flight.is_on():
+            celldata.after_the_pin(self.status.client)
         return False
 
     def _hear_vpns(self):

@@ -8,7 +8,7 @@ switch for data never turns the modem off: calls and texts go on.
 While the page is on the screen it hears both services' signals; no timer."""
 import kitemobile as km
 import kiteui
-from gi.repository import GLib, Gtk
+from gi.repository import GLib, GObject, Gtk
 
 from .. import bus, celldata, desktop, forms, host, modem
 
@@ -68,7 +68,7 @@ class Page(host.PhonePage):
     def hidden(self):
         self.mm.quiet()
         for obj, handler in self.handlers:
-            obj.disconnect(handler)
+            GObject.signal_handler_disconnect(obj, handler)         # (a device of NetworkManager's has a disconnect() of its own)
         self.handlers, self.client, self.watched = [], None, None
         if self.queued:
             GLib.source_remove(self.queued)

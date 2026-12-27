@@ -121,6 +121,18 @@ def switch(client, on, code, done):
         kiteui.run_async(lambda: modem.read_apns(code), add, lambda _e: add([]))
 
 
+def after_the_pin(client):
+    """The SIM card was opened just now. NetworkManager begins again by itself, unless it had waited for the PIN for two minutes."""
+    conn, modem_device = connection(client), device(client)
+    if wanted(client) and modem_device is not None and active(client) is None:
+        def started(source, result, _data):
+            try:
+                source.activate_connection_finish(result)
+            except GLib.Error as e:
+                print("mobile data after the PIN: %s" % e.message, flush=True)
+        client.activate_connection_async(conn, modem_device, None, None, started, None)
+
+
 def new(apn=None):
     """The connection as it is first made: not abroad, and counted as costing money."""
     NM = _nm()

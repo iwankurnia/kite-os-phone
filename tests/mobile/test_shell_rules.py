@@ -730,6 +730,42 @@ def test_quick_settings_tell_what_failed_and_leave_the_modem_alone(monkeypatch):
     assert made._face_data() == {"on": False, "words": "Mobile data", "icon": "network-transmit-receive-symbolic", "here": False, "locked": False}
 
 
+def test_a_locked_sim_card_is_not_a_network_to_sign_in_to(monkeypatch):
+    """After each start with mobile data on it was "Sign in to Mobile data. It asks for a password"."""
+    import types
+
+    from kiteshell import secrets
+    conn = {"connection": {"type": "gsm", "id": "Mobile data"}}
+    asked = secrets.request("gsm", conn, ["pin"])
+    assert asked["title"] == "SIM card locked" and asked["fields"][0]["key"] == "pin"
+    assert secrets.request("gsm", conn, ["password"])["fields"][0]["key"] == "password"
+    answered, shown = [], []
+    monkeypatch.setattr(secrets, "_nm", lambda: types.SimpleNamespace(
+        SecretAgentGetSecretsFlags=types.SimpleNamespace(ALLOW_INTERACTION=1), SecretAgentError=types.SimpleNamespace(AGENTCANCELED=3)))
+    monkeypatch.setattr(secrets, "agent_error", lambda code, text: text)
+    monkeypatch.setattr(secrets, "pin_elsewhere", True)
+    part = secrets.Secrets.__new__(secrets.Secrets)
+    part.held, part.queue, part.current, part.next = [], [], None, lambda: shown.append(part.queue)
+    part.ask(None, types.SimpleNamespace(get_id=lambda: "Mobile data"), "/7", "gsm", ["pin"], 1, lambda *a: answered.append(a[3]), None)
+    assert not shown and not answered                           # an answer would keep NetworkManager from trying again
+    part.cancel("/7", "gsm")
+    assert answered == ["Cancelled"] and not part.held
+
+
+def test_mobile_data_goes_on_after_the_pin(monkeypatch):
+    from phoneshell import device
+    later, begun = [], []
+    monkeypatch.setattr(device.GLib, "timeout_add_seconds", lambda _s, call: later.append(call))
+    monkeypatch.setattr(device.celldata, "after_the_pin", begun.append)
+    monkeypatch.setattr(device.flight, "is_on", lambda: False)
+    made = device.Device.__new__(device.Device)
+    made.sim, made.tell, made.status = "", lambda: None, type("Status", (), {"client": "NM"})()
+    for sim in ("ready", "pin", "pin", "ready", "ready"):
+        made.modem = type("Modem", (), {"state": {"sim": sim}})()
+        made._modem_changed()
+    assert len(later) == 1 and later[0]() is False and begun == ["NM"]
+
+
 def test_a_wifi_that_wants_to_be_signed_in_to():
     import types
 
