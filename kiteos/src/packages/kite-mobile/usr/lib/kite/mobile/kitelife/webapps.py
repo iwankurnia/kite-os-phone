@@ -143,11 +143,13 @@ class WebApps:
                 times.append(max(policy.on_grid(last, step, now), policy.on_grid(now, self.rest(), now) if self.rest() else 0))
         return min(times, default=None)
 
-    def due(self):
-        """Those that are looked at now, the one that has waited longest first. The phone is awake: one that is nearly due
+    def due(self, now=False):
+        """NOW: a person wants to know: all of them. Else those that are looked at now, the one that has waited longest first. The phone is awake: one that is nearly due
         goes along, so that it need not wake it again."""
-        if self.busy or not self.apps or self.rest():
+        if self.busy or not self.apps or self.rest() and not now:
             return []
+        if now:
+            return [a["id"] for a in self.apps]
         ages = {a["id"]: self.age(a) for a in self.apps}
         steps = {a["id"]: self.step(a) for a in self.apps}
         mine = [a for a in self.apps if steps[a["id"]] is not None and self.allowed(a) and ages[a["id"]] >= steps[a["id"]] * 0.75 - 60]

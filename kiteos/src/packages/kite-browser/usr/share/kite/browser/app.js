@@ -5,7 +5,8 @@
 (() => {
   const way = "WAY", send = document.dispatchEvent.bind(document), Say = CustomEvent, text = JSON.stringify;
   const tell = (what) => { try { send(new Say(way, { detail: text(what) })); } catch (e) {} };
-  let watched = 0;                      // somebody waits for this page to fall quiet: until when each piece is told
+  // somebody waits for this page to fall quiet: until when each piece is told. (One that begins unseen is being looked at.)
+  let watched = document.visibilityState === "hidden" ? 120000 : 0;
 
   // A message's address, when it says one in a usual way: a tap opens it, also when this page has long gone.
   const Real = globalThis.Notification;

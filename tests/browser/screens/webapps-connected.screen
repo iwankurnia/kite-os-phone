@@ -1,0 +1,6 @@
+setup = mkdir -p $HOME && cp -a /tmp/profile/. $HOME/
+run = kite-browser --webapps=festival0a1b
+settle = 2000
+variants = light
+step = drag 180 600 180 200
+step = wait 700

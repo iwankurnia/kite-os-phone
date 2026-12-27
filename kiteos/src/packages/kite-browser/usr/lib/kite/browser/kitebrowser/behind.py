@@ -160,6 +160,7 @@ class Page(background.Page):
         url = MARK.sub("", url)
         note = self.notes.pop(int(found.group(1)), None) if found else None
         if note is not None and self.tab.view is not None and not self.failed:
+            self.tab.wake()
             note.clicked()
             # (a page that does nothing with it is taken to the message's address, unless that is where the app begins)
             return None
@@ -321,7 +322,9 @@ class Page(background.Page):
         self.failed = words
         if self.what == "stay":
             self._stands()
-        elif self.what == "check" and not self.timer:
+        elif self.what == "check":
+            if self.timer:
+                GLib.source_remove(self.timer)
             self._go_on()
 
     def crash(self):

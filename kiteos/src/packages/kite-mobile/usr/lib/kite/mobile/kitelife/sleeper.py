@@ -700,9 +700,9 @@ class Sleeper:
                 time.time(), self.last_checkin, due, self.life.settings["checkins"], self.saver(), person)):
             self.check_in()
 
-    def check_in(self):
+    def check_in(self, now=False):
         """All apps that check for messages do it now, together; the web apps one after the other meanwhile."""
-        apps, webs = self.waiting_apps(), self.webs.due()
+        apps, webs = self.waiting_apps(), self.webs.due(now)
         if self.checking or self.webs.busy or not (apps or webs):
             return self.plan_checkin() if not (self.checking or self.webs.busy) else None
         self.last_checkin = time.time()

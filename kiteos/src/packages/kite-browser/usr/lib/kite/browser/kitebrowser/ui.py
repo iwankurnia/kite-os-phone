@@ -426,6 +426,8 @@ class Browse(Gtk.Overlay):
                 GLib.timeout_add(150, lambda: self._look_gone() and False)     # (it has its first picture by then)
         widget.show()
         self.stage.set_visible_child(widget)
+        if self.web_app and widget is self.tab.view and self.tab.in_sight and not widget.is_focus():
+            widget.grab_focus()                 # (a chat asks whether it has the focus: it is seen, and must not tell what one reads)
         # Our own screen goes for good, not only out of sight: a spinner left in one kept the window drawing
         # nothing sixty times a second.
         own = self.stage.get_child_by_name("own")

@@ -1,0 +1,4 @@
+# One app that is looked at now and then
+setup = mkdir -p $HOME && cp -a /tmp/profile/. $HOME/
+run = kite-browser --webapps=weather0a1b
+settle = 2000

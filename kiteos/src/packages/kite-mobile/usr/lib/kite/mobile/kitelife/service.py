@@ -1590,7 +1590,7 @@ class Life:
         self.sleeper.settings_changed()
 
     def do_CheckNow(self, _sender, _call):
-        self.sleeper.check_in()
+        self.sleeper.check_in(now=True)
 
     def do_CheckWebApp(self, _sender, _call, ident):
         """Somebody wants to know now: past the rest and whatever puts a check off."""

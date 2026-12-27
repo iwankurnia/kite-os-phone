@@ -36,12 +36,12 @@ def installed():
     return records.every_app()
 
 
-def install(name, url, scope=None, pixbuf=None, shared=False, icon=None, **more):
+def install(name, url, scope=None, pixbuf=None, shared=False, icon=None, ident=None, **more):
     """Returns its record. ICON: (kind, file or the theme's name), as kitewebapps.made has them; PIXBUF: a picture of ours."""
     parts = address.split(url)
     if not parts or parts.scheme not in ("https", "http") or not parts.hostname or not records.web_address(url):
         raise ValueError("not a web page")
-    ident = records.new_id(name, records.ids())
+    ident = ident or records.new_id(name, records.ids())
     app = records.save(dict(more, id=ident, name=address.safe_text(name)[:60] or address.host_of(url), url=url, scope=scope or "",
                             created=int(records.now()), shared=bool(shared)))
     if pixbuf is not None:

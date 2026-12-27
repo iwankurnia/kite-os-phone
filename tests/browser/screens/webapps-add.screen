@@ -1,0 +1,5 @@
+setup = mkdir -p $HOME && cp -a /tmp/profile/. $HOME/
+run = kite-browser --webapps
+settle = 2000
+step = tap Add a web app
+step = wait 900
