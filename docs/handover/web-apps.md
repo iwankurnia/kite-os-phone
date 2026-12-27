@@ -29,7 +29,7 @@ Design, reasons, numbers: [WEBAPPS.md](../WEBAPPS.md). **Nothing of it has run o
 - **Signing in to WhatsApp or Telegram once more** when the app is made from a page one is signed in to: WebKitGTK hands out cookies, not a site's other storage.
 - A site that leads to another name at once (bbc.co.uk) has the bar: the rule that a window says where one is stands above it.
 - The bytes a look has loaded are not told: WebKit counts what came from its own cache as well.
-- `wip/laptops-24` is merged up to c9c725b55. Its two newer commits clash with `services` on main: both have made hotel Wi-Fi (`phonesettings/pages/network.py`). Not mine to choose.
+- `wip/laptops-24` is merged up to 394efa99a: merge that branch first.
 - KiteOS's shell tests: 77 of Preview's fail in `tools/local` (no `qpdf` in the image, and `kiteapps.place._segments`); they came with 2026.12.24, none is about web apps.
 
 ## Read closely
