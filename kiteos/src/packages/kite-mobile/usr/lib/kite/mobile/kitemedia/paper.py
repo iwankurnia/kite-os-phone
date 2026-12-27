@@ -71,7 +71,8 @@ class Canvas(canvas.Canvas):
         self.stop = None                # ends a throw
         self.layer = None               # photo.Layer
         self.given = {}                 # page id -> (surface, count of changes, Sheet, its scale) as the compositor has it
-        self.sheets = []                # (surface, Sheet)
+        self.sheets = []                # (surface, Sheet) of the pictures in the cache
+        self.fresh = {}                 # id(surface) -> the same, for what is being drawn
         self.near = {}                  # page id -> Near
         self.near_due = set()
         self.drawing = False            # a page is being drawn on another thread
@@ -110,14 +111,14 @@ class Canvas(canvas.Canvas):
         cr.set_source_rgba(0, 0, 0, SOFT)
         cr.rectangle(-1, -1, w + 2, h + 3)
         cr.fill()
-        self.sheets.append((surface, sheet))
+        self.fresh[id(surface)] = (surface, sheet)      # nobody's yet: it may be made on another thread
         return surface
 
     def _keep_picture(self, pid, scale, version, surface):
         super()._keep_picture(pid, scale, version, surface)
         self._make_room()
-        held = {id(entry[2]) for entry in self.cache.values()}
-        self.sheets = [pair for pair in self.sheets if id(pair[0]) in held]
+        held, made = {id(entry[2]) for entry in self.cache.values()}, self.fresh.pop(id(surface), None)
+        self.sheets = [pair for pair in self.sheets + ([made] if made else []) if id(pair[0]) in held]
 
     def _too_many(self):
         """(_keep_picture asks:) no; _make_room() knows better which."""
@@ -379,10 +380,12 @@ class Canvas(canvas.Canvas):
                 if self._page_version(pid) == version:
                     self._keep_picture(pid, scale, version, surface)
                     self._picture_came(pid)
+            self.fresh.pop(id(found[1]), None)
             self._work()
 
         def failed(_error):
             self.drawing = False
+            self.fresh.clear()
             if self.nb is nb and pid in nb.page_ids:
                 if known is None:
                     nb.page(pid)                # it says there what is wrong with it, and is drawn with that
