@@ -11,7 +11,7 @@ from gi.repository import GLib
 
 from . import address
 
-sys.path.append(os.environ.get("KITE_WEBAPPS_LIB", "/usr/lib/kite/webapps"))
+sys.path += [os.environ.get("KITE_WEBAPPS_LIB", "/usr/lib/kite/webapps"), "/usr/lib/kite/shell"]    # (kiteshell.checkin: the power mode)
 from kitewebapps import store as records  # noqa: E402
 
 OLD = "org.kiteos.Browser.app-"

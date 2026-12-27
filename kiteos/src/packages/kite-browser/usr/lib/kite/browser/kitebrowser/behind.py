@@ -4,6 +4,7 @@ is a WebKit view that no window shows, in the same process as the windows.
 
 Nothing here has a clock of its own: kitelife says when an app is looked at (kitelife/webapps.py), over the bus. An app has
 one page at most, whoever shows it: a chat that was open twice would throw one of them out."""
+import gc
 import re
 import time
 
@@ -523,6 +524,8 @@ class Behind:
             page.stop()
             page.tab.close()
             self.app.engine.end_own(ident)
+            page.tab.page = None                  # (page and tab know each other: WebKit gives its part back when both have gone)
+            GLib.idle_add(lambda: gc.collect() and False)
 
     def _hold(self, on):
         """GTK ends a program without a window; one that looks for messages has none."""

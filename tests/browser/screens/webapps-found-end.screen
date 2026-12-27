@@ -1,0 +1,10 @@
+setup = mkdir -p $HOME && cp -a /tmp/profile/. $HOME/
+run = kite-browser https://harbour.test/
+settle = 2000
+variants = light text160
+step = tap Menu
+step = wait 500
+step = tap Install as an app
+step = wait 3000
+step = drag 180 600 180 60
+step = wait 700

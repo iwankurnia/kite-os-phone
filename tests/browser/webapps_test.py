@@ -268,12 +268,13 @@ def inside(out, parts):
             took = [look(i)[1] for i in idents]
             over.set()
             watcher.join()
+            time.sleep(3)
             after = cost()
             rows.append((n, took, before[0], most[0], after[0], round(after[1] - before[1], 2)))
             end()
         for n, took, idle, most, left, cpu in rows:
             print("     %d look(s): %s s; %d MB before, %d MB at most, %d MB after; %.2f s of processor" % (n, took, idle, most, left, cpu), flush=True)
-        check("three looks one after the other take no more memory than one", rows[1][3] < rows[0][3] * 1.3, rows)
+        check("three looks one after the other take no more memory than one", rows[1][3] < rows[0][3] * 1.25, rows)
     if "real" in parts:                      # the internet's own, nobody signed in; by hand, and nothing here can fail
         from kitebrowser import apppages
         from kitewebapps import lookup

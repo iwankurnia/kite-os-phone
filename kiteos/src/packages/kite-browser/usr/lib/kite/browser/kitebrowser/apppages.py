@@ -6,9 +6,10 @@ import tempfile
 import threading
 import time
 
+import kiteui  # noqa: F401 - before the kit's metrics, which it loads in its own order
 import kitemobile as km
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
-from kitemobile.metrics import MARGIN, PICTURE, TILE
+from kitemobile.metrics import TILE
 
 from . import address, engine, webapps
 from .webapps import records
@@ -23,7 +24,7 @@ WAYS = ((records.OFF, "Off", "Its messages come only while it is open."),
         (records.TIMES, "Now and then", "The phone looks for a moment, without a window, and tells you what is new."),
         (records.ALWAYS, "Stay connected", "Messages come at once while the phone is awake or charging. Asleep, it looks at least once an hour. Uses the most battery, "
                                            "and about 300 MB of memory."))
-EVERY = {15: "15 minutes", 30: "30 minutes", 60: "An hour", 180: "3 hours"}
+EVERY = {15: "15 minutes", 30: "30 minutes", 60: "hour", 180: "3 hours"}
 
 
 def picture(source, size):
@@ -39,8 +40,10 @@ def picture(source, size):
     return image
 
 
-def icon_of(app, size=PICTURE):
-    return picture(records.icon_of(app), size)
+def icon_of(app, size):
+    """For a row: the theme's name as it is, or a picture."""
+    source = records.icon_of(app)
+    return picture(source, size) if os.path.isabs(source) else source
 
 
 def tick(on):
@@ -93,13 +96,13 @@ class WebApps(km.Page):
         if found:
             background = dict(records_words())
             self.add(km.Section("On this phone"), km.Card(*(km.Row(
-                a["name"], background[a["background"]], icon=icon_of(a), icon_size=PICTURE,
+                a["name"], background[a["background"]], icon=icon_of(a, km.APP), icon_size=km.APP,
                 on_activate=lambda i=a["id"]: self.window_.push(App(self.app, self.window_, i))) for a in found)))
         there = {lookup.drawn(a["url"]) for a in found}
         more = [url for url in KNOWN if lookup.drawn(url) not in there]
         if more:
             self.add(km.Section("Well known"), km.Card(*(km.Row(
-                lookup.CALLED[lookup.drawn(url)], address.shown_host(address.host_of(url)), icon=km.AppIcon(lookup.drawn(url), PICTURE), icon_size=PICTURE,
+                lookup.CALLED[lookup.drawn(url)], address.shown_host(address.host_of(url)), icon=lookup.drawn(url), icon_size=km.APP,
                 on_activate=lambda u=url: self.window_.push(Add(self.app, self.window_, u))) for url in more)))
         self.show_all()
 
