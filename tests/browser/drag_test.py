@@ -46,7 +46,7 @@ app.end()
 
 # Words of a page: a long press marks one, a handle that is dragged takes more, Share shows what was chosen
 with open(session.home + "/share", "w", encoding="ascii") as f:      # in place of the shell's sheet; takes --text
-    f.write('#!/bin/sh\nprintf "%s\\n" "$@" > "$0.said"\n')
+    f.write('#!/bin/sh\n# takes --text\nprintf "%s\\n" "$@" > "$0.said"\n')
 os.chmod(session.home + "/share", 0o755)
 app = session.app("kite-browser https://kitefestival.test/", env={"KITE_SHARE": session.home + "/share"})
 app.quiet(2500)

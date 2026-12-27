@@ -59,6 +59,20 @@ What the browser is and why: [BROWSER.md](../BROWSER.md), brought up to date wit
 - A real printer on the Wi-Fi; the chip's film decoder, for which the list of codecs is made anew at the first start.
 - What `kite-browser-sound` costs while a film plays (a copy of the sound; 1.2 MB of memory were measured here, no timer).
 
+## Runs (GitHub, 27 December 2026)
+| Run | What | |
+|---|---|---|
+| [52050099608](https://github.com/iwankurnia/kite-os-phone/actions/runs/52050099608) | the whole browser: engine, `apart`, `phone`, passwords, PIN, 71 pictures without a finding, the program, fields, the package | all good but one: `drag_test.py` waited for our old Share sheet |
+| [52052933119](https://github.com/iwankurnia/kite-os-phone/actions/runs/52052933119) | that test, mended | DRAG |
+| [52050124942](https://github.com/iwankurnia/kite-os-phone/actions/runs/52050124942) | the chat as a web app, in the phone's own session | good |
+| [52050106485](https://github.com/iwankurnia/kite-os-phone/actions/runs/52050106485), [52050112787](https://github.com/iwankurnia/kite-os-phone/actions/runs/52050112787), [52050119068](https://github.com/iwankurnia/kite-os-phone/actions/runs/52050119068) | phone screens, shell screens, KiteOS's tests | good |
+| [52039646659](https://github.com/iwankurnia/kite-os-phone/actions/runs/52039646659), [52039652916](https://github.com/iwankurnia/kite-os-phone/actions/runs/52039652916), [52039659292](https://github.com/iwankurnia/kite-os-phone/actions/runs/52039659292) | phone apps, calls and texts, shell and motion | good |
+| [52050180318](https://github.com/iwankurnia/kite-os-phone/actions/runs/52050180318) | the kernel, with Landlock | good |
+| [52039633727](https://github.com/iwankurnia/kite-os-phone/actions/runs/52039633727) | the image, with the table of what opens what | IMAGE |
+| [52007816425](https://github.com/iwankurnia/kite-os-phone/actions/runs/52007816425) | the measurements against Brave | BROWSER.md |
+
+A tab's memory: 50 tabs open, few loaded, 714 MB (722 on main before); at most 984 while it goes through them.
+
 ## Read these closely
 - `kite-browser-sound` (`kiteos/src/browser/sound`): it stands between every page and the sound server, and reads what a page sends.
 - `kite-web.c`, `wall_off` (Landlock in each thread) and `ready_for_camera` (GStreamer's functions by name).
