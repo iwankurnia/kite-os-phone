@@ -7,15 +7,135 @@ Channels, queues and plugins are found over offsets that the power firmware has
 left in its SRAM, at a place known from Samsung's kernel alone (initdata-base,
 the same in the stock kernel of March 2026). Were anything else there, the driver
 would have read beyond the SRAM: a bus error during the start, long before a
-screen that could say why. Look at each offset first. What is missing then is the
-clock control of processors, memory and graphics chip: slow, but it starts.
+screen that could say why. Look at each offset first.
+
+A channel that is not two queues in the SRAM is noted and left out, and its use
+answers -ENODEV; it may be an honest one, of another type or unused: Samsung's
+channel_init() (acpm_ipc.c) works out the pointers of all channels and reads them
+only when a channel is used. A plugin that cannot be attached does not end the
+probe either. Only a table outside, or no channel to use, does.
+
+Where nobody answers requests for a frequency, the clocks are fixed at the rates
+of the boot loader, so that the graphics chip and the buses still get theirs and
+each change of the processors' frequency is not an error (or 100 ms of waiting).
+
+The name of a plugin's file is a text, which may begin at any byte (Samsung reads
+it as a char *): so far one at an odd place was an unaligned access to a device,
+which ends the start, too.
 
 ---
+diff --git a/drivers/clk/samsung/clk-acpm.c b/drivers/clk/samsung/clk-acpm.c
+--- a/drivers/clk/samsung/clk-acpm.c
++++ b/drivers/clk/samsung/clk-acpm.c
+@@ -132,13 +132,27 @@
+ 	.set_rate = acpm_clk_set_rate,
+ };
+ 
++/*
++ * Nobody to ask: the clocks stay as the boot loader left them, and any other
++ * rate is rounded to that. The graphics chip and the buses still get theirs.
++ */
++static unsigned long acpm_clk_recalc_fixed(struct clk_hw *hw,
++					   unsigned long parent_rate)
++{
++	return to_acpm_clk(hw)->rate;
++}
++
++static const struct clk_ops acpm_clk_fixed_ops = {
++	.recalc_rate = acpm_clk_recalc_fixed,
++};
++
+ static int acpm_clk_register(struct device *dev, struct acpm_clk *aclk,
+-			     const char *name)
++			     const char *name, const struct clk_ops *ops)
+ {
+ 	struct clk_init_data init = {};
+ 
+ 	init.name = name;
+-	init.ops = &acpm_clk_ops;
++	init.ops = ops;
+ 	aclk->hw.init = &init;
+ 
+ 	return devm_clk_hw_register(dev, &aclk->hw);
+@@ -152,6 +166,7 @@
+ 	struct clk_hw **hws;
+ 	struct device *dev = &pdev->dev;
+ 	struct acpm_clk *aclks;
++	const struct clk_ops *ops = &acpm_clk_ops;
+ 	unsigned int mbox_chan_id;
+ 	int i, err, count;
+ 
+@@ -164,6 +179,10 @@
+ 		platform_get_device_id(pdev)->driver_data;
+ 	count = data->nr_clks;
+ 	mbox_chan_id = data->mbox_chan_id;
++	if (!acpm_handle->ops->dvfs.usable(acpm_handle, mbox_chan_id)) {
++		dev_warn(dev, "no DVFS: the clocks stay as they are\n");
++		ops = &acpm_clk_fixed_ops;
++	}
+ 
+ 	clk_data = devm_kzalloc(dev, struct_size(clk_data, hws, count),
+ 				GFP_KERNEL);
+@@ -192,7 +211,8 @@
+ 
+ 		hws[i] = &aclk->hw;
+ 
+-		err = acpm_clk_register(dev, aclk, data->clks[i].name);
++		err = acpm_clk_register(dev, aclk, data->clks[i].name,
++					ops);
+ 		if (err)
+ 			return dev_err_probe(dev, err,
+ 					     "Failed to register clock\n");
 diff --git a/drivers/firmware/samsung/exynos-acpm.c b/drivers/firmware/samsung/exynos-acpm.c
-index d624e83..51fdb94 100644
 --- a/drivers/firmware/samsung/exynos-acpm.c
 +++ b/drivers/firmware/samsung/exynos-acpm.c
-@@ -598,6 +598,35 @@ static void acpm_chan_shmem_get_params(struct acpm_chan *achan,
+@@ -193,6 +193,8 @@
+  * @dev:	pointer to the exynos-acpm device.
+  * @handle:	instance of acpm_handle to send to clients.
+  * @num_chans:	number of channels available for this controller.
++ * @no_dvfs:	the DVFS plugin should be attached and could not be: nobody
++ *		answers requests for a frequency.
+  */
+ struct acpm_info {
+ 	struct acpm_shmem __iomem *shmem;
+@@ -202,6 +204,7 @@
+ 	struct device *dev;
+ 	struct acpm_handle handle;
+ 	u32 num_chans;
++	bool no_dvfs;
+ };
+ 
+ /**
+@@ -264,6 +267,9 @@
+ 
+ 	rx_front = readl(achan->rx.front);
+ 	i = readl(achan->rx.rear);
++	/* both are kept by the firmware, too: never beyond the queue */
++	if (rx_front >= achan->qlen || i >= achan->qlen)
++		return -EIO;
+ 
+ 	tx_seqnum = FIELD_GET(ACPM_PROTOCOL_SEQNUM, xfer->txd[0]);
+ 
+@@ -499,6 +505,9 @@
+ 		return -EINVAL;
+ 
+ 	achan = &acpm->chans[xfer->acpm_chan_id];
++	/* left out by acpm_channels_init(): there are no queues to look at */
++	if (!achan->chan)
++		return -ENODEV;
+ 
+ 	if (!xfer->txd ||
+ 	    (xfer->txcnt * sizeof(*xfer->txd) > achan->mlen) ||
+@@ -515,6 +524,8 @@
+ 
+ 	scoped_guard(mutex, &achan->tx_lock) {
+ 		tx_front = readl(achan->tx.front);
++		if (tx_front >= achan->qlen)
++			return -EIO;
+ 		idx = (tx_front + 1) % achan->qlen;
+ 
+ 		ret = acpm_wait_for_queue_slots(achan, idx);
+@@ -598,6 +609,58 @@
  		 achan->id, achan->poll_completion, achan->mlen, achan->qlen);
  }
  
@@ -35,28 +155,52 @@ index d624e83..51fdb94 100644
 +#define ACPM_MAX_CHANS		64
 +#define ACPM_MAX_PLUGINS	16
 +
-+static bool acpm_chan_shmem_ok(const struct acpm_info *acpm,
++/*
++ * Can the channel be used as this driver does, as two queues of messages in
++ * whole words? Samsung's channel_init() (acpm_ipc.c) only adds up the pointers
++ * of all channels and looks at them when a channel is used, so that one of
++ * another type (TYPE_BUFFER has no use for front and rear) or an unused one may
++ * hold anything. Such a channel is no reason to do without the others.
++ */
++static bool acpm_chan_shmem_ok(const struct acpm_info *acpm, int i,
 +			       struct acpm_chan_shmem __iomem *chan)
 +{
-+	u64 len = (u64)readl(&chan->qlen) * readl(&chan->mlen);
++	u32 qlen = readl(&chan->qlen), mlen = readl(&chan->mlen);
++	u64 len = (u64)qlen * mlen;
 +
-+	return acpm_in_sram(acpm, readl(&chan->rx_rear), 4) &&
-+	       acpm_in_sram(acpm, readl(&chan->rx_front), 4) &&
-+	       acpm_in_sram(acpm, readl(&chan->rx_base), len) &&
-+	       acpm_in_sram(acpm, readl(&chan->tx_rear), 4) &&
-+	       acpm_in_sram(acpm, readl(&chan->tx_front), 4) &&
-+	       acpm_in_sram(acpm, readl(&chan->tx_base), len);
++	if (len && mlen % 4 == 0 &&
++	    acpm_in_sram(acpm, readl(&chan->rx_rear), 4) &&
++	    acpm_in_sram(acpm, readl(&chan->rx_front), 4) &&
++	    acpm_in_sram(acpm, readl(&chan->rx_base), len) &&
++	    acpm_in_sram(acpm, readl(&chan->tx_rear), 4) &&
++	    acpm_in_sram(acpm, readl(&chan->tx_front), 4) &&
++	    acpm_in_sram(acpm, readl(&chan->tx_base), len))
++		return true;
++
++	dev_warn(acpm->dev, "channel %d left out: type %u, %u of %u bytes, rx %#x %#x %#x, tx %#x %#x %#x\n",
++		 i, readl(&chan->reserved[2]), qlen, mlen,
++		 readl(&chan->rx_rear), readl(&chan->rx_front),
++		 readl(&chan->rx_base), readl(&chan->tx_rear),
++		 readl(&chan->tx_front), readl(&chan->tx_base));
++	return false;
++}
++
++/* The channel is there and was not left out. */
++static bool acpm_chan_usable(const struct acpm_info *acpm, unsigned int id)
++{
++	return id < acpm->num_chans && acpm->chans[id].chan;
 +}
 +
  /**
   * acpm_achan_alloc_cmds() - allocate buffers for retrieving data from the ACPM
   * firmware.
-@@ -655,9 +684,17 @@ static int acpm_channels_init(struct acpm_info *acpm)
+@@ -655,9 +718,18 @@
  	struct acpm_shmem __iomem *shmem = acpm->shmem;
  	struct acpm_chan_shmem __iomem *chans_shmem;
  	struct device *dev = acpm->dev;
 +	u32 chans = readl(&shmem->chans);
 +	u32 num_chans = readl(&shmem->num_chans);
++	unsigned int usable = 0;
  	int i, ret;
  
 -	acpm->num_chans = readl(&shmem->num_chans);
@@ -70,7 +214,7 @@ index d624e83..51fdb94 100644
  	acpm->chans = devm_kcalloc(dev, acpm->num_chans, sizeof(*acpm->chans),
  				   GFP_KERNEL);
  	if (!acpm->chans)
-@@ -667,13 +704,17 @@ static int acpm_channels_init(struct acpm_info *acpm)
+@@ -667,13 +739,16 @@
  	if (ret)
  		return dev_err_probe(dev, ret, "Failed to add mbox free action.\n");
  
@@ -82,14 +226,97 @@ index d624e83..51fdb94 100644
  		struct acpm_chan *achan = &acpm->chans[i];
  		struct mbox_client *cl = &achan->cl;
  
-+		if (!acpm_chan_shmem_ok(acpm, chan_shmem))
-+			return dev_err_probe(dev, -ENODEV,
-+					     "channel %d is not in the SRAM\n", i);
++		if (!acpm_chan_shmem_ok(acpm, i, chan_shmem))
++			continue;
 +
  		achan->acpm = acpm;
  
  		acpm_chan_shmem_get_params(achan, chan_shmem);
-@@ -746,15 +787,26 @@ static void __iomem *acpm_plugin_to_attach(struct acpm_info *acpm, u32 i,
+@@ -688,10 +763,21 @@
+ 		cl->dev = dev;
+ 
+ 		achan->chan = mbox_request_channel(cl, 0);
+-		if (IS_ERR(achan->chan))
+-			return PTR_ERR(achan->chan);
++		if (IS_ERR(achan->chan)) {
++			ret = PTR_ERR(achan->chan);
++			achan->chan = NULL;
++			if (ret == -EPROBE_DEFER)
++				return ret;
++			dev_warn(dev, "channel %d left out: no mailbox (%d)\n", i, ret);
++			continue;
++		}
++		usable++;
+ 	}
+ 
++	if (!usable)
++		return dev_err_probe(dev, -ENODEV, "none of %u channels can be used\n",
++				     num_chans);
++
+ 	return 0;
+ }
+ 
+@@ -700,8 +786,20 @@
+ 	platform_device_unregister(data);
+ }
+ 
++/*
++ * Whether requests for a frequency reach anybody. Asked once by the clocks:
++ * without this each change of the processors' frequency would fail and say so.
++ */
++static bool acpm_dvfs_usable(struct acpm_handle *handle, unsigned int acpm_chan_id)
++{
++	struct acpm_info *acpm = handle_to_acpm_info(handle);
++
++	return !acpm->no_dvfs && acpm_chan_usable(acpm, acpm_chan_id);
++}
++
+ static const struct acpm_ops exynos_acpm_driver_ops = {
+ 	.dvfs = {
++		.usable = acpm_dvfs_usable,
+ 		.set_rate = acpm_dvfs_set_rate,
+ 		.get_rate = acpm_dvfs_get_rate,
+ 	},
+@@ -726,15 +824,33 @@
+ 	},
+ };
+ 
+-/* Read a NUL-terminated string from SRAM, which only takes 32-bit accesses. */
+-static void acpm_read_sram_string(struct acpm_info *acpm, u32 off, char *buf,
++/*
++ * Read a NUL-terminated string from SRAM, which only takes 32-bit accesses. A
++ * string may begin at any byte (Samsung reads it as a char *) and end with the
++ * SRAM. Returns whether there was one.
++ */
++static bool acpm_read_sram_string(struct acpm_info *acpm, u32 off, char *buf,
+ 				  size_t len)
+ {
+ 	size_t i;
+ 
+-	for (i = 0; i + 4 <= len; i += 4)
+-		put_unaligned_le32(readl(acpm->sram_base + off + i), buf + i);
+-	buf[len - 1] = '\0';
++	for (i = 0; i < len; i++) {
++		u64 at = (u64)off + i;
++
++		if (!acpm_in_sram(acpm, at & ~3ULL, 4))
++			return false;
++		buf[i] = readl(acpm->sram_base + (at & ~3ULL)) >> (at % 4 * 8);
++		if (!buf[i])
++			return i > 0;
++	}
++	return false;
++}
++
++/* The firmware runs on without this plugin; without that for DVFS it is deaf. */
++static void acpm_plugin_missing(struct acpm_info *acpm, void __iomem *desc)
++{
++	if (readl(desc + ACPM_PLUGIN_ID) == ACPM_PLUGIN_FVP)
++		acpm->no_dvfs = true;
+ }
+ 
+ /*
+@@ -746,16 +862,30 @@
  					   char *name, size_t len)
  {
  	void __iomem *initdata = (void __iomem *)acpm->shmem;
@@ -109,17 +336,22 @@ index d624e83..51fdb94 100644
  	    !readl(desc + ACPM_PLUGIN_FW_NAME))
  		return NULL;
  
-+	if (!acpm_in_sram(acpm, readl(desc + ACPM_PLUGIN_FW_NAME), len) ||
+-	acpm_read_sram_string(acpm, readl(desc + ACPM_PLUGIN_FW_NAME), name, len);
++	/* bit 0 says that it is Thumb code; the file is written in whole words */
++	if (!acpm_read_sram_string(acpm, readl(desc + ACPM_PLUGIN_FW_NAME), name, len) ||
 +	    !acpm_in_sram(acpm, readl(desc + ACPM_PLUGIN_BASE) & ~1,
 +			  readl(desc + ACPM_PLUGIN_SIZE))) {
-+		dev_err(acpm->dev, "plugin %u is not in the SRAM\n", i);
++		dev_warn(acpm->dev, "plugin %u left out: name at %#x, %u bytes at %#x\n",
++			 i, readl(desc + ACPM_PLUGIN_FW_NAME),
++			 readl(desc + ACPM_PLUGIN_SIZE), readl(desc + ACPM_PLUGIN_BASE));
++		acpm_plugin_missing(acpm, desc);
 +		return NULL;
 +	}
 +
- 	acpm_read_sram_string(acpm, readl(desc + ACPM_PLUGIN_FW_NAME), name, len);
  	return desc;
  }
-@@ -769,7 +821,7 @@ static void __iomem *acpm_plugin_to_attach(struct acpm_info *acpm, u32 i,
+ 
+@@ -769,7 +899,7 @@
  static int acpm_plugins_available(struct acpm_info *acpm)
  {
  	void __iomem *initdata = (void __iomem *)acpm->shmem;
@@ -128,7 +360,7 @@ index d624e83..51fdb94 100644
  	char name[ACPM_PLUGIN_FW_NAME_MAX];
  	const struct firmware *fw;
  	u32 i;
-@@ -862,7 +914,7 @@ static int acpm_attach_plugins(struct acpm_info *acpm, unsigned int chan)
+@@ -862,7 +992,7 @@
  {
  	struct device *dev = acpm->dev;
  	void __iomem *initdata = (void __iomem *)acpm->shmem;
@@ -137,7 +369,42 @@ index d624e83..51fdb94 100644
  	u32 i;
  
  	for (i = 0; i < num; i++) {
-@@ -950,6 +1002,8 @@ static int acpm_probe(struct platform_device *pdev)
+@@ -878,6 +1008,12 @@
+ 		if (!desc)
+ 			continue;
+ 
++		if (!acpm_chan_usable(acpm, chan)) {
++			dev_warn(dev, "plugin %u left out: no channel %u\n", i, chan);
++			acpm_plugin_missing(acpm, desc);
++			continue;
++		}
++
+ 		id = readl(desc + ACPM_PLUGIN_ID);
+ 		base = readl(desc + ACPM_PLUGIN_BASE) & ~1;
+ 		size = readl(desc + ACPM_PLUGIN_SIZE);
+@@ -889,6 +1025,7 @@
+ 			dev_err(dev, "plugin %u: %s does not fit (%zu > %u)\n",
+ 				id, name, fw->size, size);
+ 			release_firmware(fw);
++			acpm_plugin_missing(acpm, desc);
+ 			continue;
+ 		}
+ 		for (j = 0; j + 4 <= fw->size; j += 4)
+@@ -907,8 +1044,11 @@
+ 			 ACPM_PROTOCOL_DP_ATTACH;
+ 		acpm_set_xfer(&xfer, cmd, ARRAY_SIZE(cmd), chan, true);
+ 		ret = acpm_do_xfer(&acpm->handle, &xfer);
+-		if (ret)
+-			return dev_err_probe(dev, ret, "plugin %u: attach failed\n", id);
++		if (ret) {
++			dev_err(dev, "plugin %u: attach failed (%d)\n", id, ret);
++			acpm_plugin_missing(acpm, desc);
++			continue;
++		}
+ 		dev_info(dev, "plugin %u (%s) attached\n", id, name);
+ 		if (id == ACPM_PLUGIN_FVP)
+ 			acpm_fvmap_publish(acpm, base + size);
+@@ -950,6 +1090,8 @@
  	if (!match_data)
  		return dev_err_probe(dev, -EINVAL,
  				     "Failed to get match data.\n");
@@ -146,3 +413,15 @@ index d624e83..51fdb94 100644
  
  	acpm->shmem = acpm->sram_base + match_data->initdata_base;
  	acpm->dev = dev;
+diff --git a/include/linux/firmware/samsung/exynos-acpm-protocol.h b/include/linux/firmware/samsung/exynos-acpm-protocol.h
+--- a/include/linux/firmware/samsung/exynos-acpm-protocol.h
++++ b/include/linux/firmware/samsung/exynos-acpm-protocol.h
+@@ -14,6 +14,8 @@
+ struct device_node;
+ 
+ struct acpm_dvfs_ops {
++	/* false: every request on this channel would fail */
++	bool (*usable)(struct acpm_handle *handle, unsigned int acpm_chan_id);
+ 	int (*set_rate)(struct acpm_handle *handle, unsigned int acpm_chan_id,
+ 			unsigned int clk_id, unsigned long rate);
+ 	unsigned long (*get_rate)(struct acpm_handle *handle,
