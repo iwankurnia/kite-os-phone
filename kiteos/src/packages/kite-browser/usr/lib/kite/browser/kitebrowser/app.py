@@ -16,7 +16,7 @@ gi.require_version("WebKit2", "4.1")
 import kitemobile as km  # noqa: E402
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
-from . import CACHE, SHARE, address, downloads, engine, filters, keeper, memory, pages, passpages, store, ui, webapps  # noqa: E402
+from . import CACHE, SHARE, address, downloads, engine, filters, keeper, memory, pages, passpages, shut, store, ui, webapps  # noqa: E402
 
 APP_ID = "org.kiteos.Browser"
 SAVE_AFTER = 5
@@ -34,7 +34,7 @@ class App(km.Application):
         self._saving = self._blocked = 0
         self._awake = None
         self._told_unsaved = False
-        self._leaving = 0
+        self._leaving = self._errands = 0
         self.told = {}                  # notifications of sites that stand in the shade: {name: (tab, notification)}
         for name, act in (("site-told", self._told_tapped), ("downloads", lambda *_: self.show_downloads())):
             action = Gio.SimpleAction.new(name, GLib.VariantType("s") if name == "site-told" else None)
@@ -48,14 +48,17 @@ class App(km.Application):
         data = os.path.join(GLib.get_user_data_dir(), "kite-browser")
         cache = os.path.join(CACHE, "kite-browser")
         self.store = store.Store(data)
+        self.downloads.load(self.store)
         self.filters = filters.Filters(os.path.join(cache, "filters"), self.store)
         self.engine = engine.Engine(self.store, os.path.join(data, "sites"), cache, self.filters)
+        if self.get_dbus_connection() is not None:
+            shut.listen(self.get_dbus_connection(), self.engine.may_film)
         self.engine.on_download = self._download
         self.keeper = keeper.Keeper(self, data)
         self.filters.on_change = self._filters_changed
         self.filters_ready = False
         self.filters.start(self._shields_up)
-        if not engine.media_lists():            # the very first start: before somebody opens a page with a film
+        if not engine.media_right():            # the very first start: before somebody opens a page with a film
             engine.media_register()
         GLib.timeout_add_seconds(20, self._later)
         GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGTERM, self._asked_to_end)
@@ -73,6 +76,7 @@ class App(km.Application):
         self.store.tidy()
         self.filters.update()
         engine.media_register()
+        self.engine.camera_asks()               # (the first start, and after a crash in the moment of an answer)
         return False
 
     def _filters_changed(self):
@@ -155,7 +159,7 @@ class App(km.Application):
             GLib.source_remove(self._leaving)
             self._leaving = 0
         if not any(w.is_active() for w in Gtk.Window.list_toplevels()):
-            if self.keeper.gate.asking:         # the shell's card with the PIN has the focus, for us
+            if self.keeper.gate.asking or self._errands:        # the shell's card with the PIN has the focus, for us; or Camera
                 return
             self._leaving = GLib.timeout_add_seconds(LEFT_AFTER, self._left)
             return
@@ -174,6 +178,12 @@ class App(km.Application):
     def pin_asked(self):
         """The card with the PIN has gone. If another app came in front meanwhile, we have been left after all."""
         GLib.timeout_add(500, lambda: self.keeper is not None and self._front_changed() and False)
+
+    def on_errand(self, begins):
+        """Another program works for a page here (Camera takes the picture it wants), or has done so."""
+        self._errands += 1 if begins else -1
+        if not self._errands:
+            self.pin_asked()
 
     def _browse_in_front(self):
         window = next((w for w in Gtk.Window.list_toplevels() if w.is_active()), None)
@@ -319,6 +329,7 @@ class App(km.Application):
                 self.downloads.forget(item)         # (the files stay, the list forgets them)
         if site and not tab.private and self.store.site(site, "forget", False) and not any(t.site == site for t in self.engine.tabs):
             self.engine.forget_site(site)
+            self.downloads.forget_since(site=site, site_of=engine.site_of)
             for url, _title, _at in self.store.history(site, 1000):
                 if engine.site_of(url) == site:
                     self.store.forget_history(url=url)
@@ -441,7 +452,14 @@ class App(km.Application):
                 if tab.saved == 4 and self._window_in_front() is not None:
                     self._window_in_front().snack("This page sends one file after the other. The rest are not saved.")
                 return
-        self.downloads.add(download, private)
+        item = self.downloads.add(download, private)
+        item.url = "" if tab is not None and tab.signin.holds(item.url) else address.without_login(item.url)     # (no password is written down)
+
+    def download_again(self, item):
+        """One that did not come, from the start: WebKit cannot go on in the middle."""
+        context = self.engine.private_context() if item.private else self.engine.context
+        self.downloads.forget(item)
+        context.download_uri(item.url)          # (it comes back as any other: _download)
 
     def _download_started(self, item):
         window = self._window_in_front()
@@ -471,8 +489,8 @@ class App(km.Application):
     # --- the system -------------------------------------------------------------------------------------
     def notify(self, tab, notification):
         """A site's notification, under the site's name; it goes when the site takes it back."""
-        if tab.private:                                 # (it is not allowed to ask: this would stay in the shade)
-            return
+        if tab.private or tab.answer_for("notifications") is False:     # (private ones may not ask: this would stay in the shade; and a no
+            return                                      # in the Shields sheet counts at once, whatever the page's process still thinks)
         note = Gio.Notification.new(address.safe_text(notification.get_title() or "")[:200])
         note.set_body("%s\n%s" % (address.safe_text(notification.get_body() or "")[:500], address.shown_host(address.host_of(tab.there))))
         ident = "site-%d" % notification.get_id()
@@ -504,18 +522,6 @@ class App(km.Application):
             self._awake = None
         if on and self.window is not None:
             self._awake = self.inhibit(self.window, Gtk.ApplicationInhibitFlags.IDLE, "A video fills the screen")
-
-    def share_with_shell(self, url, title):
-        """KiteOS's own share sheet, when the shell offers one."""
-        bus = self.get_dbus_connection()
-        if bus is None:
-            return False
-        try:
-            bus.call_sync("org.kiteos.Share1", "/org/kiteos/Share1", "org.kiteos.Share1", "ShareText", GLib.Variant("(ss)", (title or "", url)),
-                          None, Gio.DBusCallFlags.NO_AUTO_START, 500, None)
-            return True
-        except GLib.Error:
-            return False
 
     def is_default(self):
         info = Gio.AppInfo.get_default_for_uri_scheme("https")
@@ -557,7 +563,7 @@ class App(km.Application):
             window = km.PhoneWindow(application=self, title=found["name"])
             self.watch(window)
             window.kite_app_id = ident
-            window.connect("realize", lambda w: _app_id(w, ident))
+            window.connect_after("map", lambda w: _app_id(w, ident))
             browse = window.browse = ui.Browse(self, window, web_app=found)
             tab = self._tab(found["url"])
             browse.show(tab)
@@ -580,7 +586,8 @@ class App(km.Application):
 
 
 def _app_id(window, ident):
-    """Its own name for the compositor, so that Task view and Start know the web app by its icon."""
+    """Its own name for the compositor, so that Task view and Start know the web app by its icon. GTK gives a window that is not
+    shown yet no name and says nothing, and each showing begins with the program's own."""
     try:
         gdk = ctypes.CDLL("libgdk-3.so.0")
         gdk.gdk_wayland_window_set_application_id.argtypes = [ctypes.c_void_p, ctypes.c_char_p]

@@ -552,6 +552,8 @@ def open_at(shell, what):
             with open(path, "w", encoding="utf-8") as f:
                 f.write("Take the string.\n")
         shell.share([path])
+    elif what == "share-link":
+        shell.share_text("Kite Festival 2027\nhttps://kitefestival.example/programme/saturday?day=6&place=beach")
     elif what == "zoom":
         shell.zoom.follow({"fitted": True, "base": "app", "keyboard": False, "panel": "", "app_id": "kite-paint",
                            "actual": False})

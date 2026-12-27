@@ -80,5 +80,5 @@ Take the PIN off the SIM card in your old phone first. **Never dial an emergency
 | 💻 **"frames"**: how many pictures came late, while you scroll through Settings | |
 | Contacts from the old phone as a `.vcf` file (Contacts > Manage) | names when somebody calls |
 
-What is not there, so that you do not look for it: calls without 2G (this phone has no calls over 4G here), picture messages, the fingerprint reader, printing from the browser, films from
+What is not there, so that you do not look for it: calls without 2G (this phone has no calls over 4G here), picture messages, the fingerprint reader, films from
 Netflix and the like, Google's services.

@@ -42,6 +42,10 @@ if [ "${1:-}" = textures ] || [ "${1:-}" = ways ]; then
     exec setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite PYTHONDONTWRITEBYTECODE=1 python3 "/repo/tests/browser/probe/$1.py" "$out"
 fi
 sed 's#/repo/tests/mobile#/tmp/mobile#g; s#/out#'"$out"'#' /repo/tests/mobile/lay-over.sh > /tmp/lay-over.sh
+if [ "${1:-}" = drag ]; then            # a finger in a sheet, on the tabs and on a handle, without the pictures
+    bash /tmp/lay-over.sh kit-long > /dev/null || true
+    exec setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite PYTHONDONTWRITEBYTECODE=1 python3 /repo/tests/browser/drag_test.py "$out"
+fi
 bash /tmp/lay-over.sh "$@" || bad=1
 [ $# = 0 ] || exit "${bad:-0}"          # only some pictures
 setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite PYTHONDONTWRITEBYTECODE=1 python3 /repo/tests/browser/drag_test.py "$out" || bad=1

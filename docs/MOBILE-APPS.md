@@ -25,8 +25,9 @@ their code; only the screens are new, in `kiteos/src/packages/kite-mobile/usr/li
 | `paper.py` | the pages of a notebook there, but only while they move; at rest, and so for all writing, they are in the window |
 | `kept.py` | what an app did, for the case that it is ended; `unsaved()` tells the phone to end it last |
 | `away.py` | to the trash from any app; where that cannot be (no trash, a full storage) it asks before it deletes for good |
-| `share.py`, `kiteapps/place.py` | `kite-share FILE...` (the shell's sheet); words go as a small text file; a photo or film that says where it was taken is asked about first, and can go without; one kind for the laptop and the phone (JPEG, HEIC, AVIF, PNG, WebP, TIFF, RAW, MP4, MOV) |
+| `share.py`, `kiteapps/place.py` | `kite-share FILE...` and `kite-share --text WORDS` (the shell's sheet); a photo or film that says where it was taken is asked about first, and can go without; one kind for the laptop and the phone (JPEG, HEIC, AVIF, PNG, WebP, TIFF, RAW, MP4, MOV) |
 | `plug.py` | pulled-out headphones pause what plays |
+| `pick.py` | photos of the phone to choose from, and Camera for another app (`kite-camera --for`): the browser uses both |
 | `form.Sight` | is this app what one looks at, its own sheets and choosers included |
 | `parts.on_night` | dark glass in both looks, for what lies on black: Camera, a photo, a film |
 

@@ -298,6 +298,7 @@ class Shell(Gtk.Application):
         add("brightness-down", lambda: self.device.light().step(-5))
         add("screenshot", self.screenshot)
         add("share", self.share, "as")
+        add("share-text", self.share_text, "s")
         add("restart", self.on_restart)
         add("power-menu", self.power_menu)      # kite-shell's power service puts its own in this place
         add("torch", lambda: self.device.press("torch"))
@@ -565,6 +566,8 @@ class Shell(Gtk.Application):
         if (record.get("category") or "").startswith(("call.incoming", "call.ongoing", "x-kite.clock")):
             return                                      # the page of the call or the alarm comes, not the app
         app = self.apps.for_note(record)
+        if opened and app is not None and app.key == "org.kiteos.Browser":
+            return                                      # it has a window for each web app too, and brings the one the tap is for
         if app is not None and any(t["app_id"] == app.key for t in self.mover.state["tasks"]):
             self.about_to_show(app.key)
             self.mover.launch(app.key, app.name)
@@ -881,6 +884,10 @@ class Shell(Gtk.Application):
     def share(self, paths):
         from . import share
         share.ShareSheet(self, paths).open()
+
+    def share_text(self, words):
+        from . import share
+        share.ShareSheet(self, words=words).open()
 
     def emergency(self):
         from . import emergency

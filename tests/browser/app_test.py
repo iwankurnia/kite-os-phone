@@ -173,6 +173,8 @@ both = session.app("kite-browser https://weather.test/")
 both.quiet(2000)
 subprocess.run(["kite-browser", "--app=" + "org.kiteos.Browser.app-e78d4e109fcd"], env=session.env, check=False, timeout=20)
 check("a web app has its own window", wait(lambda: front() == "Kite Festival 2027", 10), front())
+named = [v.get("app-id") for v in session.call("window-rules/list-views") if v.get("mapped") and v.get("title") == "Kite Festival 2027"]
+check("which has its own name for the compositor: Task view and Start know it by its icon", named == ["org.kiteos.Browser.app-e78d4e109fcd"], named)
 time.sleep(1.5)
 session.tap(80, 442)                            # "Get tickets", on another site
 check("its link to another site brings the browser forward", wait(lambda: front() == "How a town learnt to fly", 10), front())

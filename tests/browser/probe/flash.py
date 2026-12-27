@@ -31,7 +31,7 @@ def main():
         self.wfile.write(text[40:])
     engine_test.Handler.do_GET = answer
     page = engine_test.page
-    engine_test.page = lambda host, path, headers: (DARK % (host, host), [], 200) if path.startswith("/dark") else page(host, path, headers)
+    engine_test.page = lambda host, path, headers, form=None: (DARK % (host, host), [], 200) if path.startswith("/dark") else page(host, path, headers, form)
     engine_test.servers()
     screen = wayfire.Wayfire(sys.argv[1] + "/wayfire.log")
     subprocess.run(wayfire.USER + ["dbus-run-session", "--", sys.executable, os.path.abspath(__file__), "--inside"],

@@ -49,7 +49,7 @@ A wider screen gets wider gaps, never other margins.
 ## Who can talk to it
 **Actions** of `org.kiteos.Shell` (`kite-shell-action NAME`): `home`, `start`, `start-search`, `notifications` (also `calendar`),
 `quick-settings`, `task-view`, `back`, `close-popups`, `volume-up`, `volume-down`, `volume-mute`, `mic-mute`, `brightness-up`,
-`brightness-down`, `power-menu`, `screenshot`, `torch`, `flight-mode`, `theme-mode`, `restart`, `share` (paths; or `kite-share FILE...`).
+`brightness-down`, `power-menu`, `screenshot`, `torch`, `flight-mode`, `theme-mode`, `restart`, `share` (paths; or `kite-share FILE...`), `share-text` (words or a title and a link; or `kite-share --text WORDS`).
 
 **Files other programs write or read**
 | | |

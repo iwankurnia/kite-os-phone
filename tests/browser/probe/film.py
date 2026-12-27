@@ -41,19 +41,23 @@ def main():
         film = f.read()
     page = engine_test.page
 
-    def answer(host, path, headers):
+    def answer(host, path, headers, form=None):
         if path.startswith("/film.webm"):
             return film, [("Content-Type", "video/webm")], 200
         if path.startswith("/page-"):
             return "<!doctype html><meta charset=utf-8><title>x</title><h1>x</h1>" + PAGES[path[6:].split("?")[0]].replace("%%", "%") + DONE, [], 200
-        return page(host, path, headers)
+        return page(host, path, headers, form)
     engine_test.page = answer
     engine_test.servers()
     screen = wayfire.Wayfire(sys.argv[1] + "/wayfire.log")
     quiet = {"GST_PLUGIN_FEATURE_RANK": "jackaudiosink:NONE,oss4sink:NONE,openalsink:NONE,osssink:NONE"}     # (no sound server here)
-    for name, more in (("first", {}), ("again", {}), ("no useless sinks", quiet), ("told", {"GST_DEBUG": os.environ.get("GST_DEBUG") or
+    for name, more in (("first", {}), ("the package's list", {}), ("again", {}), ("no useless sinks", quiet), ("told", {"GST_DEBUG": os.environ.get("GST_DEBUG") or
                        "2,GST_REGISTRY:4,GST_PLUGIN_LOADING:4,GST_STATES:3,GST_ELEMENT_FACTORY:4,webkit*:4,pulse:5", "GST_DEBUG_NO_COLOR": "1"})):
-        with open("%s/film-%s.log" % (sys.argv[1], name.replace(" ", "-")), "w", encoding="utf-8") as log:
+        if name == "the package's list":       # nothing in the account, and what DEBIAN/postinst makes
+            subprocess.run("rm -rf /home/kite/.cache/gstreamer-1.0 /tmp/film-profile", shell=True, check=True)
+            subprocess.run(["sh", PACKAGE + "/../DEBIAN/postinst", "triggered"], check=True)
+            print("     the package's list:", os.listdir("/var/cache/kite-browser"), flush=True)
+        with open("%s/film-%s.log" % (sys.argv[1], re.sub("[^a-z]+", "-", name)), "w", encoding="utf-8") as log:
             subprocess.run(wayfire.USER + ["dbus-run-session", "--", sys.executable, os.path.abspath(__file__), "--inside", name],
                            env=wayfire.env(WAYLAND_DISPLAY=screen.display, **more), timeout=300, check=False, stderr=log)
 
@@ -91,7 +95,6 @@ def inside(name):
         print("%-6s %4d ms from the command; %s" % (kind, 1000 * (time.monotonic() - began), view.get_title()), flush=True)
         print("-------- %s" % kind, file=sys.stderr, flush=True)
         until(lambda: False, 1.5)
-        print("       ", view.get_title())
         tab.close()
     made = []
     eng.media_register(lambda: made.append(1))

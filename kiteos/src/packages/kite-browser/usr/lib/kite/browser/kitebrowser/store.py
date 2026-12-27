@@ -11,6 +11,7 @@ import sqlite3
 import time
 
 HISTORY_DAYS = 180
+DOWNLOADS = 200                 # so many are kept in the list; the files stay
 
 
 class _Connection(sqlite3.Connection):
@@ -57,6 +58,7 @@ class Store:
                 scroll TEXT, picture BLOB);
             CREATE TABLE IF NOT EXISTS settings(name TEXT PRIMARY KEY, value TEXT);
             CREATE TABLE IF NOT EXISTS counts(day TEXT PRIMARY KEY, blocked INTEGER);
+            CREATE TABLE IF NOT EXISTS downloads(id INTEGER PRIMARY KEY, at REAL, host TEXT, url TEXT, path TEXT, name TEXT, size INTEGER, state TEXT, why TEXT);
         """)
 
     # --- history -------------------------------------------------------------------
@@ -124,6 +126,25 @@ class Store:
     def tidy(self, now=None):
         self.db.execute("DELETE FROM history WHERE at<?", ((now or time.time()) - HISTORY_DAYS * 86400,))
         self.db.execute("DELETE FROM counts WHERE day<date('now','-40 days')")
+        self.db.execute("DELETE FROM downloads WHERE at<? OR id NOT IN (SELECT id FROM downloads ORDER BY at DESC LIMIT ?)",
+                        ((now or time.time()) - HISTORY_DAYS * 86400, DOWNLOADS))
+
+    # --- downloads: what came from where. Two writes each, when it begins and when it ends -----------------------
+    def download(self, ident, at, host, url, path, name, size, state, why):
+        """Written down, or changed. Returns its number (None: a full disk)."""
+        if ident is None:
+            return self.db.execute("INSERT INTO downloads(at,host,url,path,name,size,state,why) VALUES(?,?,?,?,?,?,?,?)",
+                                   (at, host, url, path, name, size, state, why)).lastrowid or None
+        self.db.execute("UPDATE downloads SET at=?, host=?, url=?, path=?, name=?, size=?, state=?, why=? WHERE id=?",
+                        (at, host, url, path, name, size, state, why, ident))
+        return ident
+
+    def downloads(self):
+        return self.db.execute("SELECT id, at, host, url, path, name, size, state, why FROM downloads ORDER BY at DESC, id DESC LIMIT ?", (DOWNLOADS,)).fetchall()
+
+    def forget_downloads(self, idents):
+        self.db.executemany("DELETE FROM downloads WHERE id=?", [(ident,) for ident in idents])
+        self.gone()
 
     # --- bookmarks -----------------------------------------------------------------
     def bookmarks(self):

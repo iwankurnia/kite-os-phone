@@ -1558,9 +1558,11 @@ def _make_server(app):
         # ---- answers ----
         def keep_alive(self, note_id):
             """The card of NOTE_ID has gone or never came up. True when its
-            sender is not told yet, because it takes an answer from the list."""
+            sender is not told yet, because it takes an answer from the list; or, where the list is what people
+            tap for hours (a phone), what it opens: GApplication forgets a notification it has heard the end of,
+            and with it the conversation or the page a tap leads to (Do not disturb, a quiet one)."""
             rec = self.store.past_record(note_id)
-            if rec is None or not rec.get("reply") or not rec.get("sender") or finished(rec):
+            if rec is None or not (rec.get("reply") or PAUSES and rec.get("actions")) or not rec.get("sender") or finished(rec):
                 return False
             sender = self.alive[note_id] = rec["sender"]
             if sender not in self.senders:
@@ -1598,7 +1600,8 @@ def _make_server(app):
             note = self.store.find(note_id)
             if note is not None and not PAUSES:
                 return note.reply is not None
-            return note_id in self.alive or bool(((self.store.past_record(note_id) or {}).get("reply") or {}).get("lasting"))
+            reply = (self.store.past_record(note_id) or {}).get("reply")
+            return bool(reply and (note_id in self.alive or reply.get("lasting")))
 
         def reply(self, note_id, text):
             """TEXT to the sender of NOTE_ID, as an answer; whether it went."""

@@ -1,11 +1,19 @@
 #!/bin/sh
-# kite-share FILE...: the phone's share sheet for these files (the shell shows it).
+# kite-share FILE... | kite-share --text WORDS: the phone's share sheet for these files or words (the shell shows it).
 case "${1:-}" in ""|-h|--help) sed -n '2s/^# //p' "$0"; exit 2 ;; esac
-list=""
-for file in "$@"; do
-    path=$(realpath -- "$file") || exit 1
-    quoted=$(printf '%s' "$path" | sed "s/\\\\/\\\\\\\\/g; s/'/\\\\'/g")
-    list="$list${list:+, }'$quoted'"
-done
+quoted() { # as GVariant writes a string; X keeps line breaks at its end
+    printf '%sX' "$1" | sed "s/\\\\/\\\\\\\\/g; s/'/\\\\'/g" | sed ':a;N;$!ba;s/\n/\\n/g' | sed '$s/X$//'
+}
+if [ "$1" = --text ]; then
+    [ -n "${2:-}" ] || exit 2
+    action=share-text what="'$(quoted "$2")'"
+else
+    action=share what=""
+    for file in "$@"; do
+        path=$(realpath -- "$file") || exit 1
+        what="$what${what:+, }'$(quoted "$path")'"
+    done
+    what="[$what]"
+fi
 exec gdbus call --session --dest org.kiteos.Shell --object-path /org/kiteos/Shell \
-    --method org.gtk.Actions.Activate share "[<[$list]>]" "{}" >/dev/null
+    --method org.gtk.Actions.Activate "$action" "[<$what>]" "{}" >/dev/null
