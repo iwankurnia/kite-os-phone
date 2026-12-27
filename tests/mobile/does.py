@@ -104,7 +104,7 @@ CASES = (                       # (name, screen whose data and program it has, s
     ("a proxy", "set-page-network", ["tap Proxy", "wait 600", "tap Use a proxy", "wait 500", "tap Manual", "wait 500",
                                      "tap Proxy server", "type proxy.example", "tap Save"], [r"host='proxy.example'"]),
     ("a word over the page's foot goes with its shadow", "set-page-about",
-     ["wait 800", "remember", "tap Version", "read copied", "wait 5500", "as before"], []),
+     ["wait 800", "remember", "tap Memory", "read copied", "wait 5500", "as before"], []),
     ("a form that is saved while the keyboard is up: the page has the whole screen again", "set-page-network",
      ["keyboard", "tap Proxy", "wait 600", "tap Use a proxy", "wait 500", "tap Manual", "wait 500", "tap Proxy server", "keyboard up",
       "type proxy.example", "wait 300", "tap Save", "whole"], [r"host='proxy.example'"]),
