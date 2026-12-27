@@ -305,3 +305,20 @@ def test_the_weather_is_fetched_when_somebody_looks_and_it_is_old(tmp_path):
     assert glance.read("weather", 20, str(tmp_path)) == {"text": "31°, rain at 4 pm", "icon": "x", "app": "kite-weather"}
     assert glance.read("weather", 60, str(tmp_path))["icon"] == "y" and glance.read("weather", 200, str(tmp_path)) is None
     assert glance.old(99, str(tmp_path)) is None and glance.old(101, str(tmp_path)) == ["kite-weather", "--fetch"]
+
+
+def test_only_the_name_changes_and_the_zone_stays():
+    calendar = cal("DTSTART;TZID=Europe/Berlin:20270324T090000", "DTEND;TZID=Europe/Berlin:20270324T100000", "RRULE:FREQ=WEEKLY", "SUMMARY:Call")
+    calendar.events[0].set(title="Call Berlin", place="", note="", reminders=[10])
+    assert "DTSTART;TZID=Europe/Berlin:20270324T090000" in calendar.text() and "SUMMARY:Call Berlin" in calendar.text()
+
+
+def test_a_morning_that_comes_again_stays_on_its_day():
+    """Six in Jakarta is the day before in UTC, where single events are written."""
+    start = dt.datetime(2027, 1, 4, 6, 0, tzinfo=JAKARTA)               # a Monday
+    event = ics.new_event("Run", start, start + dt.timedelta(hours=1))
+    assert "DTSTART:20270103T230000Z" in ics.alone(event)
+    event.set(start=start, end=start + dt.timedelta(hours=1), rule="FREQ=WEEKLY;BYDAY=MO,WE")
+    calendar = ics.Calendar()
+    calendar.add(event)
+    assert days(calendar, d("2027-01-01"), d("2027-01-13")) == [d("2027-01-04"), d("2027-01-06"), d("2027-01-11")]

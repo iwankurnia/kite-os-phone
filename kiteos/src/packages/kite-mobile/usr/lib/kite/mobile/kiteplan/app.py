@@ -392,6 +392,9 @@ class EventPage(km.Page):
             self.really("all", whole)
 
     def really(self, how, whole):
+        if how == "after" and self.m.start == ics.here(whole.start):    # from the first day on: that is all of it
+            how = "all"
+
         def change():
             if how == "all":
                 whole.calendar.remove(whole)
@@ -615,10 +618,15 @@ class EditPage(km.Page):
         note = self.note.get_text().strip()
         note = None if note == " ".join(m.event.note.split("\n")).strip() else note      # its lines stay when nobody touched them
         about = {"title": title, "place": self.place.get_text().strip(), "note": note, "reminders": self.before}
+        if how == "after" and m.start == ics.here(whole.start):
+            how = "all"
 
         def change():
             if how == "all":
                 target = whole if whole.repeats else m.event
+                if self._now()[:3] == self.first[:3] and self.rule == self.first[4]:    # its times stay as they are written, in their own zone
+                    target.set(**about)
+                    return
                 if target.all_day == self.all_day and target.repeats:
                     by = (self.start - m.start) if self.all_day else self.start.replace(tzinfo=None) - m.start.replace(tzinfo=None)
                     start = target.start + by if self.all_day else self._moved(ics.here(target.start), by)
