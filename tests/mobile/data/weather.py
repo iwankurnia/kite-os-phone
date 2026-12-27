@@ -24,3 +24,13 @@ if "none" not in sys.argv:
     fetched = time.time() - (5 * 3600 if "old" in sys.argv else 60)
     for place in PLACES:
         data._write(os.path.join(data.cache_dir(), data.key_of(place) + ".json"), {"fetched": fetched, "said": said})
+# a browser that only writes down what it was asked for
+home = os.environ["HOME"]
+for name, text in (("fake/bin/asked-browser", '#!/bin/sh\necho "browser $*" >> "%s/fake/asked.log"\n' % home),
+                   (".local/share/applications/asked.desktop", "[Desktop Entry]\nType=Application\nName=Asked\nExec=%s/fake/bin/asked-browser %%u\n"
+                    "MimeType=x-scheme-handler/https;\n" % home),
+                   (".config/mimeapps.list", "[Default Applications]\nx-scheme-handler/https=asked.desktop\n")):
+    os.makedirs(os.path.dirname(os.path.join(home, name)), exist_ok=True)
+    with open(os.path.join(home, name), "w", encoding="utf-8") as f:
+        f.write(text)
+os.chmod(os.path.join(home, "fake/bin/asked-browser"), 0o755)

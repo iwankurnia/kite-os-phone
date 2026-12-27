@@ -8,9 +8,9 @@ import kitemobile as km
 
 km.PhoneWindow
 import kiteui  # noqa: E402
-from gi.repository import Gdk, Gio, GLib, Gtk, Pango, PangoCairo  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk, Pango, PangoCairo  # noqa: E402
 from kitemobile import metrics  # noqa: E402
-from kiteplan.run import App  # noqa: E402
+from kiteplan.run import App, open_address  # noqa: E402
 
 from . import data  # noqa: E402
 
@@ -269,14 +269,7 @@ class PlacePage(km.Page):
         more += [km.Row("Humidity", value="%d%%" % c["humid"] if c["humid"] is not None else "–"), km.Row("Wind", value=data.speed(c["wind"], f))]
         self.add(km.Section("Today"), km.Card(*more))
         self.add(km.Card(km.Row("Weather data by Open-Meteo.com", "CC BY 4.0. Forecasts can be wrong; for warnings listen to BMKG", chevron=True, lines=2,
-                                on_activate=lambda: open_link(self.of, data.HOME))))
-
-
-def open_link(window, address):
-    try:
-        Gio.AppInfo.launch_default_for_uri(address, None)
-    except GLib.Error:
-        window.snack("There is no browser to open it with")
+                                on_activate=lambda: open_address(data.HOME) or self.of.snack("There is no browser to open it with"))))
 
 
 class PlacesPage(km.Page):

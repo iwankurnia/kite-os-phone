@@ -7,6 +7,27 @@ km.PhoneWindow                                              # loads GTK and the 
 import kiteui  # noqa: E402
 from gi.repository import Gio, GLib  # noqa: E402
 
+RUN_APP = "/usr/lib/kite/shell/kite-run-app"
+
+
+def start(command):
+    """Another app, in a scope of its own: it must not be paused with this one. False when it is not there."""
+    try:
+        Gio.Subprocess.new([RUN_APP, *command] if os.path.exists(RUN_APP) else command, Gio.SubprocessFlags.NONE)
+        return True
+    except GLib.Error:
+        return False
+
+
+def open_address(address):
+    """A page in the browser, the same way."""
+    kiteui._mica_lib()                                      # puts the shell's folder on the path
+    from kiteshell import appscope
+    try:
+        return Gio.AppInfo.launch_default_for_uri(address, appscope.launch_context())
+    except GLib.Error:
+        return False
+
 
 class App(kiteui.Application):
     """MAKE(app) makes the window; its `arrive(arguments)` is called each time the program is started. CSS: a sheet of its own."""

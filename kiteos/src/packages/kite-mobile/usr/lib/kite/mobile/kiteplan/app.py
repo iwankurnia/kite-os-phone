@@ -16,7 +16,7 @@ from gi.repository import Gio, GLib, Gtk  # noqa: E402
 from kitecalls import conf  # noqa: E402
 
 from . import ics, remind  # noqa: E402
-from .run import App  # noqa: E402
+from .run import App, start  # noqa: E402
 from .month import Dot, Month  # noqa: E402
 from .store import Store, days_of, save_settings, settings  # noqa: E402
 
@@ -116,7 +116,7 @@ class CalendarApp(km.PhoneWindow):
 
     def open_moment(self, m):
         if kind_of(m) == "birthday":
-            Gio.Subprocess.new(["kite-contacts", "kite-contact:" + m.event.uid], Gio.SubprocessFlags.NONE)
+            start(["kite-contacts", "kite-contact:" + m.event.uid])
         else:
             self.push(EventPage(self, m))
 

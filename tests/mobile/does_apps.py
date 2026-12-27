@@ -106,6 +106,8 @@ CASES = (
     ("a holiday calendar is switched off", "cal-settings", ["tap Joint leave", "wait 500"], [r'"leave": false'], "cat .config/kite/calendar.json"),
     ("a place is removed and its weather forgotten", "weather-places", ["tap More for Yogyakarta", "wait 400", "tap Remove", "wait 700"],
      [r"\A(?!.*110).*106.8"], "cat .config/kite/weather.json; ls .cache/kite/weather"),
+    ("who made the forecast is one tap away", "weather-now", ["see Weather data by Open-Meteo.com", "tap Weather data by Open-Meteo.com", "wait 900"],
+     [r"browser https://open-meteo.com/"], "cat fake/asked.log"),
     ("another place on Home", "weather-places", ["tap More for Yogyakarta", "wait 400", "tap Show on Home", "wait 700"], [r"Yogyakarta.*Bogor"], "cat .config/kite/weather.json"),
     # -- the share sheet
     ("Copy puts a photo on the clipboard", "shell-share", ["tap Copy"], [r"image/png"], CLIP),
