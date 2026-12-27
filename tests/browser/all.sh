@@ -44,6 +44,7 @@ for part in "$@"; do
         drag) bash tests/browser/screens.sh "$out" drag || bad=1 ;;
         film) python3 -u tests/browser/probe/film.py "$out" || bad=1 ;;
         player) python3 -u tests/browser/probe/player.py "$out" ;;           # the real YouTube; by hand
+        hidden) python3 -u tests/browser/probe/hidden.py "$out" || bad=1 ;;     # a page without a window: what WebKit does
         flash) python3 -u tests/browser/probe/flash.py "$out" || bad=1 ;;
         hiding) python3 -u tests/browser/probe/hiding.py "$out" || bad=1 ;;
         *) echo "all.sh: what is $part?" >&2; bad=1 ;;
