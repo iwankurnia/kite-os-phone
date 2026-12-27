@@ -16,7 +16,7 @@ repository. A point leaves the first table only when it is merged and tested; it
 | `wip/media-rest` (after the laptops') | Notes paints its whole window in each frame of a scroll; typed words lost at a power cut; a screen recording that a power cut ends; edits of a PDF with a password; places in HEIC, WebP and PNG; a playlist called like a film | **merged**: `handover/media-rest.md` |
 | `wip/enhance` | what is worth having beyond faults: research, then the best three or four (`ENHANCE.md`) | **merged**: `handover/enhance.md` |
 | `wip/audit-new` | an independent audit of all that was merged on 27 December | **merged**: `handover/audit-new.md` |
-| `wip/slow` | Settings and Home late in the image's test; the red ones of main | |
+| `wip/slow` | Settings and Home late in the image's test; the red ones of main | **merged**: `handover/slow.md` |
 | `wip/enhance-2` | emergency information on the lock screen and at the sign-in, texts and calls from Android, QR codes, words on a screen that lies on its side, account names told to the keyboard | **merged**: `handover/enhance-2.md` |
 
 ## Seen in the image's test, cause not found (27 December, 12:00)
