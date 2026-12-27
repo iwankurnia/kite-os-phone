@@ -995,11 +995,7 @@ class kite_place_t : public wf::plugin_interface_t, private wf::per_output_track
             auto fresh = std::make_unique<fresh_popup_t>();
             fresh->popup = popup;
             fresh_popup_t *raw = fresh.get();
-            fresh->on_destroy.set_callback([this, raw] (void*)
-            {
-                fresh_popups.erase(std::remove_if(fresh_popups.begin(), fresh_popups.end(),
-                    [raw] (const auto& f) { return f.get() == raw; }), fresh_popups.end());
-            });
+            fresh->on_destroy.set_callback([this, raw] (void*) { drop_popup(raw); });
             fresh->on_destroy.connect(&popup->events.destroy);
             fresh->on_commit.set_callback([this] (void*) { after_popup.run_once(); });
             fresh->on_commit.connect(&popup->base->surface->events.commit);
@@ -1012,6 +1008,18 @@ class kite_place_t : public wf::plugin_interface_t, private wf::per_output_track
         });
         watch->on_destroy.connect(&surface->events.destroy);
         xdg_watches[surface] = std::move(watch);
+    }
+
+    // GONE's own listener calls this: what it holds is not touched again once it is freed. (As one remove_if it was freed in the
+    // middle, when another pop-up waited behind it, and the rest of the search read it: the session could end.)
+    void drop_popup(fresh_popup_t *gone)
+    {
+        auto it = std::find_if(fresh_popups.begin(), fresh_popups.end(), [gone] (const auto& f) { return f.get() == gone; });
+        if (it != fresh_popups.end())
+        {
+            auto last = std::move(*it);
+            fresh_popups.erase(it);
+        }
     }
 
     void fit_new_popups()

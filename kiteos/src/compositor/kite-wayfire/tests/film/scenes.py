@@ -1605,6 +1605,34 @@ def sandboxed(s):
     s.ok("the phone stands", s.ipc.ask("kite-mobile/state")["base"] == "home", str(s.ipc.ask("kite-mobile/state")))
 
 
+def menus_end_early(s):
+    """Menus that go before they have drawn, the first while others wait behind it: the plug-in that places them (kite-place)
+    let go of the first in the middle of its own search. Only the sanitiser sees that every time."""
+    a = s.app("red", RED)
+    base = s.c.wm
+    for _ in range(3):
+        asked = []
+        for n in range(4):
+            place = base.create_positioner()
+            place.set_size(120, 100)
+            place.set_anchor_rect(40 + 10 * n, 60, 1, 1)
+            surface = s.c.compositor.create_surface()
+            xdg = base.get_xdg_surface(surface)
+            asked.append((xdg.get_popup(a.xs, place), xdg, surface, place))
+        s.c.sync()
+        for popup, xdg, surface, place in asked:
+            popup.destroy()
+            xdg.destroy()
+            surface.destroy()
+            place.destroy()
+        s.c.sync()
+        s.settle()
+    m = a.menu(100, 200, P.plain(120, 100, BLUE))
+    s.ok("the next menu is there", bounds(s.picture(), BLUE, 6, 0.01) == (100, 200, 220, 300))
+    m.gone()
+    s.settle()
+
+
 def strangers(s):
     """An app that is away does not come in between: no pop-up over the one in
     front, no window that takes the letters from under the fingers."""
@@ -2556,7 +2584,7 @@ def x_program(s):
 
 
 SCENES = [home_and_back, flick_and_reverse, interrupted, task_view, many_tasks, switching, back, pages, panels, launching, typing,
-          kept, typing_low, typing_in_shell, sheets, menus, too_wide, cards, shell_sheet, note_in_hand, pages_in_a_shade, start_typing,
+          kept, typing_low, typing_in_shell, sheets, menus, menus_end_early, too_wide, cards, shell_sheet, note_in_hand, pages_in_a_shade, start_typing,
           start_typing_calm, arrives, head_stays, full_screen, words, less_motion, nothing_moves, locked, lock_dies, slow_listener, dark_stays, turned,
           things_go, sandboxed, strangers, menu_and_shade, under, down_again, stays, orphans, taken_back, huge, crowded, often, named_as_a_file, rests, x_program,
           x_menu, x_sharp, kiteos, plain, hostile, unplugged]
