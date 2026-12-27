@@ -223,10 +223,10 @@ class Canvas(canvas.Canvas):
                 if not layer.put(pid, sheet):
                     return False
                 layer.drop(("paper", pid))
-            missing = missing or abs(scale / self._wanted(w, h)[0] - 1) > .5
             elif was[1] != count:
                 layer.changed(pid)
             self.given[pid] = (surface, count, sheet, scale)
+            missing = missing or abs(scale / self._wanted(w, h)[0] - 1) > .5
             places.append(self._place(pid, sheet, scale, x, y))
         layer.show(places)
         for key in [k for k in layer.sprites if (k[1] if isinstance(k, tuple) else k) not in self.cache and
