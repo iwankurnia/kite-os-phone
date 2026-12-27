@@ -6019,8 +6019,9 @@ class phone_t
             return;
         }
 
-        if (auto m = protocol.find(v->get_wlr_surface()); m && ((m->role == KITE_MOTION_SURFACE_V1_ROLE_CARD) ||
-            (m->role == KITE_MOTION_SURFACE_V1_ROLE_SHEET)))
+        // By what was seen as it came, not by what its program says of it now: that may have been taken back already (it
+        // was ended, and its objects go in any order), and the surface would go with somebody still on its list.
+        if (pops->holds(v))
         {
             const bool asked = question_view() == v;
             cards_up.erase(std::remove_if(cards_up.begin(), cards_up.end(), [&] (const std::weak_ptr<wf::view_interface_t>& c)

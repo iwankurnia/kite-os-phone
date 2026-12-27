@@ -1,12 +1,13 @@
 """The two moments in which the compositor died (docs/OPEN.md, 27 December 2026), again and again, on slow and fast programs:
 
-    tools/local sanitised; SAN=1 tools/local run OUT --moments [apps|first|both] [SECONDS] [SEED]
+    tools/local sanitised; SAN=1 tools/local run OUT --moments [apps|first|both|unsaid] [SECONDS] [SEED]
 
 apps   App Centre or another app comes, Home while it is loading, and 0.1 to 3 s later the next one, out of the process KiteOS's
        small apps share; with Home at the wrong moment, apps that kitelife stops while the compositor waits for them, that go on
        later or are killed as they stand still, menus, sheets, turns, the keyboard, a window that says nothing for longer than a ping waits.
 first  A session begins, and at once a question with a field and the keyboard, with the picture of the sign-in (kite-cover) still
        over the screen and the graphics' rehearsal (kite-motion-rehearsal.hpp) at work.
+unsaid A sheet of the shell's whose program takes back what it had said of it (the motion protocol's object) before the surface goes.
 
 The phone's real shell, keyboard, app host, apps and kitelife (its stand-in for the kernel's freezer: starts.py), and the compositor of
 tests/mobile/sanitise with the memory checker in every part: what it finds is in OUT/asan.*, and ends the session. Everything done is
@@ -293,8 +294,49 @@ def first(phone, rnd):
     phone.say("asked for at %s + %.1f s, the keyboard %s; %s" % (asked, limit, "up" if up else "NOT up", "; ".join(said)))
 
 
+def unsaid(phone):
+    """The surface was listened to until the program said that its sheet goes; without the object nobody knew that it was one."""
+    s = phone.s
+    ready(phone)
+    for _i in range(3):
+        child = s.start([sys.executable, os.path.join(HERE, "moments.py"), "window", "unsaid"])
+        phone.until(lambda: child.poll() is not None, 15)
+        phone.action("demo-password")           # the next one tidies up after the last
+        time.sleep(1)
+        s.call("kite-mobile/back")
+        s.call("kite-mobile/back")
+        time.sleep(.6)
+    phone.say("three sheets taken back unsaid")
+
+
+def sheet():
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("GtkLayerShell", "0.1")
+    from gi.repository import GLib, Gtk, GtkLayerShell
+    sys.path.insert(0, "/usr/lib/kite/mobile")
+    from kitemobile import motion
+    w = Gtk.Window()
+    GtkLayerShell.init_for_window(w)
+    GtkLayerShell.set_layer(w, GtkLayerShell.Layer.OVERLAY)
+    for edge in (GtkLayerShell.Edge.BOTTOM, GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT):
+        GtkLayerShell.set_anchor(w, edge, True)
+    w.set_size_request(-1, 300)
+    w.add(Gtk.Label(label="A sheet"))
+    said = motion.Motion(w)
+    said.role("sheet")
+    assert said.available, "no motion protocol"
+    w.show_all()
+    GLib.timeout_add(700, lambda: said._detach())
+    GLib.timeout_add(1000, w.hide)
+    GLib.timeout_add(1300, Gtk.main_quit)
+    Gtk.main()
+
+
 def window(kind):
     """An app of any maker: deaf (stands still for ten seconds soon after it has come), or one that opens menus by itself."""
+    if kind == "unsaid":
+        return sheet()
     import gi
     gi.require_version("Gtk", "3.0")
     from gi.repository import GLib, Gtk
@@ -345,7 +387,10 @@ def main():
                     print("".join(f.readlines()[-40:]), flush=True)
             return 1
         try:
-            if kind == "first":
+            if kind == "unsaid":
+                unsaid(phone)
+                rounds, end = rounds + 1, 0
+            elif kind == "first":
                 first(phone, rnd)
                 rounds += 1
             else:
