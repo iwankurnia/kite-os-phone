@@ -151,6 +151,18 @@ class Phone:
             time.sleep(4)
         self.r.check("the app in front has the whole screen (picture %d)" % self.shots, False, self.short)
 
+    def on_wifi(self):
+        """On Harbour, by whatever way: where Wi-Fi is only needed. What the phone sees of it is wifi.py's."""
+        said = ""
+        for _again in range(5):
+            if self.ok("nmcli -t -f NAME,DEVICE,STATE con show --active | grep -q ^Harbour:wlan0:activated"):
+                return True
+            _code, said = self.run("nmcli --wait 60 con up Harbour 2>/dev/null || { nmcli dev wifi list --rescan yes ifname wlan0 | cut -c1-60; "
+                                   "nmcli --wait 60 dev wifi connect Harbour password mapleharbour; }", 150)
+            time.sleep(3 * SLOW)
+        self.check("the phone is on the Wi-Fi network that this needs", False, said + self.out("nmcli dev; nmcli radio; rfkill; iw dev"))
+        return False
+
     def start_again(self):
         """After something was lost: no question on the screen, no app open, so that what comes next begins where it thinks."""
         if self.here("Cancel"):

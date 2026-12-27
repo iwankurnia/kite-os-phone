@@ -5,8 +5,7 @@ from .phone import SLOW
 
 
 def house(phone):
-    if not phone.ok("nmcli -t -f NAME,TYPE,STATE con show --active | grep -q :802-11-wireless:activated"):
-        phone.run("nmcli --wait 60 dev wifi connect Harbour password mapleharbour", 90)
+    phone.on_wifi()
     _code, text = phone.world("house", 200)
     phone.check("a computer at home with shared folders, a repository and a printer", phone.until(
         "n=0; for p in 445 22 8443 8631; do timeout 5 bash -c \"</dev/tcp/192.168.77.1/$p\" && n=$((n + 1)); done; [ $n = 4 ]", "its ports", 60),

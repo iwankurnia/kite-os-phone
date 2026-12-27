@@ -14,8 +14,7 @@ def secret(phone):
 
 
 def on_wifi(phone):
-    if not phone.ok(ACTIVE + " | grep -q ^Harbour:wlan0:activated"):
-        phone.run("nmcli --wait 60 dev wifi connect Harbour password mapleharbour", 90)
+    phone.on_wifi()
     phone.settings("hotspot")
     time.sleep(2 * SLOW)
     phone.shot("hotspot-off")

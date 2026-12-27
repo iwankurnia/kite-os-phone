@@ -78,8 +78,7 @@ def x11(phone):
 def a_link_for_a_paused_browser(phone):
     www = "http://192.168.77.1:8000/"
     phone.run("for n in one two; do echo \"<title>Page $n</title><h1>Page $n</h1>\" > /run/kite-test/www/$n.html; done")
-    if not phone.ok("nmcli -t -f NAME,TYPE,STATE con show --active | grep -q :802-11-wireless:activated"):
-        phone.run("nmcli --wait 60 dev wifi connect Harbour password mapleharbour", 90)
+    phone.on_wifi()
     seen = "journalctl -b --no-pager -u kite-test-www | grep -q 'GET /%s.html'"
     from_start(phone, "Browser")
     time.sleep(10 * SLOW)

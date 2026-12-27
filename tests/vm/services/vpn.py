@@ -9,8 +9,7 @@ WAY = "ip route get 10.0.2.2 | head -n 1"
 
 
 def files(phone):
-    if not phone.ok(ACTIVE + " | grep -q :802-11-wireless:activated"):
-        phone.run("nmcli --wait 60 dev wifi connect Harbour password mapleharbour", 90)
+    phone.on_wifi()
     _code, text = phone.world("vpn %s/Downloads %s" % (phone.home, phone.account), 240)
     phone.check("servers for WireGuard and OpenVPN run, and their files are in Downloads", phone.ok("test -s %s/Downloads/Stranger.ovpn" % phone.home), text[-400:])
 
