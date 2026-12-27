@@ -578,7 +578,7 @@ def test_the_picture_is_drawn_again_when_the_console_gets_the_screen():
     """What was written while a compositor had it is in memory only (stripes, then a ring without its kite)."""
     splash = read(SRC, "src", "kite-splash.c")
     got = splash[splash.index("the console has the screen, %s"):]
-    assert got.index("whole = 1;") < got.index("settled = 0;") < got.index("taken = 0;")
+    assert got.index("whole = 1;") < got.index("settled = starting ? SETTLES : 0;") < got.index("taken = 0;")
 
 
 def test_a_newer_splash_answers_for_the_quiet_console_before_it_gets_it():

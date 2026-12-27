@@ -1,13 +1,13 @@
 """Settings > Passwords: the list, one of them after the PIN, the way in from another browser and the way out."""
 import os
 import stat
-import time
 
 import gi
 
 gi.require_version("Gtk", "3.0")
 import kitedate  # noqa: E402
 import kitemobile as km  # noqa: E402
+import kitetime  # noqa: E402
 import kiteui  # noqa: E402
 from kitemobile import metrics  # noqa: E402
 from gi.repository import GLib, Gtk  # noqa: E402
@@ -295,7 +295,7 @@ class One(Shown):
         was = self.login()["was"]
         if len(was) == 1:
             return self._go_back(0)
-        return km.choose(self.window_, "Which one before?", [(n, "In use until %s" % (kitedate.date(w["until"], year=False) + time.strftime(", %H:%M", time.localtime(w["until"]))))
+        return km.choose(self.window_, "Which one before?", [(n, "In use until %s, %s" % (kitedate.date(w["until"], year=False), kitetime.clock(w["until"])))
                                                               for n, w in enumerate(was)], None, self._go_back)
 
     def _with_pin(self, act):
