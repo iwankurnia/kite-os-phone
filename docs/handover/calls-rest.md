@@ -43,6 +43,7 @@ again); whether Wi-Fi is back after a sleep as fast as before (the hook costs tw
 | Phone screens, all of it | 52034879854 | every screen, touch, typing, the apps' own cases. The sign-in's emergency pad changed after it: `shell-login-emergency` (three, 160 % too) and `--lock signin` on the laptop, green |
 | KiteOS tests, Encryption, Updates | 52034882659, 52034885538, 52034873510 | after the merge of 2026.12.21 |
 | Background apps | 52006987824 | the clock set under a running timer, by the real systemd; 52008379120: what `daemon-reload` does to a monotonic timer |
-| Background apps, all of it | 52034876994 | red: "and then it sleeps again" before the sign-in. A fault of this branch (its own lock refused its own sleep), and an older one beside it; both mended in 9a35ca15, see RUN_LIFE |
-| Calls and texts | 52034873659; after the last change RUN_CALLS | |
+| Background apps, all of it | 52034876994 | red: "and then it sleeps again" before the sign-in. A fault of this branch (its own lock refused its own sleep), and an older one beside it; both mended in 9a35ca15 |
+| Background apps, all of it, after that | 52039962461 | the session's tests and every sleep test green. First try red in the part with the gestures: the compositor once did not answer within two seconds, and three checks after it looked at the app that was left over; second try: green |
+| Calls and texts | 52034873659; after the last change 52042653391 | the service, the clock, the parts, the sign-in |
 | The laptop | | `tests/calls/test_sign_in.py` and all of `tests/life` after the last change: 103 passed |
