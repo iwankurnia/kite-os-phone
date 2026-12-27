@@ -52,7 +52,7 @@ first day of an account no password can be kept.
 - **An app of KiteOS's without a window:** seen many times here (Settings and Files, up to 90 s, in runs 52055539446, 52057394113 and 52072560326), each time asked for about ten seconds after
   another app of the same process had been left, or while the process was paused in the middle of building its window. `still_answers` in kitelife was this track's mend; `slow` found the
   same cause and mended it at both ends (`SetOpening`). **Theirs is the better one: where the two meet in `kitelife/service.py`, keep theirs.**
-- **Home late after the new PIN:** not seen here. In `keys` the new PIN was typed at the sign-in and Home came, twice.
+- **Home late after the new PIN:** not seen here. In `keys` the new PIN was typed at the sign-in and Home came, in both of its runs.
 
 ## Left, with the reason
 - The proxy for updates and App Centre is asked for with the PIN each time it changes: a rule of polkit's, meant so.
