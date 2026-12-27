@@ -15,8 +15,10 @@ trap 'rm -rf "$R"' EXIT
 mkdir -p "$R"/{bin,sbin,usr/bin,usr/sbin,lib,etc,dev,proc,sys,run,tmp,sysroot,lib/modules}
 cp "$(command -v busybox)" "$R/bin/busybox"
 if ldd "$R/bin/busybox" >/dev/null 2>&1; then echo "build-initramfs: busybox-static is needed" >&2; exit 1; fi
+# (listed once and whole: "grep -q" hangs up at the first match, and with pipefail a busybox that was still writing counted as missing)
+applets=$("$R/bin/busybox" --list)
 for applet in blockdev switch_root telnetd udhcpd timeout xxd insmod dmesg awk stty mkfifo poweroff od stat sha256sum chroot tr basename killall; do
-	"$R/bin/busybox" --list | grep -qx "$applet" || { echo "build-initramfs: busybox has no $applet" >&2; exit 1; }
+	grep -qx "$applet" <<< "$applets" || { echo "build-initramfs: busybox has no $applet" >&2; exit 1; }
 done
 copy_libraries() { # of a program, to the same places
 	local lib
