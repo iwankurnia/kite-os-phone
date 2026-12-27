@@ -145,7 +145,7 @@ class App:
         self.reasons = {}               # why it runs in the background -> pids that end it, or []
         self.stuck = False              # could not be paused: not worth staying awake for
         self.unsaved = set()            # bus connections with unsaved work
-        self.opening = {}               # bus connections at work on a window -> since when
+        self.opening = {}               # bus connections at work on windows -> since when, for each
         self.listened = False           # about to be paused: who calls it is heard already
         self.asked = -OPENING           # when somebody last wanted something of it: a call, a second start
         self.sample = None
@@ -747,7 +747,7 @@ class Life:
     def facts(self, app):
         return policy.Facts(shown=app.shown, left=app.left, had_window=app.had_window, policy=self.policy_of(app),
                             checking=app.checking, shared_host=app.name == HOST and not app.windows,
-                            grace=max(app.grace, *(since + OPENING for since in app.opening.values()), 0.0))
+                            grace=max(app.grace, *(since + OPENING for each in app.opening.values() for since in each), 0.0))
 
     def drop_timers(self, app):
         if app.timer:
@@ -977,6 +977,7 @@ class Life:
                 if any(r.startswith("hold:") for r in app.reasons) or any(self.hold_app(h) is app for h in self.holds()):
                     if app.paused:
                         self.thaw(app, 0)
+                    app.turn += 1               # a pause that is under way is off, until this has been looked at
                     self.review(app)
             if self.daemon is not None:
                 self.daemon.feed_holds()
@@ -1043,13 +1044,15 @@ class Life:
             go on for that: with this second it has either begun (SetOpening, its window) or is at work."""
             app.listened = False
             now = self.clock()
-            if turn != app.turn or app.shown or app.paused or app.key not in self.apps or self.stopped or not self.pausing():
+            if (turn != app.turn or app.shown or app.paused or app.reasons or app.key not in self.apps or self.stopped
+                    or not self.pausing()):     # (a reason that came up in this second: paused with it, it would stay so)
                 self.listen_soon()
             elif now - app.asked < OPENING and app.cg.cpu_seconds() - cpu > WORKING * BREATH_MS / 1000:
                 self.later(app, policy.GRACE)
                 self.listen_soon()
             else:
                 self.stop_now(app, now)
+                self.listen_soon()              # it may have come onto the bus with another name meanwhile
             return False
         self.names_of(app, named)
 
@@ -1530,11 +1533,12 @@ class Life:
         def known():
             app = self.app_of_pid(self.pids_on_bus.get(sender), new=False)
             if app is not None:
-                if opening:
-                    app.opening[sender] = self.clock()
+                now = self.clock()              # two at once in one process: the first that is done does not end the other's time
+                at_work = [since for since in app.opening.pop(sender, ()) if now - since < OPENING][-20:]
+                at_work = at_work + [now] if opening else at_work[1:]
+                if at_work:
+                    app.opening[sender] = at_work
                     self.follow_name(sender)
-                else:
-                    app.opening.pop(sender, None)
                 self.wanted(app)
             call.return_value(None)
         self.ask_pid(sender, known)
