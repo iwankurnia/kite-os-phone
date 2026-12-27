@@ -274,8 +274,7 @@ def several_parts(phone):
     phone.type("wrong")
     phone.tap("Open", 3)
     phone.shot("stick-wrong")
-    said = " | ".join(phone.words())
-    phone.r.note("A locked stick with a wrong password", said)
+    phone.check("a wrong password is said to be one", phone.see("was not right", limit=30), " | ".join(phone.words())[:300])
     if not phone.see("locked with a password", limit=15):
         for button in ("OK", "Close"):
             if phone.here(button):
@@ -314,7 +313,6 @@ def unreadable(phone):
 
 def for_apps(phone):
     """App Centre sets the blank card up, an app moves onto it and back."""
-    phone.run("DEBIAN_FRONTEND=noninteractive apt-get update -q; DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends galculator", 400)
     phone.open("kite-app-centre --page storage", "kite-apps")
     time.sleep(6 * SLOW)
     phone.shot("store-storage")
@@ -327,10 +325,10 @@ def for_apps(phone):
     phone.check("and sets it up for apps", ok and "ext4" in options and "nosuid,nodev" in options, options)
     phone.see("The card is ready", limit=30)
     phone.shot("store-card")
-    _code, moved = phone.run("kite-storage move-app galculator", 120)
+    _code, moved = phone.run("kite-storage move-app xterm", 120)
     where = moved[-300:] + phone.out("kite-storage status")
-    phone.check("an app lies on the card", "galculator" in where and "[ok]" in where, where)
-    phone.run("kite-storage restore-app galculator", 60)
+    phone.check("an app lies on the card", "xterm" in where and "[ok]" in where, where)
+    phone.run("kite-storage restore-app xterm", 60)
 
 
 def set_up_before(phone):

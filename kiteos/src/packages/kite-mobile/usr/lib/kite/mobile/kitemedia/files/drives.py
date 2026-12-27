@@ -156,7 +156,9 @@ class Drives:
                 vol.mount_finish(result)
             except GLib.Error as e:
                 if not e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.FAILED_HANDLED):
-                    km.message(window, "Could not open “%s”" % vol.get_name(), e.message)
+                    wrong = "ncorrect passphrase" in e.message or "o key available" in e.message
+                    km.message(window, "Could not open “%s”" % vol.get_name(),
+                               "That password was not right." if wrong else e.message)
                 return
             mount = vol.get_mount()
             path = mount.get_root().get_path() if mount is not None else None
