@@ -2,22 +2,32 @@
 
 Two faults of the image's test in QEMU that nobody had explained, and main's full tests of 27 December, 12:55.
 
-## 1. An app does not show its window: a fault in KiteOS, mended
-**Seen:** Settings in runs 52006470530 and 52041238606, and once Screenshot (52054132264): 90 s without a window, Home in front, no exception.
+## 1. An app does not show its window: two faults in KiteOS, both mended
+**Seen:** 90 s without the app in front, Home on the screen, no exception: Settings in runs 52006470530, 52041238606, 52065276523 (main) and
+52077493535 (this branch, with the first mend), Screenshot in 52054132264. All on GitHub's slower machines (33 to 38 s to KiteOS's start, the others 19 s).
 
-**Cause.** KiteOS's small apps (Settings, Files, Calculator, Clock, Screenshot, Text Editor...) share one process, `kite-apphost`. kitelife pauses a
-process whose last window has been off the screen for ten seconds, and lets a paused one go on for ten seconds when it is called over D-Bus. Neither
+**I first took both for one.** The mend of (b) was proven and Settings failed again. What the test keeps since then showed it: Settings *had* a window, opened
+eight apps before by Drivers, which is a page of Settings; it is the only app of the list that is open already when its turn comes.
+
+**(a) An open app that did not come to the front: Settings, all four times.** A program that is started a second time asks for its window; GTK's request needs a token from a
+touch and is refused without one, so `kitemobile/window.py` asks KiteOS's compositor itself: once, waiting two seconds. A compositor with no time for
+that (the journal has "compositor did not answer: timed out" at nearly each app) meant that nothing happened, and nobody was told.
+**Mended:** it is asked again for twelve seconds, and the app is not paused meanwhile. The proof on the laptop (`--starts 18 again`, the compositor stopped for five
+seconds just then): 6 of 6 lost before, 6 of 6 there now, 0.2 s after the compositor goes on. On the phone a tap on an icon of an open app goes
+another way (the shell orders the task); this one is for notifications, services and `kite-settings PAGE`.
+What is not known: the image kept no word of the lost request itself. The same step also gave up when the app had not heard yet that it was no longer in front; that
+is mended, too (a window that was open before is always asked for).
+
+**(b) An app whose process was paused in the middle of opening it: Screenshot.** KiteOS's small apps (Settings, Files, Calculator, Clock, Screenshot, Text Editor...) share one process,
+`kite-apphost`. kitelife pauses a process whose last window has been off the screen for ten seconds, and lets a paused one go on for ten seconds when it is called over D-Bus. Neither
 asked whether it was in the middle of opening a window. So: Home, then another of these apps about ten seconds later, or one that needs longer
-than ten seconds: the call ("open Settings") had already been taken, the process was stopped halfway, and nothing was left that could wake it.
+than ten seconds: the call had already been taken, the process was stopped halfway, and nothing was left that could wake it.
+In 52054132264 the next app's call let the process go on: the picture that should show Settings shows Screenshot.
 
-**Why now and then.** All three were on GitHub's slower machines (35 s to KiteOS's start, the others 19 s), where a window takes about as long as the ten seconds;
-the app before was one of the same process each time (Recorder, Screenshot). In 52054132264 the next app's call let the process go on, and the picture that
-should show Settings shows Screenshot: it had only been waiting.
-
-**On the phone** the same can happen on any start of such an app that meets the ten seconds, or that takes long because memory is short.
+**On the phone** (b) can happen on any start of such an app that meets the ten seconds, or that takes long because memory is short.
 A second tap on the icon would have woken it.
 
-**Mended** (`kitelife/service.py`, `kite-apphost`; rule in `BACKGROUND.md`, "One that was asked for something is let finish"):
+**(b) mended** (`kitelife/service.py`, `kite-apphost`; rule in `BACKGROUND.md`, "One that was asked for something is let finish"):
 - the app host says when it begins to work on a window and when it is done (`org.kiteos.Life1.SetOpening`), a minute at most;
 - a second passes between listening for calls and pausing; a call, a window or a second start of the same app in it puts the pause off;
 - any other app that was called or started again within a minute and is at work in that second gets another ten seconds.
@@ -38,7 +48,7 @@ Fifteen of the seventeen workflows were green. Red:
 - **Background apps** 52065276464: `kite-splash-draw`, "and asks that one, too". The test took the framebuffer away for 60 ms; a drawing that is slow just
   then looks up to 400 ms apart and never saw it. The test, mended: it waits until the program has seen it.
 - **Image** 52065276523, two checks:
-  - Settings did not come: number 1 above, once more, on a slow machine (34 s to KiteOS's start).
+  - Settings did not come: 1 (a) above, on a slow machine (34 s to KiteOS's start).
   - "How often to look for messages": **a fault in KiteOS, mended.** "Often" was chosen at the first start and "Normally" is what the phone did. The shell
     told kitelife once as it started and noted that all was done; when kitelife starts after the shell, nobody hears it and the choice is lost for good. It is
     now owed until kitelife has taken it (`phoneshell/firstrun.py`, a unit test; the run kept no journal of that moment, so that this is what happened there
@@ -63,7 +73,7 @@ before it was lifted, and a finger at rest throws nothing. The test, mended: suc
 | Image, `only=opens`, 16 times | 52066224813: five of the 16 asked for 10.0 to 10.9 s after Home take 44 to 50 s | 52066228512: 7 to 15 s each |
 
 In the image the app came after all: the program that starts it gives up after 30 s and asks once more, which lets the process go on. On a slower
-machine it is paused again before it is done; that is the 90 s of the three failures.
+machine it is paused again before it is done.
 
 ## Only the phone can tell
 Whether a minute is enough for Settings' first window with memory short, and how long the apps really take.

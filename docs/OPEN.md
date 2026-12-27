@@ -20,7 +20,7 @@ repository. A point leaves the first table only when it is merged and tested; it
 | `wip/enhance-2` | emergency information, moving over from Android, QR codes | |
 
 ## Seen in the image's test, cause not found (27 December, 12:00)
-- ~~Settings did not show its window~~: KiteOS's own fault, mended (`wip/slow`): the process that the small apps share was paused in the middle of opening one.
+- ~~Settings did not show its window~~: KiteOS's own fault, mended (`wip/slow`): an open app asked a busy compositor once for the front; and the small apps' process was paused in the middle of opening one (Screenshot).
 - ~~"The new PIN signs in" waited too long for Home~~: the test typed the PIN before the page asked for it. Both: `handover/slow.md`.
 - Not built or filmed together on GitHub yet: kite-wayfire with patches 25 and 26. Main's full tests come after `wip/services`.
 
