@@ -4,22 +4,25 @@
 # join again by itself after it, and a sleep that comes while the two shake hands looks to NetworkManager like a wrong
 # password: it forgets the right one and asks (nm-device-wifi.c, need_new_wpa_psk). So here is, for Wi-Fi alone, what it
 # does by itself: let go before the sleep, take up again after it. systemd-sleep waits for this and runs both halves.
-N=org.freedesktop.NetworkManager kept=/run/kite-wifi-sleep
+N=org.freedesktop.NetworkManager kept=${KITE_WIFI_KEPT:-/run/kite-wifi-sleep} left=
 state() { s=$(busctl get-property $N "$1" $N.Device State 2>/dev/null) && echo "${s#u }"; }
 
 case ${1:-} in
 pre)
-	: > $kept
+	# (what a sleep that was broken off has left let go stays on the list: nobody else takes it up again)
+	: >> $kept
 	# somebody wants to stay connected and be woken over Wi-Fi (docs/POWER.md)
 	grep -rqsE '^[[:space:]]*(connection\.)?wifi\.wake-on-wlan[[:space:]]*=[[:space:]]*[^0[:space:]]' \
 		/etc/NetworkManager/conf.d /etc/NetworkManager/NetworkManager.conf /run/NetworkManager/conf.d /usr/lib/NetworkManager/conf.d && exit 0
-	for i in /sys/class/net/*/phy80211; do
+	for i in "${KITE_SYS:-/sys}"/class/net/*/phy80211; do
 		[ -e "$i" ] || continue
 		i=${i%/phy80211}
 		device=$(busctl call $N /org/freedesktop/NetworkManager $N GetDeviceByIpIface s "${i##*/}" 2>/dev/null) || continue
 		device=${device#*\"} device=${device%\"}
 		s=$(state "$device")
-		# connected, on the way there, or about to look for a network; not when Wi-Fi is off
+		# connected, on the way there, or about to look for a network; not when Wi-Fi is off, nor when its owner has let the
+		# network go: taken up again it would join that one by itself after the next sleep, some minutes later
+		[ "${s:-0}" -ne 30 ] || [ "$(busctl get-property $N "$device" $N.Device Autoconnect 2>/dev/null)" != "b false" ] || continue
 		if [ "${s:-0}" -ge 30 ] && [ "$s" -le 100 ]; then
 			busctl set-property $N "$device" $N.Device Managed b false && echo "$device" >> $kept
 		fi
@@ -35,9 +38,12 @@ pre)
 post)
 	[ -e $kept ] || exit 0
 	while read -r device; do
-		busctl set-property $N "$device" $N.Device Managed b true
+		busctl set-property $N "$device" $N.Device Managed b true && continue
+		# NetworkManager does not answer: once more after the next sleep, or it would be let go for ever. (Else the device has gone.)
+		busctl get-property $N /org/freedesktop/NetworkManager $N State > /dev/null 2>&1 || left="$left$device
+"
 	done < $kept
-	rm -f $kept
+	if [ -n "$left" ]; then printf %s "$left" > $kept; else rm -f $kept; fi
 	;;
 esac
 exit 0
