@@ -10,12 +10,13 @@ import time
 
 from gi.repository import Gio, GLib, WebKit2
 
-from . import address, engine, webapps
+from . import address, engine, memory, webapps
 from .webapps import records
 
 from kitewebapps import background, rules, send  # noqa: E402
 
 MARK = re.compile(r"#?kite-note-(\d+)$")          # at the end of a message's address: which of the page's messages was tapped
+MOST = max(500, memory.total_mb() // 6)          # MB a page may take that nobody looks at (680 with 4 GB): outlook.live.com took 1500 within a minute
 SETTLED = 15                                     # seconds after which a page that has come is asked whether somebody is signed in
 STAYS = 20                                       # seconds the browser stays without a window when all is done
 SCRIPT = re.compile(r"\.m?js(\?|$)")
@@ -206,6 +207,8 @@ class Page(background.Page):
         if self.quiet is None:
             return False
         now = self.clock()
+        if self.too_large():
+            return self.crash()
         left = self.quiet.left(now)
         if self.tab.loading and not self.failed and now < self.quiet.end:
             left = max(left, 1)                   # the page itself is still on its way
@@ -219,6 +222,15 @@ class Page(background.Page):
         else:
             self.timer = GLib.timeout_add(int(max(0.2, min(left, 5 if self.tab.loading else left)) * 1000), self._go_on)
         return False
+
+    def too_large(self):
+        """Looked at while a check runs, every few seconds, and at each look at a connection."""
+        pid = memory.processes().get(self.tab.process) if self.tab.process else None
+        if not pid or memory.used_mb(pid) <= MOST:
+            return False
+        print("kite-browser: %s takes more than %d MB without being seen: ended" % (self.app["id"], MOST), flush=True)
+        self.tab.let_go()
+        return True
 
     def _again(self):
         if self.what == "check" and self.failed:
@@ -332,6 +344,8 @@ class Page(background.Page):
 
     def crash(self):
         self.crashed = True
+        if self.what == "stay" and self.tab.view is None:
+            self.tab.app_gone = True
         if self.what == "check":
             if self.timer:
                 GLib.source_remove(self.timer)
@@ -380,7 +394,7 @@ class Behind:
             own = None if app["shared"] else eng.own(ident, records.profile_dir(ident), records.cache_dir(ident))
             tab = engine.Tab(eng, app["url"], app=ident, own=own)
             page = self.pages[ident] = Page(self, app, tab)
-            tab.page = page
+            tab.page, tab.desktop = page, app["wide"]
             self.permit(tab, app)
         self.pages[ident].app = app
         return self.pages[ident]
@@ -413,7 +427,9 @@ class Behind:
         if page is None or page.looked_at():
             return over(rules.OPENED)             # the person has it before them: it tells by itself
         if page.what == "stay":                   # connected: it has been running since the phone woke; is it still there?
-            if clock() - page.began > background.AGAIN:
+            if page.too_large():
+                page.trouble("it takes too much memory")
+            elif clock() - page.began > background.AGAIN:
                 page.began = clock()
                 page.tab.reload()                 # (a day old: the site has been renewed, and pages grow)
             else:
@@ -470,6 +486,8 @@ class Behind:
                 if app["notifications"] != page.app["notifications"]:
                     self.permit(page.tab, app)
                 page.app = app
+                if app["wide"] != page.tab.desktop:
+                    page.tab.set_desktop(app["wide"]) if page.tab.view is not None else setattr(page.tab, "desktop", app["wide"])
         self.connect()
         return False
 

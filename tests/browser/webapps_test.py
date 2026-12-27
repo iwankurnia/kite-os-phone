@@ -275,15 +275,21 @@ def inside(out, parts):
         for n, took, idle, most, left, cpu in rows:
             print("     %d look(s): %s s; %d MB before, %d MB at most, %d MB after; %.2f s of processor" % (n, took, idle, most, left, cpu), flush=True)
         check("three looks one after the other take no more memory than one", rows[1][3] < rows[0][3] * 1.25, rows)
-    if "real" in parts:                      # the internet's own, nobody signed in; by hand, and nothing here can fail
+    only = [p[5:] for p in parts if p.startswith("real:")]
+    if "real" in parts or only:                      # the internet's own, nobody signed in; by hand, and nothing here can fail
         from kitebrowser import apppages
         from kitewebapps import lookup
         for url in ("web.whatsapp.com", "web.telegram.org/a/", "web.telegram.org/k/", "teams.microsoft.com", "outlook.live.com/mail/", "www.instagram.com",
-                    "discord.com/app", "www.bbc.co.uk/news"):
+                    "discord.com/app", "www.bbc.co.uk/news") if not only else only:
             url = lookup.address(url)
             found = lookup.look_up(url, apppages.getter())
             icons = lookup.icons(found, "/tmp/run", apppages.getter())
-            ident = webapps.install(found.name, url, background="times", longest=2)["id"]
+            ident = webapps.install(found.name, url, background="times", longest=2, wide=lookup.drawn(url) in apppages.WIDE)["id"]
+            size = apppages.ZOOM.get(lookup.drawn(url))
+            if size:
+                kept = store.Store(records.profile_dir(ident))
+                kept.set_site(url.split("/")[2].split(".", 1)[1], "zoom", size)
+                kept.close()
             start()
             time.sleep(3)
             before, most = cost(), [0]
@@ -299,8 +305,9 @@ def inside(out, parts):
             watcher.join()
             print("     %-28s %-12s icons %d, share %s: %s after %.0f s, %.1f s of processor, %d MB at most, title %r"
                   % (url[8:], found.name, len(icons), bool(found.share), result, took, cost()[1] - before[1], most[0], ""), flush=True)
-            subprocess.run(["kite-browser", "--app=" + ident], stdout=log, stderr=log, timeout=30, check=False)
+            subprocess.run(["kite-browser", "--app=" + ident], stdout=log, stderr=log, timeout=90, check=False)
             time.sleep(12)
+            print("     in its window: %d MB" % cost()[0], flush=True)
             subprocess.run(["grim", "-s", "1", "%s/real-%s.png" % (out, ident)], check=False)
             end()
     end()

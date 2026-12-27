@@ -34,6 +34,7 @@ DEFAULTS = {
     "icon": "", "icon_kind": "letter",  # a file of ours or a name of the theme's; theme, site, own, letter
     "background": OFF, "every": 15, "longest": 3, "saver": "", "metered": False,
     "notifications": True, "looked_up": True,
+    "wide": False,                      # wants the pages that sites make for computers (where the browser is a phone's)
     "shared": False,                    # signed in where the browser is, not by itself (where one browser can do both)
 }
 _CHOICES = {"background": (OFF, TIMES, ALWAYS), "every": EVERY, "longest": LONGEST, "saver": SAVER,

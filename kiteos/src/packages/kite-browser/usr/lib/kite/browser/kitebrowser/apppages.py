@@ -20,6 +20,9 @@ from kitewebapps import fetch, lookup, made, pictures, rules, share, words  # no
 KNOWN = ("https://web.whatsapp.com/", "https://web.telegram.org/", "https://www.instagram.com/", "https://www.facebook.com/", "https://mail.google.com/",
          "https://outlook.live.com/mail/", "https://www.youtube.com/", "https://maps.google.com/", "https://x.com/", "https://www.reddit.com/",
          "https://discord.com/app", "https://app.slack.com/client")
+# What does not fit a phone as it comes (seen on 27 December 2026, nobody signed in): Teams turns phones away, WhatsApp's page is wider than one
+WIDE, ZOOM = ("teams",), {"whatsapp": 0.6}
+SIZES = (0.5, 0.6, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5)
 WAYS = ((records.OFF, "Off", "Its messages come only while it is open."),
         (records.TIMES, "Now and then", "The phone looks for a moment, without a window, and tells you what is new."),
         (records.ALWAYS, "Stay connected", "Messages come at once while the phone is awake or charging. Asleep, it looks at least once an hour. Uses the most battery, "
@@ -238,8 +241,11 @@ class Add(km.Page):
     def make(self):
         found, name = self.found, self.name.entry.get_text().strip() or self.found.name
         app = webapps.install(name, self.start, found.scope if webapps.belongs({"url": self.start}, found.scope or "x") else "", shared=self.shared,
-                              icon=self.icon, colour=found.colour, looked_up=not found.blocked)
+                              icon=self.icon, colour=found.colour, looked_up=not found.blocked, wide=lookup.drawn(self.start) in WIDE)
         share.keep(app, found.share)
+        size = ZOOM.get(lookup.drawn(self.start))
+        if size:
+            self.app.behind.page(app["id"]).tab.set_zoom(size)
 
         def done(*_):
             self.window_.pop()
@@ -290,6 +296,9 @@ class App(km.Page):
                    "What it has stored is its own", icon="system-users-symbolic"),
             *([] if app["shared"] else [km.Row("Clear its data", "Signs you out and forgets what the site has stored here", icon="edit-clear-symbolic",
                                                chevron=False, on_activate=self.clear_data)])))
+        self.add(km.Section("The page"), km.Card(
+            km.SwitchRow("Made for computers", "For sites that turn phones away", app["wide"], lambda on: self.change(wide=on), icon="computer-symbolic"),
+            km.Row("Size", value="%d %%" % round(100 * self.zoom()), icon="kite-text-size-symbolic", on_activate=self.size)))
         self.add(km.Card(km.Row("Name", value=app["name"], icon="document-edit-symbolic", on_activate=self.rename),
                          km.Row("Remove", "The app, its sign-in and all it has stored" if not app["shared"] else "The app; the browser keeps its sign-in",
                                 icon="user-trash-symbolic", destructive=True, chevron=False, on_activate=self.remove)))
@@ -325,6 +334,13 @@ class App(km.Page):
     def now(self):
         self.window_.snack("Looking at %s" % self.record["name"])
         self.app._check_now(self.ident)
+
+    def zoom(self):
+        return self.app.behind.page(self.ident).tab.kept("zoom", 1.0) or 1.0
+
+    def size(self):
+        km.choose(self.window_, "Size of the page", [(str(s), "%d %%" % round(100 * s)) for s in SIZES], str(self.zoom()),
+                  lambda s: (self.app.behind.page(self.ident).tab.set_zoom(float(s)), self.fill_page()))
 
     def rename(self):
         name = km.ask_text(self.window_, "Name of the app", value=self.record["name"], ok="Save")
