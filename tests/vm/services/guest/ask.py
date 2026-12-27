@@ -131,7 +131,7 @@ def main():
         state, views = wayfire("kite-mobile/state"), wayfire("window-rules/list-views")
         view = next((t.get("view") for t in state.get("tasks", ()) if t.get("task") == state.get("task")), None)
         g = next((v["geometry"] for v in views if v.get("id") == view), None)
-        if state.get("base") != "app" or state.get("keyboard") or g is None or g["height"] >= 739 or state.get("fitted"):
+        if state.get("base") != "app" or state.get("keyboard") or g is None or g["height"] >= (680 if state.get("keyboard_button") else 739) or state.get("fitted"):
             return ""
         return "%s is %dx%d, with no keyboard; %s" % (state.get("app_id"), g["width"], g["height"], json.dumps(
             {k: v for k, v in state.items() if k not in ("tasks", "event", "what")}))

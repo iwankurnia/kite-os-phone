@@ -69,7 +69,10 @@ def paired(phone):
 
 
 def refused_pairing(phone):
-    """The other one says no; and nothing of it stays."""
+    """The other one says no; and nothing of it stays. (Last: BlueZ's emulated air has died of it.)"""
+    phone.settings("bluetooth")
+    if "Rina" in phone.out("bluetoothctl devices Paired"):
+        phone.run("bluetoothctl remove $(bluetoothctl devices Paired | awk '/Rina/ {print $2}')")
     tell(phone, "phone", "no")
     near(phone, FRIEND)
     if phone.see("shows this code", limit=30):
@@ -78,7 +81,7 @@ def refused_pairing(phone):
     phone.shot("bt-refused")
     phone.check("a device that declines: the page says that it did not work", said, " | ".join(phone.words())[:300])
     phone.check("nothing is paired", "Rina" not in phone.out("bluetoothctl devices Paired"))
-    tell(phone, "phone", "yes")
+    phone.r.note("The emulated air afterwards", phone.out("systemctl is-active kite-test-btvirt; journalctl -b --no-pager -u kite-test-btvirt | tail -n 8"))
 
 
 def files_sent(phone):
@@ -245,4 +248,4 @@ def switched_off(phone):
     phone.check("and on again, with what was paired", phone.until("bluetoothctl show | grep -q 'Powered: yes'", "on", 20) and phone.see(HEADPHONES, limit=20))
 
 
-TESTS = (the_page, refused_pairing, paired, files_sent, files_received, from_files, headphones, music, out_of_reach, asked_by_the_other, from_the_shade, switched_off)
+TESTS = (the_page, paired, files_sent, files_received, from_files, headphones, music, out_of_reach, asked_by_the_other, from_the_shade, switched_off, refused_pairing)

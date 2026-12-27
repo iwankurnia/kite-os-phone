@@ -25,6 +25,16 @@ def becomes(phone, name, state, limit=60):
     return False
 
 
+def from_start(phone, name):
+    """Found and tapped in Start."""
+    phone.go_home()
+    phone.run(phone.user("kite-shell-action start"), 20)
+    time.sleep(3 * SLOW)
+    phone.tap("Search", 2)
+    phone.type(name)
+    phone.tap(name, 5)
+
+
 def launch(phone, desktop):
     """As Start does it."""
     phone.run("cat > /run/kite-test/open.py <<'E'\nimport sys\nfrom gi.repository import Gio\nsys.path.insert(0, '/usr/lib/kite/shell')\nfrom kiteshell import appscope\n"
@@ -61,10 +71,16 @@ def x11(phone):
     phone.run("echo x | tee /dev/null")
     ok = becomes(phone, "oldterm", "running", 30) or app(phone, "oldterm").get("state")
     phone.r.note("An X11 terminal with a command, out of sight", str(app(phone, "oldterm")))
-    launch(phone, "oldclock")
+    from_start(phone, "Old Clock")
     phone.check("the first one goes on when it comes back", becomes(phone, "oldclock", "open", 30), app(phone, "oldclock"))
+    phone.check("and is not started a second time", phone.out("pgrep -c xclock") == "1", phone.out("pgrep -a xclock"))
     phone.run(phone.user("busctl --user call org.kiteos.Life1 /org/kiteos/Life1 org.kiteos.Life1 CloseAll"), 30)
-    phone.check("and both end when they are closed", phone.until("! pgrep xclock && ! pgrep xterm", "their end", 30), phone.out("pgrep -a 'xclock|xterm'"))
+    phone.check("Close all closes it, and leaves the terminal that has work to do", phone.until("! pgrep xclock", "its end", 30) and phone.ok("pgrep xterm"), phone.out("pgrep -a 'xclock|xterm'"))
+    phone.run(phone.user("kite-shell-action notifications"), 20)
+    time.sleep(2 * SLOW)
+    phone.tap("Stop", 3)
+    phone.check("which the shade's Stop ends", phone.until("! pgrep xterm", "its end", 30), phone.out("pgrep -a xterm"))
+    phone.run(phone.user("kite-shell-action close-popups"), 20)
 
 
 def a_link_for_a_paused_browser(phone):
@@ -116,7 +132,7 @@ def the_battery(phone):
     time.sleep(20)
     phone.run("p=/sys/module/test_power/parameters; echo on > $p/ac_online; echo charging > $p/battery_status; echo 80 > $p/battery_capacity")
     phone.check("on the charger Battery saver ends", phone.until("! grep -q saving /run/kite/power", "the end of it", 60),
-                phone.out("cat /run/kite/power /sys/class/power_supply/*/status; upower -d | grep -E 'state|percentage|on-battery'"))
+                phone.out("journalctl -b --no-pager -u kite-power -o short-monotonic | tail -n 8 | cut -c1-160; cat /run/kite/power /sys/class/power_supply/*/status; upower -d | grep -E 'state|percentage|on-battery'"))
     phone.check("and the card goes", phone.gone("% left", 30), " | ".join(phone.words())[:400] + phone.out("upower -d | grep -E 'state|percentage'"))
     phone.run(phone.user("kite-shell-action close-popups"), 20)
 

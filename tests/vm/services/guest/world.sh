@@ -118,8 +118,19 @@ router() {
 		wpa_key_mgmt=WPA-EAP
 		rsn_pairwise=CCMP
 	X
-	later hostapd -p NetworkNamespacePath=/run/netns/router hostapd "$W/hostapd.conf"
-	for _ in $(seq 60); do in_router ip link show office up 2>/dev/null | grep -q LOWER_UP && break; sleep 1; done
+	local again
+	for again in 1 2 3 4; do        # on a busy machine it has given up now and then
+		later hostapd -p NetworkNamespacePath=/run/netns/router hostapd "$W/hostapd.conf"
+		for _ in $(seq 40); do
+			in_router ip link show office up 2>/dev/null | grep -q LOWER_UP && break 2
+			systemctl is-active -q kite-test-hostapd || break
+			sleep 1
+		done
+		echo "hostapd, try $again:"; journalctl -b --no-pager -o cat -u kite-test-hostapd | grep -v "deinit\|DISABLED\|TERMINATING\|wasn't started" | tail -n 12
+		systemctl stop kite-test-hostapd 2>/dev/null || true
+		for bss in cellar attic square office; do in_router iw dev $bss del 2>/dev/null || true; done
+		sleep 3
+	done
 	later dhcp -p NetworkNamespacePath=/run/netns/router \
 		dnsmasq --keep-in-foreground --conf-file=/dev/null --no-resolv --server=10.0.2.3 --interface=home --bind-interfaces --log-dhcp \
 		--dhcp-range=192.168.77.50,192.168.77.99,1h --address=/router.house/192.168.77.1 --dhcp-leasefile="$W/leases" --user=root
