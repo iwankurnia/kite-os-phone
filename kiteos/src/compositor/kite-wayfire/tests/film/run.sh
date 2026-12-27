@@ -49,7 +49,9 @@ preload=()
 ulimit -c 0
 if [ -n "${SANITISED:-}" ]; then
     export KITE_SAN_LOG=$OUT/asan
-    wayfire -c "$BUILD/wayfire.ini" -d scanout >"$OUT/wayfire.log" 2>&1 &
+    # KITE_WATCH=1: and who closes whose files (tests/mobile/sanitise/watch.c), in watch.txt
+    watch=(); [ -z "${KITE_WATCH:-}" ] || watch=(env LD_PRELOAD=/usr/lib/kite-watch.so "KITE_WATCH_LOG=$OUT/watch.txt")
+    "${watch[@]}" wayfire -c "$BUILD/wayfire.ini" -d scanout >"$OUT/wayfire.log" 2>&1 &
 else
     "${preload[@]}" gdb -q -batch -ex 'handle SIGPIPE nostop noprint' -ex 'handle SIGUSR1 nostop noprint' -ex run -ex 'bt 40' \
         --args wayfire -c "$BUILD/wayfire.ini" -d scanout >"$OUT/wayfire.log" 2>&1 &
@@ -73,5 +75,6 @@ echo "full-screen windows shown from their own memory: $(grep -c 'Scanned out' "
 grep -vE '^DD' "$OUT/wayfire.log" >"$OUT/wayfire.short" && mv "$OUT/wayfire.short" "$OUT/wayfire.log"
 grep -E '^EE|kite-mobile|not found in program|Failed' "$OUT/wayfire.log" | sed 's/^\(..\) [0-9-]* [0-9:.]*/\1/; s/0x[0-9a-f]*//' | sort | uniq -c | sort -rn | head -n 20 || true
 cat "$OUT"/asan.* 2>/dev/null | head -n 120 && status=1
+if grep -qs '^WATCH [0-9]' "$OUT/watch.txt"; then grep -A40 '^WATCH [0-9]' "$OUT/watch.txt" | head -n 120; status=1; fi
 pkill -x wayfire || true
 exit "$status"

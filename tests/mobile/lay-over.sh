@@ -55,7 +55,7 @@ case ${1:-} in
     --lock) program=lock/try.py; shift ;;
 esac
 if [ -n "${KITE_WATCH:-}" ]; then
-	gcc -shared -fPIC -O1 -g -o /tmp/watch.so /repo/tests/mobile/sanitise/watch.c
+	[ -e /usr/lib/kite-watch.so ] || gcc -shared -fPIC -O1 -g -o /usr/lib/kite-watch.so /repo/tests/mobile/sanitise/watch.c
 	# what it found, all of it, and red then
 	trap 'grep -hs "^WATCH [0-9]" "$KITE_WATCH"/watch-*.txt | sed "s/^WATCH [0-9]*: //; s/([0-9]*/(N/" | sort | uniq -c | sort -rn; ! grep -qs "^WATCH [0-9]" "$KITE_WATCH"/watch-*.txt || exit 1' EXIT
 	run=

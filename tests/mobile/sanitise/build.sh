@@ -64,12 +64,13 @@ cat > "$TO/usr/bin/wayfire" <<W
 # KITE_SAN_LOG: where the checker writes; one file for each compositor. Its own signals stay its own: Wayfire's
 # record of a crash (patch 33) would else take them.
 o="log_path=\${KITE_SAN_LOG:-/tmp/kite-san}:handle_segv=2:handle_abort=2:handle_sigbus=2:handle_sigill=2:handle_sigfpe=2:print_stacktrace=1"
-export ASAN_OPTIONS="\$o:detect_leaks=0:detect_odr_violation=0:detect_stack_use_after_return=1:check_initialization_order=1:strict_string_checks=1:suppressions=$P/suppressions:quarantine_size_mb=\${KITE_SAN_KEEP:-96}:malloc_context_size=24"
+export ASAN_OPTIONS="\$o:detect_leaks=0:detect_odr_violation=0:verify_asan_link_order=0:detect_stack_use_after_return=1:check_initialization_order=1:strict_string_checks=1:suppressions=$P/suppressions:quarantine_size_mb=\${KITE_SAN_KEEP:-96}:malloc_context_size=24"
 export UBSAN_OPTIONS="\$o"
 export WAYFIRE_PLUGIN_PATH= WAYFIRE_PLUGIN_XML_PATH=
 exec \${KITE_SAN_UNDER:-} $P/bin/wayfire "\$@"
 W
 chmod 755 "$TO/usr/bin/wayfire"
+mkdir -p "$TO/usr/lib"; gcc -shared -fPIC -O1 -g -o "$TO/usr/lib/kite-watch.so" "$REPO/tests/mobile/sanitise/watch.c"      # KITE_WATCH
 [ -z "${UID_GID:-}" ] || chown -R "$UID_GID" "$TO"
 nm -D $P/bin/wayfire $P/lib/libwlroots-0.18.so $P/lib/wayfire/libkite-mobile-motion.so | grep -c '__asan_report' || [ -n "${WITHOUT:-}" ]
 du -sh "$TO"
