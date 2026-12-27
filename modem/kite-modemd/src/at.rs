@@ -687,6 +687,12 @@ impl Modem {
         self.unblock(Busy::Lock, r);
     }
 
+    /// A call matters more than the list of networks: ModemManager has one line, and says neither "dial" nor "answer" on it
+    /// before the search has its answer, which may take minutes.
+    pub(crate) fn at_stop_search(&mut self) {
+        self.unblock(Busy::Networks, Reply::Err(NOT_ALLOWED));
+    }
+
     /// (3GPP's state, number) of each network
     pub(crate) fn at_networks(&mut self, found: &[(u8, String)]) {
         if self.at.busy != Some(Busy::Networks) {

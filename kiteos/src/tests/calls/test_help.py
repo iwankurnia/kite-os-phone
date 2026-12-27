@@ -171,8 +171,12 @@ class SlowModem:
         if more[-1] is not None:
             self.waiting.append((method, more[-1]))
 
-    def signal_subscribe(self, *_a):
+    def signal_subscribe(self, *a):
+        self.changed = a[-1]
         return 1
+
+    def says(self, state):
+        self.changed(None, None, None, None, None, GLib.Variant("(iiu)", (0, state, 0)))
 
     def signal_unsubscribe(self, _which):
         pass
@@ -218,6 +222,20 @@ def test_ended_before_the_modem_was_ready(monkeypatch, when):
     assert said[-1] == "Call ended" and over == [1]
     one.call("112", said.append, lambda: over.append(2))        # and the next one is none of the first's
     assert said[-1] == "Calling 112…" and over == [1]
+
+
+def test_a_call_for_help_that_modemmanager_cannot_dial(monkeypatch):
+    """It says that the call has ended before it says that it could not dial it: the other way is tried all the same."""
+    from phoneshell import emergency
+    one = emergency.Caller.__new__(emergency.Caller)
+    one.bus, one.path, said, over, other = SlowModem(), "/modem", [], [], []
+    monkeypatch.setattr(one, "call_past_mm", lambda number, *_a: other.append(number))
+    one.call("112", said.append, lambda: over.append(1))
+    one.bus.answers("CreateCall", ("/call",))
+    one.bus.says(emergency.TERMINATED)
+    assert not over
+    one.bus.answers("Start")
+    assert other == ["112"] and not over
 
 
 def test_the_service_calls_them_like_anybody(rig):

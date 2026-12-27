@@ -898,6 +898,23 @@ fn networks_to_choose_from() {
     assert_eq!(p.later(170_000), "+CME ERROR: 31");
 }
 
+/// ModemManager can neither dial nor answer on its one line before the search has ended.
+#[test]
+fn a_call_goes_before_the_search() {
+    let mut p = Phone::registered(Layout::J4);
+    p.cp.refuse.push(NET_PLMN_LIST);
+    p.cp.mute.push(NET_PLMN_LIST);
+    assert_eq!(p.at("AT+COPS=?"), "");
+    assert_eq!(p.modem_says(CALL_INCOMING, &[0, 1, 0x80, 1]), "+CME ERROR: 3|RING");
+    let mut p = Phone::registered(Layout::J4);
+    p.cp.refuse.push(NET_PLMN_LIST);
+    p.cp.mute.push(NET_PLMN_LIST);
+    assert_eq!(p.at("AT+COPS=?"), "");
+    let o = p.m.command(p.now, "calling");
+    assert_eq!(p.settle(o), "+CME ERROR: 3");
+    assert_eq!(p.at("ATD112;"), "OK");
+}
+
 #[test]
 fn codes() {
     let mut p = Phone::registered(Layout::J4);

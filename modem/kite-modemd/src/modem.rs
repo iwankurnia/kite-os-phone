@@ -441,6 +441,7 @@ impl Modem {
             // for a phone without a usable SIM card, for which ModemManager has no calls
             ["emergency", n] if (2..=6).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()) => self.urgent_call(n),
             ["hangup"] => self.urgent_end(),
+            ["calling"] => self.at_stop_search(),
             ["sim", "contacts"] => self.card_read(),
             _ => {}
         }
@@ -560,6 +561,7 @@ impl Modem {
             SMS_INCOMING_MSG => self.text_arrived(d),
             SMS_SEND_MSG if m.kind == RESP => self.text_sent(d),
             CALL_INCOMING => {
+                self.at_stop_search();
                 // {?, type, id, line}
                 if let Some(&id) = d.get(2) {
                     if let Some(c) = self.calls.get_mut(&call_number(id)) {

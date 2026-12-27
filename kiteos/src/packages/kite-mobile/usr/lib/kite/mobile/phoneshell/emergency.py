@@ -133,8 +133,12 @@ class Caller:
     def call_mm(self, number, said, over, failed):
         """The call through ModemManager; FAILED() when it does not take it."""
         said("Calling %s…" % number)
-        heard, mine = [], object()
+        heard, mine, dialled, gone = [], object(), [], []
         self.going = mine
+        line = past_mm(lambda _words: None)
+        if line is not None:                        # a search for networks holds ModemManager's line for minutes
+            line.say("calling")
+            line.close()
 
         def ended(words):
             while heard:
@@ -148,8 +152,10 @@ class Caller:
             state = params.unpack()[1]
             if state == ACTIVE:
                 said("Connected to %s" % number)
-            elif state == TERMINATED:
+            elif state == TERMINATED and (dialled or self.going is not mine):
                 ended("Call ended")
+            elif state == TERMINATED:                   # ModemManager says so before its answer that it could not dial
+                gone.append(True)                       # (mm-base-call.c, handle_start_ready): started() goes the other way
 
         def made(bus, result):
             try:
@@ -168,6 +174,9 @@ class Caller:
         def started(bus, result):
             try:
                 bus.call_finish(result)             # it is dialled: changed() says when somebody answers
+                dialled.append(True)
+                if gone:
+                    ended("Call ended")
             except GLib.Error as e:                 # aeroplane mode, or a network that is not ours
                 log("emergency call: %s" % e.message)
                 if self.going is not mine:              # ended by hand while it was dialled: no second way is tried
