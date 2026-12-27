@@ -67,7 +67,7 @@ class Shell(Gtk.Application):
         self.follow_clock()
         log("Home after %d ms" % ((time.monotonic() - self.began) * 1000))
         self.steps = [self.start_notes, self.start_shades, self.start_cards, self.start_keys, self.start_life, self.start_missed, self.start_lock_watch,
-                      self.phone_times, self.start_looks, self.start_cardslot] + \
+                      self.phone_times, self.start_looks, self.start_cardslot, self.start_hotel] + \
                      [lambda n=name: self.start_service(n) for name in self.services]
         GLib.idle_add(self.lift_cover)
 
@@ -153,6 +153,12 @@ class Shell(Gtk.Application):
         self.take_running(self.life.value("Running") or [])
         self.life.get("ListApps", self.take_apps)
         self.first_run()
+
+    hotel = None                # a Wi-Fi with a sign-in page (hotel.py)
+
+    def start_hotel(self):
+        from . import hotel
+        self.hotel = hotel.start(self)
 
     missed = None               # the light for what came while the screen was dark
 

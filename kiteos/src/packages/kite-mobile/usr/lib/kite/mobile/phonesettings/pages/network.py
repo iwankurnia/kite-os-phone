@@ -32,12 +32,13 @@ class Page(desk.Page):
         proxy = km.Card(self.proxy_row)
         self.proxy_section = proxy
         widgets.show(proxy, desk.proxy_schema() is not None)
+        host.out(self.check_section)            # is there internet, or a sign-in page (hotel.py)
         host.out(self.proxy_words)              # that updates do not follow it yet, and why
         widgets.show(self.wifi_section, False)  # its switch stood on "off" until the network service had answered
         self.fill_flight(False)                 # as high as it will be: the rest does not move down
         self.known = False
         return host.body(self.message, self.flight_card, self.empty, self.wifi_section, self.networks_section,
-                         self.wired_section, proxy, self.proxy_words)
+                         self.wired_section, self.check_section, proxy, self.proxy_words)
 
     def edit_proxy(self):
         self.on_proxy(None)
@@ -61,6 +62,13 @@ class Page(desk.Page):
     def show_details(self, wifi, wired):
         """On the page of the network."""
 
+    def beyond_of(self, device):
+        """What is behind the Wi-Fi itself, also when the phone goes out through mobile data because of that."""
+        try:
+            return desk.netcheck.STATES.get(int(device.get_connectivity(2)))        # AF_INET
+        except (AttributeError, TypeError, ValueError):
+            return super().beyond_of(device)
+
     # -- one row for each network
     listed = None
 
@@ -82,7 +90,7 @@ class Page(desk.Page):
         does not feel the tap."""
         seen = wifi is not None and (
             self.client.wireless_get_enabled(), self.client.wireless_hardware_get_enabled(), self.active_network(wifi),
-            self.active_hotspot(wifi) is not None, self.busy_ssid, self.all_shown,
+            self.active_hotspot(wifi) is not None, self.busy_ssid, self.all_shown, self.beyond_of(wifi),
             frozenset(desk.connection_ssid(c) for c in self.client.get_connections()),
             frozenset((ap.get_path(), desk.ssid_text(ap), net.strength_words(ap.get_strength()), desk.is_secure(ap))
                       for ap in wifi.get_access_points()))
@@ -106,7 +114,7 @@ class Page(desk.Page):
         ssid, ap = point["ssid"], point["ap"]
         busy = self.busy_ssid == ssid
         if point["active"]:
-            words, act = "Connected", lambda: self.open_network(wifi, ssid)
+            words, act = desk.netcheck.words(self.beyond_of(wifi)) or "Connected", lambda: self.open_network(wifi, ssid)
         elif busy:
             words, act = "Connecting…", lambda: self.disconnect(wifi)
         else:
@@ -147,17 +155,19 @@ class Network(host.PhonePage):
 
     def build(self):
         self.state = km.Row(self.ssid, "", icon="network-wireless-signal-excellent-symbolic")
+        self.sign_in = km.BigButton("Sign in", self.parent_page.sign_in)
+        self.sign_in.set_no_show_all(True)
         self.settings = km.Card()
         self.details = km.Card()
         leave = km.Card(km.Row("Disconnect", icon="network-wireless-disabled-symbolic", on_activate=self.disconnect,
                                chevron=False),
                         km.Row("Forget this network", icon="user-trash-symbolic", on_activate=self.forget,
                                chevron=False, destructive=True))
-        return host.body(km.Card(self.state), self.settings, km.Section("Connection"), self.details,
+        return host.body(km.Card(self.state), self.sign_in, self.settings, km.Section("Connection"), self.details,
                          host.note("Tap a line to copy it."), leave)
 
     def shown(self):
-        for signal in ("notify::ip4-config", "notify::active-access-point"):
+        for signal in ("notify::ip4-config", "notify::active-access-point", "notify::ip4-connectivity"):
             self.handlers.append(self.wifi.connect(signal, lambda *_: self.fill()))
         self.fill()
 
@@ -175,7 +185,9 @@ class Network(host.PhonePage):
         if ap is not None:
             strength = ap.get_strength()
             band = "5 GHz" if ap.get_frequency() > 4000 else "2.4 GHz"
-            self.state.set_subtitle("Connected, %s, %s" % (net.strength_words(strength).lower(), band))
+            beyond = self.parent_page.beyond_of(self.wifi)
+            self.state.set_subtitle("%s, %s, %s" % (desk.netcheck.words(beyond) or "Connected", net.strength_words(strength).lower(), band))
+            host.show(self.sign_in, beyond == desk.netcheck.PORTAL)
         self.settings.clear()
         if conn is not None:
             form = desk.nmconn.ip_form(conn)
