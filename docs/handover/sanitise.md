@@ -1,7 +1,21 @@
 # sanitise: the whole compositor under a memory checker, and read
 27 and 28 December 2026, branch `wip/sanitise` from `wip/audit-final`. The question: why the compositor died twice in the image's test (52092111093, 52137245690; `OPEN.md`).
 
-**No trace of those two deaths, and no convincing cause.** One real fault was found and mended; it can have been neither of the two (below). What was done, what it rules out, and what it does not:
+## 28 December, 06:00: the cause, and it dies on purpose now
+**wlroots 0.18.2 closes one file twice when Xwayland ends, and the second time it is somebody else's.** `tools/local run OUT --late-x busy`: the compositor dies each time, with the trace of the image's record (52173737487), on Debian's own Wayfire too. Not mended yet.
+1. `xwayland/xwayland.c` `xwayland_mark_ready` gives `server->wm_fd[0]` to `xwm_create`, and xcb closes it in `xcb_disconnect` (`xwm_destroy`). `xwayland/server.c` keeps the number and closes it as well, in `server_finish_process`.
+2. Xwayland starts with the first X11 program and ends ten seconds after the last. The compositor then hears that two connections have ended. Usually the window manager's comes first: closed twice, but nothing has taken the number in between. **When Xwayland's own (Wayland) is handled first** - a busy compositor hears of
+   both at once, and Xwayland had said something else on the second before - `server_finish_process` closes number N, `server_start_lazy` listens on the X11 sockets again, and libwayland's copy of such a socket gets N. Then `xwm_destroy` comes: xcb **shuts N down and closes it**.
+3. The X11 socket is shut down, so there is an event for it for ever: "Starting Xwayland" though nobody asked. `wl_event_source_remove` cannot take N out of epoll any more (it is closed), the source is freed, and the next look at epoll gives the freed one: the crash in `wl_event_loop_dispatch`.
+4. The record says just that: 22:43:24.7 "Restarting Xwayland (lazy)", 25.4 "Starting Xwayland on :0", 26 the end.
+
+Mended upstream on 20 October 2025, wlroots 879243e3 "xwm: Fix double-close" ("in my case leading to use-after-free and segfaults"); 0.18.3 has it not. **Laptops have it too** (`xwayland = lazy` there as well).
+
+Why in the first minutes: nobody on a phone needs X11, but something asks for it once. The indexer (`localsearch-3`) was started 48 s before the end in the second death and 48 s before it in the recorded one; Xwayland came up 28 s after it in the latter. Its first run has GStreamer look at all its plug-ins, some of which open a display:
+that part is likely, not proven. Why none of the runs below saw it: they had Xwayland switched off.
+
+## Before that (28 December, 04:30)
+No trace of those two deaths, and no convincing cause. One real fault was found and mended; it can have been neither of the two (below). What was done, what it rules out, and what it does not:
 
 ## Found and mended
 | What | Where | Seen by | Could it have been the one? |
