@@ -2,10 +2,10 @@
 goes on when Files is left or closed, shows how far it is in the notification
 shade, and is offered again after a power cut (journal.py).
 
-The copying itself is kitefiles.engine, unchanged. What is added around it:
-room is looked at before the first byte; a card that was pulled out ends the
-copy with one sentence, not one question a file; and what was copied is
-written out to the storage itself before "Copied" is said.
+The copying itself, and what is said of a copy that cannot fit or whose card
+was taken out, is kitefiles.engine's; what was cut off is kitefiles.journal's.
+Added here: the phone's own storage keeps some room, and what is copied to it is
+on it before "Copied" is said, too (a battery may be empty the next moment).
 """
 import os
 import threading
@@ -15,23 +15,13 @@ import kitemobile as km
 from gi.repository import GLib
 
 from kiteapps import awake
-from kitefiles import engine, names, trash
+from kitefiles import engine, journal, names, places, trash
 
 from .. import away, called
 from ..shade import Line
-from . import journal
 
 SHOW_AFTER = 400                # ms: what is quicker shows nothing
 RESERVE = 200 * 1024 * 1024     # bytes of the phone's own storage that a copy or an archive leaves free
-
-
-class Trouble(Exception):
-    """In words for the person."""
-
-
-class Gone(Trouble):
-    """The storage a copy worked on is not there any more."""
-    may_come_back = True                        # so the copy stays written down (journal.written)
 
 
 class Job:
@@ -50,7 +40,7 @@ class Job:
     def fraction(self):
         """0 to 1, or None while nobody knows."""
         p = self.progress
-        if p is None or self.stage or p.phase == "counting":
+        if p is None or self.stage or p.phase in ("counting", "writing"):
             return None
         return p.fraction()
 
@@ -64,6 +54,8 @@ class Job:
             return ""
         if p.phase == "counting":
             return "Getting ready…"
+        if p.phase == "writing":
+            return "Writing the last of it. Leave the card or stick in…"
         if not p.total_bytes:
             return "{:,} of {:,}".format(min(p.done_items, p.total_items), p.total_items)
         now = time.monotonic()
@@ -168,9 +160,15 @@ class Jobs:
         self._tell()
         failed = getattr(result, "failed", None) or []
         title = text = None
-        if error is not None:
-            title = "Could not %s" % job.verb
-            text = str(error) if isinstance(error, Trouble) else engine._message(error)
+        asks = getattr(error, "quiet", False)       # who wanted the work done asks the person (an archive's password)
+        if asks:
+            pass
+        elif error is not None:
+            title, text = "Could not %s" % job.verb, engine._message(error)
+        elif getattr(result, "trouble", ""):
+            title, text = "Could not %s" % job.verb, result.trouble
+            if result.unplugged:
+                text += " Put it back in and open Files: it offers to go on."
         elif failed:
             title = "%d of the items could not be %s" % (len(failed), past(job.verb)) if len(failed) > 1 else \
                 "“%s” could not be %s" % (called(failed[0][0]), past(job.verb))
@@ -182,7 +180,7 @@ class Jobs:
             if done is not None:
                 done(result, error)
         finally:
-            if away and job.shown and not job.cancel.is_set():
+            if away and job.shown and not asks and not job.cancel.is_set():
                 self.news.show(title or "%s: done" % job.title, text or "", quiet=False)
             window = self.window(False)
             if title and window is not None:
@@ -218,37 +216,31 @@ class Jobs:
             km.message(self.window(True), "Cannot %s" % op, why)
             return None
         cancel = threading.Event()
-        guard = Guard(sources, dest)
+        folder = dest or os.path.dirname(os.path.abspath(sources[0]))
         copy = engine.Job(op, sources, dest, cancel=cancel)
         ask = lambda clash: self._ask(self._conflict, clash)            # noqa: E731
         copy.ask_conflict = journal.answer(entry, ask, cancel) if entry else ask
-
-        def ask_error(path, words):
-            guard.check()
-            return self._ask(self._trouble, op, path, words)
-        copy.ask_error = ask_error
-        copy.ready = guard.room
+        copy.ask_error = lambda path, words: self._ask(self._trouble, op, path, words)
+        copy.leave = to_leave(folder)
 
         def run(job):
             result = copy.run()
-            if copy.progress.total_bytes and (result.pairs or result.replaced):
+            if not result.trouble and (result.pairs or result.replaced) and not places.can_be_pulled_out(folder):
                 if not result.cancelled:
-                    job.stage = "Writing the last of it to %s…" % guard.name
-                guard.write_out()
+                    job.stage = "Writing the last of it…"
+                try:
+                    engine.write_out(folder)
+                except OSError as e:
+                    result.trouble = "The last of it could not be written, so do not rely on this copy. %s" % engine._message(e)
             return result
 
         def work(job):
-            try:
-                return journal.written(op, sources, dest, lambda: run(job), entry)
-            except Gone:
-                raise Gone("%s was taken out before everything was done. %s Put it back in and open Files: it offers to go on." % (
-                    guard.gone_name, "The originals are as they were, but some of what was copied may not be whole."
-                    if op == "copy" else "What was not safely moved is still in its old place.")) from None
+            return journal.written(op, sources, dest, lambda: run(job), entry)
         where = called(dest) if dest else ""
         title = "Duplicating %s" % items(sources) if dest is None else \
             "%s %s to %s" % ("Moving" if op == "move" else "Copying", items(sources), where or "/")
         return self.start(title, "folder-move-symbolic" if op == "move" else "edit-copy-symbolic", op, work,
-                          copy.progress, cancel, done, guard.devices)
+                          copy.progress, cancel, done, devices([folder, *map(os.path.dirname, map(os.path.abspath, sources))]))
 
     def trash(self, paths, done):
         """DONE(result, error); result.items: the trash's, for Undo; result.no_trash:
@@ -352,62 +344,20 @@ class Jobs:
         sheet.open()
 
 
-class Guard:
-    """Watches the storages of one copy: is there room, are they still there."""
-
-    def __init__(self, sources, dest):
-        self.dest = dest or os.path.dirname(os.path.abspath(sources[0]))
-        self.places = []                        # (a mount point, its device number)
-        for path in [self.dest, *{os.path.dirname(os.path.abspath(s)): s for s in sources}.values()]:
-            try:
-                top = trash.mount_point(path)
-                place = (top, os.stat(top).st_dev)
-            except OSError:
-                continue
-            if place not in self.places:
-                self.places.append(place)
-        self.devices = tuple(device for _top, device in self.places)
-        home = self._device(os.path.expanduser("~"))
-        self.outside = home != self._device(self.dest)
-        self.name = called(self.places[0][0]) if self.places and self.outside else "the storage"
-        self.gone_name = "The storage"
-
-    @staticmethod
-    def _device(path):
+def devices(folders):
+    """The numbers of the storages FOLDERS are on (Jobs.on_device)."""
+    out = []
+    for folder in folders:
         try:
-            return os.stat(path).st_dev
+            out.append(os.stat(folder).st_dev)
         except OSError:
-            return None
+            pass
+    return tuple(dict.fromkeys(out))
 
-    def check(self):
-        """Raise Gone when a card or stick this copy works on is out."""
-        for top, device in self.places:
-            if self._device(top) != device:
-                self.gone_name = "“%s”" % called(top)
-                raise Gone()
 
-    def room(self, progress):
-        """Called once everything is counted, before the first byte."""
-        try:
-            st = os.statvfs(self.dest)
-        except OSError:
-            return
-        free = st.f_bavail * st.f_frsize
-        if not self.outside:                    # the phone itself needs some, or no app can keep anything
-            free = max(0, free - RESERVE)
-        if st.f_blocks and progress.total_bytes > free:
-            raise Trouble("There is not enough room: this needs %s and %s is free. Nothing has been copied." %
-                          (names.format_size(progress.total_bytes), names.format_size(free)))
-
-    def write_out(self):
-        """Everything to the storage itself: a card may be pulled out next, a
-        battery may be empty."""
-        try:
-            engine.write_out(self.dest)
-        except OSError as e:
-            self.check()
-            raise Trouble("The last of it could not be written (%s). Do not rely on this copy." %
-                          (e.strerror or e)) from None
+def to_leave(folder):
+    """What a copy or an archive leaves free where FOLDER is: some of the phone's own storage, or no app can keep anything."""
+    return RESERVE if devices([folder]) == devices([os.path.expanduser("~")]) else 0
 
 
 def items(paths):

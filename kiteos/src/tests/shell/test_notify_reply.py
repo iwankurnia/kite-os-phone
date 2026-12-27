@@ -116,6 +116,15 @@ def test_what_a_note_says_about_answers():
     assert "inline-reply" in notify.CAPABILITIES
 
 
+def test_an_answer_that_outlives_its_sender_is_kept_with_the_list():
+    """"x-kite-lasting": the phone's calls and texts, whose service knows its numbers after a restart."""
+    note = notify.Note(app="Messages", actions=CHAT, sender=":1.5", reply_hint="Reply", lasting=True)
+    note.id = 7
+    again = notify.from_saved(notify.saved_form(note.record()))
+    assert again["reply"] == {"hint": "Reply", "send": "", "lasting": True} and "sender" not in again
+    assert "reply" not in notify.from_saved(dict(notify.saved_form(note.record()), reply={"hint": "x"}))
+
+
 def test_the_fields_hint():
     assert replybox.hint_words({"hint": "Message\n Anna"}, "Anna") == "Message Anna"
     assert replybox.hint_words({"hint": ""}, "Anna") == "Reply to Anna" and replybox.hint_words(None, "") == "Reply"

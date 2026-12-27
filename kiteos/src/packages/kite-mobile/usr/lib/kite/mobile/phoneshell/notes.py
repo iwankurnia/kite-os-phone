@@ -69,6 +69,13 @@ def comes_up(urgency, dnd, locked, shade_open, fullscreen, own_front):
     return not (dnd or fullscreen or own_front or urgency == LOW)
 
 
+def body_of(record, lines):
+    """(the words, lines a paragraph) of a card with at most LINES of them: Pango counts them for each paragraph,
+    and a text of a hundred short lines was a card taller than the screen."""
+    from kiteshell.notify import few_lines
+    return few_lines(record.get("body") or "", lines, 40)
+
+
 def actions_of(record):
     """[(key, words)] to press, without the tap itself, and whether it takes an answer."""
     found = [(key, words) for key, words in record.get("actions") or [] if key != "default" and words]

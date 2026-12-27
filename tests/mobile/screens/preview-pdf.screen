@@ -3,3 +3,5 @@ setup = python3 /repo/tests/mobile/data/media.py folders photos document broken
 settle = 1200
 variants = light dark text160
 group = media
+# paper is white, in dark mode too
+allow = bright in dark mode

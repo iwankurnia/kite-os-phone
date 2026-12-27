@@ -95,5 +95,5 @@ def test_the_portal_asks_here_first():
     conf, kite = configparser.ConfigParser(), configparser.ConfigParser()
     conf.read(os.path.join(folder, "kiteos-portals.conf"))
     kite.read(os.path.join(folder, "portals", "kite.portal"))
-    assert conf["preferred"]["org.freedesktop.impl.portal.Access"] == "kite;gtk"
+    assert conf["preferred"]["org.freedesktop.impl.portal.Access"] == "kite-phone;kite;gtk"        # (the first is a phone's)
     assert "org.freedesktop.impl.portal.Access" in kite["portal"]["Interfaces"].split(";")

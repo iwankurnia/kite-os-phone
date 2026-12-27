@@ -79,7 +79,7 @@ def test_the_key_that_lights_it_is_not_typed():
     with open(os.path.join(SHELL, "kite-greeter"), encoding="utf-8") as f:
         text = f.read()
     handler = text[text.index("def on_key("):]
-    assert handler.index("if self.dark.key(event):") < handler.index("hide_on_typing") < handler.index("take_typing")
+    assert handler.index("if self.dark is not None and self.dark.key(event):") < handler.index("hide_on_typing") < handler.index("take_typing")
     assert "self.dark.close()" in text[text.index("        def quit(self):"):]
 
 

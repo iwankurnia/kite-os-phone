@@ -70,7 +70,7 @@ CASES = (
     ("a text is saved", "text-new", ["type Ask about the string", "tap Save", "wait 700", "tap Save"], [r"Ask about the string"],
      "cat Documents/Untitled.txt"),
     ("a text that nobody saved is kept", "text-new", ["type Ask about the string", "wait 2600"], [r"Ask about the string"],
-     "cat .local/state/kite/phone/text/*.json"),
+     "cat .local/state/kite/text-drafts/*"),
     ("a sum is remembered", "calc-empty", ["tap 7", "tap Multiply", "tap 8", "tap Equals", "wait 1200"], [r'"7.u00d78",\s+"56"'],
      "cat .local/state/kite/phone/calc.json"),
     ("an answer is copied", "calc-empty", ["tap 7", "tap Multiply", "tap 8", "tap Equals", "tap Copy the answer"], [r"words: 56"], CLIP),

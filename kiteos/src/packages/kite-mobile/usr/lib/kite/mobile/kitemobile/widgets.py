@@ -836,6 +836,11 @@ class Card(_DesktopCard):
         for row in rows:
             self.add_row(row)
 
+    def insert(self, row, position):
+        """GTK says "add" of a row that is added, and nothing of one that is put in between."""
+        super().insert(row, position)
+        self._came(self, row)
+
     def _came(self, _card, row):
         size = getattr(row, "lead_size", None)
         if size is None:

@@ -325,7 +325,7 @@ def test_settings_without_room(desk):
     code = """
 from kiteapps import common
 real = common.save_json
-def full(path, data):
+def full(path, data, sync=False):
     if path == cd.settings_path():
         raise OSError(28, "No space left on device")
     real(path, data)

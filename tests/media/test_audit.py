@@ -8,9 +8,9 @@ import threading
 import pytest
 
 from kiteapps import music, textio
-from kitefiles import archive, engine, thumbs, undo
+from kitefiles import archive, engine, journal, thumbs, undo
 from kitemedia import place
-from kitemedia.files import data, jobs, journal
+from kitemedia.files import data, jobs
 
 
 def put(path, what=b"x", when=1000000000):

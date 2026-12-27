@@ -67,6 +67,7 @@ SHELL_DARK = "shell-dark.css"
 # Above GTK's user priority (the account's gtk.css imports gtk-apps.css
 # there), in this order: the shell's names over kite-dark.css's, the accent
 # over everything.
+CONTRAST_HAS_DARK = False       # kitemobile.look says True
 PRIORITY = {DARK: 1, CHROME: 1, SHELL_DARK: 2, "accent": 3}
 
 DARK_PAGE = (0x20, 0x20, 0x20)
@@ -458,7 +459,10 @@ class Follower:
 
     def high_contrast(self):
         """An app while Settings > Accessibility > High contrast is on: GTK's
-        HighContrast theme is black on white and has no dark side here."""
+        HighContrast theme is black on white and has no dark side here, but
+        a phone's kit draws one (CONTRAST_HAS_DARK)."""
+        if CONTRAST_HAS_DARK:
+            return False
         name = self._settings.get_property("gtk-theme-name") if self._settings is not None else None
         return self.scope == "app" and "highcontrast" in (name or "").lower()
 

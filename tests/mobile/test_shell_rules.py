@@ -346,6 +346,37 @@ def test_the_guard_counts_and_the_screen_only_reads(tmp_path):
     assert one.wrong == 0
 
 
+def test_the_hotspot_asks_also_when_the_question_comes_late(monkeypatch):
+    """The first tap reads what the Wi-Fi chip can do, so toggle() has no question yet."""
+    from phoneshell import quickshade
+    asked, answers = [], []
+    spot = type("Spot", (), {"asking": "Turning the hotspot on disconnects Wi-Fi from “Home”: this Wi-Fi card cannot do both.",
+                             "answer": lambda self, yes: (answers.append(yes), setattr(self, "asking", ""))})()
+    monkeypatch.setattr(quickshade.km, "confirm", lambda _p, _t, words, **_k: asked.append(words) or True)
+    shade = type("Shade", (), {"hotspot_question": False, "device": type("D", (), {"status": type("S", (), {"hotspot": spot})}),
+                               "is_open": lambda self: self.there, "there": True})()
+    quickshade.QuickShade.ask_hotspot(shade)
+    quickshade.QuickShade.ask_hotspot(shade)
+    assert answers == [True] and asked == ["Turning the hotspot on disconnects Wi-Fi from “Home”: the phone cannot do both."]
+    spot.asking, shade.there = "again", False
+    quickshade.QuickShade.ask_hotspot(shade)
+    assert answers == [True, False] and len(asked) == 1         # the shade has closed: nobody is asked out of the blue
+
+
+def test_the_proxys_words_on_a_phone():
+    from phonesettings.words import phone_words
+    assert phone_words("Updates and App Centre do not yet: they need an administrator's password. Press Edit and Save again.").endswith(
+        "they need your PIN or password. Tap Proxy and save it again.")
+    assert phone_words("for the last two an administrator's password is asked for.") == "for the last two your PIN or password is asked for."
+
+
+def test_a_text_of_a_hundred_lines_is_a_card_like_others():
+    from phoneshell import notes
+    text, each = notes.body_of({"body": "\n\n".join("line %d" % n for n in range(100))}, 3)
+    assert (text.count("\n") + 1) * each <= 3 and text.startswith("line 0\nline 1\nline 2 line 3")
+    assert notes.body_of({"body": "a long one " * 40}, 3)[1] == 3 and notes.body_of({}, 2)[0] == ""
+
+
 def test_kite_pin_guard(tmp_path):
     import subprocess
     guard = os.path.join(os.path.dirname(phoneshell.HERE), "kite-pin-guard")

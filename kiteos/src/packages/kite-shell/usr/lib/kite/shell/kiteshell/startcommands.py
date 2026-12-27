@@ -31,7 +31,7 @@ KILL_AFTER_MS = 3000            # Task Manager's wait between asking and ending
 DESKTOP = {"systemd", "(sd-pam)", "wayfire", "Xwayland", "kite-shell", "kite-session", "kite-autostart",
            "kite-powerd", "kite-idle", "kite-idle-guard", "kite-shell-guard", "swayidle", "kite-lock", "kite-greeter",
            "kite-safety", "greetd", "cage", "dbus-run-sessio", "dbus-daemon", "dbus-broker", "at-spi-bus-laun",
-           "at-spi2-registr", "gnome-keyring-d"}
+           "at-spi2-registr", "gnome-keyring-d", "kite-callsd", "kite-call-screen"}
 SHARED = {"kite-apphost"}
 # The engines of containers and virtual machines and their helpers (kite-tasks' MACHINE_PROGRAMS and
 # MACHINE_HELPERS): Task Manager has them in a row of their own, whoever started them.

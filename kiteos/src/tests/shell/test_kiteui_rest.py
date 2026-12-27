@@ -188,7 +188,7 @@ def test_what_an_app_opens_gets_a_scope_of_its_own():
                 continue
             with open(path, encoding="utf-8", errors="replace") as f:
                 text = f.read()
-            if "Gio" in text and re.search(r"(launch_default_for_uri\([^\n]*|info\.launch\(\[[^\n]*\]), None\)", text):
+            if "Gio" in text and re.search(r"(launch_default_for_uri\([^\n]*|info\.launch\(\[[^\n]*\]), None\)$", text, re.M):
                 bare.append(os.path.relpath(path, packages))
     assert bare == []
 

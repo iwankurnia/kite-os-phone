@@ -637,7 +637,7 @@ def test_the_day_summer_time_begins_has_a_line_of_its_own(monkeypatch):
 def full_disk(monkeypatch, folder):
     real = cd.common.save_json
 
-    def save_json(path, data):
+    def save_json(path, data, sync=False):
         if path.startswith(str(folder)):
             raise OSError(28, "No space left on device")
         real(path, data)

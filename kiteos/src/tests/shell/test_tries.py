@@ -16,6 +16,7 @@ from kitelock import tries  # noqa: E402
 @pytest.fixture
 def folder(tmp_path, monkeypatch):
     monkeypatch.setattr(tries, "FOLDER", str(tmp_path))
+    monkeypatch.setattr(tries, "PHONE", str(tmp_path / "no phone"))
     return tmp_path
 
 
@@ -28,6 +29,18 @@ def test_each_screen_reads_its_own_count(folder):
     assert tries.left("sam", "polkit-1", "sam", now=1000) == 0
     assert tries.left("sam", "polkit-1", "bob", now=1000) == 900
     assert tries.left("sam", now=1031) == 0 and tries.left("bob", now=1000) == 0
+
+
+def test_a_phone_has_one_count_and_longer_waits(folder, monkeypatch):
+    (folder / "guard").write_text("")
+    monkeypatch.setattr(tries, "PHONE", str(folder / "guard"))
+    (folder / "sam.root").write_text("7 1300\n")
+    assert tries.left("sam", "polkit-1", "sam", now=1000) == 300 and tries.left("sam", now=1000) == 300
+    (folder / "sam").write_text("10 4600\n")
+    assert tries.left("sam", "polkit-1", "sam", now=1000) == 3600 and tries.left("bob", now=1000) == 0
+    with open(os.path.join(PKG, "..", "kite-mobile", "usr", "lib", "kite", "mobile", "kite-pin-guard"), encoding="utf-8") as f:
+        said = re.findall(r"echo (\d+) ;;", f.read().split("waits()", 1)[1].split("esac")[0])
+    assert [int(n) for n in said][1:] == list(tries.PHONE_WAITS)
 
 
 @pytest.mark.parametrize("junk", ["", "x", "5", "5 x", "0 9999", "-1 9999", "5 1 2", "\x00\xff"])
