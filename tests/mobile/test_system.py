@@ -76,6 +76,12 @@ def test_mobile_data_that_does_not_start_is_said():
     assert celldata.words(False, False, False, True, False) == celldata.words(True, False, False, False, False) == celldata.OUTSIDE
 
 
+def test_app_centre_offers_what_can_move():
+    """It offered XTerm, and said "is on the card" when nothing had moved."""
+    import phonestore
+    assert phonestore.can_move("xterm:\ntides:\n       6 MiB  /opt/tides\nchess:\n") == {"tides"}
+
+
 def test_digits_that_are_none_to_a_sim_card():
     """Each wrong PIN costs one of three tries: what cannot be one is not sent."""
     assert modem.check_pin("12\u00b34") and modem.check_pin("\u0661\u0662\u0663\u0664")

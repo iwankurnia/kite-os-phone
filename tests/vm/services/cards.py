@@ -5,7 +5,7 @@ import time
 
 from .phone import SLOW, card
 
-OPEN = "findmnt -rno TARGET,SOURCE,FSTYPE | grep -E ' /dev/(mmcblk|sd|dm-)'"
+OPEN = "findmnt -rno TARGET,SOURCE,FSTYPE | grep -E ' /dev/(mmcblk|sd|dm-|mapper/luks)'"
 AT = "$(findmnt -rno TARGET -S %s | sed 's/\\\\x20/ /g' | head -n 1)"
 
 
@@ -283,7 +283,7 @@ def several_parts(phone):
         phone.tap(lock.split(",")[0] if lock else "encrypted", 2)
     phone.type("maple-harbour")
     phone.tap("Open", 3)
-    opens = phone.see("note.txt", limit=60)
+    opens = phone.until(OPEN + " | grep -q /Secrets", "the stick open", 60) and phone.see("Secrets", limit=30)
     phone.r.note("The keyring, which remembers its password", phone.out(phone.user(
         "busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/aliases/default org.freedesktop.Secret.Collection Locked; pgrep -af 'keyring|gcr'")))
     phone.check("and opens with the right one", opens, " | ".join(phone.words())[:300] + phone.out(OPEN))
@@ -313,6 +313,11 @@ def unreadable(phone):
 
 def for_apps(phone):
     """App Centre sets the blank card up, an app moves onto it and back."""
+    phone.run("""d=/run/kite-test/deb; mkdir -p $d/DEBIAN $d/opt/tide-tables $d/usr/share/applications; cd $d
+printf 'Package: tide-tables\\nVersion: 1\\nArchitecture: all\\nMaintainer: Nobody <nobody@example.org>\\nDescription: Tide tables\\n' > DEBIAN/control
+head -c 6000000 /dev/urandom > opt/tide-tables/tables; printf '#!/bin/sh\\nexec sleep 60\\n' > opt/tide-tables/run; chmod 755 opt/tide-tables/run
+printf '[Desktop Entry]\\nType=Application\\nName=Tide Tables\\nExec=/opt/tide-tables/run\\nIcon=text-x-generic\\n' > usr/share/applications/tide-tables.desktop
+dpkg-deb -b $d /run/kite-test/tide.deb && dpkg -i /run/kite-test/tide.deb""", 120)
     phone.open("kite-app-centre --page storage", "kite-apps")
     time.sleep(6 * SLOW)
     phone.shot("store-storage")
@@ -325,10 +330,17 @@ def for_apps(phone):
     phone.check("and sets it up for apps", ok and "ext4" in options and "nosuid,nodev" in options, options)
     phone.see("The card is ready", limit=30)
     phone.shot("store-card")
-    _code, moved = phone.run("kite-storage move-app xterm", 120)
-    where = moved[-300:] + phone.out("kite-storage status")
-    phone.check("an app lies on the card", "xterm" in where and "[ok]" in where, where)
-    phone.run("kite-storage restore-app xterm", 60)
+    phone.check("App Centre offers what can move, and only that", phone.see("Tide Tables", limit=40) and "XTerm" not in " ".join(phone.words()).split("Could move", 1)[-1],
+                " | ".join(phone.words())[:400])
+    phone.tap("Tide Tables", 3)
+    phone.tap("Move", 4)
+    phone.pin_asked(limit=20)
+    said = phone.see("is on the card", "was not moved", limit=120)
+    where = phone.out("kite-storage status; ls -la /opt; ls -la /opt/tide-tables/")
+    phone.check("an app lies on the card", "is on" in said and "[ok]" in where and "tide-tables" in where, said + where)
+    phone.shot("store-moved")
+    phone.check("and is whole", phone.out("cmp /opt/tide-tables/tables /run/kite-test/deb/opt/tide-tables/tables && echo same") == "same")
+    phone.run("kite-storage restore-app tide-tables; dpkg -P tide-tables", 90)
 
 
 def set_up_before(phone):

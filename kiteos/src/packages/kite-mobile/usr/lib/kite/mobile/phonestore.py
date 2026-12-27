@@ -50,6 +50,17 @@ def lists_there():
     return bool(glob.glob(os.path.join(os.environ.get("KITE_APT_LISTS", "/var/lib/apt/lists"), "*_Packages*")))
 
 
+def can_move(text):
+    """The packages in the answer of `kite-storage candidates` that have folders under them."""
+    found, now = set(), None
+    for line in text.splitlines():
+        if not line.startswith(" "):
+            now = line.rstrip(":")
+        elif line.strip() and now:
+            found.add(now)
+    return found
+
+
 class Job:
     """STEPS: programs run one after another as root (kite-storage), as the laptop's run_task."""
 
@@ -718,16 +729,38 @@ class Store(km.PhoneWindow):
                                    on_activate=self.move_folder))
             page.add(km.Section("Folders on the card"), folders)
             big = sorted((a for a in self.everything() if not a["moved"] and a["source"] == "debian"),
-                         key=lambda a: -a["size"])[:5]
-            if big:
-                apps = km.Card()
-                for app in big:
+                         key=lambda a: -a["size"])[:12]
+            words, apps = km.Section("Could move to the card"), km.Card()
+            page.add(words, apps)
+
+            def fill(can):
+                """Many apps share their folders with others, or are small: moving those would move nothing."""
+                for app in [a for a in big if a["pkg"] in can][:5]:
                     apps.add_row(km.Row(app["name"], None, icon=self.picture(app.get("icon"), km.APP),
                                         value=self.data.size_text(app["size"]), on_activate=lambda a=app: self.move_app(a)))
-                page.add(km.Section("Could move to the card"), apps)
+                for part in (words, apps):
+                    part.set_no_show_all(not can)
+                    part.show_all() if can else part.hide()
+            for part in (words, apps):
+                part.set_no_show_all(True)
+                part.hide()
+            kiteui.run_async(lambda: self.movable([a["pkg"] for a in big]), fill, lambda _e: None)
         page.add(note("An app on the card starts a little slower. Apps from Flathub stay on the phone."))
 
+    def movable(self, packages):
+        """Those of PACKAGES with something of their own to move."""
+        return can_move(self.data.run([self.data.KS, "candidates", *packages], timeout=60)[1]) if packages else set()
+
     def move_app(self, app):
+        def asked(can):
+            if app["pkg"] in can:
+                self.move_app_now(app)
+            else:
+                km.message(self, "%s stays on the phone" % app["name"], "It is small, or shares its files with other apps: "
+                                                                        "there is nothing that could move.")
+        kiteui.run_async(lambda: self.movable([app["pkg"]]), asked, lambda _e: self.move_app_now(app))
+
+    def move_app_now(self, app):
         if km.confirm(self, "Move %s to the memory card?" % app["name"], "%s move, with its settings. Leave the card in while "
                       "you use the app." % (self.data.size_text(app["size"]) or "Its files"), ok="Move"):
             self.jobs.add(Job(app["pkg"], "Moving %s" % app["name"], "%s is on the card" % app["name"],
