@@ -67,6 +67,67 @@ def test_pins():
     assert modem.check_apn({"apn": "internet.example"}) == "" and modem.check_apn({"apn": "a b"})
 
 
+def test_mobile_data_that_does_not_start_is_said():
+    from phonesettings import celldata
+    assert celldata.words(True, True, False, True, False) == "In use now"
+    assert celldata.words(True, False, True, True, False) == "Connecting…"
+    assert "access point" in celldata.words(True, False, False, True, False)
+    assert celldata.words(True, False, False, True, True) == "Off while roaming"
+    assert celldata.words(False, False, False, True, False) == celldata.words(True, False, False, False, False) == celldata.OUTSIDE
+
+
+def test_app_centre_offers_what_can_move():
+    """It offered XTerm, and said "is on the card" when nothing had moved."""
+    import phonestore
+    assert phonestore.can_move("xterm:\ntides:\n       6 MiB  /opt/tides\nchess:\n") == {"tides"}
+
+
+def test_a_vpn_is_removed_by_the_client_of_now(monkeypatch):
+    """The page had rested while its row stayed: "could not be removed: Object is no longer in the client cache"."""
+    import types
+    pytest.importorskip("gi")
+    monkeypatch.syspath_prepend(os.path.join(SRC, "kite-shell/usr/lib/kite/shell"))
+    vpn = importlib.import_module("kitesettings.pages.vpn")
+    gone, now = types.SimpleNamespace(get_uuid=lambda: "7"), object()
+    page = types.SimpleNamespace(client=types.SimpleNamespace(get_connection_by_uuid={"7": now}.get))
+    assert vpn.Page.known(page, gone) is now
+    page.client = None
+    assert vpn.Page.known(page, gone) is gone
+    later = []                                  # the page woke this moment: no client yet, so a little later
+    monkeypatch.setattr(vpn.GLib, "timeout_add", lambda _ms, call, conn: later.append(conn))
+    page.on_screen, page.remove = True, None
+    assert vpn.Page.remove(page, gone) is False and later == [gone]
+
+
+def test_a_page_that_was_left_rests_before_settings_is_paused(monkeypatch):
+    """Paused ten seconds after it left the screen, Settings never came to take "others can find this phone" back."""
+    monkeypatch.syspath_prepend(os.path.join(SRC, "kite-shell/usr/lib/kite/shell"))
+    from kitelife import policy
+    assert importlib.import_module("phonesettings.app").REST_AFTER <= policy.LEAVE / 2
+
+
+def test_a_page_that_waits_for_a_network_does_not_rest(monkeypatch):
+    """The shell's card asks for another password, in a window of its own: the page behind it forgot what it had begun, and a network
+    that never worked was kept without a word."""
+    import types
+    monkeypatch.syspath_prepend(os.path.join(SRC, "kite-shell/usr/lib/kite/shell"))
+    app = importlib.import_module("phonesettings.app")
+    later, rested = [], []
+    monkeypatch.setattr(app.GLib, "timeout_add_seconds", lambda after, _what: later.append(after) or 7)
+    monkeypatch.setattr(app.Gtk.Window, "list_toplevels", lambda: [])
+
+    class Host:
+        def __init__(self, pending):
+            self.page = types.SimpleNamespace(pending=pending)
+
+        def rest(self):
+            rested.append(self.page.pending)
+    monkeypatch.setattr(app.host, "Host", Host)
+    for pending in (("Harbour", None, True), None):
+        app.SettingsWindow.rest(types.SimpleNamespace(running=Host(pending), rest=None, rest_timer=1))
+    assert rested == [None] and len(later) == 1
+
+
 def test_digits_that_are_none_to_a_sim_card():
     """Each wrong PIN costs one of three tries: what cannot be one is not sent."""
     assert modem.check_pin("12\u00b34") and modem.check_pin("\u0661\u0662\u0663\u0664")
@@ -83,6 +144,15 @@ def test_access_points_of_an_operator(tmp_path):
     assert modem.read_apns("00101", str(path)) == [
         {"name": "Internet", "apn": "internet.example", "user": "u", "password": ""}]
     assert modem.read_apns("00109", str(path)) == [] and modem.read_apns("", str(path)) == []
+
+
+def test_a_network_that_is_only_a_number_gets_its_name(tmp_path):
+    path = tmp_path / "providers.xml"
+    path.write_text("""<serviceproviders><country code="xx">
+      <provider><name>Lantern Telecom</name><gsm><network-id mcc="001" mnc="02"/><network-id mcc="001" mnc="03"/></gsm></provider>
+      <provider><name>Lantern by another name</name><gsm><network-id mcc="001" mnc="02"/></gsm></provider></country></serviceproviders>""")
+    assert modem.network_names(["00102", "00103", "00109", ""], str(path)) == {"00102": "Lantern Telecom", "00103": "Lantern Telecom"}
+    assert modem.network_names([], str(path)) == {} == modem.network_names(["00102"], str(tmp_path / "none"))
 
 
 # ----------------------------------------------------- fits a phone or not --
@@ -217,6 +287,7 @@ def test_a_vpn_over_the_modem_is_mobile_data_too(tmp_path, monkeypatch):
     monkeypatch.setattr(network, "NM_RUN", str(tmp_path))
     fake = tmp_path / "nmcli"
     monkeypatch.setattr(network, "NMCLI", str(fake))
+    monkeypatch.setattr(network, "ROUTES", str(tmp_path / "route"))
 
     def device(name, kind, metered="no", state="100 (connected)"):
         return "GENERAL.DEVICE:%s\nGENERAL.TYPE:%s\nGENERAL.IP-IFACE:%s\nGENERAL.METERED:%s\nGENERAL.STATE:%s\n" % (
@@ -232,8 +303,27 @@ def test_a_vpn_over_the_modem_is_mobile_data_too(tmp_path, monkeypatch):
     assert paid(modem_, vpn, wifi, shared=["wlan0"]) == ["rmnet0", "wg0"]       # the hotspot is no way out
     assert paid(modem_, vpn, wifi) == ["rmnet0"] and paid(vpn) == []
     assert paid(device("wlan0", "wifi", "yes"), vpn) == ["wg0", "wlan0"]        # "Save data here" on a Wi-Fi
+    # beside a Wi-Fi that leads nowhere the internet comes by the modem: so does the VPN's
+    head = "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n"
+    (tmp_path / "route").write_text(head + "wlan0 00000000 0101A8C0 0003 0 0 20600 00000000 0 0 0\nrmnet0 00000000 0 0001 0 0 700 00000000 0 0 0\n"
+                                           "wg0 00000000 0 0001 0 0 50 00000000 0 0 0\n")
+    assert paid(modem_, vpn, wifi) == ["rmnet0", "wg0"]
+    (tmp_path / "route").write_text(head + "wlan0 00000000 0101A8C0 0003 0 0 600 00000000 0 0 0\nrmnet0 00000000 0 0001 0 0 700 00000000 0 0 0\n")
+    assert paid(modem_, vpn, wifi) == ["rmnet0"]
     monkeypatch.setattr(config, "_MOBILE", str(tmp_path / "none"))
     assert paid(modem_, vpn) == []                                              # a laptop goes by the settings
+
+
+def test_the_way_out(tmp_path):
+    from kitefirewall import network
+    routes = tmp_path / "route"
+    head = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+    row = "%s\t%s\t0101A8C0\t0003\t0\t0\t%d\t%s\t0\t0\t0\n"
+    routes.write_text(head + row % ("wlan0", "00000000", 20600, "00000000") + row % ("rmnet0", "00000000", 700, "00000000") +
+                      row % ("tun0", "00000000", 50, "00000000") + row % ("wlan0", "0001A8C0", 600, "00FFFFFF"))
+    assert network.way_out({"tun0"}, str(routes)) == "rmnet0"
+    routes.write_text(head)
+    assert network.way_out((), str(routes)) is None and network.way_out((), str(tmp_path / "none")) is None
 
 
 def test_the_name_of_a_network_is_not_read_as_a_connection(tmp_path, monkeypatch):
@@ -477,6 +567,19 @@ def test_a_card_opens_by_itself_unless_the_phone_is_locked(monkeypatch):
     here.phone_unlocked()
     assert opened == [card]                     # and never the phone's own partitions
     here.consider(chip)
+    # GVfs gives up what it could not read within five seconds; here it opens for a minute after its drive came
+    slow, now = Volume(False), [100.0]
+    drive = type("Drive", (), {"is_removable": lambda _s: True, "is_media_removable": lambda _s: True})()
+    slow.should_automount, slow.get_drive = lambda: False, lambda: drive
+    monkeypatch.setattr(slot.time, "monotonic", lambda: now[0])
+    here.consider(slow)
+    here.came = {drive: 20.0}
+    here.consider(slow)
+    assert opened == [card]
+    here.came = {drive: 90.0}
+    here.consider(slow)
+    assert opened == [card, slow]
+    opened.remove(slow)
     here.phone_unlocked()                             # ejected meanwhile, or not: nothing is opened a second time
     assert opened == [card]
 
@@ -485,7 +588,7 @@ def test_a_card_slot_leaves_the_laptops_own_names_alone():
     """KiteOS 2026.12.21 has a method of the same name, called by the bus with three words: an exception at each start of the shell."""
     pytest.importorskip("gi")
     slot = importlib.import_module("phoneshell.cardslot")
-    assert {n for n in vars(slot.CardSlot) if n in vars(slot.drives.Drives) and not n.startswith("__")} == {"consider"}
+    assert {n for n in vars(slot.CardSlot) if n in vars(slot.drives.Drives) and not n.startswith("__")} == {"consider", "just_come"}
 
 
 def test_printers_that_only_say_that_they_are_there():

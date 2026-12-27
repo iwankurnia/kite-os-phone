@@ -183,7 +183,7 @@ class Store:
             old = ours.get(event.uid)
             if event.part.get("RECURRENCE-ID") and old is not None and not old.part.get("RECURRENCE-ID"):
                 try:
-                    key = event.replaces()
+                    key = event.replaces(old)
                 except (ValueError, OverflowError):
                     continue
                 before = old.others.pop(key, None)

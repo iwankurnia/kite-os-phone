@@ -29,16 +29,8 @@ def read():
     have = {p["name"] for p in known}
     known += [{"name": name, "state": "idle", "words": "Ready", "description": "", "location": ""}
               for name in parse_around(around[1]) if name not in have]
-    default = default or own_default()
+    default = default or printers.own_default()
     return known, default, running or around[0] == 0
-
-
-def own_default(path=None):
-    """What was chosen here before (lpoptions -d); lpstat names it only when it has a queue."""
-    for line in util.read_text(path or os.path.expanduser("~/.cups/lpoptions")).splitlines():
-        if line.startswith("Default "):
-            return line.split()[1]
-    return ""
 
 
 def shut_out():

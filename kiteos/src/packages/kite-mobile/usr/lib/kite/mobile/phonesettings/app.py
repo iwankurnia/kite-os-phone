@@ -24,7 +24,8 @@ from . import host, index  # noqa: E402
 APP_ID = "org.kiteos.Settings"
 CSS = os.environ.get("KITE_SETTINGS_CSS", "/usr/share/kite/shell/settings.css")
 PHONE_CSS = os.path.join(os.environ.get("KITE_MOBILE_SHARE", "/usr/share/kite/mobile"), "settings.css")
-REST_AFTER = 15                 # seconds another app is in front before the page stops listening
+REST_AFTER = 5                  # seconds another app is in front before the page stops listening: well before kitelife pauses Settings
+                                # (policy.LEAVE), or a phone whose Bluetooth page was left would stay visible to everybody
 MOST_FOUND = 30
 
 
@@ -229,7 +230,9 @@ class SettingsWindow(km.PhoneWindow):
     def rest(self):
         self.rest_timer = 0
         ours = any(w.is_active() for w in Gtk.Window.list_toplevels() if isinstance(w, Gtk.Window))
-        if ours:                        # a sheet of ours: look again, for nobody tells when another app covers it
+        # a sheet of ours: look again, for nobody tells when another app covers it. Or a page that waits for how something ends
+        # (joining a Wi-Fi network, while the shell's card asks for another password): it would never hear, nor say
+        if ours or getattr(getattr(self.running, "page", None), "pending", None):
             self.rest_timer = GLib.timeout_add_seconds(REST_AFTER, self.rest)
         elif isinstance(self.running, host.Host):
             self.running.rest()

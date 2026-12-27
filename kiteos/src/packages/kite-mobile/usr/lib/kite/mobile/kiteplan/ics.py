@@ -408,8 +408,8 @@ class Event:
         for line in part.all("EXDATE"):
             for value in line.value.split(","):
                 try:
-                    self.without.add(self._key(moment(line._replace(value=value), zones)))
-                except ValueError:
+                    self.without.add(self._key(self.as_ours(moment(line._replace(value=value), zones))))
+                except (ValueError, OverflowError):
                     pass
         self.more = []
         for line in part.all("RDATE"):
@@ -427,9 +427,23 @@ class Event:
     def _key(value):
         return value.astimezone(UTC) if isinstance(value, dt.datetime) else value
 
-    def replaces(self):
-        """The time in its row that this changed day stands for."""
-        return self._key(moment(self.part.get("RECURRENCE-ID"), self.zones))
+    def as_ours(self, value):
+        """A day or a time of this row, named by somebody, as the row has it: a day at the row's hour, or the day of a time. Some
+        programs name a single day of a row of hours by its date, and the other way round."""
+        if self.all_day:
+            return (value.astimezone() if value.tzinfo is UTC else value).date() if isinstance(value, dt.datetime) else value
+        return value.astimezone(self.start.tzinfo) if isinstance(value, dt.datetime) else self._at(value)
+
+    def replaces(self, row=None):
+        """The time in its ROW that this changed day stands for."""
+        value = moment(self.part.get("RECURRENCE-ID"), self.zones)
+        return self._key(row.as_ours(value) if row is not None else value)
+
+    def stands_for(self, m):
+        """The time in this row that M, one of its moments, stands for: a changed day may lie elsewhere by now, or have hours where
+        the row has none."""
+        other = m.event is not self and m.event.part.get("RECURRENCE-ID")
+        return self.as_ours(m.event.replaces() if other else m.start)
 
     @property
     def repeats(self):
@@ -554,6 +568,7 @@ class Event:
 
     def leave_out(self, start):
         """That one time does not happen."""
+        start = self.as_ours(start)
         key = self._key(start)
         self.others.pop(key, None)
         params, text = written(start, True) if getattr(self.start, "tzinfo", None) is not UTC else written(start)
@@ -566,6 +581,7 @@ class Event:
 
     def end_before(self, start):
         """Nothing from START on: the rule gets an end, and the single days beside it go."""
+        start = self.as_ours(start)
         key = self._key(start)
         for more in [x for x in self.more if self._key(x) >= key]:
             self.leave_out(more)
@@ -650,8 +666,8 @@ class Calendar:
                 self.events.append(event)
                 continue
             try:
-                whole.others[event.replaces()] = event
-            except ValueError:
+                whole.others[event.replaces(whole)] = event
+            except (ValueError, OverflowError):
                 self.skipped += 1
         return self
 

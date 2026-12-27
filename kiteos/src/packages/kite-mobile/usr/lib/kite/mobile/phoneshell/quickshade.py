@@ -501,11 +501,12 @@ class WifiPage(ListPage):
 
     def fill(self):
         from kiteshell.quick import network_subtitle
-        from . import hotel
-        beyond = hotel.behind(self.wifi.device) if self.wifi.device is not None else None
+        from phonesettings import internet
+        beyond = internet.level(self.wifi.device) if self.wifi.device is not None else internet.UNKNOWN
         rows = []
         for net in self.wifi.networks[:20]:
-            text = self.wifi.errors.get(net["ssid"]) or network_subtitle(net, self.wifi.busy == net["ssid"], beyond)
+            text = self.wifi.errors.get(net["ssid"]) or \
+                (internet.words(beyond) if net["active"] and beyond != internet.FULL else network_subtitle(net, self.wifi.busy == net["ssid"]))
             if net["known"] and not net["active"] and self.wifi.busy != net["ssid"] and net["ssid"] not in self.wifi.errors:
                 text = "Saved"
             row = km.Row(net["ssid"], text, icon=net["icon"], lines=1, chevron=False, on_activate=lambda n=net: self.pick(n),
@@ -526,9 +527,9 @@ class WifiPage(ListPage):
 
     def pick(self, net):
         if net["active"]:
-            from kiteshell import netcheck, netsignin
-            from . import hotel
-            wants = [("web-browser-symbolic", "Sign in", netsignin.sign_in)] if hotel.behind(self.wifi.device) == netcheck.PORTAL else []
+            from phonesettings import internet
+            wants = [("web-browser-symbolic", "Sign in", lambda: internet.sign_in(self.wifi.status.client))] \
+                if internet.level(self.wifi.device) == internet.PORTAL else []
             km.ActionSheet(self.shade, net["ssid"], [
                 *wants, ("network-wireless-disabled-symbolic", "Disconnect", self.wifi.disconnect),
                 ("preferences-system-network-symbolic", "Network settings", lambda: self.shade.shell.settings("network")),

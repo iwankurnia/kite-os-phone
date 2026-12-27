@@ -3,8 +3,9 @@
 
 The browser is the wrong place for it: it asks for https first, and the page of a stranger's network would get its
 cookies. Here nothing is kept: a place for the page in memory only, no saved passwords, no downloads, no camera, no
-proxy, and it goes with the window. The shell opens it (phoneshell/hotel.py), keeps mobile data out of the way
-meanwhile, and says when the internet is there. The laptops have kite-wifi-signin for the same.
+proxy, and it goes with the window. Settings and the shell's card open it (phonesettings/internet.py); mobile data waits
+meanwhile and goes on when this window is closed. NetworkManager is asked after each page that has come: nobody signs in
+without one, so no timer is needed. The laptops have kite-wifi-signin for the same.
 
 KITE_WIFI_SIGNIN_URL: tests only."""
 import os
@@ -22,6 +23,7 @@ import kitemobile as km  # noqa: E402
 from gi.repository import GLib, WebKit2  # noqa: E402
 
 from kitebrowser import address, engine, ime  # noqa: E402
+from phonesettings import internet  # noqa: E402
 
 ID = "org.kiteos.NetworkPage"
 # NetworkManager's own address for its check (21-kite-connectivity.conf): it never moves on to https by itself, so the
@@ -65,8 +67,21 @@ class Window(km.PhoneWindow):
             km.IconButton("view-refresh-symbolic", "Load it again", self.again), km.IconButton("window-close-symbolic", "Done", self.close)])
         self.page.fill(self.view)
         self.push(self.page)
-        self.wrong = False
+        self.wrong, self.client = False, None
+        self.connect("destroy", lambda *_: self.client is not None and internet.go_on(self.client))
+        self.network()
         self.again()
+
+    def network(self):
+        gi.require_version("NM", "1.0")
+        from gi.repository import NM
+
+        def there(_source, result):
+            try:
+                self.client = NM.Client.new_finish(result)
+            except GLib.Error as e:
+                print("NetworkManager: %s" % e.message, flush=True)
+        NM.Client.new_async(None, there)
 
     def again(self):
         self.wrong = False
@@ -105,7 +120,11 @@ class Window(km.PhoneWindow):
             url = view.get_uri() or ""
             self.page.set_state("ready")
             self.page.set_subtitle("%s%s" % (address.shown_host(address.host_of(url)), "" if url.startswith("https:") else ", not encrypted"))
-        elif event == WebKit2.LoadEvent.FINISHED and not self.wrong and view.get_uri() == URL:
+        elif event == WebKit2.LoadEvent.FINISHED and not self.wrong:
+            if self.client is not None:
+                internet.look(self.client)      # was that the last page of it?
+            if view.get_uri() != URL:
+                return
             view.evaluate_javascript("document.body.innerText.trim()", -1, None, None, None, self.is_it_the_internet)
 
     def is_it_the_internet(self, view, result):

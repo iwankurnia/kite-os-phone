@@ -28,3 +28,17 @@ def test_no_answer_is_none(monkeypatch):
     monkeypatch.setattr(printers, "available", lambda: True)
     monkeypatch.setattr(printers.util, "run", lambda *_a, **_k: (124, SAID))
     assert printers.on_network() == []
+
+
+def test_a_choice_is_kept_that_cups_did_not_keep(tmp_path, monkeypatch):
+    """lpoptions -d says that all went well and writes nothing while CUPS has no queue: on a phone the choice never held."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    says = [0]
+    monkeypatch.setattr(printers.util, "run", lambda *_a, **_k: (says[0], ""))
+    assert printers.set_default("Hall_printer") is True and printers.own_default() == "Hall_printer"
+    with open(tmp_path / ".cups" / "lpoptions", "a", encoding="utf-8") as f:
+        f.write("Dest Study sides=two-sided\n")
+    assert printers.set_default("Study") is True and printers.own_default() == "Study"
+    assert "Dest Study sides=two-sided" in (tmp_path / ".cups" / "lpoptions").read_text()
+    says[0] = 1                             # a printer nobody knows
+    assert printers.set_default("Attic") is False and printers.own_default() == "Study"

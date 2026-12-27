@@ -2,6 +2,7 @@
 
 Audit of 26 December 2026, by somebody who did not write it. Every page, row, switch, sheet and button that is offered, and where its effect was seen.
 `does` is `tests/mobile/does.py` (a tap, then what the service, the file or root was asked for; the name of the case behind the colon), `system` is `tests/mobile/test_system.py`,
+**used** is the real service in the test machine, by touch, looked at where its effect is (27 December 2026, `tests/vm/services`, [IMAGE.md](../IMAGE.md), "The services"; in brackets the group),
 `read` is the code from the control to its reader on the phone. "Only the phone" says what to look at there.
 Short paths: `set/` = `kite-mobile/.../phonesettings/pages/`, `desk/` = `kite-shell/.../kitesettings/`, `ks/` = `kite-shell/.../kiteshell/`, `ps/` = `kite-mobile/.../phoneshell/`.
 
@@ -20,34 +21,34 @@ Short paths: `set/` = `kite-mobile/.../phonesettings/pages/`, `desk/` = `kite-sh
 |---|---|---|---|---|
 | Network | Aeroplane mode | read desk/hotspot.py `set_flight_mode`, ks/flight.py | the shell's action `flight-mode`: rfkill, NetworkManager, BlueZ | mended: it had another name here ("Flight mode") than in Quick settings and Phone. Only the phone: the modem goes quiet and comes back |
 | Network | Wi-Fi on, off | does: Wi-Fi goes off | `WirelessEnabled` | ok |
-| Network | a network: join, with password, for work (802.1x), cancel | does: a network with a password is joined (after a restart of the service, too); 802.1x read | `AddAndActivateConnection` | ok; mended in the kit: a saved network that connects showed no turning wheel beside its menu |
+| Network | a network: join, with password, for work (802.1x), cancel | **used** (wifi): right and wrong password, WPA3, open, for work (802.1x, PEAP with its certificate) | `AddAndActivateConnection` | ok; mended: a refused password was asked for again without a word; one that never worked was kept |
 | Network | the network one is on: Let somebody join, a QR code with its password | picture `set-network-code`; `tests/media/test_qr.py` reads such a code back | `GetSecrets` | new, 27 December |
-| Network | saved network's menu: Forget | read; the question is in words | `Delete` | ok |
+| Network | saved network's menu: Forget | **used** (wifi) | `Delete` | ok |
 | Network | Show all networks | picture `set-network-all` | the list | ok |
-| Network | Join a hidden network | does: a hidden network is joined | `AddAndActivateConnection` | ok |
+| Network | Join a hidden network | **used** (wifi) | `AddAndActivateConnection` | ok |
 | Network | a cable in an adapter: its state | read | NetworkManager | only the phone: an adapter |
-| Network | Proxy: off, by hand, by script | does: a proxy (the setting); browser's engine test: pages come by the proxy | GSettings `org.gnome.system.proxy`, then the browser's network process | **mended**: nobody read it. GLib and libproxy obey it only under a desktop called GNOME |
-| The network in use | Save data here | does: a network that costs money | the connection's `metered` | ok |
-| The network in use | Address and DNS | picture `set-network-ip`; read `save` | the connection, `Reapply` | ok |
-| The network in use | each line copies itself; Disconnect | read | the clipboard; `Disconnect` | ok |
-| The network in use | Forget this network, with a question | does: the network is forgotten | `Delete` | ok |
-| SIM and mobile network | state; Enter the PIN, the PUK | does: the SIM card's PIN goes to the card; pictures `set-mobile-pu*` | `SendPin`; `SendPuk` read | ok |
-| SIM and mobile network | Mobile data | does: mobile data off is kept | the connection's `autoconnect` | ok; only the phone: data stops, calls stay |
-| SIM and mobile network | Data while roaming, Save mobile data | read mobile.py `save` | `gsm.home-only`, `metered` | ok |
+| Network | Proxy: off, by hand, by script | **used** (wifi): a page of the browser comes by a proxy that writes down who asks | GSettings `org.gnome.system.proxy`, then the browser's network process | **mended**: nobody read it. GLib and libproxy obey it only under a desktop called GNOME |
+| The network in use | Save data here | **used** (wifi) | the connection's `metered` | ok |
+| The network in use | Address and DNS | **used** (wifi): DNS servers of one's own, at once | the connection, `Reapply` | ok |
+| The network in use | each line copies itself; Disconnect | read; Disconnect **used** (wifi): it does not come back by itself | the clipboard; `Disconnect` | ok |
+| The network in use | Forget this network, with a question | **used** (wifi): gone with its password | `Delete` | ok |
+| SIM and mobile network | state; Enter the PIN, the PUK | **used** (mobile): the real ModemManager and our daemon, a modem in software that refuses | `SendPin`; `SendPuk` read | **mended**: our daemon refused every PIN once ModemManager had chosen its character set |
+| SIM and mobile network | Mobile data | **used** (mobile): on, off, an access point nobody knows, through a sleep | the connection's `autoconnect` | mended: what the network refuses is said under the switch; only the phone: its own modem |
+| SIM and mobile network | Data while roaming, Save mobile data | **used** (mobile): abroad data stops, and goes on when it is allowed | `gsm.home-only`, `metered` | ok |
 | SIM and mobile network | Network type (each of the modem's) | does: the network type | `SetCurrentModes` | ok; only the phone |
-| SIM and mobile network | Mobile provider: Automatic, Search, a network found | picture `set-mobile-operator`; read | `Register`, `Scan` | only the phone: the search takes up to two minutes |
-| SIM and mobile network | Access point: automatic, the provider's, one's own | pictures `set-mobile-apn`, `set-apn-own`; read | `gsm.apn`, connects again | ok |
-| SIM and mobile network | Ask for its PIN; Change its PIN | read; it says so when the lock has to be on first | `EnablePin`, `ChangePin` | only the phone |
-| Mobile hotspot | on, off, with a question when Wi-Fi is left | read ks/hotspot.py; reasons in words | NetworkManager's connection | only the phone: whether its Wi-Fi can be an access point nobody knows yet |
+| SIM and mobile network | Mobile provider: Automatic, Search, a network found | **used** (mobile): search, one that does not let the card in, automatic | `Register`, `Scan` | new in the daemon (`AT+COPS`); only the phone: whether its modem says it like that |
+| SIM and mobile network | Access point: automatic, the provider's, one's own | **used** (mobile): one's own | `gsm.apn`, connects again | ok |
+| SIM and mobile network | Ask for its PIN; Change its PIN | **used** (mobile): on, off, another PIN, a wrong one | `EnablePin`, `ChangePin` | **mended**: its question never came onto the screen; new in the daemon (`AT+CLCK`, `+CPWD`); only the phone: whether its modem says it like that |
+| Mobile hotspot | on, off, with a question when Wi-Fi is left | **used** (hotspot, mobile): a guest joins and is on the internet, by Wi-Fi and by the SIM card | NetworkManager's connection | ok in software radios; only the phone: whether its Wi-Fi can be an access point nobody knows yet |
 | Mobile hotspot | Name and band; password: show, copy; connected devices | does: the hotspot takes another name (twice) | `Update`; the clipboard; `iw event` | ok |
 | Bluetooth | on, off; found while the page is open; the phone's name | does: the phone is found while Bluetooth is open, not after | `Discoverable`, `Alias` | ok |
-| Bluetooth | a device: pair, connect, disconnect, remove; Search again | read; picture | BlueZ | only the phone |
-| Bluetooth | Send files, Receive files | read desk/btfiles.py, obexd is in the image | `org.bluez.obex` | mended: it spoke of "your phone or another computer" and of a window; only the phone |
-| VPN | on, off | does: a VPN is switched on | `ActivateConnection` | **mended**: its switch was not on the screen (the kit left out a switch beside a menu) |
-| VPN | menu: Remove, with a question; Import a file; WireGuard by hand | read; the image has the OpenVPN plug-in, the kernel WireGuard and TUN | `nmcli connection import` | ok; only the phone: a true one |
-| Printers | the printers on the Wi-Fi, "by themselves" | system: printers that only say that they are there; picture | `lpstat -e` | **mended**: only printers with a queue were asked for, and nothing makes one: the list stayed empty for ever |
+| Bluetooth | a device: pair, connect, disconnect, remove; Search again | **used** (bluetooth): a phone and headphones of another maker's software; declined, out of reach, back again | BlueZ | mended: BlueZ's own words on the page; only the phone: its chip |
+| Bluetooth | Send files, Receive files | **used** (bluetooth): sent whole, declined; received | `org.bluez.obex` | **mended**: nothing could be received at all (obexd registered none of its services); the first one sent failed while obexd started; what was chosen, and why it failed, could not be seen |
+| VPN | on, off | **used** (vpn): WireGuard and OpenVPN with servers behind them; the server falls and comes back | `ActivateConnection` | **mended**: its switch was not on the screen (the kit left out a switch beside a menu); the status bar did not show one |
+| VPN | menu: Remove, with a question; Import a file; WireGuard by hand | **used** (vpn): both kinds, a file that is none, a wrong key, typed in by hand, removed | `nmcli connection import` | **mended**: an .ovpn file could not be chosen |
+| Printers | the printers on the Wi-Fi, "by themselves" | **used** (shares): found on a private network, chosen, printed on from Share | `lpstat -e` | **mended**: only printers with a queue were asked for, and nothing makes one; and nobody could start avahi: the list stayed empty for ever |
 | Printers | why none is found on a public network, to Firewall | picture `set-printers-public` | the firewall's `state.json` | new: a network is public until somebody says otherwise, and then no printer's answer comes in |
-| Printers | tap: printed to first; Look again | does: a printer is printed to first | `lpoptions -d` | mended: when it did not work nobody said so |
+| Printers | tap: printed to first; Look again | **used** (shares); does: a printer is printed to first | `lpoptions -d`, and written by KiteOS while CUPS has no queue | **mended**: the choice never held on a phone |
 
 ## Screen and sound
 | Where | What it offers and promises | How it was tried | Where its effect was seen | Result |
@@ -116,9 +117,9 @@ Short paths: `set/` = `kite-mobile/.../phonesettings/pages/`, `desk/` = `kite-sh
 | Start-up apps (also in Task Manager) | a switch for each | read desk/autostart.py | `~/.config/autostart`, read by kite-autostart | mended: KiteOS's own notice about the phone's parts was offered as an app |
 | Storage | how full; categories, folders, Show more; measure again | picture; read | | ok |
 | Storage | Temporary files, Trash, old downloads, unused runtimes, each after a question | read desk/storage.py | `kite-storage`, the Trash | ok |
-| Storage | memory card: Use it, Open in Files, Keep apps on it, Eject | read | UDisks | mended: the phone's own partitions (modem, Android) could be listed as cards; a card that cannot be read was "No memory card" |
-| (every start) | a memory card is ready | system: a card opens by itself unless the phone is locked; the phone's own chip is no card | UDisks | **mended**: nobody opened it. Backups "when the drive is plugged in", the recovery key "to a memory card", music on a card waited until somebody opened Files. Only the phone |
-| Search | index on, off, where, inside files, left-out folders, rebuild | read; ks/indexer.py runs in the phone's shell | GSettings, tracker | ok |
+| Storage | memory card: Use it, Open in Files, Keep apps on it, Eject | **used** (cards): all but Use it | UDisks | mended: the phone's own partitions (modem, Android) could be listed as cards; a card that cannot be read was "No memory card"; taking it out ended with an error |
+| (every start) | a memory card is ready | **used** (cards): with nosuid,nodev; one set up long ago, too | UDisks | **mended**: nobody opened it. Backups "when the drive is plugged in", the recovery key "to a memory card", music on a card waited until somebody opened Files. Only the phone |
+| Search | index on, off, where, inside files, left-out folders, rebuild | **used** (rest): a file is found by the words in it, not when it is off | GSettings, tracker | ok |
 | Backup | to a card, a stick, a folder, a share; now, stop; by itself | read ks/backupengine.py; its own tests | rsync, `backup.json` | ok with the card opened (above) |
 | Backup | Restore files; each backup's Open | read | Files at that folder | ok |
 

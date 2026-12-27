@@ -36,7 +36,9 @@ CASES = (                       # (name, screen whose data and program it has, s
      ["tap Display", "wait 600", "tap Back", "wait 600", "tap Mobile hotspot", "wait 1200", "tap Name and band", "wait 600",
       "tap Network name", "type Two ", "tap Save"], [r"Update2? .*802-11-wireless"]),
     ("the SIM card's PIN goes to the card", "set-mobile-pin",
-     ["tap Enter the PIN", "wait 600", "type 2468", "tap Unlock"], [r"SendPin \('2468',\)"]),
+     ["tap Enter the PIN", "wait 600", "type 2468", "tap Unlock", "read SIM card unlocked"], [r"SendPin \('2468',\)"]),
+    ("a switch that asks first shows its question", "set-page-mobile",
+     ["tap Ask for its PIN", "wait 900", "type 2468", "tap Turn off"], [r"EnablePin \('2468', False\)"]),
     ("the network type", "set-page-mobile", ["tap Network type", "wait 500", "tap 2G only"], [r"SetCurrentModes \(\(2, 0\),\)"]),
     ("mobile data off is kept", "set-page-mobile", ["tap Mobile data"], [r"Update2? .*'gsm'"]),
     ("night light, all the time", "set-page-display",
@@ -45,6 +47,8 @@ CASES = (                       # (name, screen whose data and program it has, s
     ("no light for what was missed", "set-page-notifications", ["tap Blinking light"], [r"missed_light *= *false"]),
     ("how often apps check", "set-battery-sleep", ["tap Rarely"], [r"SetSetting \('checkins', 'rarely'\)"]),
     ("an app's background", "set-app-info-drive", ["tap Paused"], [r"SetPolicy \('org.example.Drive', 'paused'\)"]),
+    ("a device that begins the pairing itself is asked about", "set-page-bluetooth", ["wait 500"],
+     [r"RequestDefaultAgent \(.*set Discoverable True|set Discoverable True.*RequestDefaultAgent \("]),
     ("the phone is found while Bluetooth is open, not after", "set-page-bluetooth", ["wait 500", "tap Back", "wait 800"],
      [r"set Discoverable True", r"set Discoverable False"]),
     ("a sensor measures only while it is tested", "set-sensors-test",
@@ -104,14 +108,29 @@ CASES = (                       # (name, screen whose data and program it has, s
     ("a network that costs money", "set-network-one", ["tap Save data here"], [r"Update2? .*'metered': 1"]),
     ("the network is forgotten, once it was asked", "set-network-one", ["tap Forget this network", "wait 500", "tap Forget"], [r"Delete"]),
     ("Wi-Fi goes off", "set-page-network", ["tap Wi-Fi"], [r"set WirelessEnabled False"]),
+    ("a proxy, its second field too, with the keyboard up", "set-page-network",
+     ["keyboard", "tap Proxy", "wait 600", "tap Use a proxy", "wait 500", "tap Manual", "wait 500", "tap Proxy server", "keyboard up",
+      "type proxy.example", "wait 600", "tap Port", "wait 400", "tap Save"], [r"host='proxy.example'", r"port=8080"]),
     ("a proxy", "set-page-network", ["tap Proxy", "wait 600", "tap Use a proxy", "wait 500", "tap Manual", "wait 500",
                                      "tap Proxy server", "type proxy.example", "tap Save"], [r"host='proxy.example'"]),
+    ("a word over the page's foot goes with its shadow", "set-page-about",
+     ["see Memory", "wait 800", "remember", "tap Memory", "read copied", "wait 5500", "as before"], []),
+    ("a form that grows shows what has come", "dialog-grows", ["read Harbour 3.jpg", "read out of reach"], []),
+    ("a Wi-Fi with a page to fill in", "set-network-door", ["read Sign in", "read before it gives internet"], []),
+    ("a Wi-Fi without internet says so, once that is known", "set-network-lost", ["read Connected", "wait 6000", "read Connected, no internet"], []),
+    ("a form that is saved while the keyboard is up: the page has the whole screen again", "set-page-network",
+     ["keyboard", "tap Proxy", "wait 600", "tap Use a proxy", "wait 500", "tap Manual", "wait 500", "tap Proxy server", "keyboard up",
+      "type proxy.example", "wait 300", "tap Save", "whole"], [r"host='proxy.example'"]),
     ("the mobile network page lives through a restart of its service", "set-page-mobile",
      ["services stop", "wait 900", "services start", "wait 2500", "tap Network type", "wait 500", "tap 2G only"],
      [r"SetCurrentModes \(\(2, 0\),\)"]),
     ("the network page, too", "set-page-network",
      ["services stop", "wait 900", "services start", "wait 3500", "tap Lantern", "wait 600", "type maple-harbour", "tap Connect"],
      [r"AddAndActivateConnection2? .*maple-harbour"]),
+    ("a page that takes another's place keeps its choices", "set-page-bluetooth",
+     ["wait 1500", "run gapplication action org.kiteos.Settings open-page \"'sound'\"", "wait 2500", "tap Output device", "wait 600",
+      "tap Buds Pro", "wait 300"], [r"set-default-sink bluez_output"]),
+    ("the phone's name is a phone's", "set-page-bluetooth", ["tap This phone's name", "wait 600", "read Rename this phone"], []),
     ("and Bluetooth", "set-page-bluetooth", ["services stop", "wait 900", "services start", "wait 2500"],
      [r"set Discoverable True", r"set Discoverable True"]),
     ("and what decides about sleep", "set-battery-sleep", ["services stop", "wait 900", "services start", "wait 2500", "tap Rarely"],
@@ -197,6 +216,26 @@ def case(what):
             elif line == "services stop":       # as when they crash
                 with open(os.path.join(fake, "services.pid"), encoding="ascii") as f:
                     os.kill(int(f.read()), signal.SIGKILL)
+            elif line == "keyboard":            # the phone's own, as in a session
+                session.keyboard()
+            elif line == "keyboard up":
+                session.wait(session.keyboard_top, 12, "no keyboard")
+            elif line == "remember":            # what the screen looks like
+                session.still()
+                session.picture(os.path.join(session.dir, "before.png"))
+            elif line == "as before":           # nothing is left of what has come and gone
+                from PIL import Image, ImageChops
+                session.picture(os.path.join(session.dir, "after.png"))
+                one, two = (Image.open(os.path.join(session.dir, n)).convert("RGB").crop((0, 200, *Image.open(os.path.join(
+                    session.dir, n)).size)) for n in ("before.png", "after.png"))
+                left = ImageChops.difference(one, two).getbbox()
+                if left:
+                    raise RuntimeError("something is left on the screen at %s" % (left,))
+            elif line == "whole":               # no keyboard, and the app has the whole screen again
+                session.wait(lambda: session.keyboard_top() is None and any(
+                    v.get("pid") == app.tree()["pid"] and v["geometry"]["height"] >= session.high - 1
+                    for v in session.call("window-rules/list-views") if v.get("mapped")), 8, "the app is not as high as the screen: %s" % [
+                        (v.get("app-id"), v["geometry"]) for v in session.call("window-rules/list-views") if v.get("mapped")])
             elif line == "front":               # another app comes in front of this one
                 session.app("kite-mobile-gallery page").quiet()
             elif line.startswith("ask "):

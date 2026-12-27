@@ -10,6 +10,7 @@ NMCLI = os.environ.get("KITE_NMCLI", "nmcli") if config._TESTING else "nmcli"
 NM_RUN = os.environ.get("KITE_NM_RUN", "/run/NetworkManager") if config._TESTING else "/run/NetworkManager"
 # Connection types that are networks a person chooses to join; the rest
 # (loopback, bridges, tun of containers) are not listed on the Networks page.
+ROUTES = os.environ.get("KITE_ROUTES", "/proc/net/route") if config._TESTING else "/proc/net/route"
 NETWORK_TYPES = {
     "802-11-wireless": "wifi", "wifi": "wifi",
     "802-3-ethernet": "ethernet", "ethernet": "ethernet",
@@ -91,6 +92,21 @@ def is_shared(uuid):
     return "shared" in values or "ap" in values
 
 
+def way_out(tunnels=(), path=None):
+    """The device the internet is reached by: that of the best default route that is no VPN's; None without one. (NetworkManager
+    makes the routes of a network that leads nowhere the last ones, where it is told to look: beside such a Wi-Fi it is the modem.)"""
+    found = []
+    try:
+        with open(path or ROUTES, encoding="ascii") as f:
+            for line in f.read().splitlines()[1:]:
+                part = line.split()             # device, destination, gateway, flags, ?, ?, metric, mask
+                if len(part) > 7 and part[1] == part[7] == "00000000" and part[0] not in tunnels:
+                    found.append((int(part[6]), part[0]))
+    except (OSError, ValueError):
+        return None
+    return min(found)[1] if found else None
+
+
 def active():
     """[{uuid, name, kind, device}] of the connections in use, or None. At start-up
     the rules load before NetworkManager runs, and the login waits for them: there
@@ -115,7 +131,7 @@ def active():
 def metered(shared=()):
     """The devices whose connection costs money, by NetworkManager's word (set in Settings >
     Network, or guessed: modems, an Android phone's hotspot). A VPN goes over one of the
-    others: it counts when there is no network that costs nothing. SHARED: devices that
+    others: it counts when the way out does, or when there is no network that costs nothing. SHARED: devices that
     share this computer's network out (its own hotspot), which are no way to the internet.
     On a phone the modem counts whatever its settings say: an app that is kept off mobile
     data stays off it with an unlimited plan too."""
@@ -138,7 +154,8 @@ def metered(shared=()):
         elif kind in ("wifi", "ethernet", "gsm", "cdma", "wwan", "bluetooth", "bt"):
             modem = config.phone() and kind in ("gsm", "cdma", "wwan")
             (paid if modem or d.get("GENERAL.METERED", "").startswith("yes") else free).append(name)
-    paid += [name for name, itself in tunnels if itself or (paid and not free)]
+    dear = way_out({name for name, _itself in tunnels}) in paid or not free
+    paid += [name for name, itself in tunnels if itself or (paid and dear)]
     return sorted(set(paid))
 
 

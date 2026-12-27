@@ -260,9 +260,7 @@ class Wifi:
 
     def connect(self, net, password=None):
         from gi.repository import NM
-        from kiteshell import netcheck
         client, ssid = self.status.client, net["ssid"]
-        netcheck.joining(ssid)                  # by hand: a sign-in page may open by itself
         self.errors.pop(ssid, None)
         self.busy = ssid
         known = self.saved(ssid)

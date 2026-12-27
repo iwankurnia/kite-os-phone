@@ -53,7 +53,16 @@ def clean_error(error):
              "Connection Attempt Failed": "the device did not answer",
              "Page Timeout": "the device is out of reach or switched off",
              "Host is down": "the device is out of reach or switched off",
-             "br-connection-profile-unavailable": "the device offers nothing this computer can use yet"}
+             "br-connection-profile-unavailable": "the device offers nothing this computer can use yet",
+             # BlueZ's own words since 5.6x (src/error.c), which nobody is to read
+             "page-timeout": "the device is out of reach or switched off",
+             "connection-timeout": "the device did not answer in time",
+             "connection-refused": "the device refused",
+             "connection-aborted": "the connection was lost at once. Try again",
+             "connection-key-missing": "the device has forgotten this one. Remove it here, then pair again",
+             "connection-busy": "the device is busy. Try again in a moment",
+             "connection-already": "it is connected already",
+             "connection-unknown": "the device did not answer"}
     for key, words in known.items():
         if key.lower() in text.lower():
             return words
@@ -507,6 +516,9 @@ class Page(BasePage):
         self.bus.call(BLUEZ, "/org/bluez", "org.bluez.AgentManager1", "RegisterAgent",
                       GLib.Variant("(os)", (AGENT_PATH, "KeyboardDisplay")), None,
                       Gio.DBusCallFlags.NONE, 5000, None, lambda c, r: self.swallow(c, r))
+        # A pairing that the other device begins belongs to no program: BlueZ asks the default agent, and refuses when there is none.
+        self.bus.call(BLUEZ, "/org/bluez", "org.bluez.AgentManager1", "RequestDefaultAgent",
+                      GLib.Variant("(o)", (AGENT_PATH,)), None, Gio.DBusCallFlags.NONE, 5000, None, lambda c, r: self.swallow(c, r))
 
     def unregister_agent(self):
         if self.bus is None or not self.agent_id:

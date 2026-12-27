@@ -47,6 +47,7 @@ def past_mm(told):
 class Caller:
     """The modem's half: which numbers count, and the call itself."""
     past = None                                     # the modem's daemon, while a call goes that way
+    going = None                                    # the call through ModemManager that nobody has ended here
 
     def __init__(self, looked=lambda: None):
         self.numbers, self.path, self.bus, self.looked = [], None, None, looked
@@ -132,13 +133,16 @@ class Caller:
     def call_mm(self, number, said, over, failed):
         """The call through ModemManager; FAILED() when it does not take it."""
         said("Calling %s…" % number)
-        heard = []
+        heard, mine = [], object()
+        self.going = mine
 
         def ended(words):
             while heard:
                 self.bus.signal_unsubscribe(heard.pop())
-            said(words)
-            over()
+            if self.going in (mine, None):              # else another one has begun meanwhile
+                self.going = None
+                said(words)
+                over()
 
         def changed(_bus, _sender, _path, _interface, _signal, params):
             state = params.unpack()[1]
@@ -152,7 +156,11 @@ class Caller:
                 path = bus.call_finish(result).unpack()[0]
             except GLib.Error as e:
                 log("emergency call: %s" % e.message)
-                failed()
+                failed() if self.going is mine else ended("Call ended")
+                return
+            if self.going is not mine:                  # "End call" was quicker than the modem: it is not dialled after that
+                bus.call(MM, self.path, MM + ".Modem.Voice", "DeleteCall", GLib.Variant("(o)", (path,)), None, Gio.DBusCallFlags.NONE, 10000, None, None)
+                ended("Call ended")
                 return
             heard.append(bus.signal_subscribe(MM, MM + ".Call", "StateChanged", path, None, Gio.DBusSignalFlags.NONE, changed))
             bus.call(MM, path, MM + ".Call", "Start", None, None, Gio.DBusCallFlags.NONE, 30000, None, started)
@@ -162,6 +170,9 @@ class Caller:
                 bus.call_finish(result)             # it is dialled: changed() says when somebody answers
             except GLib.Error as e:                 # aeroplane mode, or a network that is not ours
                 log("emergency call: %s" % e.message)
+                if self.going is not mine:              # ended by hand while it was dialled: no second way is tried
+                    ended("Call ended")
+                    return
                 while heard:
                     self.bus.signal_unsubscribe(heard.pop())
                 failed()
@@ -181,6 +192,7 @@ class Caller:
             self.call_mm(number, said, over, failed)
 
     def hang_up(self):
+        self.going = None
         if self.past is not None:
             self.past.say("hangup")
             past, self.past = self.past, None

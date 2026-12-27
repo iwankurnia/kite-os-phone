@@ -13,6 +13,7 @@ gi.require_version("Gtk", "3.0")
 import kitemobile as km  # noqa: E402
 from gi.repository import Gio, GLib, Gtk  # noqa: E402
 
+import ownstorage  # noqa: E402
 from kitefiles import drivetools, names, sidebar, udisks  # noqa: E402
 
 from kitemobile import metrics  # noqa: E402
@@ -95,7 +96,7 @@ class Drives:
             elif uri.startswith("file://") and "/gvfs/" not in (root.get_path() or ""):
                 out.append(Drive(STICK, mount.get_name(), root.get_path(), mount, ejector=mount))
         for volume in volumes:
-            if volume.get_mount() is None and volume.can_mount():
+            if volume.get_mount() is None and volume.can_mount() and not ownstorage.built_in(volume):
                 out.append(Drive(STICK, volume.get_name(), None, volume, why="Not open"))
         return out
 
@@ -155,7 +156,9 @@ class Drives:
                 vol.mount_finish(result)
             except GLib.Error as e:
                 if not e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.FAILED_HANDLED):
-                    km.message(window, "Could not open “%s”" % vol.get_name(), e.message)
+                    wrong = "ncorrect passphrase" in e.message or "o key available" in e.message
+                    km.message(window, "Could not open “%s”" % vol.get_name(),
+                               "That password was not right." if wrong else e.message)
                 return
             mount = vol.get_mount()
             path = mount.get_root().get_path() if mount is not None else None
@@ -207,6 +210,10 @@ class Drives:
                 getattr(thing, how + "_finish")(result)
                 done(None)
             except GLib.Error as e:
+                # Everything is written and closed; what failed is the order to push it out. A card in the phone's slot has no such
+                # thing, nor have most sticks.
+                if not e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.BUSY) and thing is drive.ejector and ownstorage.nothing_open(thing):
+                    return done(None)
                 if e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.BUSY) or "busy" in e.message.lower():
                     done("Something is still using it. Close what is open from it, and try again.")
                 elif not e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.FAILED_HANDLED):
@@ -237,6 +244,16 @@ def host_of(uri):
     return rest.split("/", 1)[0].split("@")[-1] or uri
 
 
+def met_first(message, choices):
+    """GVfs' question about a server it does not know ("Identity Verification Failed", of a computer that has done nothing wrong), in words
+    that say what to do. Anything else, and other languages, as they are."""
+    found = re.search(r"identity of “([^” ]+).*?first time.*?“(SHA256:[^”]+|[0-9a-fA-F:]{32,})”", message, re.S)
+    if found is None or len(choices) != 2:
+        return message, choices
+    return ("Is this the right computer?\nThis phone has not met %s before. It shows this code: %s\n\nAt home you can go on. Elsewhere, compare "
+            "the code with whoever looks after that computer." % found.groups(), ["It is the right one", "Cancel"])
+
+
 class Asker(Gio.MountOperation):
     """Answers GVfs' questions with sheets: name and password for a network
     folder or a locked drive, and choices ("it is in use")."""
@@ -245,6 +262,7 @@ class Asker(Gio.MountOperation):
     def __init__(self, window, name):
         super().__init__()
         self.where, self.title = window, name
+        self.typed = None                       # the name that was given; asked again, one of the two was wrong
 
     def do_ask_password(self, _message, user, domain, flags):
         GLib.idle_add(self._password, user, domain, flags)
@@ -252,11 +270,13 @@ class Asker(Gio.MountOperation):
     def _password(self, user, domain, flags):
         wants = Gio.AskPasswordFlags
         sheet = km.Sheet(self.where, self.title, on_closed=lambda _r: self._closed(sheet))
-        sheet.add(km.Label("Sign in to open it." if flags & wants.NEED_USERNAME else "It is locked with a password.",
-                           lines=3, use="second"))
+        words = "Sign in to open it." if flags & wants.NEED_USERNAME else "It is locked with a password."
+        if self.typed is not None:
+            words = "The name or the password was not right. Try again." if flags & wants.NEED_USERNAME else "That password was not right. Try again."
+        sheet.add(km.Label(words, lines=3, use="second"))
         name = password = realm = None
         if flags & wants.NEED_USERNAME:
-            name = km.Field("Name", user or "", purpose="name")
+            name = km.Field("Name", self.typed or user or "", purpose="name")
             sheet.add(name)
         if flags & wants.NEED_DOMAIN and domain and domain.upper() != "WORKGROUP":
             realm = km.Field("Domain", domain)
@@ -270,6 +290,7 @@ class Asker(Gio.MountOperation):
             sheet.add(km.Card(keep))
 
         def answer(guest=False):
+            self.typed = name.get_text() if name is not None else ""
             if name is not None:
                 self.set_username(name.get_text())
             if flags & wants.NEED_DOMAIN:
@@ -288,7 +309,7 @@ class Asker(Gio.MountOperation):
         foot.pack_start(km.BigButton("Open", answer), True, True, 0)
         sheet.set_foot(foot)
         sheet.open()
-        (name if name is not None and not user else password or name).entry.grab_focus()
+        (name if name is not None and not (self.typed or user) else password or name).entry.grab_focus()
         return False
 
     def _closed(self, sheet):
@@ -299,6 +320,7 @@ class Asker(Gio.MountOperation):
         GLib.idle_add(self._question, message, list(choices))
 
     def _question(self, message, choices):
+        message, choices = met_first(message, choices)
         first, _nl, rest = message.partition("\n")
         actions = [(None, words, lambda n=n: self._chosen(n)) for n, words in enumerate(choices)]
         state = {"answered": False}

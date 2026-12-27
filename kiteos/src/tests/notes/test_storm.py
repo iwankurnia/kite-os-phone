@@ -55,6 +55,12 @@ def test_two_computers_at_once(tmp):
                     assert w.save_now()
                 else:
                     w._write_aside()        # (the next one waits for it: only as long as the disk takes)
+                if n % 15 == 11:                # other paper: the whole page is written as it is here
+                    w._written()
+                    with _git.files:
+                        w._news_first()
+                        w.nb.page(w.nb.page_ids[0])["pattern"] = rnd.choice(("dots", "lines"))
+                        w.nb.save_page(w.nb.page_ids[0])
                 if n % 15 == 7:
                     w._written()
                     with _git.files:
@@ -79,6 +85,103 @@ def test_two_computers_at_once(tmp):
         lost = [s for s in made["a"] + made["b"] if s not in there]
         assert not lost, "on %s: %d of %d are gone: %s" % (name, len(lost), 2 * STROKES, lost[:9])
         assert len(nb.page_ids) == 1 + 2 * len([n for n in range(STROKES) if n % 15 == 7]), nb.page_ids
+
+
+GIT = """
+import sys
+sys.path[:0] = [%r]
+from kitenotes import sync
+git = sync.Git(sys.argv[1])
+lock = sync.RepoLock(git)
+lock.acquire()
+print("go", flush=True)
+git.commit([sys.argv[2]], "x"), git.pull(), git.push()
+""" % os.path.dirname(os.path.dirname(os.path.abspath(model.__file__)))
+
+
+def test_notes_is_ended_while_git_works(tmp):
+    """The battery is empty, the memory short: git's locks and half a merge stay behind, and there is no terminal on a phone. The
+    next start goes on, and nothing of either computer is lost."""
+    rnd = random.Random(3)
+    for n in range(int(os.environ.get("KITE_CUTS", "12"))):
+        os.makedirs(os.path.join(tmp, str(n)))
+        _bare, a, b, nb_id = two_computers(os.path.join(tmp, str(n)))
+        ours, theirs = (model.open_notebook(os.path.join(folder, nb_id)) for folder in (a, b))
+        pid, git, other = ours.page_ids[0], sync.Git(a), sync.Git(b)
+        theirs.page(pid)["items"].append(stroke("theirs", 100, 100))
+        theirs.save_page(pid)
+        new = theirs.add_page()
+        other.commit([theirs.path], "b")
+        assert other.push()["pushed"]
+        ours.page(pid)["items"].append(stroke("mine", 100, 900))
+        ours.save_page(pid)
+        ours.save_notebook()
+        it = subprocess.Popen([sys.executable, "-c", GIT, a, ours.path], stdout=subprocess.PIPE, start_new_session=True)
+        it.stdout.readline()
+        time.sleep(rnd.random() * .3)
+        it.kill()
+        for _more in range(3):                  # whatever it had started
+            for number in filter(str.isdigit, os.listdir("/proc")):
+                try:
+                    if os.readlink("/proc/%s/cwd" % number).startswith(a):
+                        os.kill(int(number), signal.SIGKILL)
+                except OSError:
+                    continue
+        it.wait()
+        if n % 3 == 0:                          # each of git's ways to be cut off, also when the moment missed it
+            with open(os.path.join(a, ".git", sync.WORK), "w"), open(os.path.join(a, ".git", rnd.choice(
+                    ("index.lock", "HEAD.lock", "ORIG_HEAD.lock"))), "w"):
+                pass
+        ours = model.open_notebook(ours.path)
+        ours.page(pid)["items"].append(stroke("after", 100, 1900))
+        ours.save_page(pid)
+        ours.save_notebook()
+        assert git.commit([ours.path], "y")["ok"], git.error
+        for each in (git, other):
+            assert each.pull()["ok"] and each.push()["ok"], each.error
+        for folder in (a, b):
+            nb = model.open_notebook(os.path.join(folder, nb_id))
+            assert sorted(i["id"] for i in nb.page(pid)["items"]) == ["after", "mine", "theirs"] and nb.page_ids == [pid, new]
+        assert not os.path.exists(os.path.join(a, ".git", sync.WORK))
+
+
+def test_what_git_had_half_written_is_not_kept(tmp):
+    """The power goes as git has put a merge's files in their place: it does not wait for the disk, and they are cut short."""
+    _bare, a, b, nb_id = two_computers(tmp)
+    ours, theirs = (model.open_notebook(os.path.join(folder, nb_id)) for folder in (a, b))
+    git, other, pid = sync.Git(a), sync.Git(b), ours.page_ids[0]
+    theirs.page(pid)["items"].append(stroke("theirs", 100, 100))
+    theirs.save_page(pid)
+    new = theirs.add_page()
+    picture = theirs.asset_path(theirs.add_asset(b"a picture" * 500, "png"))
+    other.commit([theirs.path], "b")
+    assert other.push()["pushed"]
+    git._git(["fetch", "-q"])
+    for name, there in (("pages/%s.json" % pid, b""), ("pages/%s.json" % new, b'{"items": ['), (os.path.relpath(picture, theirs.path), b"a pic")):
+        os.makedirs(os.path.dirname(os.path.join(ours.path, name)), exist_ok=True)
+        with open(os.path.join(ours.path, name), "wb") as f:
+            f.write(there)
+    with open(os.path.join(a, ".git", sync.WORK), "w", encoding="ascii") as f:
+        f.write(git._out(["rev-parse", "origin/" + git.branch()]))
+    assert git.commit([ours.path], "y")["ok"] and git.pull()["ok"], git.error
+    ours = model.open_notebook(ours.path)
+    assert [i["id"] for i in ours.page(pid)["items"]] == ["theirs"] and ours.page_ids == [pid, new]
+    with open(ours.asset_path(os.path.relpath(picture, theirs.path)), "rb") as f:
+        assert f.read() == b"a picture" * 500
+
+
+def test_somebody_elses_lock_and_merge_stay(tmp):
+    _bare, a, _b, _nb_id = two_computers(tmp)
+    git = sync.Git(a)
+    lock, head = os.path.join(a, ".git", "index.lock"), os.path.join(a, ".git", "MERGE_HEAD")
+    with open(lock, "w"):
+        pass
+    assert not git.commit([a], "x")["ok"] and os.path.exists(lock)
+    with open(head, "w", encoding="ascii") as f:
+        f.write("0" * 40 + "\n")
+    with open(os.path.join(a, ".git", sync.WORK), "w", encoding="ascii") as f:
+        f.write(git.head())
+    assert not git.pull()["ok"] and os.path.exists(head), "a merge of somebody else's was touched"
 
 
 CUT = """

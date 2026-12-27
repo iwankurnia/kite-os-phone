@@ -284,15 +284,21 @@ class FileChooser(Gtk.Window):
         """The app's filter lets the file NAME through."""
         if self.filter is None:
             return True
+        # An app names one filter after the other, and a laptop's window has a list to switch between them: "WireGuard", then
+        # "OpenVPN". Here what any of them takes can be chosen; only "All files", beside others, would make the rest pointless.
+        others = [f for f in self.filters if f is not self.filter and not all(self._takes(f, folder, n) for n in ("a", "b.zzz"))]
+        return any(self._takes(one, folder, name) for one in [self.filter] + others)
+
+    def _takes(self, one, folder, name):
         info = Gtk.FileFilterInfo()
-        needed = self.filter.get_needed()
+        needed = one.get_needed()
         info.contains = needed
         info.filename = os.path.join(folder, shown(name))
         info.display_name = shown(name)
         info.uri = Gio.File.new_for_path(os.path.join(folder, name)).get_uri()
         info.mime_type = Gio.content_type_guess(shown(name), None)[0]
         try:
-            return self.filter.filter(info)
+            return one.filter(info)
         except (TypeError, ValueError):
             return True
 

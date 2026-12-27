@@ -142,5 +142,14 @@ cmp -s -n "$(stat -c %s "$I/boot.img")" "$I/boot.img" "$P/dev/block/mmcblk0p5" &
 [ "$(sed '5d;8d' <<< "$before")" = "$(state | sed '5d;8d')" ] && ok "no other partition changed" || bad "another partition changed"
 printf 'ANDROID!' | dd of="$P/dev/block/mmcblk0p5" conv=notrunc 2>/dev/null
 expect "restore-boot asks for a real boot image" 1 "not an Android boot image" "$F" restore-boot "$W/backup" <<< "BOOT"
+# the pages in the folder lead to pages that are in it, too
+pages=$(sed -n 's/.*docs\/{\(.*\)}\.md.*/\1/p' "$T/image/pack.sh" | tr , ' ')
+lost=
+for page in PREPARE-PHONE FIRST-DAY; do
+	while read -r to; do
+		[[ " $pages " == *" ${to%.md} "* ]] || lost="$lost $page->$to"
+	done < <(grep -oE '\]\([A-Za-z-]+\.md|\([A-Z-]+\.md' "$T/docs/$page.md" | grep -oE '[A-Za-z-]+\.md' | sort -u)
+done
+[ -n "$pages" ] && [ -z "$lost" ] && ok "every page that a step leads to is in the image's folder" || bad "pages that are missing:$lost"
 [ "$failed" = 0 ] && echo "test-flash: good"
 exit "$failed"

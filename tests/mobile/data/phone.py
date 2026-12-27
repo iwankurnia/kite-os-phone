@@ -5,7 +5,6 @@ battery's day, apps that pause. `setup = python3 /repo/tests/mobile/data/phone.p
     no-sim, pin, puk, roaming       the SIM card
     offline                         no Wi-Fi
     data-too                        mobile data is connected beside Wi-Fi
-    portal                          the Wi-Fi wants a sign-in on a page of its own
     saver                           Battery saver is on
     card                            a memory card that holds no apps yet
     no-sensors                      the sensor service has none
@@ -102,9 +101,10 @@ def network_manager():
                      "Ip4Config": V("o", "/"), "Ip6Config": V("o", "/"), "Managed": V("b", True), "Autoconnect": V("b", True),
                      "DeviceType": V("u", kind), "AvailableConnections": V("ao", []), "Real": V("b", True),
                      "Metered": V("u", 4), "Capabilities": V("u", 3)}, **more)
+    behind = 2 if "portal" in WORDS else 3 if "no-internet" in WORDS else 4         # what NetworkManager found behind the Wi-Fi
     nm.object(wifi, {device: common("wlan0", 2, 100 if on else 30, **({
+        "Ip4Connectivity": V("u", behind), "Ip6Connectivity": V("u", 1 if behind != 4 else 4),
         "ActiveConnection": V("o", active), "Ip4Config": V("o", v4), "Ip6Config": V("o", v6),
-        "Ip4Connectivity": V("u", 2 if "portal" in WORDS else 4),
         "AvailableConnections": V("ao", [connections["home"]])} if on else {})),
         device + ".Wireless": {"HwAddress": V("s", "02:00:00:00:00:10"), "PermHwAddress": V("s", "02:00:00:00:00:10"),
                                "Mode": V("u", 2), "Bitrate": V("u", 433000), "AccessPoints": V("ao", points),
@@ -139,8 +139,7 @@ def network_manager():
         "WwanHardwareEnabled": V("b", True), "ActiveConnections": V("ao", actives),
         "PrimaryConnection": V("o", active if on else "/"), "PrimaryConnectionType": V("s", "802-11-wireless" if on else ""),
         "Metered": V("u", 4), "ActivatingConnection": V("o", "/"), "Startup": V("b", False), "Version": V("s", "1.52.1"),
-        "Capabilities": V("au", []), "State": V("u", 70 if on else 20), "Connectivity": V("u", 2 if "portal" in WORDS and "data-too" not in WORDS else 4 if on else 1),
-        "ConnectivityCheckAvailable": V("b", True), "ConnectivityCheckEnabled": V("b", True)}},
+        "Capabilities": V("au", []), "State": V("u", 70 if on else 20), "Connectivity": V("u", 4 if on else 1)}},
         {base: {"GetPermissions": ("", "a{ss}", V("(a{ss})", ({},))),
                 "ActivateConnection": ("ooo", "o", V("(o)", (active,))),
                 "AddAndActivateConnection": (full + "oo", "oo", V("(oo)", (connections["home"], active))),
@@ -475,6 +474,7 @@ def sound():
 """)
     program("pactl", """here=$HOME/fake
 case "$*" in
+set-*) echo "pactl $*" >> "$here/asked.log" ;;
 *info*) echo '{"default_sink_name": "alsa_output.phone.speaker", "default_source_name": "alsa_input.phone.mic"}' ;;
 *"list sinks"*) cat "$here/pactl.sinks" ;;
 *"list sources"*) cat "$here/pactl.sources" ;;

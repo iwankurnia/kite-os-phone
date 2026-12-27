@@ -55,7 +55,7 @@ tests/mobile/test_shell_rules.py; `engine`, `app_test` = tests/browser. "read" n
 | Brightness, volume | set at once | read `Level._send` -> logind SetBrightness, pactl | | mended: a muted sound stayed muted while its slider moved |
 | Automatic brightness | follows the light | read `autobright.available` | auto_brightness | mended: could be switched "on" without a light sensor; phone: does it follow |
 | Where sound comes out | the outputs | read `ask.output` | pactl set-default-sink | ok |
-| Wi-Fi, its second half: list, search again, connect, password, disconnect, forget | as said, wrong password said | read `radios.Wifi`; does (the same service in Settings) | NetworkManager | ok |
+| Wi-Fi, its second half: list, search again, connect, password, disconnect, forget | as said, wrong password said | **used** (wifi) | NetworkManager | ok |
 | Bluetooth, its second half: list, search 20 s, pair, code, connect | as said | read `quick.Bluetooth`, agent only while the page is open | BlueZ | ok |
 | **Mobile data** | the internet away from Wi-Fi; calls and texts go on | does: the modem stays on | NetworkManager's connection, WwanEnabled untouched | mended (critical): it switched the whole modem off; no call and no text came in |
 | Mobile data, first time | makes the connection with the provider's access point | read `celldata.switch`, setup test (the same file) | connection "Mobile data" | mended: did nothing; phone: with a real card |
@@ -63,7 +63,7 @@ tests/mobile/test_shell_rules.py; `engine`, `app_test` = tests/browser. "read" n
 | Do not disturb, Dark mode | as said | read `noteserver.set_dnd`, `thememode.switch` | notifications.json, theme_mode | ok |
 | Torch | on, off | read `set_torch` | logind SetBrightness on the LED | mended: a refusal was silent; phone: is it the right light |
 | **Auto-rotate** | the picture turns with the phone, or stays | rules (the phone turns only when) | the sensor is claimed or not | mended (high): the phone always turned, whatever the tile and Settings said |
-| Hotspot | on, off; asks before it leaves a Wi-Fi | does: the hotspot asks | NetworkManager | mended: when it could not start the tile fell back without a word, and stood on "Starting"; its made-up password was mentioned nowhere |
+| Hotspot | on, off; asks before it leaves a Wi-Fi | **used** (hotspot) | NetworkManager | mended: when it could not start the tile fell back without a word, and stood on "Starting"; its made-up password was mentioned nowhere |
 | Aeroplane | every radio off, and back as it was | read `kiteshell/flight.py` | NetworkManager, BlueZ, flight_restore | ok; left: Bluetooth comes on by itself after a restart in this mode (BlueZ's AutoEnable, as on the laptop) |
 | Long press on a tile | its page in Settings (Torch has none) | does: a tile's page | page | ok |
 | Edit tiles: up, down, away, show | kept in this order | does: a tile that goes away | phone_tiles | mended: several writers at once, and a slow phone showed the old order again |

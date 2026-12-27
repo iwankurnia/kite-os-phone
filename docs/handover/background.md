@@ -29,7 +29,7 @@ merge of main that changes nothing in kitelife, the compositor or kite-powerd, a
 ## Open
 - A finger along the bottom that let the app beside go on after 104 ms instead of 18: mended on `wip/smooth`, 8 ms now.
 - Not covered, with the reason in `BACKGROUND.md`: the primary selection; uploads over HTTP/3; an app that plays silence for ever counts as playing.
-- Never seen together: NetworkManager, a real ModemManager, a hotspot, the real Brave, X11 programs.
+- Seen together since 27 December ([services.md](services.md)): NetworkManager, a real ModemManager with a modem in software, a hotspot, X11 programs under the rules. Not the real Brave.
 
 ## Worth knowing
 - QEMU sleeps to memory properly once per start (then the first wake-up is still noted), and never wakes from s2idle by its clock: hence one machine

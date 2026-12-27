@@ -11,6 +11,7 @@ from phonesettings.words import phone_words
 
 from . import log, radios, tiles
 
+VPN = ("vpn", "wireguard")
 CONFIG = "/usr/bin/kite-shell-config"
 
 
@@ -49,7 +50,8 @@ class Device:
         self.status.listen(self.tell)
         self.bluetooth = quick.Bluetooth(self.tell)
         self.bluetooth.start()
-        self.modem = radios.Modem(self.tell)
+        self.sim = ""
+        self.modem = radios.Modem(self._modem_changed)
         self.players = mpris.Players(self.tell)
         self.players.start()
         self.power = quick.PowerChoice()
@@ -57,6 +59,7 @@ class Device:
         self.torch_on = bool(self.led and tiles.read_number(self.led + "/brightness"))
         self._due = 0
         self.spot = None                        # the hotspot, once it is listened to
+        self.on_client = None                   # ON_CLIENT(NetworkManager's client), once it answers
         self.told = ""                          # why it did not start, as it was said last
         self.sorry = lambda words: log(words)   # SORRY(a sentence): what a tile could not do
         shellconf.watch(lambda _keys: self.tell())
@@ -70,12 +73,40 @@ class Device:
     def _tell(self):
         self._due = 0
         self._hear_hotspot()
+        if self.status.client is not None and self.on_client is not None:
+            there, self.on_client = self.on_client, None
+            there(self.status.client)
+            self.status.client.connect("notify::active-connections", lambda *_: self._hear_vpns())
+            self._hear_vpns()
         for callback in list(self.listeners):
             try:
                 callback()
             except Exception as e:
                 log("%s: %s" % (type(e).__name__, e))
         return False
+
+    def _modem_changed(self):
+        before, self.sim = self.sim, (self.modem.state or {}).get("sim", self.sim)
+        if before in ("pin", "puk") and self.sim == "ready":
+            GLib.timeout_add_seconds(8, self._opened)
+        self.tell()
+
+    def _opened(self):
+        if not flight.is_on():
+            celldata.after_the_pin(self.status.client)
+        return False
+
+    def _hear_vpns(self):
+        for active in self.status.client.get_active_connections():
+            if active.get_connection_type() in VPN and not hasattr(active, "kite_heard"):
+                active.kite_heard = active.connect("notify::state", lambda *_: self.tell())
+        self.tell()
+
+    def vpns(self):
+        """The names of the VPNs that are up."""
+        client = self.status.client
+        return [a.get_id() or "" for a in client.get_active_connections() if a.get_connection_type() in VPN and
+                int(a.get_state()) == 2] if client is not None else []
 
     def _hear_hotspot(self):
         """It comes with NetworkManager, starts in its own time, and may not start: then it says why."""
@@ -140,6 +171,10 @@ class Device:
         if self.status.hotspot is not None and self.status.hotspot.phase == "on":
             names.append("network-wireless-hotspot-symbolic")
             said.append("Hotspot on")
+        vpns = self.vpns()
+        if vpns:
+            names.append("network-vpn-symbolic")
+            said.append("VPN: %s" % ", ".join(vpns))
         if self.bluetooth.state["connected"]:
             names.append("bluetooth-connected-symbolic")
             said.append("Bluetooth: %s" % ", ".join(self.bluetooth.state["connected"]))

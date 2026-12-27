@@ -11,7 +11,12 @@ kmod
 procps
 iproute2
 iputils-ping
+# the kernel's settings as Debian means them (systemd only recommends it): without it nobody but root can ping, answers on the
+# wrong one of two networks are taken, and there is no protection of links in /tmp
+linux-sysctl-defaults
 netbase
+# UDisks calls it when a stick is taken out safely; without it that ended with an error (UDisks only recommends it)
+eject
 nftables
 logrotate
 readline-common
@@ -93,3 +98,5 @@ openssh-client
 cups
 cups-filters
 avahi-daemon
+# names that end in .local, as every printer in the network has: without it CUPS finds one and cannot reach it
+libnss-mdns

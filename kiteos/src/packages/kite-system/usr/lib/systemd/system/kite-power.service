@@ -7,6 +7,9 @@ Documentation=man:tlp(8)
 # (seen in the v1.5.0 VM test).
 After=multi-user.target tlp.service
 ConditionPathExists=/usr/sbin/kite-power
+# A charger that is plugged in, and a battery that says so, bring many
+# changes in ten seconds: after five starts systemd would refuse the last.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot

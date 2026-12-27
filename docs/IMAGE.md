@@ -144,7 +144,8 @@ normal image a kernel that stops early leaves an empty screen, and its last word
 gets further. The rescue shell opens by itself when a start fails.
 
 `KITE_DEV=1` adds `kite-device-phone-dev`: the phone is a network adapter on the USB cable, and ssh listens on
-172.16.42.1 only, with keys only. The key comes from `KITE_DEV_SSH_KEY` in a private build, or on the phone from
+172.16.42.1 only, with keys only. (Until the audit of 27 December nobody could have got in: NetworkManager leaves a gadget's adapter without an address,
+and the Firewall let nothing in there. `86-kite-usb.rules` and `firewall/doors.d` in that package.) The key comes from `KITE_DEV_SSH_KEY` in a private build, or on the phone from
 `sudo kite-dev-key file /media/.../key.pub`. The workflow never puts one in, and `image/pack.sh` refuses an image that
 has one: what GitHub Actions makes can be downloaded by anyone.
 
@@ -173,6 +174,23 @@ and 3.7.0; the backup and flash scripts do what they say on a phone made of file
 | root file system | 2.25 GiB of files, 943 packages, `rootfs.img` 2876 MiB (Image 51771379069), with kite-browser and Brave; without Brave, as decided since, about 480 MB less |
 | Memory in use, desktop idle, emulated | 530 MB of 3 GB |
 | Running when idle | 18 system services, none of ours |
+
+### The services
+`gh workflow run image.yml --ref BRANCH -f only=services` (or some groups: `-f only=services:wifi,cards`; several runs go side by side). Not in the ordinary run: all of it
+takes three hours, one group half an hour to an hour after a quarter of an hour of building, so start one run for each. Its machine has stand-ins from Debian (`tests/vm/services/setup.sh`), and each of KiteOS's programs with a window runs in `tests/mobile/probe.py`, so
+that the finger finds a control by its name. The world around the phone is `guest/world.sh`.
+
+| Group | The real service | Behind it |
+|---|---|---|
+| `wifi` | NetworkManager, wpa_supplicant | three radios of `mac80211_hwsim`; hostapd as the router: a password, WPA3, hidden, open, a name for work; the phone has no other way out |
+| `vpn` | WireGuard, OpenVPN | servers in the router's part of the machine |
+| `hotspot` | `kite-hotspot`, dnsmasq, the firewall | a stranger's device that joins and goes to the internet through the phone |
+| `bluetooth` | BlueZ, obexd, PipeWire | BlueZ's emulated air, a phone and headphones of Google's Bumble (`guest/peer.py`) |
+| `cards` | UDisks, GVfs, `kite-storage` | QEMU's SD slot (a real `mmcblk0`), sticks that come and go |
+| `mobile` | ModemManager, our daemon **and our driver** | the modem in software of `chips/samsung-sipc`, which refuses when it is told to |
+| `shares` | GVfs, CUPS, git | Samba, sshd, a repository behind a token, a printer that says on the network that it is there |
+| `rest` | Xwayland, UPower, the index, rsync | two old X11 programs, a battery that pretends (`test_power`) |
+| `keys` | gnome-keyring, PAM, the encrypted home | a password kept on the first day, still there after another PIN |
 
 **Not proven, because only the phone can tell:** that S-Boot starts this image, everything about the phone's own drivers,
 the memory for the kernel's last messages over a restart (its address worked on a twin tablet), the rescue shell over
