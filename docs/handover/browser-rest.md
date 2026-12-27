@@ -34,6 +34,7 @@ What the browser is and why: [BROWSER.md](../BROWSER.md), brought up to date wit
 
 ## In others' areas, small
 - **Shell** (`smooth`): action `share-text`, `ShareSheet(words=)`, `kite-share --text`. `kitemedia.share.text` looked for exactly that and uses it from now on, for Text Editor too.
+- **Shell** (`smooth`), `Shell.show_app_of`: a tapped notification of the browser no longer brings the browser's own window forward first; the browser brings the window it is for, also a web app's.
 - **Notifications** (`kiteshell/notify.py`, KiteOS's own file): `keep_alive` and `takes_answer`, only where apps are paused (a phone).
 - **Calls** (`calls-rest`): `kite-messages "sms:?body=..."` without a number asks to whom, with the words; it did nothing.
 - **Camera**: `--for`, for the phone only.

@@ -556,6 +556,8 @@ class Shell(Gtk.Application):
         if (record.get("category") or "").startswith(("call.incoming", "call.ongoing", "x-kite.clock")):
             return                                      # the page of the call or the alarm comes, not the app
         app = self.apps.for_note(record)
+        if opened and app is not None and app.key == "org.kiteos.Browser":
+            return                                      # it has a window for each web app too, and brings the one the tap is for
         if app is not None and any(t["app_id"] == app.key for t in self.mover.state["tasks"]):
             self.about_to_show(app.key)
             self.mover.launch(app.key, app.name)
