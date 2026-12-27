@@ -21,6 +21,7 @@ looked at where it happens: a guest on the hotspot, a file on the card, a server
 | A Wi-Fi network that had never worked was kept after it was given up: while the shell's card asked for another password, Settings' page went to rest and forgot what it had begun | `phonesettings/app.py` `rest`; `kitesettings/pages/network.py` | `test_system.py` (red without); wifi |
 | **"Sign in to Mobile data" after each start with a locked SIM card**, and after that no mobile data although the PIN had been typed: the answer "none" keeps NetworkManager from trying again | `kiteshell/secrets.py`, `phoneshell/device.py`, `celldata.after_the_pin`; laptops say "SIM card locked" now | `test_shell_rules.py`; mobile |
 | **No file could be sent to a KiteOS computer by Bluetooth**: obexd (5.82) registers none of its services when Evolution's address book is not there. Now "send a file" is, and only that | `kite-shell`: `obex.service.d/kite.conf` | `test_obexd.py` (one of them shows obexd's own fault); bluetooth |
+| **The phone stayed visible to every Bluetooth device after its page was left** (until BlueZ's own three minutes were over): Settings rests a page after fifteen seconds, and is paused after ten | `phonesettings/app.py` `REST_AFTER` | `test_system.py`; bluetooth |
 | A pairing that the other device begins never came to the person | `kitesettings/pages/bluetooth.py`: BlueZ's default agent while the page is open | does "a device that begins the pairing"; bluetooth |
 | A server met for the first time was "Identity Verification Failed ... contact the system administrator" | `kitemedia/files/drives.py` `met_first` | `test_drives.py`; shares |
 | Files said "Error unlocking /dev/sda3: Failed to activate device" of a wrong password | `kitemedia/files/drives.py` | cards |
@@ -64,5 +65,6 @@ first day of an account no password can be kept.
 - Whether its modem takes `AT+CLCK`, `+CPWD` and `+COPS` (lock on and off, another PIN, search for and choice of a network), and says it as the modem in software does.
 - Whether its Wi-Fi can be an access point beside a network, or only instead of one.
 - That mobile data takes over from a Wi-Fi without internet: NetworkManager puts that Wi-Fi behind (seen), but the modem in software has no web behind it either and stood as far back.
+- A pairing that the **other** device begins: the emulated air tells it "authenticated" and never asks this phone. That the page asks BlueZ for these questions is tested; that they come is not.
 - Everything of its Bluetooth chip: `btvirt` has no air, no strength, and one code (000000) for every pairing.
 - How long a real server, printer or card takes to answer: times here are of an emulated processor.

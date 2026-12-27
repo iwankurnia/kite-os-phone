@@ -82,6 +82,13 @@ def test_app_centre_offers_what_can_move():
     assert phonestore.can_move("xterm:\ntides:\n       6 MiB  /opt/tides\nchess:\n") == {"tides"}
 
 
+def test_a_page_that_was_left_rests_before_settings_is_paused(monkeypatch):
+    """Paused ten seconds after it left the screen, Settings never came to take "others can find this phone" back."""
+    monkeypatch.syspath_prepend(os.path.join(SRC, "kite-shell/usr/lib/kite/shell"))
+    from kitelife import policy
+    assert importlib.import_module("phonesettings.app").REST_AFTER <= policy.LEAVE / 2
+
+
 def test_a_page_that_waits_for_a_network_does_not_rest(monkeypatch):
     """The shell's card asks for another password, in a window of its own: the page behind it forgot what it had begun, and a network
     that never worked was kept without a word."""

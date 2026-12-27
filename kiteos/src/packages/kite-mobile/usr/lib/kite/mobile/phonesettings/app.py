@@ -24,7 +24,8 @@ from . import host, index  # noqa: E402
 APP_ID = "org.kiteos.Settings"
 CSS = os.environ.get("KITE_SETTINGS_CSS", "/usr/share/kite/shell/settings.css")
 PHONE_CSS = os.path.join(os.environ.get("KITE_MOBILE_SHARE", "/usr/share/kite/mobile"), "settings.css")
-REST_AFTER = 15                 # seconds another app is in front before the page stops listening
+REST_AFTER = 5                  # seconds another app is in front before the page stops listening: well before kitelife pauses Settings
+                                # (policy.LEAVE), or a phone whose Bluetooth page was left would stay visible to everybody
 MOST_FOUND = 30
 
 
