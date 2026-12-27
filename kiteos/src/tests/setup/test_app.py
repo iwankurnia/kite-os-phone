@@ -106,7 +106,7 @@ def environment(tmp, wired=False, face="1", finger="0", online_check=None, pen=T
 class Walk:
     """One setup app in an off-screen window."""
 
-    def __init__(self, Gtk, password=None):
+    def __init__(self, Gtk, password=None, size=(W, H)):
         from kitesetup import app, view
         import kiteui
         self.Gtk = Gtk
@@ -118,8 +118,8 @@ class Walk:
         view.load_css()
         self.quits = 0
         self.window = Gtk.OffscreenWindow()
-        self.window.set_default_size(W, H)
-        self.window.set_size_request(W, H)
+        self.window.set_default_size(*size)
+        self.window.set_size_request(*size)
         self.app = app.Setup(self.window, quit=self.quit, events=False)
         self.window.show_all()
         self.app.password = password
@@ -277,6 +277,12 @@ def test_full_walk_online(tmp):
         walk.page.pick("Rumah-5G")
         walk.pump(0.1)
         walk.page.password.set_text("katasandi1")
+        walk.page.password.grab_focus_without_selecting()
+        walk.page.password.set_position(-1)
+        walk.page.look()                                # the list comes again while somebody types
+        walk.pump(until=lambda: not walk.page.looking)
+        assert walk.window.get_focus() is walk.page.password and not walk.page.password.get_selection_bounds()
+        assert walk.page.password.get_text() == "katasandi1" and walk.page.selected == "Rumah-5G"
         walk.shot("12-setup-network")
         walk.page.connect_selected()
         walk.pump(until=lambda: "Connected to Rumah-5G." == walk.app.frame.status.get_text(), limit=20)
@@ -532,3 +538,39 @@ def test_login_module_against_a_stand_in_greetd(tmp):
             pass
     finally:
         mock.stop()
+
+
+def test_the_card_fits_every_screen(tmp):
+    """The card stays on the screen, above the corners' row and the on-screen keyboard, whatever is on it."""
+    Gtk = gtk()
+    if Gtk is None:
+        print("     (skipped: no display)")
+        return
+    environment(tmp)
+    from kitesetup import state, view
+    for size, large in (((1366, 768), False), ((1024, 600), True), ((853, 480), False), ((853, 480), True),
+                        ((800, 1280), True), ((720, 1280), False)):
+        state.save({"country": "GB", "account_made": "sam", "page": "region"})
+        walk = Walk(Gtk, size=size)
+        walk.app.online = True
+        walk.app.large.set_active(large)
+        try:
+            for keys in (False, True):
+                walk.app.show_keyboard(keys)
+                for page in ("region", "language", "keyboard", "network", "account", "signin", "extras"):
+                    walk.app.go(page, animate=False)
+                    walk.pump(0.25)
+                    walk.app.frame.say("A computer name has only small letters, numbers and - (not at the start or the end), "
+                                       "at most 63." if page == "account" else None)
+                    walk.pump(0.25)
+                    walk.shot("fit-%dx%d-%s-%s%s" % (size + ("large" if large else "plain", page, "-keys" if keys else "")))
+                    card, frame = walk.app.frame.card.get_allocation(), walk.app.frame
+                    x, y = frame.card.translate_coordinates(frame, 0, 0)
+                    where = "%s at %s, large %s, keys %s: %d x %d at %d, %d" % (page, size, large, keys, card.width, card.height,
+                                                                        x, y)
+                    assert x >= 0 and y >= 0 and x + card.width <= size[0], where
+                    assert y + card.height <= size[1] - frame.keys - view.CORNERS, where
+                    assert walk.window.get_allocated_width() == size[0], where
+        finally:
+            walk.app.large.set_active(False)
+            walk.close()

@@ -45,6 +45,8 @@ import sys
 
 from gi.repository import Gio, GLib
 
+from kitelock import tries
+
 POLKIT = "org.freedesktop.PolicyKit1"
 AGENT_PATH = "/org/kiteos/PolicyKit1/AuthenticationAgent"
 AGENT_IFACE = "org.freedesktop.PolicyKit1.AuthenticationAgent"
@@ -141,6 +143,7 @@ ACTIONS = {
     "org.bluez.": "change the Bluetooth settings",
     "org.kiteos.power": "change the power mode",
     "org.kiteos.hotspot": "turn the mobile hotspot on or off",
+    "org.kiteos.proxy": "use a proxy for updates and App Centre",
     "org.kiteos.drivers": "install drivers and firmware",
     "org.kiteos.graphics": "change the graphics driver",
     "org.kiteos.signin": "change how you sign in",
@@ -507,7 +510,7 @@ def pam_text(folder=None):
     methods in it)."""
     folder = folder or os.environ.get("KITE_PAM_DIR", "/etc/pam.d")
     try:
-        with open(os.path.join(folder, PAM_SERVICE), encoding="utf-8") as f:
+        with open(os.path.join(folder, PAM_SERVICE), encoding="utf-8", errors="replace") as f:
             return f.read()
     except OSError:
         return ""
@@ -787,6 +790,14 @@ class Prompt:
         uid = os.getuid()
         self.people = people_from(req.identities, uid)
         self.person = self.people[0] if self.people else None
+        try:
+            self.me = pwd.getpwuid(uid).pw_name
+        except KeyError:
+            self.me = None
+        self.asked = False           # PAM has asked for something in this conversation
+        self.retry = 0
+        self.wait = tries.Wait(lambda: tries.left(self.person["name"], "polkit-1", self.me),
+                               lambda words: self.say_error(self.said(words)), self.wait_over)
         pid = req.details.get("polkit.subject-pid")
         self.index = desktop_index(data_dirs())
         self.app = app_from_chain(read_chain(pid), self.index, focused_app)
@@ -817,7 +828,7 @@ class Prompt:
         gi.require_version("Gtk", "3.0")
         from gi.repository import Gtk
         from . import app as shell_app
-        from . import sysdialog
+        from . import sysdialog, tips
         req = self.req
         sysdialog.load_style()
         shell_app.load_styles((STYLE,), os.environ.get("KITE_SHELL_SHARE", "/usr/share/kite/shell"))
@@ -932,7 +943,7 @@ class Prompt:
         if req.message:
             lines.append(("Message", req.message))
         for label, value in lines:
-            line = Gtk.Label(xalign=0, wrap=True, max_width_chars=52, selectable=False)
+            line = tips.long_words(Gtk.Label(xalign=0, max_width_chars=52))     # a path is one long word
             line.set_markup("<b>%s</b>  %s" % (GLib.markup_escape_text(label), GLib.markup_escape_text(value)))
             line.get_style_context().add_class("kite-polkit-detail")
             more.pack_start(line, False, False, 0)
@@ -999,12 +1010,14 @@ class Prompt:
     def person_row(self, person):
         from gi.repository import Gtk, Pango
         from kitelock import people as kpeople
+        from . import tips
         row = Gtk.Box(spacing=10)
         row.get_style_context().add_class("kite-polkit-person")
         path = kpeople.picture(kpeople.Person(person["name"], person["full_name"], person["uid"],
                                               person["home"], None))
         row.pack_start(avatar(path, 28), False, False, 0)
         name = Gtk.Label(label=person["full_name"], xalign=0, ellipsize=Pango.EllipsizeMode.END)
+        tips.when_cut(name, name)
         row.pack_start(name, True, True, 0)
         if person["me"]:
             you = Gtk.Label(label="You", xalign=1)
@@ -1029,6 +1042,14 @@ class Prompt:
         # Which methods PAM tries this time, and what the card shows first.
         skip = skip_for(self.choice, self.methods) if self.skippable else []
         tried = [m for m in self.methods if m not in skip]
+        if (not tried or self.choice == "password") and self.wait.start():
+            # PAM would say no at once, again and again (kite-password-guard)
+            self.bio_state = None
+            self.set_mode("password")
+            self.entry.set_sensitive(False)
+            return
+        self.entry.set_sensitive(True)
+        self.asked = False
         write_skip(skip if self.methods else [])
         if tried and self.choice != "password":
             self.bio_kind = self.choice if self.choice in tried else tried[0]
@@ -1044,7 +1065,21 @@ class Prompt:
         self.session.connect("completed", self.on_completed)
         self.session.initiate()
 
+    def begin_again(self):
+        self.retry = 0
+        self.error.hide()
+        self.begin()
+        return False
+
+    def wait_over(self):
+        self.error.hide()
+        self.begin()
+
     def end_session(self):
+        self.wait.stop()
+        if self.retry:
+            GLib.source_remove(self.retry)
+            self.retry = 0
         if self.session is not None:
             session, self.session = self.session, None
             try:
@@ -1055,7 +1090,7 @@ class Prompt:
     def on_request(self, session, prompt, echo_on):
         if session is not self.session:
             return
-        self.waiting = True
+        self.waiting = self.asked = True
         self.entry.set_visibility(bool(echo_on))
         self.entry.set_placeholder_text(self.said(prompt_label(prompt)))
         if self.mode == "bio" and self.bio_state != "failed":
@@ -1069,7 +1104,7 @@ class Prompt:
         self.set_checking(False)
 
     def on_info(self, session, text):
-        if session is not self.session:
+        if session is not self.session or tries.is_wait(text):
             return
         if not self.on_bio(text):
             self.show_method(text)
@@ -1208,7 +1243,12 @@ class Prompt:
         if self.methods:
             self.choice = "password"
         self.set_checking(False)
-        self.say_error(self.said(WRONG))
+        if not self.asked and tries.left(self.person["name"], "polkit-1", self.me) == 0:
+            # Refused before anything was asked: not again and again as fast as the computer can.
+            self.say_error(self.said("The password cannot be checked just now. Trying again."))
+            self.retry = GLib.timeout_add_seconds(3, self.begin_again)
+            return
+        self.say_error(self.said(WRONG))        # (begin() says so when the next one has to wait)
         self.entry.set_text("")
         self.entry.get_style_context().add_class("error")
         self.entry.grab_focus()

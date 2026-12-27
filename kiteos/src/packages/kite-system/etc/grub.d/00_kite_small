@@ -1,0 +1,37 @@
+#!/bin/sh
+# KiteOS (kite-system): the entry for the start-up image with this computer's drivers
+# only (kite-small-start). Nothing where that is off, as it is everywhere at first.
+#
+# It comes behind 00_header, which has read whether the last start succeeded, and before
+# 01_kite_failed_boot, which marks this one. GRUB makes it the first entry, and so the
+# one it takes, only while the image is there and the last start succeeded; else
+# the first one is Debian's own, with the large image.
+set -e
+[ -e "${KITE_SMALL_CHOICE:-/etc/kite/small-start}" ] || exit 0
+lib=${pkgdatadir:-/usr/share/grub}/grub-mkconfig_lib
+[ -r "$lib" ] || exit 0
+# shellcheck disable=SC1090
+. "$lib"
+# the newest kernel only, as Debian's first entry
+version=
+for f in /boot/vmlinuz-*; do
+    [ -e "$f" ] && [ -e "/boot/initrd.img-${f#/boot/vmlinuz-}" ] || continue
+    if [ -z "$version" ] || version_test_gt "${f#/boot/vmlinuz-}" "$version"; then version=${f#/boot/vmlinuz-}; fi
+done
+[ -n "$version" ] && [ -n "${GRUB_DEVICE_UUID:-}" ] || exit 0
+dir=$(make_system_path_relative_to_its_root /boot) || exit 0
+access=$(prepare_grub_to_access_device "$(${grub_probe:-grub-probe} --target=device /boot)") || exit 0
+echo "# kite-small-start"
+printf '%s\n' "$access"
+cat <<GRUBCFG
+if [ "\${recordfail}" != 1 -a -f $dir/kite-small-$version.img ]; then
+  menuentry '${GRUB_DISTRIBUTOR:-KiteOS}, with this computer'\\''s drivers only' --class gnu-linux --class os \$menuentry_id_option 'kite-small' {
+    load_video
+    set gfxpayload=${GRUB_GFXPAYLOAD_LINUX:-keep}
+    insmod gzio
+$(printf '%s\n' "$access" | sed 's/^/    /')
+    linux $dir/vmlinuz-$version root=UUID=$GRUB_DEVICE_UUID ro ${GRUB_CMDLINE_LINUX:-} ${GRUB_CMDLINE_LINUX_DEFAULT:-} kite.small
+    initrd $dir/kite-small-$version.img
+  }
+fi
+GRUBCFG

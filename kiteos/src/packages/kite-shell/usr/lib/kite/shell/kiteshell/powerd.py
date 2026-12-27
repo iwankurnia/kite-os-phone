@@ -15,7 +15,9 @@ these events:
   (`loginctl lock-session`), which starts kite-lock;
 * the power mode (/run/kite/power) and ~/.config/kite/idle.conf (file
   monitors: Settings' changes count at once, no restart);
-* apps that keep the screen on or the computer awake (below).
+* apps that keep the screen on or the computer awake (below);
+* the kernel, when programs wait for memory (kiteshell/memorder.py: the apps
+  that have been out of sight the longest are then the first to be ended).
 
 and carries out what the machine asks: dim the backlight to 30 % and put it
 back ($XDG_RUNTIME_DIR/kite-idle-dim keeps what to put back, and tells
@@ -106,7 +108,7 @@ import time
 
 from gi.repository import Gio, GLib
 
-from . import checkin, idlepolicy, keepalive, powerpolicy
+from . import checkin, idlepolicy, keepalive, memorder, powerpolicy, wf
 from kitelock import covered
 
 NAME = "org.kiteos.Power1"
@@ -309,6 +311,7 @@ class Daemon:
         self.block_weak = True
         self.life = None                # on a phone: apps and sleep (kite-mobile's kitelife)
         self.waiting = False            # nobody is signed in: only sleep is looked after
+        self.pressure = None
 
     # ------------------------------------------------------------ start --
     def plan(self):
@@ -454,6 +457,9 @@ class Daemon:
                                ", nobody is signed in" if self.waiting else ""))
         self.feed(self.machine.start(self.clock()))
         self.attach_life()
+        if self.client is not None and self.life is None:       # (on a phone kitelife sees to the memory)
+            memorder.recall()
+            self.pressure = memorder.Pressure(self.short_of_memory)
         self.watchdog()
         return None
 
@@ -902,10 +908,16 @@ class Daemon:
             rows = []
         if idlepolicy.blocking(rows):
             return "a program asked to stay awake"
+        for name in self.playing():
+            return "%s is playing" % name[len("org.mpris.MediaPlayer2."):]
+        return None
+
+    def playing(self, wait=1000):
+        """The bus names of the players that play now, each asked for WAIT ms at most."""
         try:
             names = self.session.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
                                            "ListNames", None, GLib.VariantType.new("(as)"),
-                                           Gio.DBusCallFlags.NONE, 2000, None).unpack()[0]
+                                           Gio.DBusCallFlags.NONE, 2 * wait, None).unpack()[0]
         except GLib.Error:
             names = []
         for name in names:
@@ -915,12 +927,32 @@ class Daemon:
                 status = self.session.call_sync(
                     name, "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties", "Get",
                     GLib.Variant("(ss)", ("org.mpris.MediaPlayer2.Player", "PlaybackStatus")),
-                    GLib.VariantType.new("(v)"), Gio.DBusCallFlags.NONE, 1000, None).unpack()[0]
+                    GLib.VariantType.new("(v)"), Gio.DBusCallFlags.NONE, wait, None).unpack()[0]
             except GLib.Error:
                 continue
             if status == "Playing":
-                return "%s is playing" % name[len("org.mpris.MediaPlayer2."):]
-        return None
+                yield name
+
+    # ------------------------------------------------------- memory is short --
+    def short_of_memory(self):
+        """Who is to be ended first, should it come to that (kiteshell/memorder.py)."""
+        busy = []
+        for name in {hold.sender for hold in self.registry.holds.values()} | set(self.playing(300)):
+            try:
+                busy.append(self.session.call_sync(
+                    "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetConnectionUnixProcessID",
+                    GLib.Variant("(s)", (name,)), GLib.VariantType.new("(u)"), Gio.DBusCallFlags.NONE, 300,
+                    None).unpack()[0])
+            except GLib.Error:
+                pass
+        try:
+            views = wf.call("window-rules/list-views", timeout=1.0)
+            outputs = wf.call("window-rules/list-outputs", timeout=1.0)
+        except wf.Error as e:
+            log("memory is short, and the compositor does not answer: %s" % e)
+            return
+        raised = [n for n in memorder.apply(views, outputs, busy).values() if n]
+        log("memory is short: %d apps out of sight would go first" % len(raised))
 
     # ---------------------------------------------------------- holders --
     def add_hold(self, kind, app_id, reason, sender, due=0.0, window=0):
@@ -1328,6 +1360,8 @@ class Daemon:
                 os.close(fd)
         self.logind_fds.clear()
         self.release_delay()
+        if self.pressure is not None:
+            self.pressure.close()
         if self.client is not None:
             self.client.close()
 

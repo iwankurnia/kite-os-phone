@@ -132,6 +132,10 @@ def test_clipboard_formats():
     assert names.parse_clipboard("hello world") == (None, [])
     assert names.parse_clipboard("/etc/hosts") == ("copy", ["/etc/hosts"])
     assert names.parse_clipboard("") == (None, [])
+    # words on a web page may look like Files' own list: never moved, and the window asks for them so
+    assert names.parse_clipboard(g, plain=True) == ("copy", paths)
+    with open(os.path.join(os.path.dirname(names.__file__), "clipboard.py")) as f:
+        assert "parse_clipboard(text or \"\", plain=True)" in f.read()
 
 
 def test_bookmarks():
@@ -210,3 +214,27 @@ def test_a_password_does_not_go_into_the_bookmarks():
     # one that an older KiteOS wrote goes too, as the address and as a name
     assert names.parse_bookmarks("smb://me:secret@nas/share smb://me:secret@nas/share\n") == [
         ("smb://me@nas/share", "smb://me@nas/share")]
+
+
+def test_a_new_file_goes_where_sorting_would_put_it():
+    import random
+    rnd = random.Random(3)
+    entries = [E(name="%s %d%s" % (rnd.choice(("Photo", "photo", "Été", "zebra", "10")), rnd.randrange(40), x),
+                 is_dir=rnd.random() < 0.2, size=rnd.randrange(5), mtime=rnd.randrange(5), ctime=0,
+                 type_name=rnd.choice("abc")) for x in "abcdefgh" for _ in range(8)]
+    for key in names.SORT_KEYS:
+        for descending in (False, True):
+            order = []
+            for e in entries:
+                order.insert(names.place_for(e, order, key, descending), e)
+            want = names.sort_entries(entries, key, descending)
+            assert [(e.name, e.is_dir, e.size) for e in order] == [(e.name, e.is_dir, e.size) for e in want], key
+
+
+def test_a_folder_over_ssh_has_the_program_it_needs():
+    """"Add a network folder" offers sftp://, and gvfs starts "ssh" for it."""
+    assert names.network_uri("sftp://nas/photos") == "sftp://nas/photos"
+    control = os.path.join(os.path.dirname(__file__), "..", "..", "packages", "kite-shell", "DEBIAN", "control")
+    with open(control, encoding="utf-8") as f:
+        depends = f.read().split("\nDepends:", 1)[1].split("\nRecommends:", 1)[0]
+    assert "openssh-client" in [d.strip() for d in depends.split(",")]

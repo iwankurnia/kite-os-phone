@@ -11,7 +11,7 @@
 list.kite-notes-thumbs { background: none; }
 list.kite-notes-thumbs > row.kite-notes-thumb { padding: 8px 6px 4px 6px; margin: 2px 10px; border-radius: 8px; }
 list.kite-notes-thumbs > row.kite-notes-thumb:selected { background-color: @kite_accent_soft; color: @theme_fg_color; }
-list.kite-notes-thumbs > row.kite-notes-thumb:selected label { color: @kite_accent; font-weight: 600; }
+list.kite-notes-thumbs > row.kite-notes-thumb:selected label { color: @kite_accent_text; font-weight: 600; }
 
 /* notebooks in the library */
 flowboxchild.kite-notes-cover { padding: 8px; border-radius: 8px; }
@@ -66,5 +66,5 @@ box.kite-pill-group.kite-notes-rail {
     box-shadow: 0 1px 4px alpha(black, 0.10);
 }
 box.kite-pill-group.kite-notes-rail > button { border-radius: 999px; min-width: 34px; min-height: 34px; padding: 0; }
-box.kite-pill-group.kite-notes-rail > button:checked { background-color: @kite_accent_soft; color: @kite_accent; box-shadow: none; }
-.kite-notes-toolbar button.kite-notes-kind:checked { background-color: @kite_accent_soft; color: @kite_accent; }
+box.kite-pill-group.kite-notes-rail > button:checked { background-color: @kite_accent_soft; color: @kite_accent_text; box-shadow: none; }
+.kite-notes-toolbar button.kite-notes-kind:checked { background-color: @kite_accent_soft; color: @kite_accent_text; }

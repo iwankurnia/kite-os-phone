@@ -1,0 +1,6 @@
+#!/bin/sh
+# App Centre's "Check for updates": fetch the lists of apps and updates anew.
+# A program of its own so that polkit can let whoever sits at the computer do
+# it without a password, as PackageKit does (org.kiteos.storage.refresh): it
+# takes no arguments, installs nothing, and apt checks the lists' signatures.
+exec /usr/sbin/kite-storage refresh

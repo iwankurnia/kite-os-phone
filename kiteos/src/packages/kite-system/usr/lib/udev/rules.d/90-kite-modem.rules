@@ -1,0 +1,7 @@
+# KiteOS: mobile broadband. ModemManager runs only where there is a modem: it is
+# started when one appears, at start-up or plugged in later, and not with every
+# computer (kite-system's postinst takes it out of the start; it would take some 15 MB of
+# memory everywhere). Modems that are nothing but a serial port (ttyUSB) do not say
+# what they are: "sudo systemctl enable --now ModemManager" for those.
+ACTION=="add", SUBSYSTEM=="wwan", RUN+="/usr/bin/systemctl --no-block start ModemManager.service"
+ACTION=="add", SUBSYSTEM=="usbmisc", KERNEL=="cdc-wdm*", RUN+="/usr/bin/systemctl --no-block start ModemManager.service"

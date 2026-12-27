@@ -3,6 +3,7 @@ indexing like Windows"): the questions to the indexer and how the person's
 text gets into them, ranking, the wait while typing and dropping old
 answers. No screen, no indexer: the backend is a stand-in."""
 import os
+import re
 import sys
 import time
 
@@ -141,10 +142,43 @@ def test_path_of():
 
 
 def test_folder_label():
-    assert fs.folder_label("/home/k", "/home/k") == "Home"
-    assert fs.folder_label("/home/k/Documents/Projects", "/home/k") == "Documents \u203a Projects"
-    assert fs.folder_label("/home/kate/x", "/home/k") == "/home/kate/x"
-    assert fs.folder_label("/media/usb", "/home/k") == "/media/usb"
+    """As in the owner's picture (2026-12-25): ~/projects/pulse-launcher/src/"""
+    assert fs.folder_label("/home/k", "/home/k") == "~/"
+    assert fs.folder_label("/home/k/Documents/Projects", "/home/k") == "~/Documents/Projects/"
+    assert fs.folder_label("/home/kate/x", "/home/k") == "/home/kate/x/"
+    assert fs.folder_label("/media/usb", "/home/k") == "/media/usb/"
+    assert fs.folder_label("/", "/home/k") == "/"
+
+
+def test_sizes_come_from_the_disk(tmp_path):
+    here = tmp_path / "a.txt"
+    here.write_bytes(b"x" * 1500)
+    os.utime(str(here), (1000, 1000))
+    out = fs.with_sizes([{"path": str(here), "mtime": 5}, {"path": str(tmp_path / "gone"), "mtime": 5}])
+    assert out == [{"path": str(here), "mtime": 1000, "size": 1500, "is_folder": False}]        # one that is gone is no answer
+    assert [fs.size_text(n) for n in (None, 0, 942, 1500, 12000, 9990, 3400000000)] == \
+        ["", "0 B", "942 B", "1.5 KB", "12 KB", "10 KB", "3.4 GB"]
+
+
+def test_files_opened_last(tmp_path):
+    """Read from recently-used.xbel without GTK, on Start's worker thread."""
+    for name in ("a b.txt", "new.txt", "private.txt"):
+        (tmp_path / name).write_text("")
+
+    def entry(name, when, app, command, more=""):
+        return ('<bookmark href="file://%s/%s" added="%s" modified="%s" visited="%s"><info><metadata owner="http://freedesktop.org">'
+                '<mime:mime-type type="text/plain"/>%s<bookmark:applications><bookmark:application name="%s" exec="&apos;%s %%u&apos;" modified="%s" count="1"/>'
+                '</bookmark:applications></metadata></info></bookmark>') % (tmp_path, name, when, when, when, more, app, command, when)
+    book = tmp_path / "used.xbel"
+    book.write_text('<?xml version="1.0"?><xbel version="1.0" xmlns:bookmark="http://www.freedesktop.org/standards/desktop-bookmarks" '
+                    'xmlns:mime="http://www.freedesktop.org/standards/shared-mime-info">'
+                    + entry("a%20b.txt", "2026-12-20T10:00:00Z", "Editor", "/usr/bin/edit") + entry("new.txt", "2026-12-24T10:00:00Z", "Other", "other")
+                    + entry("gone.txt", "2026-12-24T11:00:00Z", "Editor", "edit")
+                    + entry("private.txt", "2026-12-24T12:00:00Z", "Editor", "edit", "<bookmark:private/>") + "</xbel>")
+    files = fs.recent_files(str(book))
+    assert [name for _uri, name, _by in files] == ["new.txt", "a b.txt"]
+    assert fs.recent_of(files, "X", "/opt/edit", 2) == fs.recent_of(files, "editor", "", 2) == [(files[1][0], "a b.txt")]
+    assert fs.recent_of(files, "X", "", 2) == [] and fs.recent_files(str(tmp_path / "none")) == []
 
 
 def test_web_search_url_is_brave_with_the_text_encoded():
@@ -290,6 +324,7 @@ def test_backend_merges_what_the_index_answers(monkeypatch):
         asked.append(bindings)
         return answers["contents" if "fts" in bindings else "names"]
     monkeypatch.setattr(backend, "ask", ask)
+    monkeypatch.setattr(fs, "with_sizes", lambda files: files)          # there are no such files here
     got = backend("report")
     assert asked == [{"w0": "report"}, {"fts": "report"}]
     assert [(x["name"], x["why"]) for x in got] == [("report.txt", "name"), ("minutes.md", "contents")]
@@ -335,17 +370,26 @@ def test_files_found_for_older_text_are_shown_but_never_opened_by_enter():
 def test_start_skips_stale_files_for_enter_and_arrows():
     """Start's own code asks files_state before marking or opening a file
     (no screen here: read the source)."""
-    src = open(os.path.join(SHELL, "kiteshell", "start.py"), encoding="utf-8").read()
-    body = src.split("def fill_files(self):", 1)[1].split("\n        def ", 1)[0]
-    assert "filesearch.files_state(" in body and "set_sensitive(False)" in body
-    for name in ("def mark_first(self):", "def open_first(self, *_):", "def sections(self):"):
-        part = src.split(name, 1)[1].split("\n        def ", 1)[0]
-        assert "get_sensitive()" in part, name
-    # Enter before GTK's 150 ms "search-changed": the lists are drawn for the text first
-    first = src.split("def open_first(self, *_):", 1)[1].split("\n        def ", 1)[0]
-    assert "self.shown_text != self.entry.get_text()" in first.replace('getattr(self, "shown_text", None)',
-                                                                      "self.shown_text")
-    assert "self.refresh()" in first
+    def body(file, name):
+        src = open(os.path.join(SHELL, "kiteshell", file), encoding="utf-8").read()
+        indent = re.search(r"\n( *)" + re.escape(name), src).group(1)
+        return src.split(name, 1)[1].split("\n" + indent + "def ", 1)[0]
+    fill = body("startresults.py", "def fill_files(self):")
+    assert "filesearch.files_state(" in fill and "set_sensitive(False)" in fill
+    best = body("startresults.py", "def mark_best(self):")
+    assert "first.get_sensitive()" in best
+    # and it never runs a command that nobody typed after ">" ("reb" once meant `reboot`)
+    assert "i.what[0] not in NOT_BY_ENTER" in best
+    from kiteshell import startcommands
+    results = open(os.path.join(SHELL, "kiteshell", "startresults.py"), encoding="utf-8").read()
+    kinds = re.search(r"^NOT_BY_ENTER = \{(.*?)\}", results, re.M).group(1)
+    assert all('"%s"' % kind in kinds for kind in ("run", "quiet", "start", "kill"))
+    assert "found[:1] == [text] and not startcommands.risky(text)" in results and startcommands.risky("reboot")
+    for name in ("def open_first(self):", "def stops(self):"):
+        assert "get_sensitive()" in body("start.py", name), name
+    # Enter before the wait for a pause: the lists are drawn for the text first
+    first = body("start.py", "def open_first(self):")
+    assert "self.shown_text != self.entry.get_text()" in first and "self.refresh()" in first
 
 
 # --------------------------------------- "Search inside files" switched off --

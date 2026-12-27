@@ -5,8 +5,8 @@ Off by default, as on Windows. The choice is one key of shell.ini:
 
     [kite-shell] clipboard_history   true | false    (missing: off)
 
-written by Settings > Keyboard > Clipboard history or by "Turn on" in the
-pop-up (`kite-shell-config set kite-shell clipboard_history true`); the shell
+written by Settings > Keyboard > Clipboard history or by the switch in the
+pop-up's head (`kite-shell-config set kite-shell clipboard_history true`); the shell
 follows it through its one watch on shell.ini. Turning it off clears it.
 
 While it is on, the shell runs one `wl-paste --watch kite-clipboard-hook`
@@ -246,17 +246,18 @@ def apply():
         _card.refresh()
 
 
-def turn_on(done=None):
-    """Write the choice (kite-shell-config), without blocking the shell."""
+def choose(on, done):
+    """Write the choice (kite-shell-config), without blocking the shell;
+    done(whether it was written)."""
     from gi.repository import Gio, GLib
     try:
-        proc = Gio.Subprocess.new([SHELL_CONFIG, "set", "kite-shell", KEY, "true"],
+        proc = Gio.Subprocess.new([SHELL_CONFIG, "set", "kite-shell", KEY, "true" if on else "false"],
                                   Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE)
     except GLib.Error as e:
         print("kiteshell.cliphist: %s" % e.message, flush=True)
-        return False
-    proc.wait_async(None, lambda *_a: done() if done is not None else None)
-    return True
+        done(False)
+        return
+    proc.wait_async(None, lambda *_a: done(proc.get_if_exited() and proc.get_exit_status() == 0))
 
 
 def paste_item(item):
@@ -295,7 +296,7 @@ def _make_card(app):
     gi.require_version("Gtk", "3.0")
     gi.require_version("GdkPixbuf", "2.0")
     from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
-    from . import appicon, popup
+    from . import appicon, popup, tips
 
     class History(popup.Popup):
         name = "clipboard"
@@ -303,6 +304,7 @@ def _make_card(app):
 
         def __init__(self, app):
             super().__init__(app)
+            self.showing = False             # the switch follows the choice, it is not being moved
             self.thumbs = {}                 # item name -> surface (names are content hashes: never stale)
             self.loading = set()
 
@@ -311,35 +313,30 @@ def _make_card(app):
             box.set_size_request(360, -1)
             head = Gtk.Box(spacing=6)
             head.get_style_context().add_class("clip-head")
-            title = Gtk.Label(label="Clipboard", xalign=0)
+            title = Gtk.Label(label="Clipboard history", xalign=0)
             title.get_style_context().add_class("clip-title")
             head.pack_start(title, True, True, 0)
             self.clear_button = Gtk.Button(label="Clear all")
             self.clear_button.get_style_context().add_class("pill")
             self.clear_button.connect("clicked", self.on_clear)
+            self.switch = Gtk.Switch(valign=Gtk.Align.CENTER)       # as in the heads of Quick settings' pages
+            self.switch.get_accessible().set_name("Clipboard history")
+            self.switch.connect("state-set", self.on_switch)
+            head.pack_end(self.switch, False, False, 0)
             head.pack_end(self.clear_button, False, False, 0)
             box.pack_start(head, False, False, 0)
 
             self.stack = Gtk.Stack()
             self.stack.set_vhomogeneous(False)
             self.stack.set_interpolate_size(False)
-            # off: what it is, and Turn on (Windows asks the same way)
-            off = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-            off.get_style_context().add_class("clip-off")
             words = Gtk.Label(label="Copy several things and paste any of them later: clipboard history keeps "
                                     "the last %d texts and pictures you copied. They stay in memory only and "
                                     "are gone when you sign out. Passwords copied from a password manager are "
                                     "never kept." % KEEP, xalign=0)
             words.set_line_wrap(True)
             words.set_max_width_chars(44)
-            off.pack_start(words, False, False, 0)
-            self.on_button = Gtk.Button(label="Turn on")
-            self.on_button.get_style_context().add_class("suggested")
-            self.on_button.get_style_context().add_class("pill")
-            self.on_button.set_halign(Gtk.Align.START)
-            self.on_button.connect("clicked", self.on_turn_on)
-            off.pack_start(self.on_button, False, False, 0)
-            self.stack.add_named(off, "off")
+            words.get_style_context().add_class("clip-off")
+            self.stack.add_named(words, "off")
             empty = Gtk.Label(label="Nothing copied yet. What you copy shows here.", xalign=0)
             empty.set_line_wrap(True)
             empty.get_style_context().add_class("clip-empty")
@@ -366,10 +363,12 @@ def _make_card(app):
         def refresh(self):
             for row in self.list.get_children():
                 self.list.remove(row)
-            if not is_on():
+            on = is_on()
+            self.show_switch(on)
+            if not on:
                 self.clear_button.hide()
                 self.stack.set_visible_child_name("off")
-                self.on_button.grab_focus()
+                self.switch.grab_focus()
                 return
             found = items()
             self.clear_button.set_visible(bool(found))
@@ -402,8 +401,7 @@ def _make_card(app):
             else:
                 text = preview(item["path"])
                 body = Gtk.Label(label=text or "(spaces only)", xalign=0)
-                body.set_line_wrap(True)
-                body.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)     # long words wrap too
+                tips.long_words(body)
                 body.set_lines(PREVIEW_LINES)
                 body.set_ellipsize(Pango.EllipsizeMode.END)
                 body.set_max_width_chars(40)
@@ -434,8 +432,10 @@ def _make_card(app):
 
             def work():
                 try:
-                    pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(item["path"], THUMB_W * scale,
-                                                                  THUMB_H * scale, True)
+                    _kind, wide, high = GdkPixbuf.Pixbuf.get_file_info(item["path"])
+                    small = 0 < wide <= THUMB_W and 0 < high <= THUMB_H       # shown as large as it is
+                    pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                        item["path"], (wide if small else THUMB_W) * scale, (high if small else THUMB_H) * scale, True)
                 except GLib.Error:
                     pix = None
                 GLib.idle_add(done, pix)
@@ -478,13 +478,21 @@ def _make_card(app):
             clear()
             self.refresh()
 
-        def on_turn_on(self, _button):
-            self.on_button.set_sensitive(False)
+        def show_switch(self, on):
+            self.showing = True
+            self.switch.set_active(on)
+            self.switch.set_state(on)
+            self.showing = False
 
-            def done():
-                self.on_button.set_sensitive(True)
-                apply()                       # the shell's watch on shell.ini follows too; starting twice is harmless
-            turn_on(done)
+        def on_switch(self, _switch, on):
+            if self.showing:
+                return False
+
+            def done(written):
+                if not written:               # written: the shell's watch on shell.ini does the rest
+                    self.show_switch(is_on())
+            choose(on, done)
+            return True                       # it moves for good once the choice is written
 
         def pick(self, item):
             self.close(animate=False)

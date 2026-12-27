@@ -40,6 +40,8 @@ class Ask:
         self.wants = "new" if message.get("for") == "new" else "login"
         longest = message.get("longest")
         self.longest = longest if isinstance(longest, int) and 0 < longest < 10000 else 0
+        self.framed = bool(message.get("chain"))
+        self.mark = (str(message.get("frame"))[:20], message.get("number") if type(message.get("number")) is int else 0)
         self.sends = None                       # the site a form's content goes to, when that is another one
         self.only_name = self.wants == "login" and message.get("secret") is not True
 
@@ -145,7 +147,9 @@ class SignIn:
         elif kind == "field":
             place, sends = self.place(message), self.sends(message)
             ime = self.tab.ime
-            if place and sends is not False and self.tab.in_sight and ime is not None and ime.by_hand():
+            if self.ask is not None and self.ask.held and self.ask.open:
+                pass                            # (the sheet or the PIN's card has just gone: its answer is still on its way)
+            elif place and sends is not False and self.tab.in_sight and ime is not None and ime.by_hand():
                 self._put_away()
                 ask = self.ask = Ask(place, message, reply, value.get_context())
                 ask.sends = sends
@@ -158,6 +162,22 @@ class SignIn:
             getattr(self, "_" + kind)(message)
         ask.answer()
         return True
+
+    def give(self, ask, what):
+        """WHAT goes into the page, if the page in this tab says that the question is its own. A window and the page that has
+        opened it speak to us through one door, also when WebKit has given each a process of its own (window.open with
+        "noopener"): without this a page behind, its process taken over, could ask in the name of the one in front."""
+        if not ask.open or self.tab.view is None:
+            return ask.answer()
+
+        def told(view, result):
+            try:
+                own = view.evaluate_javascript_finish(result).to_string() == "true"
+            except GLib.Error:
+                own = False
+            ask.answer(what if own else None)
+        return self.tab.view.evaluate_javascript("String(!!globalThis.kiteSignin&&kiteSignin.asks(%s,%d,%s))" % (
+            json.dumps(ask.mark[0]), ask.mark[1], json.dumps(ask.framed)), -1, "kite", None, None, told)
 
     def _too_many(self):
         now = time.monotonic()
@@ -298,7 +318,7 @@ class SignIn:
         """The strong password goes into the page."""
         self.made = (ask.place, secret, {"id": None, "times": 0})
         self.filled = time.monotonic()
-        ask.answer({"fresh": secret})
+        self.give(ask, {"fresh": secret})
 
     def grown_old(self):
         """What was typed for a sign-in that led nowhere is not kept."""

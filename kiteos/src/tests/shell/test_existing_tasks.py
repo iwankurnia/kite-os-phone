@@ -9,6 +9,7 @@ import socket
 import struct
 import subprocess
 import sys
+import types
 import threading
 
 import pytest
@@ -27,7 +28,8 @@ def mk(proc, pid, comm, ppid, uid, exe, argv, ticks=0, anon=1000):
         f.write("Name:\t%s\nUid:\t%d\t%d\t%d\t%d\nRssAnon:\t%d kB\n" % (comm, uid, uid, uid, uid, anon))
     with open(d + "/cmdline", "w") as f:
         f.write("\0".join(argv) + "\0")
-    os.symlink(exe, d + "/exe")
+    if exe:                     # "": another account's process, whose program cannot be read
+        os.symlink(exe, d + "/exe")
 
 
 def desktop(folder, name, body):
@@ -417,3 +419,156 @@ def test_launcher_and_policy():
     assert '"org.freedesktop.policykit.exec.path">/usr/bin/kite-tasks<' in policy
     assert 'exec.allow_gui">true<' in policy
     assert os.path.isfile(os.path.join(base, "kite", "apps", "tasks.css"))
+
+
+# --------------------------------------- containers and virtual machines --
+WEB, DB, DOCK = "a1" * 32, "b2" * 32, "c3" * 32
+USER_SLICE = "0::/user.slice/user-1000.slice/user@1000.service/user.slice/"
+SUBUID = 100998                 # an account inside a container, outside
+
+
+def cgroup(proc, pid, path):
+    with open(os.path.join(proc, str(pid), "cgroup"), "w") as f:
+        f.write(path + "\n")
+
+
+def conmon(proc, pid, cid, name, bundles, *more):
+    mk(proc, pid, "conmon", 1, 1000, "/usr/bin/conmon",
+       ["/usr/bin/conmon", "--api-version", "1", "-c", cid, "-u", cid, "-b", "%s/%s/userdata" % (bundles, cid),
+        "-n", name, *more, "--exit-command", "/usr/bin/podman", "--exit-command-arg", "-n"])
+    cgroup(proc, pid, USER_SLICE + "libpod-conmon-%s.scope" % cid)
+
+
+@pytest.fixture
+def machines(world, monkeypatch):
+    """Podman (rootless, the docker command's too) with two containers, one of
+    them a whole desktop; a Docker engine with one; a virtual machine."""
+    proc, bundles = os.environ["KITE_PROC"], str(world / "storage" / "overlay-containers")
+    import pwd                      # as root (CI) an engine is asked as its owner: account 1000 is there
+    known = pwd.getpwuid
+    monkeypatch.setattr(pwd, "getpwuid", lambda uid: types.SimpleNamespace(pw_name="kite") if uid == 1000 else known(uid))
+    os.makedirs(bundles)
+    for file, cid, image in (("containers.json", WEB, "docker.io/library/nginx:latest"),
+                             ("volatile-containers.json", DB, "localhost/desk:1")):
+        with open(os.path.join(bundles, file), "w") as f:
+            json.dump([{"id": cid, "metadata": json.dumps({"image-name": image})}], f)
+    # Podman: its service, a command in the terminal, the network, the pause process
+    mk(proc, 600, "podman", 40, 1000, "/usr/bin/podman", ["/usr/bin/podman", "system", "service"])
+    mk(proc, 601, "bash", 470, 1000, "/usr/bin/bash", ["bash"])
+    mk(proc, 602, "podman", 601, 1000, "/usr/bin/podman", ["podman", "run", "--name", "desk", "localhost/desk:1"])
+    mk(proc, 603, "pasta.avx2", 40, 1000, "/usr/bin/pasta.avx2", ["/usr/bin/pasta", "--netns", "/run/n"])
+    mk(proc, 604, "catatonit", 40, 1000, "/usr/libexec/podman/catatonit", ["catatonit", "-P"])
+    conmon(proc, 610, WEB, "web", bundles)
+    mk(proc, 611, "nginx", 610, 1000, "/usr/sbin/nginx", ["nginx: master process"], anon=2000)
+    mk(proc, 612, "nginx", 611, SUBUID, "", ["nginx: worker process"], anon=3000)
+    for pid in (611, 612):
+        cgroup(proc, pid, USER_SLICE + "libpod-%s.scope/container" % WEB)
+    conmon(proc, 620, DB, "desk", bundles, "-t")
+    mk(proc, 621, "wayfire", 620, 1000, "/usr/bin/wayfire", ["wayfire"])
+    mk(proc, 622, "kite-shell", 621, SUBUID, "", ["/usr/bin/python3", "/usr/lib/kite/shell/kite-shell"])
+    cgroup(proc, 621, USER_SLICE + "libpod-%s.scope/container" % DB)
+    cgroup(proc, 622, USER_SLICE + "libpod-%s.scope/container/docker/%s" % (DB, WEB))        # a container in it
+    # a Docker engine
+    mk(proc, 700, "dockerd", 1, 0, "", ["/usr/bin/dockerd", "-H", "fd://"])
+    mk(proc, 701, "containerd-shim", 1, 0, "", ["/usr/bin/containerd-shim-runc-v2", "-namespace", "moby", "-id", DOCK])
+    mk(proc, 702, "redis-server", 701, 999, "", ["redis-server", "*:6379"])
+    cgroup(proc, 702, "0::/system.slice/docker-%s.scope" % DOCK)
+    # a virtual machine of the session's libvirt; the Android emulator is an app of its own
+    mk(proc, 800, "libvirtd", 40, 1000, "/usr/sbin/libvirtd", ["/usr/sbin/libvirtd", "--timeout", "120"])
+    mk(proc, 801, "qemu-system-x86", 40, 1000, "/usr/bin/qemu-system-x86_64",
+       ["/usr/bin/qemu-system-x86_64", "-name", "guest=Windows 11,, work,debug-threads=on", "-S"])
+    mk(proc, 802, "qemu-system-x86", 100, 1000, "/home/k/Android/Sdk/emulator/qemu/linux-x86_64/qemu-system-x86_64",
+       ["/home/k/Android/Sdk/emulator/qemu/linux-x86_64/qemu-system-x86_64", "-avd", "Pixel"])
+    return world
+
+
+def test_containers_and_virtual_machines_are_one_row(machines):
+    kt = load()
+    listed = kt.group_processes(kt.list_procs(), 1000, kt.AppIndex(), {470}, False, {470: "xfce4-terminal"})
+    g = [g for g in listed if g["key"] == kt.MACHINES_KEY]
+    assert len(g) == 1 and g[0]["name"] == "Containers and virtual machines" and g[0]["kind"] == "background"
+    g = g[0]
+    inside = {600, 602, 603, 604, 610, 611, 612, 620, 621, 622, 700, 701, 702, 800, 801}
+    assert set(g["pids"]) == inside
+    others = {p for x in listed if x is not g for p in x["pids"]}
+    assert not inside & others and others | inside == set(kt.list_procs())
+    assert {470, 601} <= next(set(x["pids"]) for x in listed if x["name"] == "Xfce Terminal")
+    assert [(m["name"], m["about"], m["pids"]) for m in g["machines"]] == [
+        (DOCK[:12], "redis-server", [701, 702]), ("desk", "desk:1", [620, 621, 622]),
+        ("web", "nginx:latest", [610, 611, 612]), ("Windows 11, work", "", [801])]
+    assert g["loose"] == [600, 602, 603, 604, 700, 800]
+    # the desktop in the container is not this computer's
+    assert next(x for x in listed if x["name"] == "wayfire")["pids"] == [60]
+
+
+def test_the_machines_app_gives_the_row_its_name(machines):
+    apps = os.environ["KITE_APP_DIRS"]
+    desktop(apps, "org.kiteos.Machines", "Name=Machines\nExec=kite-machines\nIcon=kite-machines")
+    mk(os.environ["KITE_PROC"], 900, "kite-machines", 100, 1000, "/usr/bin/python3.13",
+       ["/usr/bin/python3", "/usr/lib/kite/machines/kite-machines"])
+    kt = load()
+    g = groups(kt, {900}, window_apps={900: "org.kiteos.Machines"})["Machines"]
+    assert g["icon"] == "kite-machines" and g["kind"] == "app" and 900 in g["loose"] and 611 in g["pids"]
+
+
+def test_no_containers_no_row(world):
+    kt = load()
+    assert kt.MACHINES_KEY not in {g["key"] for g in kt.group_processes(kt.list_procs(), 1000, kt.AppIndex())}
+
+
+def test_ending_a_container_goes_through_its_engine(machines, monkeypatch):
+    kt = load()
+    monkeypatch.setattr(kt.os, "access", lambda *_: False)
+    g = groups(kt)["Containers and virtual machines"]
+    m = {x["name"]: x for x in g["machines"]}
+    if os.geteuid() != 0:
+        assert m["web"]["stop"] == ["podman", "stop", "-t", "3", WEB]
+    assert m["web"]["endable"] and m["Windows 11, work"]["endable"] and m["Windows 11, work"]["stop"] is None
+    assert not m[DOCK[:12]]["endable"]              # the system's Docker, which does not let this account in
+    assert kt.machines_question(g)[0] == "End 2 containers and 1 virtual machine?"
+    monkeypatch.setattr(kt.os, "access", lambda *_: True)
+    g = groups(kt)["Containers and virtual machines"]
+    m = {x["name"]: x for x in g["machines"]}
+    assert m[DOCK[:12]]["stop"] == ["docker", "-H", "unix:///run/docker.sock", "stop", "-t", "3", DOCK]
+    title, text = kt.machines_question(g)
+    assert title == "End 3 containers and 1 virtual machine?" and "web" in text and "is lost" in text
+    assert kt.machines_question(dict(g, machines=[])) is None
+
+
+def test_ending_the_row_leaves_roots_containers_alone(machines, monkeypatch):
+    """Without a way into root's Docker its container's processes stay, though
+    one of them runs under this account's number (1000 is common in images)."""
+    kt = load()
+    monkeypatch.setattr(kt.os, "access", lambda *_: False)
+    proc = os.environ["KITE_PROC"]
+    mk(proc, 703, "node", 701, 1000, "", ["node", "server.js"])
+    cgroup(proc, 703, "0::/system.slice/docker-%s.scope" % DOCK)
+    pids = kt.endable_pids(groups(kt)["Containers and virtual machines"])
+    assert not {701, 702, 703} & set(pids)
+    assert {600, 611, 801} <= set(pids)
+    assert kt.endable_pids({"pids": [5, 6]}) == [5, 6]
+
+
+def test_a_process_that_only_calls_itself_conmon(machines, tmp_path):
+    """Its word for a container's number is not passed on to an engine, and a
+    pipe in the place of Podman's list does not hold the window."""
+    kt = load()
+    proc = os.environ["KITE_PROC"]
+    mk(proc, 710, "conmon", 40, 1000, "/usr/bin/conmon", ["/usr/bin/conmon", "-c", "--all", "-n", "web"])
+    g = groups(kt)["Containers and virtual machines"]
+    assert 710 in g["loose"] and not any("--all" in (m["stop"] or []) for m in g["machines"])
+    os.mkfifo(str(tmp_path / "containers.json"))
+    assert kt.container_image("d4" * 32, str(tmp_path / ("d4" * 32) / "userdata")) == ""
+
+
+def test_a_container_of_an_account_that_is_gone(machines, monkeypatch):
+    """As the administrator: the list is there, that container cannot be ended."""
+    kt = load()
+    import pwd
+
+    def nobody(uid):
+        raise KeyError(uid)
+    monkeypatch.setattr(pwd, "getpwuid", nobody)
+    monkeypatch.setattr(kt.os, "geteuid", lambda: 0)
+    g = groups(kt, admin=True)["Containers and virtual machines"]
+    assert not {m["name"]: m for m in g["machines"]}["web"]["endable"]

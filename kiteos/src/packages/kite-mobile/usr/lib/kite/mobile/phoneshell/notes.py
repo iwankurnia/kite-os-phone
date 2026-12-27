@@ -69,15 +69,17 @@ def comes_up(urgency, dnd, locked, shade_open, fullscreen, own_front):
     return not (dnd or fullscreen or own_front or urgency == LOW)
 
 
+def body_of(record, lines):
+    """(the words, lines a paragraph) of a card with at most LINES of them: Pango counts them for each paragraph,
+    and a text of a hundred short lines was a card taller than the screen."""
+    from kiteshell.notify import few_lines
+    return few_lines(record.get("body") or "", lines, 40)
+
+
 def actions_of(record):
     """[(key, words)] to press, without the tap itself, and whether it takes an answer."""
-    found, reply = [], False
-    for key, words in record.get("actions") or []:
-        if key == "inline-reply":
-            reply = True
-        elif key != "default" and words:
-            found.append((key, words))
-    return found[:3], reply
+    found = [(key, words) for key, words in record.get("actions") or [] if key != "default" and words]
+    return found[:3], bool(record.get("reply"))
 
 
 def count_words(count, one="new notification", many="new notifications"):
@@ -111,5 +113,6 @@ def for_lock(records, content="hide", private=(), since=0.0):
 def same_list(a, b):
     """Would two lists look the same? (Then nothing is built again.)"""
     def keys(records):
-        return [(r["id"], r.get("read"), r.get("opened"), r.get("time"), r.get("summary"), r.get("body")) for r in records]
+        return [(r["id"], r.get("read"), r.get("opened"), r.get("time"), r.get("summary"), r.get("body"),
+                 bool(r.get("reply"))) for r in records]
     return keys(a) == keys(b)

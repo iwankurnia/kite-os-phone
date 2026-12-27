@@ -16,8 +16,7 @@
 | NetworkManager took mobile data down at each sleep | it does not hear of the sleep: a policy for the system bus in `kite-modem`. Wi-Fi alone is let go and taken up again, as it did, by a hook of systemd's: else a sleep in the middle of joining looks like a wrong password (its source) | `modem/files/dbus-sleep.conf`, `kite-wifi-sleep` | `modem/test/test_sleep_policy.py` (real dbus-daemon); `modem/test/inside.sh`: the real NetworkManager, ModemManager, daemon and driver, without and with it |
 | Contacts from the SIM card | Contacts, Manage: read, shown, added after a tap. It only reads | `card.rs`, `kitecalls/simcard.py` | `contacts_on_the_sim_card`, `test_reading_a_sim_card`, and the page's own case |
 
-**Why countdowns are no monotonic systemd timers** (the obvious way): systemd 257 moves their end by the sleep that has been, each time it looks again, so they ring late. `clockdata.py` and BACKGROUND.md have the
-place in its source.
+**Why countdowns are no monotonic systemd timers** (the obvious way): they do count through a sleep, but a `daemon-reload` after one makes them late by it (seen: 70 s). BACKGROUND.md, "Sleep".
 
 ## Left, with its reason
 - **Delivery reports, choice of the operator, cell broadcast, IPv6, a password in the S10's layout:** the table in MODEM.md, "Limits known today". Either nobody has written the message down, or trying it can cost calls or data.

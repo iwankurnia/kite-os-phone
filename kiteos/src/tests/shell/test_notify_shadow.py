@@ -11,7 +11,7 @@ SHELL = os.path.join(ROOT, "lib", "kite", "shell")
 SHARE = os.path.join(ROOT, "share", "kite", "shell")
 sys.path.insert(0, os.path.abspath(SHELL))
 
-from kiteshell import notify, start  # noqa: E402
+from kiteshell import notify  # noqa: E402
 
 # Named since dark mode (shell-dark.css deepens it by name): the names and
 # their light values are the same in every sheet that uses them.
@@ -52,7 +52,6 @@ def test_same_shadow_as_the_panels_popups():
     if os.path.exists(panel):
         assert SHADOW in " ".join(css("shell.css").split())
     assert outer_shadow(css("start.css"), ".kite-start") == SHADOW
-    assert outer_shadow(css("start.css"), ".kite-start .folder") == SHADOW
     assert shadow_of(css("notify.css"), ".kite-osd .pill") == SHADOW
     assert shadow_of(css("notify.css"), ".kite-notify .card-shadow") == SHADOW
     for name in ("shell.css", "start.css", "notify.css"):
@@ -81,20 +80,11 @@ def test_room_for_the_shadow():
     assert notify.ROOM >= 40
     with open(os.path.join(SHELL, "kiteshell", "osd.py"), encoding="utf-8") as f:
         assert int(re.search(r"^ROOM = (\d+)", f.read(), flags=re.M).group(1)) >= 40
-    top, side, bottom = start.FOLDER_ROOM
-    assert side >= 34 and top >= 26 and bottom >= top + 8
-    # the folder card with its room still fits the drawer: it is never wider
-    # than its apps, at most FOLDER_COLUMNS compact tiles where the drawer
-    # holds COLUMNS full ones (and the overlay cuts it to the drawer anyway)
-    assert start.FOLDER_COLUMNS < start.COLUMNS
-    assert not hasattr(start, "PANEL_W")
 
 
 def test_radius_steps():
-    # kite-ui.css names the steps: Start a surface (12 px), cards (8 px), the
-    # open folder rounder (24 px, owner 2026-12-12: "more rounded", then "make
-    # rounded to 24"), the volume pop-up a capsule.
+    # kite-ui.css names the steps: Start a surface (12 px), cards (8 px),
+    # the volume pop-up a capsule.
     assert "border-radius: 12px" in rule(css("start.css"), ".kite-start")
-    assert "border-radius: 24px" in rule(css("start.css"), ".kite-start .folder")
     assert "border-radius: 8px" in rule(css("notify.css"), ".kite-notify .card")
     assert "border-radius: 999px" in rule(css("notify.css"), ".kite-osd .pill")

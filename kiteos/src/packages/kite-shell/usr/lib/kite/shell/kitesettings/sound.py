@@ -72,7 +72,7 @@ def parse_listing(text, inputs=False):
              "muted": d["mute"], "channels": d.get("channels") or [],
              "balance": pactl.balance(d.get("channels") or []),
              "card": (d.get("properties") or {}).get("device.description", ""),
-             "unplugged": pactl.port_unplugged(d)}
+             "port": d.get("active_port") or "", "unplugged": pactl.port_unplugged(d)}
             for d in pactl.parse_listing(text) if not (inputs and pactl.is_monitor(d))]
 
 

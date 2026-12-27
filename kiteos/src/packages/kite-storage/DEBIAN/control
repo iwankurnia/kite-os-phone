@@ -1,11 +1,11 @@
 Package: kite-storage
-Version: 1.3.20
+Version: 1.3.22
 Section: admin
 Priority: optional
 Architecture: all
 Maintainer: KiteOS builder <root@localhost>
 Recommends: libnotify-bin
-Depends: bash, apt, dpkg, coreutils, diffutils, util-linux, fdisk, e2fsprogs, udev, yad, pkexec, sudo, polkit-1-auth-agent, python3, python3-gi, gir1.2-gtk-3.0, appstream, apt-config-icons, gir1.2-appstream-1.0, flatpak
+Depends: bash, apt, dpkg, coreutils, diffutils, rsync, util-linux, fdisk, e2fsprogs, udev, yad, pkexec, sudo, polkit-1-auth-agent, python3, python3-gi, gir1.2-gtk-3.0, appstream, apt-config-icons, gir1.2-appstream-1.0, flatpak
 Description: KiteOS App Centre — install apps and keep them on an external disk
  App Centre (kite-app-centre) finds, installs and removes apps (Debian's,
  and Flathub's through Flatpak), updates

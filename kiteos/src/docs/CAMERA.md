@@ -123,11 +123,14 @@ sight**:
 
 - minimised: Wayfire's IPC event `view-minimized` (one socket, events only;
   GTK 3 on Wayland does not say);
-- another desktop, the screen off, the lock screen: the compositor stops
-  asking the window for frames. While the camera runs, a one-second check
-  compares frames the sink got with frames the window painted; two seconds of
-  frames arriving and none painted stop the camera. It starts again on the
-  window's next painted frame (a signal, no timer while stopped);
+- the lock screen: its name on the session bus (events only; the window goes on
+  being painted under it);
+- another desktop, the screen off: the compositor stops asking the window for
+  frames. While the camera runs, a one-second check compares frames the sink got
+  with frames the window painted (a picture under the window is not GTK's: there
+  one point of the window is painted once a second); two seconds of frames arriving
+  and none painted stop the camera. It starts again on the window's next painted
+  frame (a signal, no timer while stopped);
 - sleep: logind's `PrepareForSleep`;
 - closed: everything stops, nothing is left running (the device provider,
   the compositor socket, the logind subscription, the pipeline).
@@ -144,11 +147,11 @@ the encoder, the 10-a-second level messages and the one-second clock.
 
 Measured in the test VM (test picture, 1080p, no GPU, software drawing):
 about 86 % of one core while the window is in sight and 0 when minimised (the
-pipeline is gone). A window that is only covered by another one keeps
-running (the compositor still asks it for frames; Windows' Camera does the
-same). Moving to another desktop and the lock screen were not tried (the
-test VM's desktop has no workspace keys). Real cameras: not yet measured
-(the test VM has no camera and no GPU).
+pipeline is gone). On a laptop's own graphics chip (26 December 2026, test
+picture, sandbox desktop): 720p raw 18 % of a core for Camera with the picture
+under the window, 61 % with GTK's GL sink; 1080p JPEG 61 and 101 %, the test
+picture's own JPEG encoding in both. A window that is only covered by another one
+keeps the camera (the compositor still asks it for frames; Windows' Camera does the same). Real cameras: not yet measured.
 Expected: a UVC camera at 720p30 YUY2 costs the USB transfer and one colour
 conversion and scale per frame; MJPEG at 1080p adds a JPEG decode per frame
 (software `jpegdec`); recording adds x264 (the heaviest part on the
@@ -185,7 +188,9 @@ variable, the "No camera found" page shows.
 - Photos while recording; burst; a 2 s timer; a framing grid.
 - Flicker reduction (50/60 Hz: the V4L2 `power_line_frequency` control),
   brightness and exposure (V4L2 controls), zoom.
-- Hardware JPEG decoding (`vajpegdec`) for MJPEG at 1080p.
+- Hardware JPEG decoding (`vajpegdec`) for MJPEG at 1080p: the frame would have to
+  come back from the chip for each photo and recording, and some cameras send
+  JPEGs that only the software forgives. To be tried with real cameras.
 - A shutter sound (an event sound, off in Do not disturb).
 - Document and QR code modes.
 - A recording that keeps going while minimised, if the owner prefers that to

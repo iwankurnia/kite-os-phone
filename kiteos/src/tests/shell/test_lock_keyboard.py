@@ -104,7 +104,7 @@ def test_both_screens_have_the_button_and_the_mode_watch():
     assert "self.keyboard_on and self.stage == \"card\"" in ui   # only with the sign-in
     # the board at the very bottom, the corners just above it (owner, 2026-12-10)
     assert "revealer.set_margin_bottom(keys)" in ui and "set_margin_bottom(KEYBOARD_LIFT)" not in ui
-    assert "self.middle.set_margin_bottom(keys + KEYBOARD_LIFT + media if up else 0)" in ui
+    assert "self.place_card()" in ui[ui.index("    def place_keyboard(self):"):ui.index("    def place_card(self):")]
     assert "self.board.headroom = 0" in read("kitelock", "keyboard.py")   # no clear strip over the corners
     # a key typed on a physical keyboard hides it
     assert "view.hide_on_typing(event)" in read("kite-lock") and "self.view.hide_on_typing(event)" in read("kite-greeter")
@@ -148,6 +148,6 @@ def test_what_is_playing_moves_up_with_the_keyboard():
     ui = read("kitelock", "ui.py")
     place = ui[ui.index("    def place_keyboard(self):"):ui.index("    def hide_on_typing(self, event):")]
     assert "self.media.set_margin_bottom(MEDIA_LIFT + keys)" in place
-    assert "self.middle.set_margin_bottom(keys + KEYBOARD_LIFT + media if up else 0)" in place
+    assert "below = self.keyboard.keys_height() + KEYBOARD_LIFT if up" in place and "below += media" in place
     set_media = ui[ui.index("    def set_media(self, player, on_command=None):"):]
     assert "self.place_keyboard()" in set_media      # a player that starts while the keys are up

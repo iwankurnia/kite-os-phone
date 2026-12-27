@@ -9,6 +9,7 @@ from=${KITE_PAM_FROM:-/usr/share/kite/mobile/pam} to=/usr/share/pam-configs
 phone() {
     [ "${KITE_MOBILE:-}" = 1 ] || grep -qsi '^CHASSIS=["'"'"']*handset' /etc/machine-info || grep -qsi handset /usr/share/kite/device/chassis
 }
+export DEBIAN_FRONTEND=noninteractive   # (the laptops' counter gives way to this one: a "Conflicts", which would else be asked about)
 command -v pam-auth-update >/dev/null || exit 0
 case ${1:-} in
     on)

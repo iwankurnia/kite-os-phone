@@ -41,6 +41,12 @@ def test_number_and_symbol_pages_lead_back_and_forth():
         assert any(k.kind == M.SPACE for k in rows[3])
 
 
+def test_every_sign_of_a_keyboard_can_be_typed():
+    import string
+    keys = {k.text for page in M.PAGES for row in M.layout(page) for k in row if k.kind == M.CHAR}
+    assert set(string.ascii_lowercase + string.digits + string.punctuation) <= keys
+
+
 def test_a_key_types_its_text_capital_only_with_shift():
     q = M.layout(M.LETTERS)[0][0]
     assert q.types() == "q" and q.types(True) == "Q" and q.shown(True) == "Q"
@@ -92,6 +98,7 @@ def test_page_for_purpose():
     assert M.page_for(M.PURPOSE_DIGITS) == M.NUMBERS
     assert M.page_for(M.PURPOSE_NUMBER) == M.NUMBERS
     assert M.page_for(M.PURPOSE_PHONE) == M.NUMBERS
+    assert M.page_for(M.PURPOSE_PIN) == M.NUMBERS and M.page_for(10) == M.NUMBERS
     assert M.page_for(0) == M.LETTERS and M.page_for(8) == M.LETTERS and M.page_for(None) == M.LETTERS
 
 

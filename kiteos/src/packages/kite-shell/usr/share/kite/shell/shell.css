@@ -12,7 +12,7 @@
  */
 
 @define-color shell_surface @theme_bg_color;
-@define-color shell_muted alpha(@theme_fg_color, 0.62);
+@define-color shell_muted alpha(@theme_fg_color, 0.70);
 @define-color shell_quiet alpha(@theme_fg_color, 0.55);
 @define-color shell_fill alpha(@theme_fg_color, 0.06);
 @define-color shell_fill_hover alpha(@theme_fg_color, 0.10);
@@ -171,11 +171,11 @@ window.kite-panel button.hide-keyboard { min-width: 40px; min-height: 36px; bord
 window.kite-panel button.hide-keyboard.keyboard-up { background-color: alpha(@theme_fg_color, 0.09); }
 window.kite-panel button.clock { padding: 0 10px; }
 window.kite-panel .clock-time { font-size: 9pt; font-weight: 600; }
-window.kite-panel .clock-date { font-size: 8.5pt; color: @shell_muted; }
+window.kite-panel .clock-date { font-size: 9pt; color: @shell_muted; }
 /* the phone link's response time beside its icon in the quick-settings pill (kiteshell/phonelink.py) */
-window.kite-panel .phone-speed { font-size: 8.5pt; font-weight: 600; margin-left: -4px; }
+window.kite-panel .phone-speed { font-size: 9pt; font-weight: 600; margin-left: -4px; }
 /* the charge beside the battery's icon (Settings > Battery > Show battery percentage), here and on the status bar */
-window.kite-panel .battery-percentage { font-size: 8.5pt; font-weight: 600; margin-left: -4px; }
+window.kite-panel .battery-percentage { font-size: 9pt; font-weight: 600; margin-left: -4px; }
 window.kite-statusbar .battery-percentage { font-weight: 600; margin-left: -4px; }
 /* The bell beside the time and date, in the same button; the count of new
  * notifications on an accent badge at its top right. The bell's box is the
@@ -484,11 +484,11 @@ popover.kite-popover button.menu-row:active { background-color: @shell_fill_acti
 }
 .kite-quick .chooser-row button.row-head:hover { background-color: alpha(@theme_fg_color, 0.05); }
 .kite-quick .chooser-row .row-name { font-size: 10pt; }
-.kite-quick .chooser-row .row-sub { font-size: 8.5pt; color: @shell_muted; }
+.kite-quick .chooser-row .row-sub { font-size: 9pt; color: @shell_muted; }
 .kite-quick .chooser-row .row-body { padding: 2px 12px 12px 40px; }
 .kite-quick .chooser-empty { padding: 12px; color: @shell_muted; }
 /* "Your devices" / "Devices nearby" over the Bluetooth list (owner, 2026-12-12) */
-.kite-quick .chooser-section { padding: 10px 12px 2px; font-size: 8.5pt; font-weight: 600; color: @shell_muted; }
+.kite-quick .chooser-section { padding: 10px 12px 2px; font-size: 9pt; font-weight: 600; color: @shell_muted; }
 .kite-quick .chooser button.action {
     min-height: 30px;
     padding: 0 16px;
@@ -505,7 +505,7 @@ popover.kite-popover button.menu-row:active { background-color: @shell_fill_acti
     background-color: @shell_accent;
     color: @shell_on_accent;
 }
-.kite-quick .chooser button.action.suggested:hover { background-color: shade(@shell_accent, 1.08); }
+.kite-quick .chooser button.action.suggested:hover { background-color: shade(@shell_accent, 0.93); }
 .kite-quick .chooser button.action:disabled { opacity: 0.5; }
 /* a switched-off accent button is plain grey (as kite-ui.css's), not a faded accent */
 .kite-quick .chooser button.action.suggested:disabled {
@@ -582,7 +582,7 @@ popover.kite-popover button.menu-row:active { background-color: @shell_fill_acti
 /* what the phone plays, under its row (kiteshell/quick.py PhoneCard) */
 .kite-quick .phone-media { padding: 0 20px 14px 20px; }
 .kite-quick .phone-status { background-color: alpha(@theme_fg_color, 0.07); border-radius: 999px; padding: 5px 11px; }
-.kite-quick .media-app { font-size: 8.5pt; color: @shell_muted; }
+.kite-quick .media-app { font-size: 9pt; color: @shell_muted; }
 .kite-quick .media-title { font-size: 10pt; font-weight: 600; }
 .kite-quick .media-artist { font-size: 9pt; color: @shell_muted; }
 .kite-quick button.media-button {
@@ -628,7 +628,7 @@ eventbox.kite-month-events { background: none; border: none; box-shadow: none; }
 }
 .kite-month button.month-step { min-width: 28px; min-height: 28px; padding: 0; border-radius: 4px; color: @shell_quiet; }
 .kite-month button.month-step:hover { background-color: @shell_fill_hover; color: @theme_fg_color; }
-.kite-month .month-dayname { font-size: 8.5pt; color: @shell_quiet; padding: 2px 0 6px; }
+.kite-month .month-dayname { font-size: 9pt; color: @shell_muted; padding: 2px 0 6px; }
 .kite-month button.month-day {
     min-width: 36px;
     min-height: 36px;
@@ -637,7 +637,7 @@ eventbox.kite-month-events { background: none; border: none; box-shadow: none; }
     font-feature-settings: "tnum";
 }
 .kite-month button.month-day:hover { background-color: @shell_fill_hover; }
-.kite-month button.month-day.other-month { color: alpha(@theme_fg_color, 0.32); }
+.kite-month button.month-day.other-month { color: @shell_quiet; }
 .kite-month button.month-day.picked { box-shadow: inset 0 0 0 1px alpha(@theme_fg_color, 0.45); }
 .kite-month button.month-day.today {
     background-color: @shell_accent;
@@ -645,7 +645,7 @@ eventbox.kite-month-events { background: none; border: none; box-shadow: none; }
     font-weight: 600;
 }
 .kite-month button.month-day.today label { color: @shell_on_accent; }
-.kite-month button.month-day.today:hover { background-color: shade(@shell_accent, 1.08); }
+.kite-month button.month-day.today:hover { background-color: shade(@shell_accent, 0.93); }
 /* the neighbouring month's picture for the slide (kiteshell/clock.py): its looks at once */
 .kite-month.month-picture button.month-day { transition: none; }
 
@@ -699,8 +699,8 @@ eventbox.kite-month-events { background: none; border: none; box-shadow: none; }
 /* Each row's head line: the app's own icon and name, and when (not grouped,
  * owner 2026-12-15). */
 .kite-notes .note-head { margin-bottom: 4px; }
-.kite-notes .note-app { font-size: 8.5pt; color: @shell_muted; }
-.kite-notes .note-time { font-size: 8.5pt; color: @shell_muted; }
+.kite-notes .note-app { font-size: 9pt; color: @shell_muted; }
+.kite-notes .note-time { font-size: 9pt; color: @shell_muted; }
 .kite-notes .note-summary { font-weight: 600; }
 .kite-notes .note-body { font-size: 9.5pt; }
 .kite-notes button.note-close { min-width: 24px; min-height: 24px; padding: 0; }
@@ -806,6 +806,9 @@ window.kite-statusbar button.tray-item { min-width: 26px; }
 .kite-popup-card.shade.kite-stack { border-radius: 0; }
 .kite-popup-card.shade .kite-subcard { border-radius: 16px; }
 .kite-popup-card.shade .notes-list .note { min-height: 48px; }
+.kite-popup-card.shade .kite-notes button.note-close { min-width: 32px; min-height: 32px; margin-right: -4px; }   /* for a finger */
+.kite-popup-card.shade .kite-notes button.note-delete { margin-top: -9px; }
+.kite-popup-card.shade .kite-notes button.note-tick { margin: -9px 0; }
 .kite-popup-card.shade .month-day { min-width: 40px; min-height: 40px; }
 /* A shade's cards lie flat on its darkened Mica, as Android's: no soft drop
  * shadow, only the glass edge's shine (owner: the shadow "looks weird"; it
@@ -836,20 +839,24 @@ window.kite-statusbar .status-badge {
 /* Quick settings' tiles in pages of 3 x 3 turning up and down (owner,
  * 2026-12-13): a column of dots in the tiles' 20 px right margin, the page
  * shown a longer accent dot, as Windows 11's. */
-.kite-quick .quick-dots { margin-right: 7px; }
+.kite-quick .quick-dots { margin-right: 1px; }
 .kite-quick button.quick-dot {
-    min-width: 6px;
-    min-height: 6px;
-    padding: 0;
+    min-width: 18px;                 /* the dot is 6 px; what can be hit is more */
+    min-height: 0;
+    padding: 5px 0;
     margin: 0;
     border: none;
-    border-radius: 999px;
     box-shadow: none;
-    background-image: none;
+    background: none;
+}
+.kite-quick button.quick-dot .mark {
+    min-width: 6px;
+    min-height: 6px;
+    border-radius: 999px;
     background-color: alpha(@theme_fg_color, 0.25);
 }
-.kite-quick button.quick-dot:hover { background-color: alpha(@theme_fg_color, 0.4); }
-.kite-quick button.quick-dot.current { min-height: 16px; background-color: @shell_accent; }
+.kite-quick button.quick-dot:hover .mark { background-color: alpha(@theme_fg_color, 0.4); }
+.kite-quick button.quick-dot.current .mark { min-height: 16px; background-color: @shell_accent; }
 eventbox.quick-pages-events { background: none; border: none; box-shadow: none; }
 
 /* The notification shade's clock (owner: "put time on top of notification
@@ -861,13 +868,13 @@ eventbox.quick-pages-events { background: none; border: none; box-shadow: none; 
     font-size: 40pt;
     font-weight: 300;
     color: white;
-    text-shadow: 0 1px 3px alpha(black, 0.35);
+    text-shadow: 0 1px 3px alpha(black, 0.60), 0 0 16px alpha(black, 0.55);     /* read on a light wallpaper too */
 }
 .kite-popup-card.shade .shade-date {
     font-size: 12pt;
     font-weight: 500;
-    color: alpha(white, 0.92);
-    text-shadow: 0 1px 2px alpha(black, 0.35);
+    color: white;
+    text-shadow: 0 0 2px alpha(black, 0.60), 0 1px 3px alpha(black, 0.60), 0 0 12px alpha(black, 0.60);
 }
 
 /* The tablet layout's dock (panel.py, owner 2026-12-13: "make the taskbar into
@@ -944,6 +951,7 @@ window.kite-panel .panel-bar.dock separator.dock-split {
     border-radius: 8px;
     background-color: @shell_fill;
     outline: none;
+    transition: none;                /* the theme's fades the shadow in from 9999 px: a wholly blue row */
 }
 .kite-clipboard row.clip-row:hover { background-color: @shell_fill_hover; }
 .kite-clipboard row.clip-row:selected { background-color: @shell_fill_active; color: @theme_fg_color; }
@@ -964,9 +972,6 @@ window.kite-panel .panel-bar.dock separator.dock-split {
 }
 .kite-clipboard button.pill { min-height: 28px; padding: 0 12px; font-size: 9pt; }
 .kite-clipboard button.pill:hover { background-color: @shell_fill_hover; }
-.kite-clipboard button.pill.suggested { background-color: @shell_accent; color: @shell_on_accent; padding: 0 16px; }
-.kite-clipboard button.pill.suggested:hover { background-color: shade(@shell_accent, 1.08); }
-.kite-clipboard button.pill.suggested:disabled { background-color: @shell_fill; color: @shell_quiet; }
 
 .kite-emoji { padding: 12px; }
 .kite-emoji entry.search {
@@ -986,6 +991,7 @@ window.kite-panel .panel-bar.dock separator.dock-split {
     background-origin: border-box;
     background-clip: border-box;
 }
+.kite-popup-card entry undershoot.left, .kite-popup-card entry undershoot.right { background: none; }
 .kite-emoji entry.search image { color: alpha(@theme_fg_color, 0.55); }
 .kite-emoji .emoji-tabs button.round { min-width: 32px; min-height: 32px; }
 .kite-emoji .emoji-tabs button.round.current { background-color: @shell_fill_active; }

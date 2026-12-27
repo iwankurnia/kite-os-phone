@@ -102,12 +102,13 @@ def ask_ip(parent, name, current):
 def ask_proxy(parent, current):
     """The proxy apps are told to use (GNOME's proxy settings)."""
     form = FormDialog(parent, "Proxy",
-                      "Only needed where the network's owner says so. Apps that follow the system's proxy "
-                      "settings use it; some apps have their own.", ok="Save")
+                      "Only needed where the network's owner says so. Apps, Terminal, updates and App Centre use it; "
+                      "for the last two an administrator's password is asked for.", ok="Save")
     form.drop("mode", "Use a proxy", list(netconf.PROXY_MODES), current.get("mode", "none"))
     form.entry("url", "Script address", current.get("url", ""), "http://proxy.example.com/proxy.pac",
                show_when=("mode", ("auto",)))
-    form.entry("host", "Proxy server", current.get("host", ""), "proxy.example.com", show_when=("mode", ("manual",)))
+    form.entry("host", "Proxy server", current.get("host", ""), "proxy.example.com", show_when=("mode", ("manual",)),
+               hint="Its name or address alone, without http:// and the port.")
     form.entry("port", "Port", current.get("port", ""), "8080", show_when=("mode", ("manual",)))
     form.entry("ignore", "Not for these addresses", current.get("ignore", ""), "localhost, 127.0.0.1, .example.com",
                show_when=("mode", ("manual",)), hint="Separate them with commas.")

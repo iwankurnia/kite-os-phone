@@ -62,7 +62,7 @@ class Run:
     def note(self, app, title, body, urgency=1):
         subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path",
                         "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.Notify", app, "0", "", title,
-                        body, "['default', '', 'inline-reply', 'Reply']", "{'desktop-entry': <'%s'>, 'urgency': <byte %d>}" % (
+                        body, "['default', '', 'inline-reply', 'Reply']", "{'x-kite-lasting': <true>, 'desktop-entry': <'%s'>, 'urgency': <byte %d>}" % (
                             app.lower(), urgency), "int32 -1"], env=self.s.env, stdout=subprocess.DEVNULL)
 
     def type(self, words, purpose=K.NORMAL):

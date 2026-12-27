@@ -1,0 +1,649 @@
+#!/usr/bin/python3
+"""A private KiteOS desktop made from this checkout, on a computer that runs KiteOS
+itself. Nothing is installed and nothing reaches the desktop in use.
+
+    desk up NAME [--size 1366x768] [--scale 1] [--theme light|dark] [--text 1.25]
+                 [--app COMMAND] [--no-sound] [--soft] [--set KEY=VALUE] [--bind DIR[:WHERE]] [--home-mb 30]
+                 [--over DIR]           (--over: packages unpacked with dpkg -x, laid over /usr: a compositor just built)
+                 [--home DIR]           (--home: files that are in the home before anything starts)
+                 [--damage junk|nuls|empty]     (--app: a bare compositor with one program)
+    desk down NAME | desk list | desk log NAME [WORDS]
+    desk run NAME COMMAND ...           a program inside, in the background
+    desk sh NAME 'COMMAND'              the same, waited for, with what it prints
+    desk shot NAME FILE.png             a picture of the screen
+    desk tree NAME [WORDS]              what is on the screen, in words (only lines with WORDS)
+    desk wait NAME 'WORDS' [SECONDS]    until something on the screen says so (10 s)
+    desk click NAME 'WORDS' | X Y [--right] [--double]      by the words, name or tooltip on a control
+    desk move NAME X Y | desk drag NAME X Y X2 Y2 | desk tap NAME X Y | desk key NAME ctrl+shift+a | desk type NAME 'text'
+    desk swipe NAME X Y X2 Y2 [MS] [HOLD_MS] [TIMES] [PAUSE_MS]      a finger, quick enough to fling
+    desk check NAME                     what is wrong with what is shown: cut, clipped, nameless, small, pale, too wide
+                                        (tests/desk/pictures: every window and pop-up, with this check on each)
+    desk long NAME                      every label gets a long text in turn: what makes a window grow?
+    desk frames NAME SECONDS            frames and hold-ups of every program meanwhile
+    desk eval NAME PID|WORD 'PYTHON'    in the program (Gtk, find('words'), windows() are there)
+
+The desk is a sandbox (bwrap): the packages' files lie over /usr, HOME, /tmp, /run and the
+buses are its own, there is no network, and NetworkManager, UPower, BlueZ and logind are
+stand-ins (python3-dbusmock: KITE_DESK_TOOLS names a folder where it is unpacked). On a
+computer without KiteOS and without a graphics chip: tests/desk/ci."""
+import argparse
+import fcntl
+import glob
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+BASE = os.environ.get("KITE_DESK_DIR", "/tmp/kite-desk-%d" % os.getuid())
+TOOLS = os.environ.get("KITE_DESK_TOOLS", "")
+SLOTS = int(os.environ.get("KITE_DESK_SLOTS", "2"))     # desks at a time, whoever starts them
+WATCHERS = 25                   # inotify instances to leave free: an account has 128, one desk takes 15
+IDLE = 150                      # s: a desk nobody used that long gives way to one that waits
+
+
+def watchers():
+    """inotify instances this account may still open. Without any, GTK programs die at their start
+    ("Unable to find default local file monitor type"), the owner's too."""
+    used = 0
+    for fd in glob.glob("/proc/[0-9]*/fd/*"):
+        try:
+            used += os.readlink(fd) == "anon_inode:inotify"
+        except OSError:
+            pass
+    with open("/proc/sys/fs/inotify/max_user_instances") as f:
+        return int(f.read()) - used
+
+
+def room(name):
+    """Wait for one of the SLOTS (a desk that is starting counts), and for file watchers."""
+    os.makedirs(BASE, exist_ok=True)
+    end, told = time.monotonic() + 540, False
+    while True:
+        with open(BASE + "/.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            others = [Desk(os.path.basename(os.path.dirname(d))) for d in glob.glob(BASE + "/*/used") if os.path.dirname(d) != os.path.join(BASE, name)]
+            if len(others) >= SLOTS or watchers() < WATCHERS:
+                for other in others:
+                    if time.time() - os.path.getmtime(other.dir + "/used") > IDLE:
+                        print("desk: %s was not used for %d s and gives way" % (other.name, IDLE), flush=True)
+                        other.down()
+                        break
+            elif len(others) < SLOTS:
+                os.makedirs(os.path.join(BASE, name), exist_ok=True)
+                open(os.path.join(BASE, name, "used"), "w").close()
+                return
+        if time.monotonic() > end:
+            fail("no room after 9 minutes: %s are in use. Do something else first, then try again" % ", ".join(o.name for o in others))
+        if not told:
+            told = True
+            print("desk: waiting for room (%s in use, %d file watchers free)" % (", ".join(o.name for o in others), watchers()), flush=True)
+        time.sleep(3)
+
+
+def fail(words):
+    sys.exit("desk: " + words)
+
+
+class Desk:
+    def __init__(self, name):
+        self.name, self.dir = name, os.path.join(BASE, name)
+        self.run = self.dir + "/run"
+
+    # ---- start and stop
+    def up(self, o):
+        self.down()
+        room(self.name)
+        for n in range(90):                     # several desks at once on a small computer: wait for room
+            with open("/proc/meminfo") as f:
+                free = int(re.search(r"MemAvailable:\s+(\d+)", f.read()).group(1)) // 1024
+            if free > 1000:
+                break
+            if n == 0:
+                print("desk: %d MB of memory free, waiting for 1000" % free, flush=True)
+            time.sleep(2)
+        else:
+            fail("too little memory; close another desk (desk list)")
+        for part in ("run", "home", "tmp", "over/usr/share/kite/shell", "etc"):
+            os.makedirs(os.path.join(self.dir, part))
+        os.chmod(self.run, 0o700)
+        if o.home:
+            shutil.copytree(o.home, self.dir + "/home", dirs_exist_ok=True)
+        with open(REPO + "/packages/kite-shell/usr/share/kite/shell/wayfire.ini", encoding="utf-8") as f:
+            text = f.read()
+        text = re.sub(r"(?m)^(plugins = .*)$", r"\1 stipc", text, count=1)
+        with open(self.dir + "/over/usr/share/kite/shell/wayfire.ini", "w", encoding="utf-8") as f:
+            f.write(text)
+        layers = [d for d in sorted(glob.glob(REPO + "/packages/*/usr")) if "/kite-chromebook/" not in d and "/kite-quirks" not in d]
+        layers += [os.path.join(os.path.abspath(d), "usr") for d in o.over or ()]
+        cmd = ["bwrap", "--unshare-pid", "--unshare-net", "--unshare-ipc", "--unshare-uts", "--hostname", "kite-desk",
+               "--overlay-src", "/usr"]
+        for d in layers + [self.dir + "/over/usr"]:
+            cmd += ["--overlay-src", d]
+        cmd += ["--ro-overlay", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/sbin", "/sbin",
+                "--symlink", "usr/lib64", "/lib64", "--ro-bind", "/etc", "/etc", "--ro-bind", "/var", "/var", "--ro-bind", "/sys", "/sys",
+                "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/run", "--dir", "/run/user", "--bind", self.run, "/run/user/%d" % os.getuid(),
+                "--bind", self.dir + "/tmp", "/tmp", "--tmpfs", "/home", "--bind", self.dir + "/home", os.path.expanduser("~"),
+                "--ro-bind", HERE, "/desk", "--ro-bind", REPO + "/tests", "/tests", "--tmpfs", "/dev/shm", "--dir", "/run/kite"]
+        if os.path.isdir("/opt"):
+            cmd += ["--ro-bind", "/opt", "/opt"]
+        if os.path.isdir("/dev/dri"):
+            cmd += ["--dev-bind", "/dev/dri", "/dev/dri"]
+        if TOOLS:
+            cmd += ["--ro-bind", TOOLS, "/tools"]
+        for pair in o.bind or ():               # a folder of a test's own, writable, at the same place or at WHERE
+            src, _, dst = pair.partition(":")
+            cmd += ["--bind", src, dst or src]
+        run = "/run/user/%d" % os.getuid()
+        env = {"HOME": os.path.expanduser("~"), "USER": os.environ.get("USER", "kite"), "LOGNAME": os.environ.get("USER", "kite"),
+               "PATH": "/usr/bin:/usr/sbin:/bin", "SHELL": "/bin/bash",
+               "XDG_RUNTIME_DIR": run, "LANG": "en_GB.UTF-8", "TZ": "Asia/Jakarta", "WLR_BACKENDS": "headless", "WLR_LIBINPUT_NO_DEVICES": "1",
+               "WLR_RENDERER_ALLOW_SOFTWARE": "1", "KITE_DESK_PROBE": "1", "NO_AT_BRIDGE": "1", "PYTHONDONTWRITEBYTECODE": "1",
+               "PYTHONPATH": "/desk/probe", "XDG_SESSION_ID": "1", "XDG_SEAT": "seat0", "XDG_VTNR": "1", "XDG_SESSION_CLASS": "user",
+               "PYTHONFAULTHANDLER": "1"}
+        # without a graphics chip: a screen in software (modprobe vkms), which has a card and no render node
+        nodes = sorted(glob.glob("/dev/dri/renderD*")) or sorted(glob.glob("/dev/dri/card*"))
+        if nodes:
+            env["WLR_RENDER_DRM_DEVICE"] = nodes[0]
+        if o.soft:
+            env.update(LIBGL_ALWAYS_SOFTWARE="1")
+        if o.standalone:
+            env["KITE_APPHOST"] = "0"
+        for pair in o.env or ():
+            key, _, value = pair.partition("=")
+            env[key] = value
+        cmd += ["--clearenv"]
+        for key, value in env.items():
+            cmd += ["--setenv", key, value]
+        if o.home_mb:               # a small disk of its own, to fill (desk log then has no ~/.local/state)
+            at = cmd.index(self.dir + "/home")
+            cmd[at - 1:at + 2] = ["--size", str(o.home_mb << 20), "--tmpfs", os.path.expanduser("~")]
+        choices = {"damage": o.damage, "size": o.size, "scale": o.scale, "theme": o.theme, "text": o.text, "app": o.app, "sound": not o.no_sound,
+                   "set": o.set or [], "tools": bool(TOOLS)}
+        cmd += ["/usr/bin/python3", "/desk/inside.py", json.dumps(choices)]
+        log = open(self.dir + "/log", "w")
+        child = subprocess.Popen(["setsid", "--", "nice", "-n", "12"] + cmd, stdout=log, stderr=log, stdin=subprocess.DEVNULL)
+        with open(self.dir + "/pid", "w") as f:
+            f.write(str(child.pid))
+        end = time.monotonic() + 120           # a busy computer with several desks
+        while time.monotonic() < end:
+            if os.path.exists(self.run + "/ready"):
+                print("desk %s is up (%s, scale %s, %s)" % (self.name, o.size, o.scale, o.theme))
+                return
+            if child.poll() is not None:
+                break
+            time.sleep(0.1)
+        print(open(self.dir + "/log").read()[-3000:], file=sys.stderr)
+        self.down(keep=True)
+        fail("%s did not start; `desk log %s` says more" % (self.name, self.name))
+
+    def down(self, keep=False):
+        try:
+            with open(self.dir + "/pid") as f:
+                pid = int(f.read())
+            with open("/proc/%d/cmdline" % pid, "rb") as f:
+                if b"/desk/inside.py" in f.read():      # ours, not a number used again
+                    os.killpg(pid, signal.SIGTERM)
+                    time.sleep(0.3)
+                    os.killpg(pid, signal.SIGKILL)
+        except (OSError, ValueError):
+            pass
+        if not keep:
+            time.sleep(0.2)
+            shutil.rmtree(self.dir, ignore_errors=True)
+
+    # ---- talking to what runs inside
+    def tell(self, sock, request, timeout=60):
+        s = socket.socket(socket.AF_UNIX)
+        s.settimeout(timeout)
+        s.connect(sock)
+        s.sendall((json.dumps(request) + "\n").encode())
+        out = b""
+        while not out.endswith(b"\n"):
+            part = s.recv(1 << 20)
+            if not part:
+                break
+            out += part
+        s.close()
+        answer = json.loads(out)
+        if isinstance(answer, dict) and answer.get("error"):
+            raise RuntimeError(answer["error"])
+        return answer
+
+    def inside(self, argv, wait):
+        return self.tell(self.run + "/desk.sock", {"argv": argv, "wait": wait}, 600)
+
+    def probes(self, request, timeout=60):
+        found = []
+        for sock in sorted(glob.glob(self.run + "/probe/*.sock")):
+            try:
+                found.append((int(os.path.basename(sock)[:-5]), self.tell(sock, request, timeout)))
+            except (ConnectionResetError, BrokenPipeError, json.JSONDecodeError):
+                pass                            # it ended while it was asked
+            except (ConnectionRefusedError, FileNotFoundError):
+                try:
+                    os.unlink(sock)
+                except OSError:
+                    pass
+            except socket.timeout:
+                found.append((int(os.path.basename(sock)[:-5]), {"error": "does not answer (hangs?)"}))
+        return found
+
+    def wf(self, method, **data):
+        if os.path.exists(self.dir + "/used"):
+            os.utime(self.dir + "/used")        # in use: gives way to nobody (room)
+        if not hasattr(self, "ipc"):
+            self.ipc = socket.socket(socket.AF_UNIX)
+            self.ipc.settimeout(20)
+            self.ipc.connect(self.run + "/kite-wayfire.socket")
+        message = json.dumps({"method": method, "data": data}).encode()
+        self.ipc.sendall(struct.pack("<I", len(message)) + message)
+
+        def read(n):
+            out = b""
+            while len(out) < n:
+                part = self.ipc.recv(n - len(out))
+                if not part:
+                    raise RuntimeError("the compositor is gone")
+                out += part
+            return out
+        answer = json.loads(read(struct.unpack("<I", read(4))[0]))
+        if isinstance(answer, dict) and answer.get("error"):
+            raise RuntimeError("%s: %s" % (method, answer["error"]))
+        return answer
+
+    # ---- input, in the screen's logical units
+    def move(self, x, y):
+        self.wf("stipc/move_cursor", x=float(x), y=float(y))
+
+    def button(self, x, y, right=False, double=False):
+        self.move(x, y)
+        time.sleep(0.05)
+        for _ in range(2 if double else 1):
+            self.wf("stipc/feed_button", combo="BTN_RIGHT" if right else "BTN_LEFT", mode="full")
+            time.sleep(0.05)
+
+    def drag(self, x, y, x2, y2, ms=300):
+        self.move(x, y)
+        self.wf("stipc/feed_button", combo="BTN_LEFT", mode="press")
+        steps = max(3, ms // 16)
+        for n in range(1, steps + 1):
+            time.sleep(0.016)
+            self.move(x + (x2 - x) * n / steps, y + (y2 - y) * n / steps)
+        self.wf("stipc/feed_button", combo="BTN_LEFT", mode="release")
+
+    def tap(self, x, y):
+        self.wf("stipc/touch", finger=0, x=float(x), y=float(y))
+        time.sleep(0.06)
+        self.wf("stipc/touch_release", finger=0)
+
+    def swipe(self, x, y, x2, y2, ms=120, hold=0, again=1, pause=80):
+        """A finger from X, Y to X2, Y2 in MS, after HOLD ms at rest; AGAIN times, PAUSE ms apart."""
+        for _ in range(int(again)):
+            began = time.monotonic()
+            self.wf("stipc/touch", finger=0, x=x, y=y)
+            time.sleep(hold / 1000.0)
+            start = time.monotonic()
+            while True:
+                part = min(1.0, (time.monotonic() - start) * 1000 / max(1, ms))
+                self.wf("stipc/touch", finger=0, x=x + (x2 - x) * part, y=y + (y2 - y) * part)
+                if part >= 1:
+                    break
+                time.sleep(0.007)
+            self.wf("stipc/touch_release", finger=0)
+            time.sleep(pause / 1000.0)
+        return time.monotonic() - began
+
+    NAMES = {"ctrl": "LEFTCTRL", "shift": "LEFTSHIFT", "alt": "LEFTALT", "super": "LEFTMETA", "enter": "ENTER", "escape": "ESC",
+             "return": "ENTER", "del": "DELETE", "plus": "EQUAL", "dot": "DOT", "comma": "COMMA", "period": "DOT"}
+
+    def key(self, combo):
+        keys = [k for k in combo.lower().split("+") if k]
+        codes = ["KEY_" + self.NAMES.get(k, k).upper() for k in keys]
+        for code in codes:
+            self.wf("stipc/feed_key", key=code, state=True)
+            time.sleep(0.015)
+        for code in reversed(codes):
+            self.wf("stipc/feed_key", key=code, state=False)
+            time.sleep(0.01)
+
+    CHARS = {" ": "SPACE", ".": "DOT", ",": "COMMA", "-": "MINUS", "=": "EQUAL", "/": "SLASH", ";": "SEMICOLON", "\n": "ENTER",
+             "\t": "TAB", "'": "APOSTROPHE", "[": "LEFTBRACE", "]": "RIGHTBRACE", "\\": "BACKSLASH", "`": "GRAVE"}
+    SHIFTED = dict(zip('!@#$%^&*()_+:"<>?{}|~', "1234567890-=;',./[]\\`"))
+
+    def type(self, text):
+        for c in text:
+            shift = c.isupper() or c in self.SHIFTED
+            low = self.SHIFTED.get(c, c.lower())
+            name = self.CHARS.get(low) or (low.upper() if low.isascii() and low.isalnum() else None)
+            if name is None:
+                fail("cannot type %r" % c)
+            self.key(("shift+" if shift else "") + name)
+
+    # ---- what is shown
+    def trees(self):
+        """Every GTK window: (pid, window, where it is on the screen)."""
+        views = [v for v in self.wf("window-rules/list-views") if v.get("mapped")]
+        out = []
+        for pid, answer in self.probes({"do": "tree"}):
+            if "windows" not in answer:
+                print("! program %d: %s" % (pid, answer.get("error")))
+                continue
+            mine = [v for v in views if v.get("pid") == pid]
+            for w in answer["windows"]:
+                if w["kind"] == "popup" and not any((v["geometry"]["width"], v["geometry"]["height"]) == (w["width"], w["height"]) for v in mine):
+                    out.append((pid, w, None))
+                    continue
+                best = sorted(mine, key=lambda v: ((v.get("title") or "") != w["title"],
+                                                   abs(v["geometry"]["width"] - w["width"]) + abs(v["geometry"]["height"] - w["height"])))
+                spot = None
+                if best:
+                    g, b = best[0]["geometry"], best[0].get("bbox") or best[0]["geometry"]
+                    # with a shadow of its own the surface is larger than the window
+                    base = g if abs(g["width"] - w["width"]) <= abs(b["width"] - w["width"]) else b
+                    spot = (base["x"], base["y"])
+                    if base is g and best[0].get("role") == "desktop-environment":
+                        spot = (g["x"], g["y"])
+                    mine.remove(best[0])
+                elif "kl-window" in w["widgets"][0]["classes"]:     # a lock surface fills the screen, and the compositor lists no view for it
+                    spot = (0, 0)
+                out.append((pid, w, spot))
+        locked = [o for o in out if o[2] and "kl-window" in o[1]["widgets"][0]["classes"]]
+        return locked or out            # nothing else can be seen or reached while the screen is locked
+
+    def find(self, words):
+        """The middle of the control with WORDS (its text, name or tooltip) on the screen."""
+        hits = []
+        for pid, w, spot in self.trees():
+            if spot is None:
+                continue
+            widgets = w["widgets"]
+            for e in widgets:
+                said = [str(e.get(k) or "") for k in ("text", "name", "tooltip")]
+                if not (words in said or words.lower() in [s.lower() for s in said] or any(words.lower() in s.lower() for s in said)):
+                    continue
+                exact = 0 if words in said else 1 if words.lower() in [s.lower() for s in said] else 2
+                x, y, ww, hh = e["shown"]
+                if ww < 2 or hh < 2:
+                    continue
+                up, target = e, None
+                while up is not None:
+                    if up.get("target"):
+                        target = up
+                        break
+                    up = widgets[up["parent"]] if up["parent"] >= 0 else None
+                hits.append((exact, 0 if target else 1, 0 if w["active"] else 1, e["i"], spot[0] + x + ww / 2.0, spot[1] + y + hh / 2.0))
+        return min(hits)[4:] if hits else None
+
+    def click(self, words, **how):
+        spot = self.find(words)
+        if spot is None:
+            for pid, answer in self.probes({"do": "reveal", "words": words}):
+                if answer.get("found"):
+                    time.sleep(0.3)
+                    spot = self.find(words)
+                    break
+        if spot is None:
+            fail("nothing on the screen says %r" % words)
+        self.button(*spot, **how)
+        return spot
+
+    def shot(self, path):
+        env = dict(os.environ, XDG_RUNTIME_DIR=self.run, WAYLAND_DISPLAY="wayland-1")
+        subprocess.run(["grim", "-l", "1", path], env=env, check=True)
+
+
+# -------------------------------------------------------------------- checks --
+def luminance(rgb):
+    def lin(c):
+        c /= 255.0
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (lin(c) for c in rgb)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a, b):
+    a, b = luminance(a), luminance(b)
+    return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+
+
+def say(e):
+    words = e.get("text") or e.get("name") or e.get("tooltip") or e.get("icon") or ""
+    classes = [c for c in e["classes"] if c.startswith("kite") or c in ("flat", "action", "tile")]
+    return "%s%s%s at %s" % (e["type"], " '%s'" % words[:60].replace("\n", " / ") if words else "",
+                             " ." + ".".join(classes[:2]) if classes else "", e["rect"])
+
+
+def sideways(widgets, e):
+    """In something that scrolls sideways, where reaching out is no fault?"""
+    while e["parent"] >= 0:
+        e = widgets[e["parent"]]
+        if "hscroll" in e and e["hscroll"][1] > e["hscroll"][2] + 1:
+            return True
+    return False
+
+
+class Fault(str):
+    """A line of `desk check`. SURE: wrong beyond doubt (tests/desk/pictures fails on it), else to be looked at."""
+    def __new__(cls, kind, tag, words, sure=False, window=""):
+        line = super().__new__(cls, "%-9s %s: %s" % (kind, tag, words))
+        line.kind, line.sure, line.window = kind, sure, window
+        return line
+
+
+def check(desk, shot=None):
+    """What is wrong with what is shown, as a list of Fault. SHOT: a picture of it that was taken already."""
+    from PIL import Image
+    if shot is None:
+        shot = desk.dir + "/tmp/check.png"
+        desk.shot(shot)
+    image = Image.open(shot).convert("RGB")
+    scale = image.width / float(desk.wf("window-rules/list-outputs")[0]["geometry"]["width"])       # a program may have changed it
+    found = []
+    for pid, w, spot in desk.trees():
+        tag = "%s (%s)" % (w["title"] or w["class"], pid)
+        widgets, seen = w["widgets"], set()
+
+        def tell(kind, e, more="", sure=False):
+            line = Fault(kind, tag, say(e) + ("  " + more if more else ""), sure, w["title"] or w["class"])
+            if line not in seen:
+                seen.add(line)
+                found.append(line)
+        if w["kind"] == "toplevel" and spot and (w["min"][0] > 400 or w["min"][1] > 460) and w["class"] not in ("Bar", "Panel"):
+            found.append(Fault("MINIMUM", tag, "cannot be smaller than %d x %d" % tuple(w["min"]), window=w["title"] or w["class"]))
+        for e in widgets:
+            x, y, ww, hh = e["rect"]
+            sx, sy, sw, sh = e["shown"]
+            if sw <= 0 or sh <= 0:
+                continue
+            parent = widgets[e["parent"]] if e["parent"] >= 0 else None
+            if ww < e["min"] - 1:
+                tell("SQUEEZED", e, "has %d px, needs %d" % (ww, e["min"]))
+            if (x + ww > w["width"] + 1 or x < -1) and hh > 1:
+                outer = parent is None or parent["rect"][0] >= -1 and parent["rect"][0] + parent["rect"][2] <= w["width"] + 1
+                tell("OUTSIDE", e, "the window is %d wide" % w["width"], outer and not sideways(widgets, e))
+            if "hscroll" in e and e["hscroll"][1] > e["hscroll"][2] + 2 and e["hscroll"][2] > 0:
+                tell("SIDEWAYS", e, "scrolls sideways: %s" % e["hscroll"])
+            if "text" in e and e["text"].strip() and e["type"] != "Entry":
+                if e["words"][0] > ww + 1 and not e["cut"]:
+                    tell("CLIPPED", e, "the words need %d px" % e["words"][0], e["seen"] > 0.05)
+                if e["words"][1] > hh + 2:
+                    tell("CLIPPED", e, "the words need %d px of height, have %d" % (e["words"][1], hh), e["seen"] > 0.05)
+                if e["cut"] and not e.get("tooltip"):
+                    tell("CUT", e, "ends in … and has no tooltip")
+                if e["px"] < 11.5:
+                    tell("TINY", e, "%s px" % e["px"])
+                if spot and e["on"] and "disabled" not in e["classes"] and sw > 6 and sh > 6:
+                    box = [int((spot[0] + sx) * scale), int((spot[1] + sy) * scale), int((spot[0] + sx + sw) * scale), int((spot[1] + sy + sh) * scale)]
+                    box = [max(0, box[0]), max(0, box[1]), min(image.width, box[2]), min(image.height, box[3])]
+                    if box[2] - box[0] > 4 and box[3] - box[1] > 4:
+                        crop = image.crop(box)
+                        colours = sorted(crop.getcolors(1 << 20) or [], reverse=True)
+                        if colours:
+                            back = colours[0][1]
+                            ink = max((c for n, c in colours if n >= 2), key=lambda c: contrast(c, back), default=back)
+                            ratio = contrast(ink, back)
+                            need = 3.0 if e["px"] >= 24 or (e["bold"] and e["px"] >= 18.6) else 4.5
+                            if 1.15 < ratio < need - 0.05:
+                                # thin letters never reach their own colour in a picture: what the style says counts too,
+                                # and a ground of many colours (a wallpaper, a picture) has no one contrast
+                                full = e["colour"][3] * e["seen"]
+                                meant = contrast([255 * c * full + g * (1 - full) for c, g in zip(e["colour"], back)], back)
+                                even = sum(n for n, c in colours if max(abs(p - q) for p, q in zip(c, back)) <= 6) > 0.4 * crop.width * crop.height
+                                tell("PALE", e, "contrast %.1f, by its style %.1f, needs %.1f (%s on %s)" % (
+                                    ratio, meant, need, "#%02x%02x%02x" % ink, "#%02x%02x%02x" % back),
+                                    meant < need - 0.05 and even and not e["behind"] and any(c.isalnum() for c in e["text"]))
+            if e.get("target") and e["on"]:
+                name = e.get("name") or e.get("text")
+                if not name and e["type"] not in ("ListBoxRow", "FlowBoxChild", "Row"):
+                    inner = [k for k in widgets if k["i"] > e["i"] and k.get("text")]
+                    if not any(under(widgets, k, e["i"]) for k in inner):
+                        tell("NAMELESS", e, "a screen reader has nothing to say" + (" (tooltip only)" if e.get("tooltip") else " and there is no tooltip"), True)
+                if min(ww, hh) < 24 and e["type"] not in ("Entry", "Scale", "TextView", "_Slider", "LinkButton"):
+                    tell("SMALL", e, "a target of %d x %d" % (ww, hh))
+    return found
+
+
+def under(widgets, e, index):
+    while e["parent"] >= 0:
+        if e["parent"] == index:
+            return True
+        e = widgets[e["parent"]]
+    return False
+
+
+def up_choices():
+    p = argparse.ArgumentParser(prog="desk up")
+    p.add_argument("--size", default="1366x768")
+    p.add_argument("--scale", type=float, default=1.0)
+    p.add_argument("--theme", default="light")
+    p.add_argument("--text", type=float, default=1.0)
+    p.add_argument("--app")
+    p.add_argument("--no-sound", action="store_true")
+    p.add_argument("--soft", action="store_true")
+    p.add_argument("--standalone", action="store_true", help="each app in a process of its own (KITE_APPHOST=0)")
+    p.add_argument("--set", action="append", help="KEY=VALUE for kite-shell-config set kite-shell")
+    p.add_argument("--env", action="append")
+    p.add_argument("--bind", action="append", help="DIR[:WHERE], a folder of this computer in the desk (a test's engine socket)")
+    p.add_argument("--over", action="append", help="a folder with a usr/ of its own that lies over this computer's (scripts/build-patched.sh, unpacked)")
+    p.add_argument("--home", help="a folder whose files are in the home before anything starts")
+    p.add_argument("--home-mb", type=int, help="the home on a disk of so many MB")
+    p.add_argument("--damage", choices=("junk", "nuls", "empty"), help="every settings file is damaged like that")
+    return p
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
+        print(__doc__)
+        return
+    verb, rest = sys.argv[1], sys.argv[2:]
+    if verb == "list":
+        for d in sorted(glob.glob(BASE + "/*/pid")):
+            print(os.path.basename(os.path.dirname(d)))
+        return
+    if not rest:
+        fail("which desk?")
+    desk, rest = Desk(rest[0]), rest[1:]
+    if desk.name.startswith("-"):                    # "desk up --help" made a desk of that name
+        fail("a desk's name comes first: desk %s NAME ..." % verb)
+    if verb not in ("up", "down"):
+        if not os.path.exists(desk.dir + "/pid"):
+            fail("%s is not up (one that is not used for %d s gives way to others): desk up %s" % (desk.name, IDLE, desk.name))
+        open(desk.dir + "/used", "w").close()
+    if verb == "up":
+        desk.up(up_choices().parse_args(rest))
+    elif verb == "down":
+        desk.down()
+    elif verb == "log":
+        text = open(desk.dir + "/log", errors="replace").read()
+        for name in glob.glob(desk.dir + "/home/.local/state/kite/*.log"):
+            text += "\n==> %s\n" % os.path.basename(name) + open(name, errors="replace").read()
+        print("\n".join(line for line in text.splitlines() if not rest or rest[0].lower() in line.lower()))
+    elif verb == "run":
+        print(desk.inside(rest, False)["pid"])
+    elif verb == "sh":
+        answer = desk.inside(["bash", "-c", rest[0]], True)
+        sys.stdout.write(answer["out"])
+        sys.exit(answer["code"])
+    elif verb == "shot":
+        desk.shot(rest[0])
+    elif verb == "tree":
+        for pid, w, spot in desk.trees():
+            print("== %s %r %dx%d at %s, min %s, %s%s" % (pid, w["title"] or w["class"], w["width"], w["height"], spot, w["min"], w["kind"],
+                                                         ", focus " + w["focus"] if w["focus"] else ""))
+            for e in w["widgets"]:
+                words = e.get("text") or e.get("name") or e.get("tooltip")
+                if not (words or e.get("target")) or e["shown"][2] <= 0 or e["shown"][3] <= 0:
+                    continue
+                line = "  %s%s%s%s" % (say(e), " [on]" if e.get("active") else " [off]" if "active" in e else "",
+                                       "" if e["on"] else " (disabled)", " …" if e.get("cut") else "")
+                if not rest or rest[0].lower() in line.lower():
+                    print(line)
+    elif verb == "wait":
+        end = time.monotonic() + (float(rest[1]) if len(rest) > 1 else 10)
+        while desk.find(rest[0]) is None:
+            if time.monotonic() > end:
+                fail("nothing on the screen says %r" % rest[0])
+            time.sleep(0.15)
+        time.sleep(0.3)                         # its first frames, and what slides in
+    elif verb == "click":
+        flags = {"right": "--right" in rest, "double": "--double" in rest}
+        rest = [r for r in rest if not r.startswith("--")]
+        if len(rest) == 2 and all(re.match(r"^[\d.]+$", r) for r in rest):
+            desk.button(float(rest[0]), float(rest[1]), **flags)
+        else:
+            print("clicked at %d, %d" % desk.click(rest[0], **flags))
+    elif verb == "move":
+        desk.move(*map(float, rest))
+    elif verb == "drag":
+        desk.drag(*map(float, rest[:4]))
+    elif verb == "tap":
+        desk.tap(*map(float, rest))
+    elif verb == "swipe":
+        desk.swipe(*map(float, rest))
+    elif verb == "key":
+        for combo in rest:
+            desk.key(combo)
+    elif verb == "type":
+        desk.type(rest[0])
+    elif verb == "check":
+        lines = check(desk)
+        print("\n".join(lines) if lines else "nothing found")
+    elif verb == "long":
+        for pid, answer in desk.probes({"do": "long"}):
+            for g in answer.get("grow", ()):
+                print("%d %s" % (pid, json.dumps(g, ensure_ascii=False)))
+            if answer.get("error"):
+                print(pid, answer["error"])
+    elif verb == "frames":
+        desk.probes({"do": "frames", "on": True})
+        desk.probes({"do": "lag", "on": True})
+        time.sleep(float(rest[0]) if rest else 2)
+        lags = dict(desk.probes({"do": "lag", "on": False}))
+        for pid, answer in desk.probes({"do": "frames", "on": False}):
+            print(pid, json.dumps(answer), "main loop held up at most %s ms" % lags.get(pid, {}).get("worst_ms"))
+    elif verb == "eval":
+        who, code = rest
+        for sock in sorted(glob.glob(desk.run + "/probe/*.sock")):
+            pid = os.path.basename(sock)[:-5]
+            try:
+                if who != pid:
+                    said = desk.inside(["bash", "-c", "tr '\\0' ' ' </proc/%s/cmdline" % pid], True)["out"]
+                    if who not in said:
+                        continue
+                print(pid, desk.tell(sock, {"do": "eval", "code": code})["value"])
+            except ConnectionRefusedError:
+                pass
+    else:
+        fail("unknown word %r" % verb)
+
+
+if __name__ == "__main__":
+    main()

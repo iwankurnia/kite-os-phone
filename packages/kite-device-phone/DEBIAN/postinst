@@ -8,8 +8,10 @@ if [ "$1" = configure ]; then
     for unit in start read-write quit quit-wait switch-root poweroff reboot halt kexec; do
         systemctl mask "plymouth-$unit.service" >/dev/null 2>&1 || true
     done
-    systemctl enable kite-phone-firmware.service kite-boot-ok.service kite-update-finish.service \
+    systemctl enable kite-phone-firmware.service kite-boot-ok.service \
         kite-picture-off.service kite-picture-restart.service >/dev/null 2>&1 || true
+    # kite-system takes ModemManager out of the start, for computers without a modem: calls and texts need it from the start on
+    systemctl enable ModemManager.service >/dev/null 2>&1 || true
     if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
 fi
 exit 0

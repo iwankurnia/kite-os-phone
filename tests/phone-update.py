@@ -288,7 +288,7 @@ def early(_url, _data):
 
 
 code, said = run(fault=early)
-check("a wrong clock is said to be one", code == 1 and "the clock says" in said and time.strftime("%Y") in said, said)
+check("a wrong clock is said to be one", code == 1 and "clock says" in said and time.strftime("%Y") in said, said)
 
 print("== signed")
 must("openssl", "genpkey", "-algorithm", "ed25519", "-out", W + "/key")
@@ -296,7 +296,10 @@ must("openssl", "genpkey", "-algorithm", "ed25519", "-out", W + "/other")
 fresh()
 os.makedirs(W + "/keys")
 must("openssl", "pkey", "-in", W + "/key", "-pubout", "-out", W + "/keys/owner.pem")
-nothing_changed("a phone that asks for a signature gets none", "is not signed")
+code, said = run()
+check("a phone that asks for a signature gets none", "is not signed yet" in said and have() == ONE and sound() and not os.path.exists(PENDING), said)
+code, said = run("--check", "--json")
+check("... and App Centre offers nothing", code == 0 and json.loads(said)["state"] == "building", said)
 publish("v2026.12.20", key=W + "/other")
 nothing_changed("one of somebody else", "not good")
 publish("v2026.12.20", key=W + "/key", said="v2026.12.19")
@@ -426,8 +429,9 @@ fresh()
 os.makedirs(PENDING)
 for name in os.listdir(HUB + "/v2026.12.20"):
     shutil.copy(HUB + "/v2026.12.20/" + name, PENDING)
-with open(PENDING + "/release", "w", encoding="ascii") as f:
-    f.write("v2026.12.20\n")
+with open(PENDING + "/go.json", "w", encoding="ascii") as f:
+    f.write('{"release": "v2026.12.20"}')
+open(PENDING + "/started", "w", encoding="ascii").close()
 sh("dpkg", "--unpack", "--force-depends", "%s/kite-boot-%s_7.3.2_arm64.deb" % (PENDING, PHONE))
 done = sh(sys.executable, "-B", os.path.realpath(__file__), "run", "offline", "--finish")
 check("  the same by the phone itself, at its next start", done.returncode == 0 and have() == TWO and not os.path.exists(PENDING) and
@@ -436,8 +440,9 @@ fresh()
 os.makedirs(PENDING)
 for name in os.listdir(HUB + "/v2026.12.20"):
     shutil.copy(HUB + "/v2026.12.20/" + name, PENDING)
-with open(PENDING + "/release", "w", encoding="ascii") as f:
-    f.write("v2026.12.20\n")
+with open(PENDING + "/go.json", "w", encoding="ascii") as f:
+    f.write('{"release": "v2026.12.20"}')
+open(PENDING + "/started", "w", encoding="ascii").close()
 must("dpkg", "-i", PENDING + "/kite-wayfire_0.9.2_arm64.deb")
 check("cut between two packages: dpkg finds nothing wrong", sound() and have() != TWO)
 done = sh(sys.executable, "-B", os.path.realpath(__file__), "run", "offline", "--finish")

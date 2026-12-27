@@ -3,6 +3,11 @@
 // it changed. While the picture exists its window counts as visible (it keeps
 // drawing, although the real one is covered), as in kite-preview.hpp.
 //
+// A window that is one surface drawn at the screen's own resolution (KiteOS's
+// apps, and most that draw in memory, on a screen without a fractional scale)
+// is not copied at all: its own texture is shown, as it is at that moment. It is
+// asked for at each painting and never kept: the next commit may free it.
+//
 // A window's picture holds its shadow and title bar too, so a picture at the
 // window's own size and place looks exactly like the window: Task view begins
 // and ends with that.
@@ -19,11 +24,14 @@
 #include <wayfire/scene-render.hpp>
 #include <wayfire/scene.hpp>
 #include <wayfire/toplevel-view.hpp>
+#include <wayfire/unstable/wlr-surface-node.hpp>
+#include <wayfire/nonstd/wlroots-full.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace kite
@@ -45,9 +53,30 @@ class capture_t
     /** The area shown, from the corner origin() on: the texture covers it. */
     rect_t box;
 
-    GLuint tex() const
+    GLuint tex()
     {
-        return fb.tex;
+        if (!lent)
+        {
+            return fb.tex;
+        }
+
+        const auto now = direct();
+        return now ? now->tex : (GLuint)-1;
+    }
+
+    /** Its first row is the lowest (what was drawn by GL; an app's starts at the top). */
+    bool flipped() const
+    {
+        return !lent;
+    }
+
+    /** The part of it to show: 0 to 1 from its top left. */
+    rect_t part{0, 0, 1, 1};
+
+    /** Shown from the window's own memory. */
+    bool borrowed() const
+    {
+        return lent;
     }
 
     int width() const
@@ -87,6 +116,20 @@ class capture_t
             return;
         }
 
+        if (const auto own = keep_a_copy ? std::nullopt : direct())
+        {
+            borrow(*own, want, nodes);
+            return;
+        }
+
+        if (lent)
+        {
+            lent  = false;
+            size  = {0, 0};
+            part  = {0, 0, 1, 1};
+            whole = true;
+        }
+
         const int w = std::max(1, (int)std::ceil(area.width * want - 0.01));
         const int h = std::max(1, (int)std::ceil(area.height * want - 0.01));
         if (!whole && changes.empty() && (size == wf::dimensions_t{w, h}))
@@ -115,36 +158,7 @@ class capture_t
 
         // Made afresh each time: a new subsurface is in it without listening
         // to the scene.
-        children.clear();
-        auto damaged = [this] (const wf::region_t& region)
-        {
-            if (busy)
-            {
-                return;
-            }
-
-            if (resting)
-            {
-                whole = true; // seen when it wakes
-                return;
-            }
-
-            const auto o = origin();
-            wf::region_t local{region};
-            local += wf::point_t{-o.x, -o.y};
-            const bool first = !dirty();
-            changes |= local;
-            if (first && changed)
-            {
-                changed();
-            }
-        };
-        for (auto& n : nodes)
-        {
-            n->gen_render_instances(children, damaged, shown_on());
-        }
-
-        see(true);
+        watch(nodes);
         const auto o = origin();
         wf::region_t todo{area};
         if (!whole)
@@ -198,9 +212,21 @@ class capture_t
         whole = true;
     }
 
+    /** What it shows is about to go: from now on a copy is shown, made now.
+     *  Not from inside a painter's pass. */
+    void keep()
+    {
+        keep_a_copy = true;
+        if (lent)
+        {
+            refresh(res);
+        }
+    }
+
     /** What it shows has gone: the last picture stays. */
     void freeze()
     {
+        have = have && !lent;
         children.clear();
         changes.clear();
         whole = false;
@@ -228,7 +254,77 @@ class capture_t
     virtual wf::point_t origin() = 0;  // what box and the changes are measured from
     virtual wf::output_t *shown_on() = 0;
 
+    /** What it shows as a texture that is there anyway, when that is the same to the pixel. */
+    struct own_t
+    {
+        GLuint tex;
+        wf::dimensions_t size;
+        wf::geometry_t place; // in the nodes' own coordinates
+        rect_t part;          // what of it is there, 0 to 1
+    };
+
+    virtual std::optional<own_t> direct()
+    {
+        return {};
+    }
+
   private:
+    bool lent = false, keep_a_copy = false;
+
+    void borrow(const own_t& own, double want, const std::vector<wf::scene::node_ptr>& nodes)
+    {
+        if (!lent || whole || resting || children.empty())
+        {
+            resting = false;
+            watch(nodes);  // for its turns to draw, and to hear when it has drawn
+        }
+
+        lent  = true;
+        whole = false;
+        changes.clear();
+        drop();
+        fb.reset();
+        size = own.size;
+        part = own.part;
+        res  = want;
+        place(own.place);
+        have = true;
+    }
+
+    void watch(const std::vector<wf::scene::node_ptr>& nodes)
+    {
+        children.clear();
+        auto damaged = [this] (const wf::region_t& region)
+        {
+            if (busy)
+            {
+                return;
+            }
+
+            if (resting)
+            {
+                whole = true; // seen when it wakes
+                return;
+            }
+
+            const auto o = origin();
+            wf::region_t local{region};
+            local += wf::point_t{-o.x, -o.y};
+            const bool first = !dirty();
+            changes |= local;
+            if (first && changed)
+            {
+                changed();
+            }
+        };
+        for (auto& n : nodes)
+        {
+            n->gen_render_instances(children, damaged, shown_on());
+        }
+
+        see(true);
+    }
+
     std::function<void()> changed;
     std::vector<wf::scene::render_instance_uptr> children;
     wf::render_target_t fb;
@@ -321,7 +417,88 @@ class window_picture_t : public capture_t
         return view->get_output();
     }
 
+    std::optional<own_t> direct() override
+    {
+        auto surface = only_surface(view->get_surface_root_node().get());
+        auto output  = view->get_output();
+        if (!surface || !output || !surface->get_surface())
+        {
+            return {};
+        }
+
+        const auto texture = surface->to_texture(); // (none when the app turned its picture)
+        const auto buffer  = surface->get_surface()->buffer;
+        if (!texture || !buffer || !buffer->texture || (texture->target != GL_TEXTURE_2D) || texture->has_viewport ||
+            !texture->invert_y || (texture->type != wf::TEXTURE_TYPE_RGBA) ||
+            (wf::texture_t{buffer->texture}.tex_id != texture->tex_id))
+        {
+            return {};
+        }
+
+        // One pixel of it is one of the screen's: a copy would hold the same.
+        auto place = surface->get_bounding_box();
+        for (auto n = surface->parent(); n; n = n->parent())
+        {
+            const auto at = n->to_global({(double)place.x, (double)place.y});
+            place.x = (int)std::lround(at.x);
+            place.y = (int)std::lround(at.y);
+            if (n == view->get_surface_root_node().get())
+            {
+                break;
+            }
+        }
+
+        const double scale = output->handle->scale;
+        const wf::dimensions_t size{(int)buffer->texture->width, (int)buffer->texture->height};
+        if ((std::abs(place.width * scale - size.width) > 0.01) || (std::abs(place.height * scale - size.height) > 0.01))
+        {
+            return {};
+        }
+
+        const auto cut = wf::geometry_intersection(place, area()); // (a very wide shadow is left out at its edge)
+        if ((cut.width <= 0) || (cut.height <= 0))
+        {
+            return {};
+        }
+
+        return own_t{texture->tex_id, size, cut, {double(cut.x - place.x) / place.width, double(cut.y - place.y) / place.height,
+            double(cut.width) / place.width, double(cut.height) / place.height}};
+    }
+
   private:
+    /** The one surface below NODE; null when there are more, or something else that draws (a title bar). */
+    static wf::scene::wlr_surface_node_t *only_surface(wf::scene::node_t *node)
+    {
+        wf::scene::wlr_surface_node_t *found = nullptr;
+        for (auto& child : node->get_children())
+        {
+            if (!child->is_enabled())
+            {
+                continue;
+            }
+
+            auto surface = dynamic_cast<wf::scene::wlr_surface_node_t*>(child.get());
+            if (!surface && child->get_children().empty() && !child->get_bounding_box().width)
+            {
+                continue; // an empty place for subsurfaces
+            }
+
+            if (!surface)
+            {
+                surface = child->get_children().empty() ? nullptr : only_surface(child.get());
+            }
+
+            if (!surface || found)
+            {
+                return nullptr;
+            }
+
+            found = surface;
+        }
+
+        return found;
+    }
+
     std::shared_ptr<wf::view_interface_t> ref; // the window's object outlives the picture
 };
 

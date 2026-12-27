@@ -630,8 +630,8 @@ class Visibility:
     """Why the window counts as out of sight. The camera runs only while
     there is no reason: "unmapped" (closed or not shown yet), "minimised"
     (the compositor said so), "unpainted" (the compositor stopped asking for
-    frames: another desktop, the screen off or locked), "sleep" (logind's
-    PrepareForSleep)."""
+    frames: another desktop, the screen off),
+    "locked" (the lock screen is there), "sleep" (logind's PrepareForSleep)."""
 
     def __init__(self):
         self.reasons = {"unmapped"}

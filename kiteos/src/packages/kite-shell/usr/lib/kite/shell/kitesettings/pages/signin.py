@@ -12,6 +12,7 @@ switched on here; the password always works.
 Nothing is read until the page is shown, and then once; nothing listens.
 """
 import getpass
+import signal
 import subprocess
 import threading
 
@@ -90,6 +91,7 @@ class Page(BasePage):
         self.user = getpass.getuser()
         self.state = None
         self.busy = False
+        self.enrolling = None           # fprintd-enroll while a finger is being added
         self.finger = Method(self, "fingerprint", signin.ICONS["fingerprint"], "Fingerprint recognition")
         self.face = Method(self, "face", signin.ICONS["face"], "Facial recognition (infrared camera)")
         self.result = widgets.note("")
@@ -113,6 +115,16 @@ class Page(BasePage):
         widgets.show(self.loading)
         self.later(lambda: gather(self.user), self.fill)
 
+    def hidden(self):
+        """Nobody touches the reader for a page that is not there: the reader
+        would wait for ever, awake."""
+        self.spinner.stop()
+        self.stop_enrol()
+
+    def stop_enrol(self):
+        if self.enrolling is not None:
+            self.enrolling.terminate()          # fprintd lets go of the reader when its caller ends
+
     # ----------------------------------------------------------------- showing --
     def fill(self, state, keep_open=True):
         self.state = state
@@ -132,12 +144,16 @@ class Page(BasePage):
         else:
             m.head.set_subtitle(("%s · " % f["name"] if f["name"] else "") + signin.finger_summary(f) + signin.used_words(on))
             free = [k for k, _l in signin.FINGERS if k not in f["fingers"]] or [signin.FINGERS[0][0]]
-            choice = widgets.dropdown(signin.FINGERS, free[0], None, width=190)
+            choice = widgets.speak(widgets.dropdown(signin.FINGERS, free[0], None, width=190), "Finger")
             add = kiteui.pill_button("Add", suggested=not f["fingers"])
             add.connect("clicked", lambda _b: self.on_enrol(choice.get_active_id(), progress))
             box = widgets.buttons(choice, add)
             m.add(kiteui.Row("Add a fingerprint", signin.FINGER_ABOUT, control=box))
-            progress = m.add(kiteui.Row("Touch the reader", None, control=Gtk.Spinner()))
+            waiting = Gtk.Spinner()
+            stop = kiteui.pill_button("Cancel", compact=True)
+            stop.connect("clicked", lambda _b: self.stop_enrol())
+            progress = m.add(kiteui.Row("Touch the reader", None, control=widgets.buttons(waiting, stop)))
+            progress.spinner = waiting
             progress.idle = True        # shown only while a finger is being added
             if f["fingers"]:
                 remove = kiteui.pill_button("Remove", destructive=False)
@@ -265,8 +281,9 @@ class Page(BasePage):
         progress.title.set_text("Touch the reader with your %s" % signin.FINGER_NAMES[finger].lower())
         progress.set_subtitle("")
         progress.idle = False
+        progress.control.set_sensitive(True)
         progress.show_all()
-        progress.control.start()
+        progress.spinner.start()
 
         def step(words):
             progress.set_subtitle(words)
@@ -275,17 +292,19 @@ class Page(BasePage):
         def work():
             last = ""
             try:
-                p = subprocess.Popen(["fprintd-enroll", "-f", finger, self.user], stdout=subprocess.PIPE,
-                                     stderr=subprocess.STDOUT, text=True)
+                p = self.enrolling = subprocess.Popen(["fprintd-enroll", "-f", finger, self.user],
+                                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
                 for line in p.stdout:
                     words = signin.step_words(line)
                     if words:
                         last = words
                         GLib.idle_add(step, words)
-                p.wait()
+                if p.wait() == -signal.SIGTERM:
+                    last = "No finger was added."
             except OSError as e:
                 last = str(e)
-            GLib.idle_add(lambda: (progress.control.stop(), self.after(last), False)[2])
+            self.enrolling = None
+            GLib.idle_add(lambda: (progress.spinner.stop(), self.after(last), False)[2])
         threading.Thread(target=work, daemon=True).start()
 
     def on_forget_fingers(self):

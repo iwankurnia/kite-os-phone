@@ -192,6 +192,7 @@ step = tap Add an alarm                     # by accessible name or words; also:
 step = wait 200                             #   drag X0 Y0 X1 Y1, wait MS, until KEY VALUE (kite-mobile/state: until base tasks)
 size = 360x640                              # another screen than 360x740
 allow = 'World clock' takes 40 x 48         # a finding that is right as it is: say why in a comment
+says = Jakarta (Asia)       # has to stand on it: a page can be whole, and not say what is chosen
 draft = the reason                          # findings are listed as "todo" and do not fail the run
 group = files | media | tools            # left out of "Phone screens"; photographed by its own job in media.yml
 ```

@@ -1626,7 +1626,7 @@ class Agent(extras.PhoneExtras):
         try:
             wf = sidecard.compositor()
             sidecard.put(wf, view)
-            wf.call("window-rules/focus-view", {"id": view["id"]})
+            getattr(wf, "order", wf.call)("window-rules/focus-view", {"id": view["id"]})     # (order: from kite-shell 2.1.89)
         except Exception:
             pass
         self.end_splash(s, delay_ms=SPLASH_AFTER_MS)
@@ -2032,7 +2032,7 @@ class Agent(extras.PhoneExtras):
             from kiteshell import wf
             for v in wf.views():
                 if str(v.get("app-id", "")).lower() == want:
-                    wf.call("window-rules/focus-view", {"id": v["id"]})
+                    getattr(wf, "order", wf.call)("window-rules/focus-view", {"id": v["id"]})
                     return True
         except Exception:
             pass

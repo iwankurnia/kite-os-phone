@@ -2,10 +2,9 @@
  *
  * The design language is in docs/DESKTOP2.md: greys and accent from the theme
  * (kite-accent recolours it from the wallpaper), a 1 px line round floating
- * things, section labels small and muted. Corners by size (kite-ui.css lists
- * the steps): the drawer 12 px, the open folder 24 px, the menus 8 px, a tile
- * 8 px, buttons and rows 4 px; the search box a pill, as in Windows 11's
- * Start. No colour is fixed here except the shadows' black.
+ * things. Corners by size: the drawer 12 px, the search box, the open folder and
+ * the menus 8 px, cards and rows 6 px, small buttons 4 to 5 px (owner's
+ * pictures, 2026-12-25; docs/audit/start.md). No colour is fixed here except the shadows' black.
  */
 
 /* the shell's one soft shadow, named in shell.css too (dark mode: shell-dark.css) */
@@ -17,13 +16,23 @@
  * the mode's own colour, with the same glass edge (dark mode: shell-dark.css).
  * The compositor blurs only where the surface shows, so the clear surface
  * round the drawer stays sharp. */
-@define-color start_glass alpha(@theme_bg_color, 0.85);
+@define-color start_glass alpha(@theme_bg_color, 0.78);
 /* the pinned section title's frosted pill (below): its tint over the blur */
 @define-color start_pill_glass alpha(@theme_base_color, 0.55);
-/* the open folder's frosted card: its tint over the blur, white mixed half
- * and half with the taskbar's tint colour (owner: "not just plain white, but
- * from white + tint like taskbar"); dark mode's base and background alike */
-@define-color start_folder_glass alpha(mix(@theme_base_color, @theme_bg_color, 0.5), 0.55);
+/* what lies on the drawer: the cards, the open folder and
+ * the best match, of the same frosted glass, a little see-through (owner,
+ * 2026-12-25: "make tiles and folder little bit transparent and blur"); the
+ * search box is whiter. A hair line round them, a lighter one along their top. */
+@define-color start_tile alpha(@theme_base_color, 0.42);
+@define-color start_tile_hover alpha(@theme_base_color, 0.66);
+@define-color start_tile_strong alpha(@theme_base_color, 0.48);
+/* an open folder lies over the lists: they must not be read through it */
+@define-color start_folder alpha(@theme_base_color, 0.72);
+@define-color start_field alpha(@theme_base_color, 0.82);
+@define-color start_tile_shine alpha(white, 0.55);
+@define-color start_line alpha(@theme_fg_color, 0.11);
+@define-color start_line_strong alpha(@theme_fg_color, 0.24);
+@define-color start_quiet alpha(@theme_fg_color, 0.70);
 @define-color start_glass_edge alpha(black, 0.08);
 @define-color start_glass_shine alpha(white, 0.70);
 
@@ -45,42 +54,67 @@ window.kite-start-window {
     font-size: 10pt;
 }
 
-/* The search box: a pill standing alone at the top, as in Windows 11. */
-.kite-start entry.search {
+/* ---- the search box ---- */
+.kite-start .search-box {
     min-height: 36px;
-    padding: 0 16px;
-    border: 1px solid @borders;
-    border-radius: 999px;
+    padding: 0 8px 0 12px;
+    border: 1px solid @start_line_strong;
+    border-radius: 8px;
+    background-color: @start_field;
+}
+/* With the keyboard: the accent all round and a soft ring outside it. */
+.kite-start .search-box.focused {
+    border-color: @theme_selected_bg_color;
+    box-shadow: 0 0 0 1px @theme_selected_bg_color inset, 0 0 0 3px alpha(@theme_selected_bg_color, 0.22);
+}
+.kite-start entry.search {
+    min-height: 34px;
+    padding: 0;
+    border: none;
     box-shadow: none;
-    background-image: none;
-    background-color: @theme_base_color;
+    background: none;
     color: @theme_fg_color;
+    caret-color: @theme_selected_bg_color;
+    font-size: 10.5pt;
 }
-/* Focused: its bottom edge is 2 px of the accent, as every field in
- * kite-ui.css (A5-13). */
-.kite-start entry.search:focus {
-    border-color: @borders;          /* a pill keeps its whole outline over the accent */
+/* no dashed line where a long search goes on past the field's edge */
+.kite-start entry.search undershoot.left, .kite-start entry.search undershoot.right { background: none; }
+.kite-start .search-box .glass { color: @start_quiet; }
+.kite-start .hint { font-size: 10.5pt; color: @start_quiet; }
+.kite-start button.field-button {
+    min-width: 26px;
+    min-height: 26px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
     box-shadow: none;
-    background-image: linear-gradient(to top, @theme_selected_bg_color 2px, transparent 2px);
-    background-origin: border-box;
-    background-clip: border-box;
+    background: none;
+    color: @start_quiet;
 }
-.kite-start entry.search image { color: alpha(@theme_fg_color, 0.55); }
-.kite-start .hint { color: alpha(@theme_fg_color, 0.50); }
+.kite-start button.field-button:hover { background-color: alpha(@theme_fg_color, 0.08); }
+.kite-start button.prompt { font-family: "JetBrains Mono", monospace; font-size: 9.5pt; font-weight: 600; color: @theme_fg_color; }
 
-/* Section labels: small and muted. */
-.kite-start .heading {
-    font-size: 10pt;   /* owner, 2026-12-08: slightly bigger (was 9pt) and bold */
-    font-weight: 700;
-    color: alpha(@theme_fg_color, 0.62);
+/* A key in its small box: "Esc", "Enter". */
+.kite-start .key {
+    padding: 1px 6px 2px;
+    border: 1px solid @start_line;
+    border-radius: 4px;
+    background-color: @start_tile;
+    font-size: 9pt;
+    color: @start_quiet;
 }
-.kite-start .empty { color: alpha(@theme_fg_color, 0.55); }
+
+/* Section labels (owner, 2026-12-08: 10 pt and bold; semi-bold in his pictures). */
+.kite-start .heading {
+    font-size: 10pt;
+    font-weight: 600;
+    color: alpha(@theme_fg_color, 0.86);
+}
+.kite-start .empty { padding: 28px 0 8px; color: @start_quiet; }
 /* the section's title pinned at the top while its apps scroll (start.py): a
  * frosted glass pill. start.py paints the apps under it blurred
  * (frosted_backdrop); this is the tint over them, with the drawer's glass edge
- * and a soft shadow so it floats over the apps passing beside it. Its line and
- * padding put the text where the section's own heading has it
- * (start.py, build_pinned_heading). */
+ * and a soft shadow so it floats over the apps passing beside it. */
 .kite-start .pinned-heading {
     background-color: @start_pill_glass;
     border: 1px solid @start_glass_edge;
@@ -89,70 +123,76 @@ window.kite-start-window {
     box-shadow: inset 0 1px @start_glass_shine, 0 2px 6px @shell_shadow_near;
 }
 
-/* Tiles: an app's icon and name, a soft fill under the pointer. */
-.kite-start flowboxchild {
+/* ---- what can be pressed: cards, rows, a folder's apps, results, chips ---- */
+.kite-start button.item {
+    min-width: 0;
+    min-height: 0;
     padding: 0;
-    outline: none;
-    background: none;
-    border: none;
+    border: 1px solid transparent;
+    border-radius: 6px;
     box-shadow: none;
-}
-/* About 90 px high: 8 px corners. */
-.kite-start .tile {
-    padding: 10px 4px 8px;
-    border-radius: 8px;
-    transition: background-color 100ms ease-out;
-}
-.kite-start .tile label { font-size: 9pt; color: @theme_fg_color; }
-.kite-start .tile.hover { background-color: alpha(@theme_fg_color, 0.06); }
-.kite-start flowboxchild:selected .tile { background-color: alpha(@theme_selected_bg_color, 0.12); }
-/* Keyboard focus: the 2 px accent ring every KiteOS app has (kite-ui.css),
- * here just inside the tile. GTK 3 draws it only while the keyboard is in
- * use, so opening a folder with the mouse marks no tile. */
-.kite-start flowboxchild:focus {
-    outline-color: @theme_selected_bg_color;
-    outline-style: solid;
-    outline-width: 2px;
-    outline-offset: -2px;
-    -gtk-outline-radius: 8px;
-}
-.kite-start .tile.dragged { opacity: 0.25; }
-
-/* A search's Files and Web sections (start.py fill_files): rows as in
- * Windows 11's Start, the file type's icon, the name, and its folder muted
- * under it; the same soft fills and focus ring as the tiles, 4 px corners
- * (rows). */
-.kite-start list.results { background: none; }
-.kite-start list.results row.result {
-    padding: 0;
-    border-radius: 4px;
+    text-shadow: none;
     background: none;
+    font-weight: 400;
     color: @theme_fg_color;
-    outline: none;
     transition: background-color 100ms ease-out;
 }
-.kite-start list.results row.result:hover { background-color: alpha(@theme_fg_color, 0.06); }
-.kite-start list.results row.result:selected,
-.kite-start list.results row.result:selected:hover {
-    background-color: alpha(@theme_selected_bg_color, 0.12);
-    color: @theme_fg_color;
-}
-.kite-start list.results row.result:focus {
+/* The soft fill under the pointer; a finger gives none (startkit.Item). */
+.kite-start button.item.hover { background-color: alpha(@theme_fg_color, 0.06); }
+.kite-start button.item:active { background-color: alpha(@theme_fg_color, 0.10); }
+.kite-start button.item.drop-into { background-color: alpha(@theme_selected_bg_color, 0.20); }
+.kite-start button.item.menu { background-color: alpha(@theme_fg_color, 0.08); }
+.kite-start button.item.dragged { opacity: 0.25; }
+.kite-start button.item.ghost { opacity: 0.45; }
+/* Keyboard focus: the 2 px accent ring every KiteOS app has (kite-ui.css).
+ * GTK 3 draws it only while the keyboard is in use. */
+.kite-start button:focus {
     outline-color: @theme_selected_bg_color;
     outline-style: solid;
     outline-width: 2px;
     outline-offset: -2px;
-    -gtk-outline-radius: 4px;
+    -gtk-outline-radius: 6px;
 }
-.kite-start .result-title { color: @theme_fg_color; }
-.kite-start .result-where { font-size: 9pt; color: alpha(@theme_fg_color, 0.58); }
 
-.kite-start .tile.ghost { opacity: 0.45; }
+/* Pinned. */
+.kite-start button.card {
+    padding: 11px 1px 7px;
+    border-color: @start_line;
+    background-color: @start_tile;
+    box-shadow: inset 0 1px @start_tile_shine, 0 1px 2px alpha(black, 0.05);
+}
+.kite-start button.card.hover { background-color: @start_tile_hover; border-color: @start_line_strong; }
+.kite-start button.card:active { background-color: alpha(@theme_fg_color, 0.08); }
+.kite-start button.card.drop-into { background-color: alpha(@theme_selected_bg_color, 0.20); }
+.kite-start button.card label { font-size: 8.75pt; }
+.kite-start button.card box > label { margin-top: 5px; }
+.kite-start button.folder-card.open {
+    border-color: alpha(@theme_selected_bg_color, 0.55);
+    background-color: alpha(@theme_selected_bg_color, 0.09);
+}
+.kite-start .nothing-pinned {
+    padding: 18px;
+    border: 1px dashed @start_line_strong;
+    border-radius: 6px;
+    font-size: 9pt;
+    color: @start_quiet;
+}
+.kite-start .nothing-pinned.drop-into { background-color: alpha(@theme_selected_bg_color, 0.20); color: @theme_fg_color; }
+
+/* All Apps. */
+.kite-start .letter { padding: 6px 9px 4px; font-size: 9pt; font-weight: 500; color: @start_quiet; }
+.kite-start button.app-row { min-height: 34px; padding: 0 8px; }
+.kite-start button.app-row label { font-size: 10pt; }
+.kite-start button.app-row.open { background-color: alpha(@theme_selected_bg_color, 0.12); }
+.kite-start .index { font-size: 7.25pt; font-weight: 500; color: alpha(@theme_fg_color, 0.80); }
+
 /* The apps with notifications in the list (owner, 2026-12-15): how many, on
  * the icon's top right, red ("makes the badges red"). A folder counts its apps. */
-.kite-start .tile-badge {
+.kite-start .tile-badge,
+.kite-start button.item .tile-badge {
     min-width: 16px;
     min-height: 16px;
+    margin: 0;
     padding: 0 3px;
     border-radius: 999px;
     background-color: #e0323b;
@@ -160,47 +200,110 @@ window.kite-start-window {
     font-size: 7.5pt;
     font-weight: 700;
 }
-.kite-start .tile.drop-into { background-color: alpha(@theme_selected_bg_color, 0.20); }
-/* A folder's 2 x 2 icons in a 47 px square: 6 px corners. */
-.kite-start .folder-icon {
-    padding: 5px;
-    border-radius: 6px;
-    background-color: alpha(@theme_fg_color, 0.07);
-}
 
-/* An open folder: a frosted card over the drawer (owner, 2026-12-12: "do the
- * same for folder, make backdrop transparent"). start.py paints the drawer's
- * apps behind it blurred (frosted_backdrop); this is the tint over them, with
- * the drawer's glass edge. The layer over the drawer only catches the click
- * that closes the folder: it is clear. */
-.kite-start .dim { background-color: transparent; }
+/* ---- an open folder, over the lists (startapps.Pane) ---- */
 .kite-start .folder {
-    background-color: @start_folder_glass;
-    border: 1px solid @start_glass_edge;
-    border-radius: 24px;
-    box-shadow: inset 0 1px @start_glass_shine, 0 8px 24px @shell_shadow, 0 2px 6px @shell_shadow_near;
+    padding: 11px 13px 13px;          /* its glass, line and shadow: startapps.Pane.draw_panel */
 }
+.kite-start button.folder-name { min-height: 26px; padding: 0 6px; border: none; border-radius: 4px; box-shadow: none; background: none; }
+.kite-start button.folder-name:hover { background-color: alpha(@theme_fg_color, 0.07); }
+.kite-start .folder-head { padding: 0 0 8px 0; }
+.kite-start .folder-title { font-size: 10.5pt; font-weight: 600; color: @theme_fg_color; }
 .kite-start entry.folder-title {
-    min-height: 32px;
+    min-height: 26px;
+    padding: 0 6px;
     border: none;
     border-radius: 4px;
     box-shadow: none;
-    background-image: none;
-    background-color: transparent;
-    font-size: 12pt;
-    font-weight: 600;
-    color: @theme_fg_color;
+    background-image: linear-gradient(to top, @theme_selected_bg_color 2px, transparent 2px);
+    background-color: alpha(@theme_fg_color, 0.07);
     caret-color: @theme_selected_bg_color;
 }
-.kite-start entry.folder-title:hover { background-color: alpha(@theme_fg_color, 0.05); }
-.kite-start entry.folder-title:focus {
-    background-color: alpha(@theme_fg_color, 0.07);
-    background-image: linear-gradient(to top, @theme_selected_bg_color 2px, transparent 2px);
+.kite-start button.cell { padding: 4px 2px 5px; }
+.kite-start button.cell label { font-size: 8.75pt; }
+.kite-start button.cell box > label { margin-top: 5px; }
+
+/* Small buttons: a folder's head, the best match's actions. */
+.kite-start button.chip-button,
+.kite-start button.action-chip {
+    min-height: 24px;
+    min-width: 24px;
+    padding: 0 9px;
+    border: 1px solid @start_line;
+    border-radius: 5px;
+    box-shadow: none;
+    background-image: none;
+    background-color: @start_tile;
+    font-size: 9pt;
+    font-weight: 400;
+    color: @theme_fg_color;
 }
+.kite-start button.chip-button { padding: 0 8px; }
+.kite-start button.chip-button.only { min-width: 14px; padding: 0 5px; }
+.kite-start button.chip-button:hover,
+.kite-start button.action-chip.hover { background-color: alpha(@theme_fg_color, 0.07); }
+.kite-start button.chip-button:active,
+.kite-start button.action-chip:active { background-color: alpha(@theme_fg_color, 0.12); }
+
+/* A folder of more than eight apps turns pages: a dot a page; the button round
+ * each dot is the 24 px place to click. */
+.kite-start button.page-dot {
+    min-width: 0;
+    min-height: 0;
+    padding: 9px 4px;
+    border: none;
+    border-radius: 4px;
+    box-shadow: none;
+    background: none;
+}
+.kite-start button.page-dot .dot {
+    min-width: 6px;
+    min-height: 6px;
+    border-radius: 999px;
+    background-color: alpha(@theme_fg_color, 0.25);
+}
+.kite-start button.page-dot:hover .dot { background-color: alpha(@theme_fg_color, 0.45); }
+.kite-start button.page-dot.current .dot { background-color: alpha(@theme_fg_color, 0.70); }
+
+/* ---- a search (startresults.py) ---- */
+.kite-start .best-card {
+    margin: 0 6px;
+    padding: 0 0 1px;
+    border: 1px solid @start_line;
+    border-radius: 7px;
+    background-color: @start_tile_strong;
+    /* the accent at its left edge, inside the round corners */
+    background-image: linear-gradient(to right, @theme_selected_bg_color 3px, transparent 3px);
+    background-clip: border-box;
+    background-origin: border-box;
+    box-shadow: inset 0 1px @start_tile_shine, 0 2px 6px @shell_shadow_near;
+}
+/* not what Enter opens: no edge */
+.kite-start .best-card.plain { background-image: none; }
+.kite-start .best-card button.result.best { background-color: transparent; }
+.kite-start .best-card button.result.sure { background-color: alpha(@error_color, 0.14); }
+.kite-start .list-note { margin: 0 9px 8px; font-size: 9pt; color: @start_quiet; }
+.kite-start button.best-top { margin: 2px 3px 2px 6px; padding: 7px 9px 7px 0; }
+.kite-start button.best-top.best { background-color: transparent; }
+.kite-start button.best-top.hover { background-color: alpha(@theme_fg_color, 0.05); }
+.kite-start .best-title { font-size: 11pt; font-weight: 600; }
+.kite-start .best-line { min-height: 1px; margin: 0 14px; background-color: @start_line; }
+.kite-start button.action-chip .key { padding: 0 4px 1px; font-size: 8.25pt; }
+.kite-start button.result.app-row, .kite-start button.result { margin: 0 6px; }
+.kite-start button.result { min-height: 36px; padding: 3px 7px 3px 8px; }
+.kite-start button.best-top { min-height: 0; }
+.kite-start button.result.best { background-color: alpha(@theme_selected_bg_color, 0.10); }
+.kite-start button.result.sure { background-color: alpha(@error_color, 0.14); border-color: alpha(@error_color, 0.45); }
+.kite-start .result-title { font-size: 10pt; color: @theme_fg_color; }
+.kite-start .result-where, .kite-start .result-facts { font-size: 9pt; color: @start_quiet; }
 
 /* Thin scroll bars: a 4 px pill on a clear track, as in Windows 11. */
 .kite-start scrollbar,
 .kite-start scrollbar trough { background: none; border: none; }
+/* there while the list scrolls or the pointer is on it (start.py, quick_scrollbar);
+ * its opacity as a property is GTK's own to set */
+.kite-start scrollbar { opacity: 0; transition: opacity 120ms ease-out; }
+.kite-start scrollbar.shown { opacity: 1; }
 .kite-start scrollbar slider {
     min-width: 4px;
     min-height: 24px;
@@ -211,39 +314,43 @@ window.kite-start-window {
 }
 .kite-start scrollbar slider:hover { background-color: alpha(@theme_fg_color, 0.40); }
 
-/* A folder of more than 12 apps turns pages: a dot a page down its right
- * side, as Windows 11's Start pins; the page shown is a longer accent pill.
- * The button round each dot is the 16 px place to click. */
-.kite-start button.page-dot {
-    min-width: 0;
+/* ---- the foot ---- */
+.kite-start .footer {
+    padding: 9px 14px 10px 18px;      /* and the line: as high as ever, with its sizes (owner, 2026-12-25) */
+    border-top: 1px solid @start_line;
+    border-radius: 0 0 11px 11px;     /* the drawer's 12 px inside its 1 px line */
+    background-color: alpha(@theme_base_color, 0.22);
+}
+.kite-start .footer .name { font-weight: 500; }
+.kite-start button.person {
     min-height: 0;
-    padding: 5px;
+    min-width: 0;
+    padding: 0 6px 0 0;
+    border: none;
+    border-radius: 6px;
+    box-shadow: none;
+    background: none;
+    color: @theme_fg_color;
+}
+.kite-start button.person:hover { background-color: alpha(@theme_fg_color, 0.07); }
+/* Processor and memory, Downloads: plain words on the band; the fill of the
+ * buttons beside them only under the pointer (owner, 2026-12-25). */
+.kite-start button.foot-part {
+    min-height: 32px;
+    min-width: 0;
+    padding: 0 8px;
     border: none;
     border-radius: 4px;
     box-shadow: none;
     background: none;
+    font-size: 9pt;
+    font-weight: 400;
+    color: @theme_fg_color;
+    transition: background-color 100ms ease-out;
 }
-.kite-start button.page-dot:hover { background-color: alpha(@theme_fg_color, 0.07); }
-.kite-start button.page-dot .dot {
-    min-width: 6px;
-    min-height: 6px;
-    border-radius: 999px;
-    background-color: alpha(@theme_fg_color, 0.30);
-}
-.kite-start button.page-dot:hover .dot { background-color: alpha(@theme_fg_color, 0.50); }
-.kite-start button.page-dot.current .dot {
-    min-height: 14px;
-    background-color: @theme_selected_bg_color;
-}
-
-/* The footer: you, and the power button (a rounded square) on the right edge.
- * Its own slightly darker band parts it from the apps: no line above it. */
-.kite-start .footer {
-    padding: 10px 14px 10px 18px;
-    border-radius: 0 0 11px 11px;     /* the drawer's 12 px inside its 1 px line */
-    background-color: alpha(@theme_fg_color, 0.04);
-}
-.kite-start .footer .name { font-weight: 500; }
+.kite-start button.foot-part.hover { background-color: alpha(@theme_fg_color, 0.10); }
+.kite-start button.foot-part:active { background-color: alpha(@theme_fg_color, 0.16); }
+.kite-start button.foot-part:focus { -gtk-outline-radius: 4px; }
 .kite-start button.round {
     min-width: 32px;
     min-height: 32px;
@@ -257,7 +364,6 @@ window.kite-start-window {
     transition: background-color 100ms ease-out;
 }
 .kite-start button.round:hover { background-color: alpha(@theme_fg_color, 0.10); }
-.kite-start button.round:focus,
 popover.kite-start-popover button.menu-row:focus {
     outline-color: @theme_selected_bg_color;
     outline-style: solid;
@@ -290,6 +396,17 @@ popover.kite-start-popover button.menu-row {
 }
 popover.kite-start-popover button.menu-row:hover { background-color: alpha(@theme_fg_color, 0.10); }
 popover.kite-start-popover button.menu-row:active { background-color: alpha(@theme_fg_color, 0.16); }
+
+/* High contrast: no glass. */
+.kite-start.solid { background-color: @theme_bg_color; border-color: @theme_fg_color; }
+.kite-start.solid .search-box,
+.kite-start.solid button.card,
+.kite-start.solid button.chip-button,
+.kite-start.solid .best-card { background-color: @theme_base_color; border-color: @theme_fg_color; }
+.kite-start.solid button.card.open { border-color: @theme_selected_bg_color; box-shadow: inset 0 0 0 2px @theme_selected_bg_color; }
+.kite-start.solid .list-note,
+.kite-start.solid .result-where, .kite-start.solid .result-facts, .kite-start.solid .letter,
+.kite-start.solid .hint { color: @theme_fg_color; }
 
 /* Right-click menus (when the shell's own menu style is not loaded). */
 menu.kite-menu {

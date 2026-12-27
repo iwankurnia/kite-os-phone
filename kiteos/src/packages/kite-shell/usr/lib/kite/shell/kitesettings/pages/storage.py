@@ -17,11 +17,11 @@ import time
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
 
 import kiteui  # noqa: E402
 
-from .. import storage, widgets  # noqa: E402
+from .. import storage, util, widgets  # noqa: E402
 from ..page import BasePage  # noqa: E402
 
 DETAIL_ITEMS = 60               # rows a folder's detail shows, biggest first
@@ -322,7 +322,7 @@ class Page(BasePage):
         self.spinner.stop()
         self.spinner.hide()
         self.refresh_button.set_sensitive(True)
-        self.status.set_text("Measured at %s" % time.strftime("%H:%M", time.localtime(m.finished))
+        self.status.set_text("Measured at %s" % util.kitetime.clock(m.finished)
                              + (". Some folders could not be read." if m.unreadable else ""))
         self.show_snapshot(snapshot(m))
         self.fill_cleanup()
@@ -361,21 +361,29 @@ class Page(BasePage):
     def fill_categories(self, snap):
         """The category rows, biggest first; the small ones behind "Show more
         categories" (as Windows). Bars are shares of what is used."""
-        for child in self.cat_card.get_children():
-            self.cat_card.remove(child)
         sizes = (snap or {}).get("sizes") or {}
         done = bool(snap and snap["done"])
         used = (snap or {}).get("drive", (0, 0, 0))[1] or 1
         order = sorted(storage.CATEGORIES, key=lambda c: (c.key == "system" and not done, -sizes.get(c.key, 0)))
+        shown = []
         for i, cat in enumerate(order):
             row = self.cat_rows[cat.key]
             counting = not done and (snap is None or cat.key != "apps")
             row.set_size(sizes.get(cat.key, 0), sizes.get(cat.key, 0) / float(used), counting)
             if i < storage.SHOWN or self.more_shown:
-                self.cat_card.add_row(row)
+                shown.append(row)
         self.more_row.set_open(self.more_shown)
-        self.cat_card.add_row(self.more_row)
-        self.cat_card.show_all()
+        shown.append(self.more_row)
+        if self.cat_card.get_children() == shown:
+            return                      # the order stands: a click on a row counts while sizes come in
+
+        def arrange():
+            self.cat_card.clear()
+            for row in shown:
+                self.cat_card.add_row(row)
+            self.cat_card.show_all()
+            widgets.measure_rows(self.cat_card)
+        widgets.keep_focus(self.cat_card, arrange)
 
     def toggle_more(self):
         self.more_shown = not self.more_shown
@@ -421,6 +429,8 @@ class Page(BasePage):
 
         def done(plans):
             self.temp_button.set_sensitive(True)
+            if not self.on_screen:
+                return
             chosen = choose_plans(self.window, "Temporary files",
                                   "Ticked items are deleted. Apps make their caches again when they need them, "
                                   "so they may start a little slower the first time.", plans, "Remove files")
@@ -434,6 +444,8 @@ class Page(BasePage):
 
         def done(plan):
             self.trash_button.set_sensitive(True)
+            if not self.on_screen:
+                return
             items = "%d item%s" % (plan.count, "" if plan.count == 1 else "s")
             if kiteui.confirm(self.window, "Empty the Trash?", "%s (%s) will be deleted for good." % (
                     items, size_words(plan.bytes)), ok="Empty Trash", destructive=True):
@@ -445,8 +457,12 @@ class Page(BasePage):
         folder = storage.user_folders().get("downloads")
         if not folder:
             return
+        self.unused_button.set_sensitive(False)
 
         def done(plans):
+            self.unused_button.set_sensitive(True)
+            if not self.on_screen:
+                return
             chosen = choose_plans(self.window, "Large or unused files",
                                   "These came to Downloads, or last changed, more than %d days ago. Tick the "
                                   "ones you no longer need: they go to the Trash." % storage.UNUSED_DAYS,
@@ -509,6 +525,7 @@ class Page(BasePage):
             home = storage.home()
             self.open_folder(home, [(storage.TITLES[key], home)], exclude=other_excludes())
             return
+        self.detail_path = None
         self.show_detail([], storage.TITLES[key])
         self.detail_open.set_visible(False)
         if key == "apps":
@@ -529,6 +546,7 @@ class Page(BasePage):
             kiteui.add_class(button, "flat", "kite-crumb")
             button.get_child().set_ellipsize(Pango.EllipsizeMode.END)
             button.get_child().set_max_width_chars(18)
+            kiteui.tooltip_when_cut(button.get_child())
             button.connect("clicked", lambda _b, n=i: self.crumb(n))
             self.crumbs.pack_start(button)
             self.crumbs.pack_start(kiteui.label("›", "kite-crumb-sep"))
@@ -594,7 +612,16 @@ class Page(BasePage):
                 items = storage.children(path, cancel=cancel, progress=post, exclude=exclude)
             except storage.Cancelled:
                 return
+            except Exception as e:                          # shown, never "Measuring…" for ever
+                GLib.idle_add(folder_failed, str(e))
+                return
             GLib.idle_add(lambda: (self.folder_done(path, items, cancel), False)[1])
+
+        def folder_failed(error):
+            if self.detail_cancel is cancel:
+                self.detail_cancel = None
+                self.detail_status.set_text("Could not measure: %s" % error)
+            return False
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -607,24 +634,25 @@ class Page(BasePage):
     def fill_folder(self, path, items, done):
         if path != self.detail_path or not self.on_screen:
             return
-        self.detail_card.clear()
         total = sum(i.bytes for i in items) or 1
         self.detail_total.set_text(size_words(sum(i.bytes for i in items)) + ("" if done else "…"))
         widgets.show(self.detail_status, not done)
-        for item in items[:DETAIL_ITEMS]:
+
+        def make(item):
             icon = "folder-symbolic" if item.folder else "text-x-generic-symbolic"
-            on = (lambda p=item.path, n=item.name: self.open_folder(p, self.trail + [(n, p)])) if item.folder \
-                else None
-            row = SizeRow(item.name, icon, on_activate=on)
-            row.set_size(item.bytes, item.bytes / float(total))
-            self.detail_card.add_row(row)
+            return SizeRow(item.name, icon, on_activate=(lambda: self.open_folder(
+                item.path, self.trail + [(item.name, item.path)])) if item.folder else None)
+        shown = items[:DETAIL_ITEMS]
+        rows = [(item.path, item.folder, lambda i=item: make(i)) for item in shown]
         if not items and done:
-            self.detail_card.add_row(kiteui.Row("This folder is empty"))
+            rows = [("", None, lambda: kiteui.Row("This folder is empty"))]
+        widgets.sync_rows(self.detail_card, rows)
+        for row, item in zip(self.detail_card.get_children(), shown):
+            row.set_size(item.bytes, item.bytes / float(total))
         hidden = len(items) - DETAIL_ITEMS
         self.detail_note.set_text("…and %d smaller items. Open in Files to see everything." % hidden
                                   if hidden > 0 else "")
         widgets.show(self.detail_note, hidden > 0)
-        self.detail_card.show_all()
         if done:
             self.refit()
 
@@ -637,12 +665,15 @@ class Page(BasePage):
         if m is not None:
             self.detail_total.set_text(size_words(m.parts["apps_dpkg"] + m.parts["apps_flatpak"]))
         open_centre = kiteui.pill_button("Open App Centre", icon="view-app-grid-symbolic", compact=True)
-        open_centre.connect("clicked", lambda _b: GLib.spawn_command_line_async("kite-app-centre"))
+        open_centre.connect("clicked", lambda _b: self.open_app_centre())
         open_centre.set_halign(Gtk.Align.START)
         self.detail_extra.pack_start(open_centre, False, False, 0)
         self.detail_extra.show_all()
 
         def done(packages):
+            if self.detail_path is not None or self.category != "apps":
+                return                                      # another folder or category is open by now
+            self.detail_card.clear()
             total = max((size for _n, size in packages), default=1) or 1
             if m is not None and m.parts["apps_flatpak"]:
                 row = SizeRow("Flatpak apps and runtimes", "package-x-generic-symbolic")
@@ -659,6 +690,12 @@ class Page(BasePage):
             self.refit()
 
         kiteui.run_async(storage.biggest_packages, done, self.failed)
+
+    def open_app_centre(self):
+        try:
+            Gio.Subprocess.new(["kite-app-centre"], Gio.SubprocessFlags.NONE)
+        except GLib.Error as e:
+            kiteui.message(self.window, "App Centre could not be started", e.message, error=True)
 
     def fill_temp(self):
         m = self.result
@@ -764,7 +801,7 @@ def choose_plans(parent, title, text, plans, ok, destructive=True):
         action.set_sensitive(bool(chosen))
 
     for plan in plans:
-        tick = Gtk.CheckButton()
+        tick = widgets.speak(Gtk.CheckButton(), plan.title)
         tick.set_active(plan.ticked and not plan.busy)
         tick.set_sensitive(not plan.busy)
         tick.set_valign(Gtk.Align.CENTER)
@@ -795,6 +832,7 @@ def choose_plans(parent, title, text, plans, ok, destructive=True):
     scroller.set_propagate_natural_height(True)
     scroller.set_max_content_height(360)
     scroller.add(listbox)
+    kiteui.let_go(scroller)
     for side in ("top", "start", "end"):
         getattr(scroller, "set_margin_" + side)(16 if side == "top" else 24)
     area.pack_start(scroller, True, True, 0)

@@ -73,7 +73,7 @@ def desktop_dir(home=None, config_home=None):
     home = home or os.path.expanduser("~")
     config_home = config_home or os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
     try:
-        with open(os.path.join(config_home, "user-dirs.dirs"), encoding="utf-8") as f:
+        with open(os.path.join(config_home, "user-dirs.dirs"), encoding="utf-8", errors="replace") as f:
             found = names.parse_user_dirs(f.read(), home).get("DESKTOP")
         if found:
             return found
@@ -159,10 +159,12 @@ def save_icons(settings, path=None):
 
 # ------------------------------------------------------------------ grid --
 
-def cell_size(size):
-    """(cell width, cell height) for an icon size name."""
+def cell_size(size, text=1.0):
+    """(cell width, cell height) for an icon size name; with larger TEXT
+    (Settings' text size, 1.25) room for two lines of it and wider words."""
     _icon, width, height = SIZES.get(size, SIZES["medium"])
-    return width, height
+    more = max(0.0, text - 1.0)
+    return int(round(width * (1 + more * 0.6))), height + int(round(2 * 15 * more))
 
 
 def icon_px(size):

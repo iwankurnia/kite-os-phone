@@ -29,6 +29,7 @@ if [ "$1" = purge ]; then
         rm -f /etc/kite/login.conf
     fi
     rm -f /var/lib/kite/login-background.jpg /var/lib/kite/login-background.png /var/lib/kite/login-accent.css
+    rm -rf /var/lib/kite/tries          # wrong passwords in a row (kite-password-guard)
     rmdir /var/lib/kite 2>/dev/null || true
     # the login screen's pictures (kitelock/cover.py)
     rm -f /var/cache/kite-cover/*.cover /var/cache/kite-cover/index.json /var/cache/kite-cover/tone /var/cache/kite-cover/person

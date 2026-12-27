@@ -60,3 +60,59 @@ def test_a_row_that_opens_something_is_a_stop_among_them():
     rows = [("a", True, False), ("opens", False, True), ("b", True, False)]
     assert walk(rows) == ["a's switch", "opens", "b's switch", "after"]
     assert walk(rows, back=True) == ["b's switch", "opens", "a's switch", "before"]
+
+
+def test_a_side_list_is_one_stop_and_opens_nothing_on_the_way():
+    """Tab leaves the list of pages at the page that is open; the arrows go through the pages."""
+    window, box, side = Gtk.Window(), Gtk.Box(), kiteui.SideList()
+    before, after = Gtk.Entry(name="before"), Gtk.Button(label="x", name="after")
+    opened = []
+    for name in ("one", "two", "three"):
+        row = Gtk.ListBoxRow(name=name)
+        row.add(Gtk.Label(label=name))
+        side.add(row)
+    side.connect("row-selected", lambda _s, row: opened.append(row.get_name()))
+    for widget in (before, side, after):
+        box.add(widget)
+    window.add(box)
+    window.show_all()
+    settle(lambda: after.get_mapped() and window.is_active())
+    side.select_row(side.get_row_at_index(1))
+    del opened[:]
+    before.grab_focus()
+    seen = []
+    for way in ("TAB_FORWARD", "TAB_FORWARD", "TAB_BACKWARD", "TAB_BACKWARD"):
+        window.child_focus(getattr(Gtk.DirectionType, way))
+        seen.append(window.get_focus().get_name())
+    window.destroy()
+    settle(lambda: False, 50)
+    assert (seen, opened) == (["two", "after", "two", "before"], [])
+
+
+def test_a_page_made_again_keeps_the_keyboards_place():
+    window, holder = Gtk.Window(), Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    window.add(holder)
+
+    def fill(count):
+        for child in holder.get_children():
+            child.destroy()
+        for i in range(count):
+            row = Gtk.Box()
+            row.add(Gtk.Label(label="row"))
+            row.add(Gtk.Button(label="x", name="button %d" % i))
+            holder.add(row)
+        window.show_all()
+    fill(4)
+    settle(lambda: window.is_active())
+    holder.get_children()[2].get_children()[1].grab_focus()
+    place = kiteui.focus_place(holder)
+    fill(4)
+    kiteui.focus_at(holder, place)
+    same = window.get_focus().get_name()
+    fill(2)                                     # its row has gone: the last one
+    kiteui.focus_at(holder, place)
+    near = window.get_focus().get_name()
+    elsewhere = kiteui.focus_place(holder.get_children()[0])
+    window.destroy()
+    settle(lambda: False, 50)
+    assert (place, same, near, elsewhere) == ([2, 1], "button 2", "button 1", [])

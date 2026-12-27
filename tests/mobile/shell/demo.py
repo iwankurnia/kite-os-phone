@@ -102,7 +102,7 @@ def send(shell, which=None):
         if which is not None and i not in which:
             continue
         hints = {"desktop-entry": GLib.Variant("s", entry), "urgency": GLib.Variant("y", urgency),
-                 "x-kite-time": GLib.Variant("x", int(time.time()) - ago)}
+                 "x-kite-time": GLib.Variant("x", int(time.time()) - ago), "x-kite-lasting": GLib.Variant("b", True)}
         params = GLib.Variant("(susssasa{sv}i)", (app, 0, "kite-settings" if app == "KiteOS" else "", title, body, actions,
                                                   hints, -1))
         shell.notes.server.notify(params)

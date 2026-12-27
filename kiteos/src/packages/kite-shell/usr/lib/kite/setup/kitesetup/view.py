@@ -19,7 +19,7 @@ import kiteui as ui  # noqa: E402
 
 CARD = (1040, 600)          # px, the card where the screen has room
 SIDE = 360                  # px, the card's left part
-NARROW = 688                # px, a screen narrower than this (a phone held upright) has the left part on top
+CORNERS = 60                # px, the corners' row at the bottom
 DOTS = 8
 CHUNK = 40                  # rows a list adds at a time while idle
 CSS = os.environ.get("KITE_SETUP_CSS", "/usr/share/kite/shell/setup.css")
@@ -68,6 +68,27 @@ def vbox(*children, spacing=14):
     return box
 
 
+def scrolled(widget):
+    """WIDGET, scrolling up and down where it is higher than its place."""
+    scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+    scroller.add(widget)
+    scroller.show_all()
+    scroller.connect("size-allocate", lambda *_a: GLib.idle_add(show_focus, scroller))
+    return scroller
+
+
+def show_focus(scroller):
+    """What has the keyboard stays in sight when the room changes (the on-screen keyboard comes, an error is said)."""
+    top, inner = scroller.get_toplevel(), scroller.get_child().get_child()
+    focus = top.get_focus() if isinstance(top, Gtk.Window) else None
+    room = scroller.get_allocated_height()
+    if focus is not None and focus.is_ancestor(inner) and room != getattr(scroller, "room", room):
+        y = focus.translate_coordinates(inner, 0, 0)[1]
+        scroller.get_vadjustment().clamp_page(y - 28, y + focus.get_allocated_height() + 8)     # with the words over it
+    scroller.room = room
+    return GLib.SOURCE_REMOVE
+
+
 def fold(text):
     """Lower case without accents, for searching."""
     return unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode("ascii").casefold()
@@ -96,6 +117,7 @@ class PickRow(Gtk.ListBoxRow):
         self.title.set_ellipsize(Pango.EllipsizeMode.END)
         words.pack_start(self.title, False, False, 0)
         self.subtitle = label(subtitle or "", "kite-row-subtitle")
+        self.subtitle.set_ellipsize(Pango.EllipsizeMode.END)
         self.subtitle.set_no_show_all(not subtitle)
         words.pack_start(self.subtitle, False, False, 0)
         box.pack_start(words, True, True, 0)
@@ -247,12 +269,11 @@ class Frame(Gtk.Overlay):
         self.add(self.backdrop)
 
         self.card = ui.add_class(Gtk.Box(), "kx-card")
-        self.card.set_halign(Gtk.Align.CENTER)
-        self.card.set_valign(Gtk.Align.CENTER)
-        self.card.set_size_request(*CARD)
+        # Its place comes from its margins (fit_card), so nothing that is on a page can make it larger.
 
         side = ui.add_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14), "kx-side")
         side.set_size_request(SIDE, -1)
+        self.side = side
         inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         inner.set_margin_start(36)
         inner.set_margin_end(32)
@@ -262,6 +283,7 @@ class Frame(Gtk.Overlay):
         self.big = ui.add_class(Gtk.Image(), "kx-big-icon")
         self.big.set_halign(Gtk.Align.START)
         self.big.set_margin_top(48)
+        self.big_size = 96
         inner.pack_start(self.big, False, False, 0)
         self.title = label("", "kx-title", wrap=True, width=15)
         inner.pack_start(self.title, False, False, 0)
@@ -273,9 +295,8 @@ class Frame(Gtk.Overlay):
         for _n in range(DOTS):
             self.dots.pack_start(ui.add_class(Gtk.Box(), "kx-dot"), False, False, 0)
         inner.pack_end(self.dots, False, False, 0)
-        side.pack_start(inner, True, True, 0)
+        side.pack_start(scrolled(inner), True, True, 0)
         self.card.pack_start(side, False, False, 0)
-        self.side, self.inner, self.narrow = side, inner, False
 
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         right.set_hexpand(True)
@@ -291,18 +312,22 @@ class Frame(Gtk.Overlay):
         bar = ui.add_class(Gtk.Box(spacing=10), "kx-bar")
         bar.set_margin_start(24)
         bar.set_margin_end(24)
-        inside = Gtk.Box(spacing=10)
+        inside = self.inside = Gtk.Box(spacing=10)
         inside.set_size_request(-1, 36)         # as tall with no button as with one
         inside.set_margin_top(16)
         inside.set_margin_bottom(18)
         self.spinner = Gtk.Spinner()
         self.spinner.set_no_show_all(True)
-        inside.pack_start(self.spinner, False, False, 0)
-        self.status = label("", "kx-text")
-        self.status.set_ellipsize(Pango.EllipsizeMode.END)
-        ui.tooltip_when_cut(self.status)        # the whole line only while it is cut short
+        said = Gtk.Box(spacing=10)
+        said.pack_start(self.spinner, False, False, 0)
+        self.status = ui.label("", "kx-text", lines=3)
         self.status.set_no_show_all(True)
-        inside.pack_start(self.status, True, True, 0)
+        said.pack_start(self.status, True, True, 0)
+        inside.pack_start(said, True, True, 0)
+        said.show()
+        actions = Gtk.Box(spacing=10, halign=Gtk.Align.END, valign=Gtk.Align.CENTER)
+        inside.pack_end(actions, False, False, 0)
+        actions.show()
         # Left to right: Back, Skip, Next (packed from the end).
         self.primary = ui.add_class(ui.pill_button("Next", suggested=True), "kx-big-btn")
         self.primary.set_can_default(True)
@@ -311,11 +336,11 @@ class Frame(Gtk.Overlay):
         for button, callback in ((self.primary, on_primary), (self.skip, on_skip), (self.back, on_back)):
             button.set_no_show_all(True)
             button.connect("clicked", lambda _b, c=callback: c())
-            inside.pack_end(button, False, False, 0)
+            actions.pack_end(button, False, False, 0)
         bar.pack_start(inside, True, True, 0)
         bar.set_no_show_all(True)
         inside.show()
-        self.bar, self.inside = bar, inside
+        self.bar = bar
         right.pack_end(bar, False, False, 0)
         self.card.pack_start(right, True, True, 0)
         self.add_overlay(self.card)
@@ -329,7 +354,6 @@ class Frame(Gtk.Overlay):
         self.right.set_margin_bottom(16)
         self.add_overlay(self.right)
         self.keyboard = None
-        self.corner_words = []
         self.connect("size-allocate", self.on_size)
         self.size = (0, 0)
         self.keys = 0
@@ -346,64 +370,48 @@ class Frame(Gtk.Overlay):
         GLib.idle_add(lambda: (self.lift_corners(), self.fit_card(), False)[2])
 
     def fit_card(self):
-        """The card's size for the screen, less the on-screen keyboard and the
-        corners' row above it while the keyboard shows."""
+        """The card's size and place for the screen: in the middle, above the corners' row, and above the on-screen
+        keyboard while that shows. A low card has a smaller picture, or none; a narrow one has what it says above its
+        buttons. What does not fit scrolls (scrolled())."""
         width, height = self.size
         if not width:
             return
-        keys = self.keys
-        room = height - (keys + 60 if keys else 0)
-        self.set_narrow(width < NARROW)
-        if self.narrow:
-            self.card.set_size_request(width - 16, max(320, room - (8 if keys else 76)))
-            self.card.set_margin_bottom(keys + 60 if keys else 60)
-            return
-        w = max(640, min(CARD[0], width - 48))
-        h = max(420, min(CARD[1], room - (24 if keys else 150)))
-        self.card.set_size_request(w, h)
-        self.card.set_margin_bottom(keys + 60 if keys else 0)
-
-    def set_narrow(self, on):
-        """The page's title and words above the page instead of beside it, with
-        smaller margins and the corners' pictures without their words."""
-        if on == self.narrow:
-            return
-        self.narrow = on
-        self.card.set_orientation(Gtk.Orientation.VERTICAL if on else Gtk.Orientation.HORIZONTAL)
-        self.side.set_size_request(-1 if on else SIDE, -1)
-        self.inner.set_spacing(6 if on else 14)
-        for sides, small, normal in ((("start",), 20, 36), (("end",), 20, 32), (("top",), 14, 36), (("bottom",), 12, 32)):
-            for name in sides:
-                getattr(self.inner, "set_margin_" + name)(small if on else normal)
-        self.big.set_visible(not on)
-        self.big.set_no_show_all(on)
-        self.title.set_max_width_chars(-1 if on else 15)
-        self.text.set_max_width_chars(-1 if on else 30)
-        for name, small, normal in (("start", 20, 36), ("end", 20, 36), ("top", 14, 36), ("bottom", 10, 20)):
-            getattr(self.stack, "set_margin_" + name)(small if on else normal)
-        for name, small, normal in (("start", 12, 24), ("end", 12, 24)):
-            getattr(self.bar, "set_margin_" + name)(small if on else normal)
-        for name, small, normal in (("top", 10, 16), ("bottom", 10, 18)):
-            getattr(self.inside, "set_margin_" + name)(small if on else normal)
-        for button in (self.primary, self.skip, self.back):
-            ui_class = button.get_style_context()
-            (ui_class.add_class if on else ui_class.remove_class)("kx-narrow")
+        bottom = height - self.keys - CORNERS
+        w = min(CARD[0], width - (48 if width > 700 else 16))
+        h = min(CARD[1], height - 150 if not self.keys else bottom - 24)
+        h = max(h, min(420, bottom - 24))
+        top = (bottom - h) // 2 if self.keys else max(12, min((height - h) // 2, bottom - h))
+        for edge, room in (("start", (width - w) // 2), ("end", width - w - (width - w) // 2), ("top", top),
+                           ("bottom", height - top - h)):
+            getattr(self.card, "set_margin_" + edge)(max(0, room))
+        side = SIDE if w >= 900 else max(190, w * 32 // 100)
+        self.side.set_size_request(side, -1)
+        self.big_size = 96 if h >= 470 else 48 if h >= 330 else 0
+        self.big.set_pixel_size(self.big_size or 48)
+        self.big.set_margin_top(48 if h >= 470 else 0)
+        self.big.set_visible(self.big_size > 0)
+        low = h < 330
+        self.stack.set_margin_top(12 if low else 36)
+        self.stack.set_margin_bottom(6 if low else 20)
+        self.inside.set_margin_top(8 if low else 16)
+        self.inside.set_margin_bottom(8 if low else 18)
+        narrow = w - side < 620
+        self.inside.set_orientation(Gtk.Orientation.VERTICAL if narrow else Gtk.Orientation.HORIZONTAL)
         context = self.card.get_style_context()
-        (context.add_class if on else context.remove_class)("kx-narrow")
-        for words in self.corner_words:
-            words.set_no_show_all(on)
-            words.set_visible(not on)
+        (context.add_class if narrow else context.remove_class)("kx-narrow")
 
     def show_page(self, page, widget, animate=True):
         if self.stack.get_child_by_name(page.id) is None:
             widget.show_all()
-            self.stack.add_named(widget, page.id)
+            shown = scrolled(widget)
+            shown.show()
+            self.stack.add_named(shown, page.id)
         kind = Gtk.StackTransitionType.CROSSFADE if animate else Gtk.StackTransitionType.NONE
         self.stack.set_visible_child_full(page.id, kind)
         self.set_side(page.icon_names(), page.title_text(), page.text_text(), page.dot)
 
     def set_side(self, icon_names, title, text, dot):
-        set_icon(self.big, icon_names, 96)
+        set_icon(self.big, icon_names, self.big_size or 48)
         self.title.set_text(title)
         self.text.set_text(text or "")
         self.text.set_visible(bool(text))
@@ -465,9 +473,7 @@ class Frame(Gtk.Overlay):
         box = Gtk.Box(spacing=6)
         box.pack_start(ui.add_class(icon(icon_names, 16), "kx-corner"), False, False, 0)
         if words:
-            said = label(words, "kx-corner")
-            box.pack_start(said, False, False, 0)
-            self.corner_words.append(said)
+            box.pack_start(label(words, "kx-corner"), False, False, 0)
             button.get_accessible().set_name(words)
         button.add(box)
         button.set_focus_on_click(False)

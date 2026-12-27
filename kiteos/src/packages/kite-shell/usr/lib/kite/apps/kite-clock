@@ -102,6 +102,7 @@ def make_app():
         spin.set_numeric(True)
         spin.set_value(value)
         spin.connect("output", two_digits)
+        spin.set_activates_default(True)
         kiteui.add_class(spin, "kite-clock-wheel")
         return spin
 
@@ -146,19 +147,30 @@ def make_app():
 
         def __init__(self):
             self.path = cd.settings_path()
+            self.unsaved = None               # why the last change is not on the disk
+            self.listeners = []
             first = not os.path.exists(self.path)
             self.data = cd.load(self.path)
             if first:
                 # Windows' Clock comes with one alarm, switched off
                 self.data["alarms"].append(cd.new_alarm(7, 0, "Good morning", on=False))
                 self.save()
-            self.listeners = []
             self.sync_busy = False
             self.sync_again = False
             self.sync_ok = True
             self.reload_id = 0
             self.monitor = Gio.File.new_for_path(self.path).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
             self.monitor.connect("changed", self._changed)
+            # with a full disk a ring writes there what it changed (an alarm that rang once is off)
+            spare = cd.spare_path()
+            try:                                # (GLib looks again and again for a folder that is not there)
+                os.makedirs(os.path.dirname(spare or self.path), exist_ok=True)
+            except OSError:
+                spare = None
+            self.spare_monitor = Gio.File.new_for_path(spare).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None) \
+                if spare else None
+            if spare:
+                self.spare_monitor.connect("changed", self._changed)
             self.twelve = clockring.twelve_hours()
             # every systemctl and systemd-run call, one after another (a timer's
             # cancel before its next start's schedule), off the main loop
@@ -166,10 +178,14 @@ def make_app():
             self.failed_timers = set()        # their unit could not be made: the card says so
 
         def save(self):
+            before, self.unsaved = self.unsaved, None
             try:
                 cd.save(self.data, self.path)
             except OSError as e:
                 print("kite-clock: %s" % e, file=sys.stderr)
+                self.unsaved = e.strerror or str(e)
+            if self.unsaved != before:
+                self.emit("save")
 
         def _changed(self, *_):
             if not self.reload_id:
@@ -298,6 +314,14 @@ def make_app():
         pair.add(field("Snooze time", snooze))
         box.pack_start(pair, False, False, 0)
 
+        wake = Gtk.CheckButton(label="Wake the computer for this alarm")
+        wake.set_active(a.get("wake", False))
+        line = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        line.pack_start(wake, False, False, 0)
+        line.pack_start(kiteui.label("From sleep, not when it is switched off. Leave the lid open.", "kite-muted",
+                                     "kite-small", wrap=True), False, False, 0)
+        box.pack_start(line, False, False, 0)
+
         if not new:
             delete = kiteui.pill_button("Delete", icon="edit-delete-symbolic", flat=True)
             delete.set_halign(Gtk.Align.START)
@@ -313,7 +337,7 @@ def make_app():
             a.update(hour=h, minute=minute.get_value_as_int(), name=name.get_text().strip() or "Alarm",
                      days=[i for i, t in enumerate(toggles) if t.get_active()] if repeat.get_active() else [],
                      sound=sound.get_active_id() or cd.DEFAULT_SOUND,
-                     snooze=int(snooze.get_active_id() or cd.DEFAULT_SNOOZE), on=True)
+                     snooze=int(snooze.get_active_id() or cd.DEFAULT_SNOOZE), on=True, wake=wake.get_active())
             d.destroy()
             return a
         d.destroy()
@@ -336,10 +360,12 @@ def make_app():
         name = Gtk.Entry(text=timer["name"] if timer else "", activates_default=True)
 
         def default_name(*_):
-            seconds = h.get_value_as_int() * 3600 + m.get_value_as_int() * 60 + s.get_value_as_int()
+            # what stands in the fields: a typed number is the wheel's value only when it is left
+            seconds = sum(int(w.get_text() or 0) * n for w, n in ((h, 3600), (m, 60), (s, 1)) if (w.get_text() or "0").isdigit())
             name.set_placeholder_text(cd.timer_title(seconds) if seconds > 0 else "")
+            d.set_response_sensitive(Gtk.ResponseType.OK, seconds > 0)
         for spin in (h, m, s):
-            spin.connect("value-changed", default_name)
+            spin.connect("changed", default_name)
         default_name()
         kiteui.add_class(name, "kite-field")
         name.set_max_length(60)
@@ -369,6 +395,14 @@ def make_app():
         kiteui.add_class(fb, "kite-clock-grid")
         return fb
 
+    def card_name(text=""):
+        """A card's name. The cards are all as wide as the widest wants to be, so a
+        long name asks for no more room than a short one."""
+        lab = kiteui.label(text, "kite-clock-card-title", ellipsize=True)
+        lab.set_max_width_chars(16)
+        lab.set_halign(Gtk.Align.FILL)
+        return lab
+
     def scroller(child):
         sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         sw.add(child)
@@ -380,7 +414,7 @@ def make_app():
             kiteui.add_class(self, "kite-card", "kite-clock-card")
             self.page, self.timer_id = page, timer["id"]
             top = Gtk.Box(spacing=6)
-            self.name = kiteui.label("", "kite-clock-card-title", ellipsize=True)
+            self.name = card_name()
             top.pack_start(self.name, True, True, 0)
             top.pack_end(menu_button(lambda: [("Edit", lambda: page.edit(self.timer_id), True, "document-edit-symbolic"),
                                               ("Delete", lambda: page.delete(self.timer_id), True, "edit-delete-symbolic")]),
@@ -512,6 +546,7 @@ def make_app():
                     card = TimerCard(self, t)
                     self.cards[t["id"]] = card
                     self.flow.add(card)
+                    card.get_parent().set_can_focus(False)      # the buttons on it have the keyboard
                 self.flow.show_all()
             self.empty.set_visible(not timers)
             self.flow.set_visible(bool(timers))
@@ -541,7 +576,8 @@ def make_app():
             if t is None:
                 return
             got = edit_timer(self.win, t)
-            if got:
+            t = cd.find(self.store.data["timers"], timer_id)      # read again meanwhile (a ring)?
+            if got and t is not None:
                 unit = cd.timer_reset(t)
                 if unit:
                     self.store.run_later(lambda: cd.cancel(unit))
@@ -609,7 +645,6 @@ def make_app():
             top.pack_start(self.time, True, True, 0)
             self.switch = Gtk.Switch()
             self.switch.set_valign(Gtk.Align.CENTER)
-            self.switch.set_tooltip_text("On or off")
             self.switch_handler = self.switch.connect("notify::active", self._switched)
             top.pack_end(self.switch, False, False, 0)
             self.pack_start(top, False, False, 0)
@@ -618,7 +653,7 @@ def make_app():
             name_row = Gtk.Box(spacing=6)
             name_row.set_margin_top(6)
             name_row.pack_start(kiteui.icon_image("kite-clock-alarm-symbolic"), False, False, 0)
-            self.name = kiteui.label("", "kite-clock-card-title", ellipsize=True)
+            self.name = card_name()
             name_row.pack_start(self.name, True, True, 0)
             self.pack_start(name_row, False, False, 0)
             self.days = Gtk.Box(spacing=2)
@@ -635,6 +670,7 @@ def make_app():
         def show_alarm(self, alarm, now, tz, twelve):
             self.time.set_text(cd.clock_text(alarm["hour"], alarm["minute"], twelve))
             self.name.set_text(alarm["name"])
+            self.switch.get_accessible().set_name("%s, %s" % (alarm["name"], self.time.get_text()))
             self.switch.handler_block(self.switch_handler)
             self.switch.set_active(alarm["on"])
             self.switch.handler_unblock(self.switch_handler)
@@ -670,6 +706,7 @@ def make_app():
             body = page_box()
             self.banner = kiteui.banner("Alarms cannot be set: the system's timers are not available "
                                         "(systemd's user service is not running).", "warning")
+            self.banner.show_all()
             self.banner.set_no_show_all(True)
             body.pack_start(self.banner, False, False, 0)
             self.empty = kiteui.empty_state("kite-clock-alarm-symbolic", "No alarms",
@@ -678,7 +715,7 @@ def make_app():
             body.pack_start(self.empty, False, False, 0)
             note = Gtk.Box(spacing=6)
             note.pack_start(kiteui.icon_image("dialog-information-symbolic"), False, False, 0)
-            note.pack_start(kiteui.label("Alarms ring only while the laptop is awake.", "kite-muted",
+            note.pack_start(kiteui.label("Alarms ring while the computer is awake. One that should wake it says so in its settings.", "kite-muted",
                                          "kite-small", wrap=True), False, False, 0)
             kiteui.add_class(note, "kite-clock-note")
             body.pack_start(note, False, False, 0)
@@ -735,6 +772,9 @@ def make_app():
             if a is None:
                 return
             got = edit_alarm(self.win, self.store, a)
+            a = cd.find(self.store.data["alarms"], alarm_id)      # read again meanwhile (a ring)?
+            if a is None:
+                return
             if got == "deleted":
                 self._cancel_snooze(alarm_id)
                 self.store.data["alarms"].remove(a)
@@ -885,7 +925,7 @@ def make_app():
             kiteui.add_class(self, "kite-card", "kite-clock-card")
             self.city = city
             top = Gtk.Box(spacing=6)
-            self.name = kiteui.label(city["name"], "kite-clock-card-title", ellipsize=True)
+            self.name = card_name(city["name"])
             top.pack_start(self.name, True, True, 0)
             if not local:
                 top.pack_end(menu_button(lambda: [("Remove", lambda: page.remove(city["zone"], city["name"]), True,
@@ -985,6 +1025,7 @@ def make_app():
                 self.cards += [CityCard(self, c) for c in self.store.data["cities"]]
                 for card in self.cards:
                     self.flow.add(card)
+                    card.get_parent().set_can_focus(False)
                 self.flow.show_all()
             self.tick()
             self.update_ticker()
@@ -1062,6 +1103,7 @@ def make_app():
 
             entry.connect("search-changed", fill)
             entry.connect("activate", enter)
+            entry.connect("stop-search", lambda *_: d.response(Gtk.ResponseType.CANCEL))    # the entry keeps Escape
             results.connect("row-activated", pick)
             kiteui.dialog_look(d)
             d.set_default_size(380, 440)
@@ -1089,7 +1131,15 @@ def make_app():
                           "stopwatch": StopwatchPage(self, store), "world": WorldPage(self, store)}
             for key, page in self.pages.items():
                 self.stack.add_named(page, key)
-            self.add(self.stack)
+            self.unsaved = kiteui.banner("", "warning")
+            self.unsaved.set_margin_start(12)
+            self.unsaved.set_margin_end(12)
+            self.unsaved.show_all()
+            self.unsaved.set_no_show_all(True)
+            body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            body.pack_start(self.unsaved, False, False, 0)
+            body.pack_start(self.stack, True, True, 0)
+            self.add(body)
             group = kiteui.pill_group(list(TABS), self.show_tab, active=store.data["tab"])
             self.tabs = kiteui.choice_or_list(group, [(k, n) for k, n, _i in TABS])
             self.set_centre(self.tabs)
@@ -1101,10 +1151,11 @@ def make_app():
             store.listeners.append(self.on_store)
             self.connect("destroy", lambda *_: store.listeners.remove(self.on_store)
                          if self.on_store in store.listeners else None)
-            self.connect("size-allocate", self._allocated)
+            self.stack.connect("size-allocate", self._allocated)      # the window's own has its shadow in it
             self.connect("key-press-event", self._key)
             self.narrow = None
-            self.stack.show_all()
+            body.show_all()
+            self.on_save()
             self.header.show_all()
             self.show_tab(store.data["tab"])
 
@@ -1135,7 +1186,16 @@ def make_app():
                 else:
                     page.ticker.set_running(False)
 
+        def on_save(self):
+            why = self.store.unsaved
+            self.unsaved.get_children()[0].set_text(
+                "Changes cannot be saved: %s. They are kept until you sign out." % why if why else "")
+            self.unsaved.set_visible(bool(why))
+
         def on_store(self, what):
+            if what == "save":
+                self.on_save()
+                return
             self.pages[self.current].refresh()
 
         def _key(self, _w, event):
@@ -1144,7 +1204,8 @@ def make_app():
                 self.pages[self.current].add()
                 return True
             if self.current == "stopwatch" and not ctrl and not isinstance(self.get_focus(), (Gtk.Entry, Gtk.Switch)):
-                if event.keyval == Gdk.KEY_space:
+                if event.keyval == Gdk.KEY_space and self.get_focus() not in (self.pages["stopwatch"].lap,
+                                                                              self.pages["stopwatch"].reset):
                     self.pages["stopwatch"].toggle()
                     return True
                 if event.keyval in (Gdk.KEY_l, Gdk.KEY_L):

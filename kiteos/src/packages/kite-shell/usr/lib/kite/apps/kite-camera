@@ -19,7 +19,8 @@ the window is back. A video being recorded is saved first.
 Runs as its own process, not in kite-apphost: a camera pipeline holds the
 device, decoders and encoders, and a crash there must not close other apps.
 Environment: KITE_CAMERA_HW=0 no hardware video encoder (VA-API);
-KITE_VIDEO_SINK=gl|cairo how the picture is drawn (as Video);
+KITE_VIDEO_SINK=under|gl|cairo how the picture is drawn (as Video; "picture":
+"gl" in ~/.config/kite/camera.json for good);
 KITE_CAMERA_TEST=videotestsrc[,2][,busy|denied|failed][,tone] a test picture
 in place of a camera, for a computer without one.
 """
@@ -54,6 +55,7 @@ def shutter_feedback():
         return False
     return feedback.trigger("camera-shutter", app_id="org.kiteos.Camera")
 SECOND = 1000000000
+LOCK_NAME = "org.kiteos.Lock"      # the lock screen, while it is there (as kiteshell/powerd.py)
 STALL_TICKS = 2              # one-second looks with frames coming but none painted: out of sight
 FINISH_MS = 5000             # a recording that does not close in this time is given up (the file stays)
 THUMB = 44
@@ -79,7 +81,7 @@ def make_app():
     gi.require_version("GstVideo", "1.0")
     from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gst, GstVideo, Gtk, Pango
 
-    from kiteapps import awake
+    from kiteapps import awake, menus, under
 
     Gst.init(None)
     common.use_toolkit()
@@ -226,12 +228,18 @@ def make_app():
 
     # ------------------------------------------------------------- sinks --
     def make_sink(kind):
-        """The preview sink and its widget: GL (the GPU scales the picture)
-        or cairo (the processor does), as in Video."""
-        if phone and kind == "gl":
+        """The preview sink and its widget: under the window (the compositor
+        shows the picture), GL (the GPU scales it) or cairo (the processor
+        does), as in Video. "own": a phone's (kitemedia/camera.py)."""
+        if phone and kind != "cairo":
             made = phone.make_sink()
             if made:
                 return made
+        if kind == "under":
+            hole = under.Hole()
+            if hole.sink is not None:
+                return hole.sink, hole.wlsink, hole, "under"
+            kind = "gl"
         if kind == "gl":
             gl = Gst.ElementFactory.make("gtkglsink", None)
             binsink = Gst.ElementFactory.make("glsinkbin", None)
@@ -335,7 +343,7 @@ def make_app():
             self.last_pixbuf = None
             self.saving = set()                   # photos on their way to the disk (threading.Event each)
             self.sink, self.sink_el, widget, self.sink_kind = make_sink(
-                "gl" if phone or videodata.gpu_drawing() else "cairo")
+                "gl" if phone else videodata.picture_kind({"picture": self.prefs.get("picture")}))
             self.sink_widget = widget
             self.ipc = None
             self.sleep_sub = 0
@@ -356,6 +364,10 @@ def make_app():
             self.connect("key-press-event", self._key)
             self._watch_compositor()
             self._watch_sleep()
+            # The lock screen: this window goes on being painted under it.
+            self.lock_watch = Gio.bus_watch_name(
+                Gio.BusType.SESSION, LOCK_NAME, Gio.BusNameWatcherFlags.NONE,
+                lambda *_a: self._reason("locked", True), lambda *_a: self._reason("locked", False))
 
         # ----------------------------------------------------------- build --
         def _build(self, widget):
@@ -648,9 +660,13 @@ def make_app():
             bus = self.pipeline.get_bus()
             bus.add_signal_watch()
             self.bus_id = bus.connect("message", self._message)
-            if self.pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
-                # The error itself comes on the bus (busy, denied ...).
-                pass
+            pipe = self.pipeline                # (a failure comes on the bus as an error: busy, denied ...)
+            if self.sink_kind == "under":
+                # (only its colours are off: not in the middle of a video)
+                self.sink_widget.show_when_there(lambda: self.recording is None and self._draw_otherwise())
+                self.sink_widget.start(lambda: pipe is self.pipeline and pipe.set_state(Gst.State.PLAYING))
+            else:
+                pipe.set_state(Gst.State.PLAYING)
             self._arm_watch()
             self._watch_power()
 
@@ -972,13 +988,13 @@ def make_app():
 
                 def save():
                     try:
-                        px = pixbuf.rotate_simple(cd.pixbuf_turn(turns)) if turns else pixbuf
-                        px = px.flip(True) if mirror else px
                         os.makedirs(folder, exist_ok=True)
+                        photo = pixbuf.rotate_simple(cd.pixbuf_turn(turns)) if turns else pixbuf
+                        photo = photo.flip(True) if mirror else photo
                         path = common.write_new(
                             lambda: cd.capture_path(folder, cd.PHOTO),
-                            lambda tmp: px.savev(tmp, "jpeg", ["quality"], [str(cd.JPEG_QUALITY)]))
-                        return path, smaller(px)
+                            lambda tmp: photo.savev(tmp, "jpeg", ["quality"], [str(cd.JPEG_QUALITY)]))
+                        return path, smaller(photo)
                     finally:
                         there.set()
                         self.saving.discard(there)
@@ -1049,21 +1065,26 @@ def make_app():
                 el = el.get_parent()
             return False
 
+        def _draw_otherwise(self):
+            """The picture cannot be drawn like this here: the next way does it."""
+            self._drop_pipeline()
+            self.sink, self.sink_el, widget, self.sink_kind = make_sink(videodata.next_kind(self.sink_kind) or "cairo")
+            for child in self.area.get_children():
+                self.area.remove(child)
+            self.area.add(widget)
+            widget.show()
+            self.sink_widget = widget
+            if self.machine.state in (cd.STARTING, cd.LIVE):
+                self.machine.state = cd.STARTING
+                self._start()
+
         def _error(self, src, err, debug):
             kind = cd.classify_error(err.domain if isinstance(err.domain, str) else GLib.quark_to_string(err.domain),
                                      err.code, "%s %s" % (err.message, debug))
-            if self.sink_kind != "cairo" and self._from_sink(src):
-                # GL could not draw here: the processor draws instead.
-                self._drop_pipeline()
-                self.sink, self.sink_el, widget, self.sink_kind = make_sink("cairo")
-                for child in self.area.get_children():
-                    self.area.remove(child)
-                self.area.add(widget)
-                widget.show()
-                self.sink_widget = widget
-                if self.machine.state in (cd.STARTING, cd.LIVE):
-                    self.machine.state = cd.STARTING
-                    self._start()
+            other = videodata.next_kind(self.sink_kind)
+            if other and (self._from_sink(src) or self.sink_kind == "under" and self.recording is None and
+                          self.machine.state == cd.STARTING and "not-negotiated" in debug):
+                self._draw_otherwise()
                 return
             rec = self.recording
             if rec is not None and not rec.get("start") and "not-negotiated" in debug:
@@ -1112,6 +1133,9 @@ def make_app():
             stats = self.sink_el.get_property("stats") if self.sink_el.find_property("stats") else None
             rendered = stats.get_uint64("rendered")[1] if stats is not None and stats.has_field("rendered") else -1
             frame = clock.get_frame_counter() if clock is not None else -1
+            if self.sink_kind == "under":       # GTK paints nothing for a frame of this one: one point of it, once a second
+                self.sink_widget.queue_draw_area(0, 0, 1, 1)
+                rendered = self.last_rendered + 2
             if rendered < 0 or frame < 0:
                 self.watch_id = 0
                 return False
@@ -1258,7 +1282,6 @@ def make_app():
             (ctx.add_class if on else ctx.remove_class)("kite-camera-on")
             self.mic_button.get_child().set_from_icon_name(
                 "audio-input-microphone-symbolic" if on else "microphone-disabled-symbolic", Gtk.IconSize.BUTTON)
-            self.mic_button.set_tooltip_text("Record sound: on" if on else "Record sound: off")
 
         def toggle_mirror(self):
             if self.count_id or self.recording:
@@ -1504,7 +1527,7 @@ def make_app():
             except GLib.Error:
                 pass
             try:
-                Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(path).get_uri(), None)
+                Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(path).get_uri(), common.launch_context(self))
             except GLib.Error as e:
                 self._show_note("Cannot open it: %s." % e.message.rstrip("."))
 
@@ -1513,7 +1536,7 @@ def make_app():
             folder = cd.special_dir(cd.VIDEO if video else cd.PHOTO)
             try:
                 os.makedirs(folder, exist_ok=True)
-                Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(folder).get_uri(), None)
+                Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(folder).get_uri(), common.launch_context(self))
             except (OSError, GLib.Error) as e:
                 self._show_note("Cannot open the folder: %s." % (getattr(e, "message", None) or e))
 
@@ -1530,7 +1553,7 @@ def make_app():
                                           propagate_natural_width=True, propagate_natural_height=True)
             body = self.get_child()
             scroller.set_max_content_height(max(160, (body.get_allocated_height() if body else 400) - 48))
-            scroller.add(box)
+            kiteui.let_go(scroller).add(box)
             pop.add(scroller)
             busy = bool(self.recording) or bool(self.count_id)
 
@@ -1545,6 +1568,7 @@ def make_app():
                 b.set_property("active", active)
                 b.set_sensitive(sensitive)
                 b.connect("clicked", lambda *_: (pop.popdown(), handler()))
+                menus.shorten(b)
                 box.pack_start(b, False, False, 0)
 
             def sep():
@@ -1652,9 +1676,7 @@ def make_app():
             its items, Space and Enter press one, Escape closes it. Done here
             because the window does not move focus into an open popover under
             Wayfire; nothing behind the menu sees these keys."""
-            box = pop.get_child()
-            items = [b for b in (box.get_children() if box else [])
-                     if isinstance(b, Gtk.ModelButton) and b.get_sensitive()]
+            items = menus.items(pop)
             if key == Gdk.KEY_Escape or not items:
                 return False
             cur = next((i for i, b in enumerate(items) if b.has_focus()), None)
@@ -1695,6 +1717,7 @@ def make_app():
             if self.ipc is not None:
                 self.ipc.close()
                 self.ipc = None
+            Gio.bus_unwatch_name(self.lock_watch)
             if self.sleep_sub:
                 self.system_bus.signal_unsubscribe(self.sleep_sub)
                 self.sleep_sub = 0

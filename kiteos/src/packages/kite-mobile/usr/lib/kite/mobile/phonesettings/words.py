@@ -29,6 +29,9 @@ _WORDS = (
     (re.compile(r"\bclick(?=,? (?:the|then|a|an|it|on|here)\b)"), "tap"),
     (re.compile(r"\bon your desktop\b"), "in your folder Desktop"),
     # what unlocks the phone, not the password of a network or a site
+    (re.compile(r"\ban administrator's password(?: is asked for)?\. Press Edit and Save again\."),
+     "your PIN or password. Tap Proxy and save it again."),
+    (re.compile(r"\ban administrator's password is asked for\b"), "your PIN or password is asked for"),
     (re.compile(r"\b([Aa]sks? for|[Nn]eeds?) your password\b"), r"\1 your PIN or password"),
     (re.compile(r"\b([Yy])our password (?=(?:is|was) asked for\b)"), r"\1our PIN or password "),
     (re.compile(r"\bfor your password (?=(?:again|once more)\b)"), "for your PIN or password "),

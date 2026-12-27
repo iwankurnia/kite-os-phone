@@ -336,7 +336,7 @@ def test_a_library_as_large_as_windows_offers(theme):
 def test_start_gets_drawings_of_its_own_size(theme):
     """Start draws its apps at 42 px, which no other size scales to without soft edges."""
     gen = load_generator()
-    with open(os.path.join(ROOT, "packages", "kite-shell", "usr", "lib", "kite", "shell", "kiteshell", "start.py"), encoding="utf-8") as f:
+    with open(os.path.join(ROOT, "packages", "kite-shell", "usr", "lib", "kite", "shell", "kiteshell", "startapps.py"), encoding="utf-8") as f:
         assert re.search(rf"(?m)^APP_ICON = {gen.START}$", f.read())
     drawn = {n for d, n in gen.FILES if d == "scalable/apps"}
     assert drawn == {n for d, n in gen.SMALLS if d == f"{gen.START}x{gen.START}/apps"}

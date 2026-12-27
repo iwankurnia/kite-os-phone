@@ -7,3 +7,5 @@ step = wait 300
 group = tools
 # it stands in the tool's panel, 8 inside it
 allow = What it erases
+# paper is white, in dark mode too
+allow = bright in dark mode

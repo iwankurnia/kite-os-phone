@@ -110,6 +110,8 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
+import kiteglide  # noqa: E402,F401  (in this folder: a finger's flick glides on as on a phone)
+
 FINGER_MM = 6.0           # half of this round an icon still means it (Files' _near)
 DRAG_MM = 4.0             # a finger moves this far before a drag starts
 DRAG_MIN_PX = 16          # ... and never less (the compositor's long-press slop is 14 px)
@@ -266,6 +268,34 @@ def beyond_drag(widget, x0, y0, x, y, touch):
     return max(abs(x - x0), abs(y - y0)) > drag_px(widget)
 
 
+def still_down(there, then, late=lambda: None):
+    """THEN() if THERE() still says that the finger is down after everything the compositor knows was heard, else LATE().
+
+    A long press is a timer in the program: the finger came, and for so long nothing was heard. The lift may be
+    known already and only not here yet, when the compositor or the program was busy for half a second: a short
+    tap opened a menu, and Backspace took more than was asked. So the compositor is asked for all it has when the
+    timer is over: two round trips for each long press, nothing else."""
+    display = Gdk.Display.get_default()
+    if display is None:                         # (tests without a screen)
+        return then() if there() else late()
+    for _twice in range(2):                     # a lift the compositor reads in the round of the first answer
+        display.sync()
+
+    def sure():
+        then() if there() else late()
+        return False
+    # after the events that are waiting (GDK's have the default priority), before anything is drawn
+    GLib.idle_add(sure, priority=GLib.PRIORITY_DEFAULT + 1)
+
+
+def long_press(gesture, then):
+    """THEN(x, y) for a Gtk.GestureLongPress that is one."""
+    def pressed(g, x, y):
+        finger = g.get_last_updated_sequence()
+        still_down(lambda: g.is_active() and g.handles_sequence(finger), lambda: then(x, y))
+    gesture.connect("pressed", pressed)
+
+
 class TapToOpen:
     """The touch rule (see the top) for one view, as a state machine with no
     GTK in it (the GTK-facing helpers below and the views feed it).
@@ -380,11 +410,18 @@ class TapToOpen:
 
     def _timer_fired(self, *_):
         self._timer = 0
+        if self._timeout_add is None:       # (a test's own clock is never late)
+            t0 = self.t0
+            still_down(lambda: self.t0 == t0 and self.state in (self.PENDING, self.SELECTING), self._held)
+        else:
+            self._held()
+        return False
+
+    def _held(self):
         if self.state == self.PENDING:
             self._grab()
         elif self.state == self.SELECTING:
             self._choose()
-        return False
 
     def _grab(self):
         """A finger has been held still on a selected item for HOLD_MS: it
@@ -557,8 +594,7 @@ def _heal(target):
 
 def _unpress(widget, limit=400):
     """Row after row before what is in them: in a list of 200 the pressed one
-    was past the limit and stayed grey while the page scrolled (phone kit,
-    25 December 2026)."""
+    was past the limit and stayed grey while the list scrolled."""
     todo, seen = collections.deque([widget]), 0
     while todo and seen < limit:
         w = todo.popleft()

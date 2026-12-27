@@ -1,10 +1,10 @@
 Package: kite-notes
-Version: 1.1.4
+Version: 1.1.8
 Section: editors
 Priority: optional
 Architecture: all
 Maintainer: KiteOS builder <root@localhost>
-Depends: kite-shell (>= 2.1.48), python3, python3-gi, python3-gi-cairo, python3-cairo, gir1.2-gtk-3.0,
+Depends: kite-shell (>= 2.1.90), python3, python3-gi, python3-gi-cairo, python3-cairo, gir1.2-gtk-3.0,
  gir1.2-glib-2.0, gir1.2-pango-1.0, gir1.2-poppler-0.18, git, python3-cryptography
 Description: KiteOS Notes: notebooks for the pen, a finger and the keyboard
  Notebooks of pages in the paper size you choose (A4, A5, B5, Letter, Legal

@@ -184,6 +184,7 @@ class Host(km.Page):
     def run(self):
         if not self.running and self.arrived:
             self.running = self.page.on_screen = True
+            self.page.visit += 1
             self._call(self.page.shown)
 
     def rest(self):
@@ -197,19 +198,32 @@ class Host(km.Page):
         except Exception as e:
             self.broke(e)
 
-    def later(self, work, done):
-        """kitesettings.page.BasePage.later(), and when it fails the page says so and offers to try again."""
+    def later(self, work, done, extra=False):
+        """kitesettings.page.BasePage.later(), and when it fails the page says so and offers to try again. EXTRA: a part
+        it can do without, for which the log has to do."""
+        visit = self.page.visit
+
+        def here():
+            return self.page.on_screen and self.page.visit == visit
+
+        def failed(error):
+            if extra:
+                log("%s: %s" % (self.page.id, error))
+            elif here():
+                self.broke(error)
+            return False
+
         def finished(result):
-            if not self.page.on_screen:
+            if not here():
                 return
             try:
                 done(result)
             except Exception as e:
-                self.broke(e)
+                failed(e)
                 return
             GLib.idle_add(lambda: self.window_of_page.refit() and False)
 
-        kiteui.run_async(work, finished, lambda e: self.page.on_screen and self.broke(e) and False)
+        kiteui.run_async(work, finished, failed)
 
     def broke(self, error):
         """What it was going to show could not be read or shown: in words, not an empty page or a spinner."""

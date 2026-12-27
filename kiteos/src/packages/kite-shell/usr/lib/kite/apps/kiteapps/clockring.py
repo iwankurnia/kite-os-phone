@@ -38,6 +38,7 @@ DESKTOP = "kite-clock"
 QUIET_HINT = "x-kite-quiet"
 WAIT_FOR_SERVER = 120      # s: a missed alarm at sign-in waits for the shell this long
 VOLUME = float(os.environ.get("KITE_CLOCK_VOLUME", "1.0"))
+SOUND_AFTER_MS = 250       # the card is asked for first: GStreamer's first start looks at all its parts (10 s, seen once)
 SHELL_DIR = os.environ.get("KITE_SHELL_DIR", "/usr/lib/kite/shell")
 # feedbackd's events (kiteshell/feedback.py), where a computer has it
 EVENTS = {"alarm": "alarm-clock-elapsed", "timer": "timeout-completed"}
@@ -272,7 +273,8 @@ def ring(kind, item_id, plan, on_answer, seconds=None):
         print("kite-clock: no session bus: %s" % e.message, file=sys.stderr)
         return 1
     loop = GLib.MainLoop()
-    state = {"id": 0, "sound": None, "answered": False, "status": 0, "sent": False, "buzz": 0}
+    state = {"id": 0, "sound": None, "answered": False, "sent": False, "buzz": 0}
+    same = GLib.Variant("s", "kite-clock-%s-%s" % (kind, item_id))      # one card a ring, whoever shows it
     fb = feedback_for(bus)
 
     def finish(key):
@@ -287,9 +289,10 @@ def ring(kind, item_id, plan, on_answer, seconds=None):
             on_answer(key)
         except Exception as e:              # noqa: BLE001 - the ring still ends
             print("kite-clock: %s" % e, file=sys.stderr)
-        if key == "missed" and state["id"]:
+        if key == "missed" and state["sent"]:
             missed = plan.get("missed") or {}
-            hints = {"urgency": GLib.Variant("y", 1), "desktop-entry": GLib.Variant("s", DESKTOP)}
+            hints = {"urgency": GLib.Variant("y", 1), "desktop-entry": GLib.Variant("s", DESKTOP),
+                     "x-canonical-private-synchronous": same}
             bus.call(NOTIFY, NOTIFY_PATH, NOTIFY, "Notify",
                      GLib.Variant("(susssasa{sv}i)", (APP_NAME, state["id"], ICON, missed.get("summary", ""),
                                                      missed.get("body", ""), [], hints, -1)),
@@ -314,34 +317,38 @@ def ring(kind, item_id, plan, on_answer, seconds=None):
         except GLib.Error as e:
             print("kite-clock: notification: %s" % e.message, file=sys.stderr)
 
+    # The sound does not wait for the shell, only a moment for the card to be
+    # on its way (making it holds everything up): an alarm rings although
+    # nobody can show its card. The card comes as soon as there is a shell, and again
+    # from a shell that was started again meanwhile: it holds the buttons.
     def appeared(*_):
         if state["sent"]:
             return
         state["sent"] = True
         hints = {"urgency": GLib.Variant("y", 2), "desktop-entry": GLib.Variant("s", DESKTOP),
                  "category": GLib.Variant("s", "x-kite.clock"),
-                 "x-canonical-private-synchronous": GLib.Variant("s", "kite-clock-%s-%s" % (kind, item_id))}
+                 "x-canonical-private-synchronous": same}
         bus.call(NOTIFY, NOTIFY_PATH, NOTIFY, "Notify",
                  GLib.Variant("(susssasa{sv}i)", (APP_NAME, 0, ICON, plan["summary"], plan["body"],
                                                  plan["actions"], hints, 0)),
-                 GLib.VariantType.new("(u)"), Gio.DBusCallFlags.NONE, -1, None, sent)
-        state["sound"] = Sound(plan.get("sound"))
-        buzz(fb, kind, seconds, state)
+                 GLib.VariantType.new("(u)"), Gio.DBusCallFlags.NONE, seconds * 1000, None, sent)
 
-    def no_server():
-        if not state["sent"]:
-            print("kite-clock: no notification server: not rung", file=sys.stderr)
-            state["status"] = 1
-            loop.quit()
-        return False
+    def vanished(*_):
+        state["sent"], state["id"] = False, 0
 
     def name_lost(*_):                      # this alarm already rings in another process
         loop.quit()
 
+    def sound():
+        if not state["answered"]:
+            state["sound"] = Sound(plan.get("sound"))
+        return False
+
     def name_got(*_):
+        buzz(fb, kind, seconds, state)
         bus.signal_subscribe(NOTIFY, NOTIFY, None, NOTIFY_PATH, None, Gio.DBusSignalFlags.NONE, on_signal)
-        Gio.bus_watch_name_on_connection(bus, NOTIFY, Gio.BusNameWatcherFlags.NONE, appeared, None)
-        GLib.timeout_add_seconds(30, no_server)
+        Gio.bus_watch_name_on_connection(bus, NOTIFY, Gio.BusNameWatcherFlags.NONE, appeared, vanished)
+        GLib.timeout_add(SOUND_AFTER_MS, sound)
         GLib.timeout_add_seconds(seconds, lambda: (finish("missed"), False)[1])
 
     name = "org.kiteos.Clock.Ring.%s_%s" % (kind, "".join(c for c in item_id if c.isalnum()))
@@ -349,7 +356,7 @@ def ring(kind, item_id, plan, on_answer, seconds=None):
     loop.run()
     if state["sound"] is not None:
         state["sound"].stop()
-    return state["status"]
+    return 0
 
 
 def main(args):
@@ -362,12 +369,14 @@ def main(args):
     twelve = twelve_hours()
     data = cd.load()
     plan = prepare(kind, item_id, due, time.time(), tz, data, twelve)
-    if plan is None:
+    try:
         cd.save(data)
+        if plan is not None and plan["sync"]:
+            cd.sync_units(data["alarms"])
+    except OSError as e:                    # a full disk: it rings all the same
+        print("kite-clock: %s" % e, file=sys.stderr)
+    if plan is None:
         return 0
-    cd.save(data)
-    if plan["sync"]:
-        cd.sync_units(data["alarms"])
     if plan["verdict"] == "missed":
         return notify_once(plan["summary"], plan["body"])
 

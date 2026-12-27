@@ -8,7 +8,8 @@ EXT_MOUNT=/mnt/kite-external
 [ -r /etc/kite/storage.conf ] && . /etc/kite/storage.conf
 if [ -n "$EXT_UUID" ] && [ ! -f "$EXT_MOUNT/kite/.kite-storage" ]; then
     msg="This app is stored on your external disk, which is not connected.\n\nConnect the disk and open the app again."
-    if [ "${XDG_CURRENT_DESKTOP:-}" = KiteOS ] && command -v notify-send >/dev/null 2>&1; then
+    case ":${XDG_CURRENT_DESKTOP:-}:" in *:KiteOS:*) kite=yes ;; *) kite= ;; esac
+    if [ -n "$kite" ] && command -v notify-send >/dev/null 2>&1; then
         notify-send -a "App Centre" -i drive-removable-media "External disk needed" "$(printf '%b' "$msg")"
     elif command -v yad >/dev/null 2>&1; then
         yad --title="External disk needed" --image=drive-removable-media --text="$msg" \

@@ -34,6 +34,7 @@ No GTK at import: tested by tests/shell/test_start_filesearch.py.
 import datetime
 import os
 import re
+import stat
 import threading
 import unicodedata
 
@@ -196,17 +197,85 @@ def merge(names, contents, text, now, limit=MAX_SHOWN):
     return out
 
 
+def with_sizes(files):
+    """FILES with how large each is ("size", bytes) and when it changed, from
+    the disk; without those that are gone since they were indexed. On the
+    worker thread: a network drive may take its time."""
+    out = []
+    for f in files:
+        try:
+            info = os.stat(f["path"])
+        except FileNotFoundError:
+            continue
+        except OSError:
+            out.append(f)
+            continue
+        out.append(dict(f, size=info.st_size, mtime=info.st_mtime, is_folder=stat.S_ISDIR(info.st_mode)))
+    return out
+
+
+def recent_files(path=None, most=300):
+    """The files opened last, newest first, from the list every GTK app writes
+    (recently-used.xbel): [(uri, name, {what wrote it: its name in small letters
+    and its program})]. On a worker thread: the list may be long and a file of
+    it on a network drive that does not answer."""
+    from gi.repository import Gio, GLib
+    book = GLib.BookmarkFile.new()
+    try:
+        book.load_from_file(path or os.path.join(GLib.get_user_data_dir(), "recently-used.xbel"))
+    except GLib.Error:
+        return []
+    found = []
+    for uri in book.get_uris():
+        try:
+            if uri.startswith("file://") and not book.get_is_private(uri):
+                found.append((book.get_modified(uri), uri))
+        except GLib.Error:
+            continue
+    out = []
+    for _when, uri in sorted(found, key=lambda f: -f[0])[:most]:
+        place = Gio.File.new_for_uri(uri)
+        if not place.get_path() or not os.path.exists(place.get_path()):
+            continue
+        by = set()
+        for name in book.get_applications(uri):
+            by.add(name.casefold())
+            try:
+                words = (book.get_app_info(uri, name)[-3] or "").strip("'\"").split()      # (command, times, when)
+            except GLib.Error:
+                words = []
+            if words:
+                by.add(os.path.basename(words[0]))
+        out.append((uri, place.get_basename(), by))
+    return out
+
+
+def recent_of(files, name, program, most):
+    """The first MOST of recent_files that the app NAME, or its PROGRAM, wrote there: [(uri, name)]."""
+    wanted = {name.casefold(), os.path.basename(program or "")} - {""}
+    return [(uri, title) for uri, title, by in files if by & wanted][:most]
+
+
+def size_text(n):
+    """A size as Files writes it: 942 B, 1.5 KB, 12 MB; "" when unknown."""
+    if n is None:
+        return ""
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1000 or unit == "TB":
+            return "%d B" % n if unit == "B" else "%.1f %s" % (n, unit) if n < 9.95 else "%d %s" % (round(n), unit)
+        n /= 1000.0
+
+
 def folder_label(folder, home=None):
-    """Where a file is, for its second line: relative to the home folder
-    with › between the folders ("Documents › Projects"), "Home" for the
-    home folder itself, the full path outside it."""
+    """Where a file is, for its second line: "~/Documents/Projects/" in the
+    home folder (owner's picture, 2026-12-25), the full path outside it."""
     home = os.path.normpath(home or os.path.expanduser("~"))
     folder = os.path.normpath(folder or "/")
     if folder == home:
-        return "Home"
+        return "~/"
     if folder.startswith(home + os.sep):
-        return " \u203a ".join(folder[len(home) + 1:].split(os.sep))
-    return folder
+        return "~" + folder[len(home):] + "/"
+    return folder if folder == "/" else folder + "/"
 
 
 def files_state(found, found_for, query):
@@ -378,7 +447,7 @@ class TrackerBackend:
             except Exception:
                 self.conn = None
                 raise
-        return merge(found["names"], found["contents"], text, time.time())
+        return with_sizes(merge(found["names"], found["contents"], text, time.time()))
 
     def count(self):
         """How many files and folders are in the index (Settings > Search);

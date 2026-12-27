@@ -231,6 +231,26 @@ def img_convert(src, dst, src_fmt=None, dst_fmt="qcow2", progress=None, cancel=N
         progress(1.0)
 
 
+def backing_file(path):
+    """The file the qcow2 disk PATH is made on top of, or None (read from its
+    head, as qemu-img may not open a disk that is in use)."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(20)
+            if head[:4] != b"QFI\xfb":
+                return None
+            offset, size = int.from_bytes(head[8:16], "big"), int.from_bytes(head[16:20], "big")
+            if not offset or not 0 < size <= 1023:
+                return None
+            f.seek(offset)
+            name = f.read(size).decode("utf-8", "replace")
+    except OSError:
+        return None
+    if name.startswith("file:"):
+        name = name[5:]
+    return os.path.join(os.path.dirname(path), name)
+
+
 def _remove_quietly(path):
     try:
         os.remove(path)
@@ -741,11 +761,29 @@ class Manager:
             raise Error(_msg(e))
 
     def owned_files(self, name):
-        """The files Delete removes with the machine: its writable disks."""
+        """The files Delete removes with the machine: its writable disks,
+        but for those another machine has too."""
         spec = self.spec(name)
+        others = self._disks_of_others(name)
         return [d["path"] for d in spec["disks"]
                 if d.get("path") and not d.get("readonly") and not d.get("shareable")
-                and os.path.isfile(d["path"])]
+                and os.path.isfile(d["path"]) and os.path.realpath(d["path"]) not in others]
+
+    def _disks_of_others(self, name):
+        """Every file another machine of this account reads or writes (a disk
+        made on top of another one needs that one too)."""
+        used = set()
+        for dom in self.conn().listAllDomains(0):
+            if dom.name() == name:
+                continue
+            for d in vmxml.parse(dom.XMLDesc(self.libvirt.VIR_DOMAIN_XML_INACTIVE))["disks"]:
+                path = d.get("path")
+                for _ in range(16):             # its backing files
+                    if not path or os.path.realpath(path) in used:
+                        break
+                    used.add(os.path.realpath(path))
+                    path = backing_file(path)
+        return used
 
     def delete(self, name, delete_disks=True):
         dom = self._dom(name)
@@ -773,6 +811,9 @@ class Manager:
         for path in files:
             _remove_quietly(path)
         shutil.rmtree(os.path.join(data_dir(), "snapshots", uuid), ignore_errors=True)
+        left = [p for p in files if os.path.exists(p)]
+        if left:
+            raise Error("The machine is deleted, but %s could not be." % ", ".join(left))
         return files
 
     def clone(self, name, new_name=None, progress=None, cancel=None):

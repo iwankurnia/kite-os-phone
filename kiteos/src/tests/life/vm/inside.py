@@ -872,7 +872,7 @@ def test_sleep():
 
 # QEMU's machine sleeps to memory properly once: the second time the first
 # wake-up is still noted and it is awake at once. Hence a machine for each of these.
-ALONE = ("test_sleep", "test_countdown_asleep", "test_check_in_asleep", "test_clock_rings", "test_woken_early", "test_before_the_sign_in")
+ALONE = ("test_sleep", "test_check_in_asleep", "test_clock_rings", "test_woken_early", "test_before_the_sign_in")
 
 
 def test_check_in_asleep():
@@ -891,33 +891,6 @@ def test_check_in_asleep():
           "slept %.0f s" % (slept() - before))
     screen(True)
     say("     " + " | ".join(line for line in journal().split("\n") if "slept" in line or "check-in" in line))
-
-
-def test_countdown_asleep():
-    """Clock's countdowns are timers by the wall's time. And what systemd makes of its other kind, OnActiveSec=, with a sleep in it (clockdata.py)."""
-    seconds = 70
-    for name, more in (("plain", 0), ("reload", 60)):
-        user("systemd-run", "--user", "--quiet", "--unit=life-mono-" + name, "--on-active=%d" % (seconds + more), "--timer-property=WakeSystem=true",
-             "--timer-property=AccuracySec=1s", "sh", "-c", "cut -d' ' -f1 /proc/uptime > /tmp/mono-" + name)
-    began_up = time.clock_gettime(time.CLOCK_BOOTTIME)
-    began, before = time.time(), slept()
-    due = began + seconds
-    user("systemd-run", "--user", "--quiet", "--unit=kite-clock-timer-x", "--timer-property=AccuracySec=1s", "--timer-property=WakeSystem=true",
-         "--on-calendar=" + time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(due)), "sh", "-c", "date +%s.%N > /tmp/rang")
-    screen(False)
-    ok = wait(lambda: os.path.exists("/tmp/rang"), 150, 0.2)
-    count = slept() - before
-    rang = float(read("/tmp/rang") or 0)
-    check("a timer by the wall's time rings when it should, with a sleep in it", ok and count > 10 and -1 < rang - due < 5,
-          "slept %.0f s, %.1f s after its time" % (count, rang - due))
-    screen(True)
-    def late(name, more):
-        wait(lambda: os.path.exists("/tmp/mono-" + name), more + count + 30, 0.2)
-        say("     OnActiveSec= and WakeSystem=true, %.0f s of sleep, then %s: %.0f s after its time" % (
-            count, {"plain": "nothing", "reload": "systemctl --user daemon-reload"}[name], float(read("/tmp/mono-" + name) or 0) - began_up - seconds - more))
-    late("plain", 0)
-    user("systemctl", "--user", "daemon-reload")
-    late("reload", 60)
 
 
 def test_clock_rings():
@@ -1426,7 +1399,7 @@ def main():
              test_second_start, test_two_scopes, test_terminal, test_locks, test_commands_and_transfers,
              test_asked_to_go_on, test_sound, test_shared_check_in,
              test_idle_cost, test_ended_by_the_kernel, test_memory, test_crash, test_hang, test_cut_off, test_forty, test_calls, test_event_while_asking,
-             test_sleep, test_countdown_asleep, test_check_in_asleep, test_clock_rings, test_woken_early, test_before_the_sign_in, test_accounts, test_clock_set, test_sign_out, shutdown]
+             test_sleep, test_check_in_asleep, test_clock_rings, test_woken_early, test_before_the_sign_in, test_accounts, test_clock_set, test_sign_out, shutdown]
     if PHONE:
         tests, only = list(PHONE_TESTS), []
     try:

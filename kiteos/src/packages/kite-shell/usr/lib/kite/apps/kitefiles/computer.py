@@ -44,6 +44,7 @@ class ComputerView(Gtk.ScrolledWindow):
 
     def __init__(self, open_path, menu=None):
         super().__init__(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        kiteui.let_go(self)
         kiteui.add_class(self, "kite-files-computer")
         self.open_path = open_path
         self.menu = menu

@@ -83,7 +83,7 @@ A paused program answers nothing. Each case found, and what is done:
 | a server it started for others (adb, tmux) | hang | moved to a scope of its own |
 | `SIGTERM` at sign-out | wait 90 s | the service lets all go on as it stops |
 | anything not foreseen | hang | when an app stops answering, all paused ones go on for 10 s |
-| **kitelife itself**, cut off from the compositor's news (it was too slow to read, the compositor waits for nobody) | pause the app in front | all go on, nothing is paused until it hears again |
+| **kitelife itself**, cut off from the compositor's news (it was too slow to read, the compositor waits for nobody) | pause the app in front | all go on, nothing is paused until it hears again **and has been told how things stand**: a compositor that cuts one off is a busy one |
 
 Not covered: the middle button of a mouse (the "primary" selection) with the app it was marked in paused; a program outside D-Bus and the list above that talks to a paused app over a
 socket of its own while nothing on the screen hangs. HTTP/3 uploads are not counted as a transfer (UDP has no counters);
@@ -121,11 +121,10 @@ alarm is worth more. Who says "sleep" from outside (`systemctl suspend`) gets th
 **There is one clock chip and there may be several people**, each with a kite-powerd (lingering) for their own alarms: each writes when it wants to be awake to `/run/kite-wakes/UID`, and whoever sets the chip
 takes the first of all. Woken for its own alarm, each holds a lock at logind until the ring has begun, for the one that decides about sleep knows only its own alarms.
 
-**Timers and snoozes and a clock that is set.** They are systemd's by the clock on the wall. systemd's other kind (`OnActiveSec=` with `WakeSystem=true`) does use the clock that goes on in sleep and that nobody
-can set, `CLOCK_BOOTTIME_ALARM`; but systemd 257 works out the end anew from a moment it keeps in `CLOCK_MONOTONIC`, moved by the difference of the two clocks *now* (`src/core/timer.c`, `timer_enter_waiting`;
-`map_clock_usec`), and does so at each `daemon-reload` and whenever the kernel says that the clock may have been set, which it also does after each sleep. A timer of four minutes with two of sleep in them rings
-two minutes late. So the wall's timers stay, and when the clock was really set kitelife has Clock make them anew: it hears of it from the kernel, as before, and compares the wall's time with the time since the start, so
-that no program starts after an ordinary sleep.
+**Timers and snoozes and a clock that is set.** They are systemd's by the clock on the wall. systemd's other kind (`OnActiveSec=` with `WakeSystem=true`) uses the clock that goes on in sleep and that nobody can set, and rings
+on time after a sleep; but at each `daemon-reload`, which Clock causes with every alarm that is changed, systemd 257 works out its end anew from a moment kept in the clock that stands still in sleep (`src/core/timer.c`,
+`timer_enter_waiting`): after 53 s of sleep and a reload it rang 70 s late in the test machine (Debian 13, run 52008379120). In the source it does the same when the clock is set. So the wall's timers stay, and when the clock was
+really set kitelife has Clock make them anew: it hears of it from the kernel, as before, and compares the wall's time with the time since the start, so that no program starts after an ordinary sleep.
 
 **Mobile data stays, too.** NetworkManager takes every network down before each sleep and builds it anew after it (`nm-manager.c`, `do_sleep_wake`; Wake-on-LAN only moves that to after the sleep), without a setting against it: no
 message could have woken the phone, and each check-in would begin with a new connection. `kite-modem`'s policy for the system bus (`60-kite-modem-sleep.conf`) keeps the word of logind from it, and its lock, for which

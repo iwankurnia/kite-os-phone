@@ -201,8 +201,7 @@ def date_text(mtime, now=None):
     """'Today, 14:05', 'Yesterday, 09:30', '3 Dec 2026, 18:00'."""
     now = time.time() if now is None else now
     t, today = time.localtime(mtime), time.localtime(now)
-    from kitefiles import names
-    clock = names.clock(t)
+    clock = common.kitetime.clock(t)
     if t[:3] == today[:3]:
         return "Today, " + clock
     if t[:3] == time.localtime(now - 86400)[:3]:
