@@ -25,7 +25,11 @@ By somebody who wrote none of it. What it looked at: the mends of [audit-last.md
 ## From the image for the first start to the usual one: `sudo kite-usual`
 What it is and how it works: [../IMAGE.md](../IMAGE.md), "The development image"; for the owner: [../FIRST-DAY.md](../FIRST-DAY.md), section 8. Decided: not `flash.sh kernel` with a second image (a computer, TWRP, and a second download that has to be of the same commit), but the usual
 start-up image in the first image itself, in its `kite-boot` package, written by `kite-kernel` with its checks, copy and trial. What only the first start needed goes when the new one has started, not before.
-`kite-kernel` does not offer that package as "a new kernel" as long as `kite-usual` is there. New at rest: nothing.
+`kite-kernel` does not offer that package as "a new kernel" as long as the phone has the image for the first start (`kite-dev-key` is there). New at rest: nothing.
+
+**Proven in the machine** (52148570044): offered to nobody before; without a "yes" nothing happens; one command writes BOOT and restarts; after it no package, no port, no key, no door in the firewall; records, account and home as before; nothing half installed; EFS, RECOVERY and SYSTEM byte for byte the same.
+In the machine Debian's kernel runs, so the package is made up there; the real one is compared when the image is built: it is that of `boot.conf` and not the one that talks (`check-rootfs.sh`). **Not proven:** that the usual image starts on the phone (nor has the other yet).
+The first try (52139623026) was cut off by systemd after 90 s, in the middle of taking a package away, and nobody was left to go on: so the second half lives in the phone's own package, has no time limit, and goes on at the next start.
 
 ## Tried or read, and nothing found
 - `kite-keyring-first`: runs after the password was right, only for the sign-in; a home that is still shut takes no file (no keyring under a wrong key), an existing one is never touched (a changed or forgotten PIN), and it holds the sign-in up for some 19 s at the very worst, once.
@@ -49,3 +53,19 @@ direction of the edges now: right within 2° on those pictures, and it notices a
 | Modem link 52137245764 | udev renames the made-up adapter at the moment the test does. The adapter has its name from the beginning now |
 | Browser 52137245801 | "removed: ... are gone": above |
 | Image, `services:wifi` 52137664378 | the hotel's flow is **seen with the real access point**: the phone says so by itself, the page comes in its own window, let through everything is as before, the card is gone. Red: Settings stayed short, above |
+| Image, whole test 52137245690; `services:stress` twice, 52137250675 and 52137254967 | green; the compositor lived through 14 more sign-ins |
+
+## This branch's runs
+| | |
+|---|---|
+| green | Phone screens 52140440220, Shell screens 52140443448, Phone apps 52140454740, Calls and texts 52140446729, Background apps 52140451137, KiteOS tests 52140458390, Modem daemon 52142766792, Modem link 52142774702, Updates 52142766805; with the compositor's change: Motion with the sanitiser 52144655973, Shell and motion 52144659382; Browser, web apps (removal) 52149351690 and the network page 52148576416; the image for the first start, `only=usual` 52148570044 |
+| laptop, `round` | every step green but `screens2`: a rule in `keys-words-wide.screen` named a time of day and failed after midnight; mended, green by itself. `--short` and `--turns` (with `wrong`: red, as it has to be) by themselves. The browser's pictures do not fit into the laptop's memory beside the rest: GitHub |
+| red, and why | `services:mobile` 52139626600 and 52146401080: only the new steps for the hotel, which this test asked for in ways the image does not have (`gtk-launch`; a button of a program without the test's probe): what they are about was green. `services:wifi` 52144663303: the password was typed before its card was there; all after it needs that Wi-Fi |
+
+## Read closely
+`Caller.call_mm` in `phoneshell/emergency.py`; `sync.py`, `_leave_merge`; `kite-usual`; `ask_laggards` in `kite-motion-phone.hpp`; `behind.py`, `heard_of` and `too_late`.
+
+## Only the phone can tell
+1. `kite-usual`, with the phone's own BOOT; how long it takes (the page says two minutes).
+2. Whether its modem lets itself be called while it looks for networks. The daemon no longer stands in the way.
+3. A hotel: that mobile data comes back as quickly as the modem in software does.
