@@ -125,6 +125,23 @@ def test_what_has_to_stay_free_stays_free(tmp_path):
     assert "not enough room" in job.run().trouble and os.listdir(tmp_path / "b") == []
 
 
+def test_an_undo_that_was_stopped_offers_the_rest():
+    import types
+
+    from kitefiles import undo
+    from kitemedia.files import window
+    record = undo.Record("copy", [("/a", "/b"), ("/c", "/d")])
+    said = []
+
+    def start(_title, _icon, _verb, _work, done):
+        record.stopped = True
+        done(([], []), None)
+    files = types.SimpleNamespace(last_undo=record, jobs=types.SimpleNamespace(start=start), snack=lambda words: said.append((words, None)),
+                                  said=lambda words, what: said.append((words, what)), changed=lambda: None)
+    window.FilesWindow.undo(files)
+    assert said == [("Stopped before the end", record)]
+
+
 # ---------------------------------------------------------------- data --
 def test_scan_and_arrange(tmp_path):
     for n in (10, 9, 1):
