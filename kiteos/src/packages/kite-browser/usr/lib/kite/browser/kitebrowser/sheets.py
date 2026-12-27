@@ -303,6 +303,8 @@ def password(browse, tab, request):
         else:
             request.cancel()
     sheet = _ask(window, "Sign in to %s" % whole, text or None, "Sign in", "Cancel", answered, extra=box)
+    # the page goes on by itself: whom would this still answer? (not in the signal: our own Cancel sends it, too)
+    request.connect("cancelled", lambda *_: GLib.idle_add(lambda: None if sheet.closed else sheet.close()))
     if place and keeper.vault.exists():
         keeper.vault.open(lambda state: state == vault.OPEN and not sheet.closed and _saved_for_box(browse, place, box, sheet, name, secret))
 
