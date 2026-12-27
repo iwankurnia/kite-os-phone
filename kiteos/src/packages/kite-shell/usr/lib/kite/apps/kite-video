@@ -380,6 +380,7 @@ def make_app():
             return b
 
         def _build_pipeline(self, kind):
+            self.allowed = set()            # lists of addresses somebody said yes to
             self.playbin = Gst.ElementFactory.make("playbin", None)
             self.playbin.set_property("flags", FLAGS)
             self.playbin.connect("deep-element-added", self._element_added)
@@ -463,7 +464,21 @@ def make_app():
             else:
                 dialog.destroy()
 
+        def fetches(self, path):
+            """A list of addresses that is called like a film is opened when somebody says so. True: they do not."""
+            if path in self.allowed or not common.is_a_list(path):
+                return False
+            hosts = common.hosts_in(path)
+            if not kiteui.confirm(self, "This is a list, not a film", (
+                    "“%s” would have Video fetch something from the internet: %s." % (names.base(path), ", ".join(hosts)) if hosts else
+                    "“%s” names other files or addresses, and Video would open those." % names.base(path)), ok="Open it"):
+                return True
+            self.allowed.add(path)
+            return False
+
         def open_path(self, path, start=None, sub=None, text=None, play=True, rescan=True):
+            if self.fetches(path):
+                return
             if self.path and self.path != path:
                 self.remember()
             self._drop_texts()

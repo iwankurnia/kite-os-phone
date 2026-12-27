@@ -173,3 +173,33 @@ def test_an_archive_with_a_password_says_so(tmp_path):
     with pytest.raises(OSError, match="locked with a password"):
         archive.extract(str(locked), str(tmp_path))
     assert archive.plain("bsdtar: Error opening archive: Unrecognized archive format").endswith("format")
+
+
+def test_a_list_that_is_called_like_a_film(tmp_path):
+    from kiteapps import common
+    lists = (b"#EXTM3U\nhttps://user:word@films.example.org/a.ts\nhttp://other.example/\n", b"\xef\xbb\xbf <?xml version='1.0'?><MPD>http://films.example.org",
+             b"v=0\r\no=- 0 0 IN IP4 films.example.org\r\n", "<SmoothStreamingMedia>http://films.example.org/".encode("utf-16"), b"HTTP://films.example.org/a",
+             b"[playlist]\nFile1=http://films.example.org/a")
+    for words in lists:
+        assert common.is_a_list(put(tmp_path / "film.mp4", words)), words
+        assert words.startswith(b"v=0") or common.hosts_in(str(tmp_path / "film.mp4"))[0] == "films.example.org"
+    for begins in (b"\0\0\0\x20ftypisom", b"\x1a\x45\xdf\xa3", b"RIFF1234AVI ", b"OggS", b"ID3\3", b"\xff\xfb\x90\x64", b"\xff\xfe\x90\x64\x81", b"fLaC",
+                   b"FLV\1", b"\x30\x26\xb2\x75", b"\0\0\1\xba", b"G@\0\x10", b"#!AMR\n", b""):
+        assert not common.is_a_list(put(tmp_path / "film.mp4", begins)), begins
+
+
+def test_edits_of_a_locked_pdf_open_with_its_password_only():
+    import json
+    import pytest
+    pytest.importorskip("cryptography")
+    from kitemedia.sealed import Seal
+    state = [[[0, 0, 90]], [{"kind": "note", "text": "secret words"}]]
+    words = Seal("Drachen fliegen\u00e9").close(state)
+    assert "secret" not in json.dumps(words) and json.loads(json.dumps(words)) == words
+    assert Seal("Drachen fliegene\u0301", words).open(words) == state           # typed on another keyboard
+    for password, bad in (("other", words), ("Drachen fliegen\u00e9", dict(words, data=words["data"][:-8] + "AAAAAAA=")),
+                          ("Drachen fliegen\u00e9", {"salt": words["salt"]})):
+        with pytest.raises(ValueError):
+            Seal(password, bad).open(bad)
+    with pytest.raises(ValueError):
+        Seal("x", {"data": ""})

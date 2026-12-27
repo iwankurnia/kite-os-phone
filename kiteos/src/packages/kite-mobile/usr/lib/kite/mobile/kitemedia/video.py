@@ -25,6 +25,7 @@ import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
 from gi.repository import Gdk, GdkPixbuf, GLib, Gst, Gtk  # noqa: E402
 
+from kiteapps import common  # noqa: E402
 from kitefiles import names, sidebar  # noqa: E402
 from kitemobile import metrics  # noqa: E402
 
@@ -70,18 +71,6 @@ def videos_below(folders, cancel=None, limit=5000):
     return sorted(out, key=lambda i: -i.mtime)
 
 
-def is_a_list(path):
-    """Words in place of a film: a playlist may be called "film.mp4" and name
-    addresses in the internet, which GStreamer would open only because the file
-    is in the list here."""
-    try:
-        with open(path, "rb") as f:
-            head = f.read(64).lstrip(b"\xef\xbb\xbf \t\r\n")
-    except OSError:
-        return True
-    return head.startswith((b"#", b"<", b"[", b"http", b"rtsp", b"file:"))
-
-
 def still(path, side):
     """A picture out of a video for the list: the shared cache's, else one from
     a tenth of the way in, kept there for Files and Camera too."""
@@ -94,7 +83,7 @@ def still(path, side):
             return pix
     except GLib.Error:
         pass
-    if is_a_list(path):
+    if common.is_a_list(path):
         return None
     pipe = Gst.parse_launch("uridecodebin name=in ! videoconvertscale ! video/x-raw,format=RGB,width=%d,pixel-aspect-ratio=1/1 ! "
                             "appsink name=out max-buffers=1 sync=false" % side)
@@ -366,6 +355,8 @@ def window(Base, videodata):                    # noqa: N803 - a class
                 light(self, self.sink_kind == "own", "kk-see-through")
 
         def open_path(self, path, **how):
+            if self.fetches(path):
+                return
             self._enter()
             self.title_words.set_text(names.without_extension(called(path)))
             self.stack.set_visible_child_name("video")

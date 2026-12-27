@@ -427,6 +427,22 @@ def edits():
                    "state": [[["rotate", 90], ["shape", shape]], [0.0, 0.0, 0.0, 0.0, 0.0, "original"]]}, f)
 
 
+def locked():
+    """A PDF with the password "kite", and changes to it that were not saved: its first page turned, the second gone."""
+    import subprocess
+    sys.path.insert(0, "/usr/lib/kite/mobile")
+    from kitemedia.sealed import Seal
+    document()
+    path = os.path.join(HOME, "Documents", "Contract.pdf")
+    subprocess.run(["qpdf", "--encrypt", "kite", "kite", "256", "--", os.path.join(HOME, "Documents", "Kite making.pdf"), path], check=True)
+    st = os.stat(path)
+    folder = os.path.join(STATE, "kite", "phone")
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "preview.json"), "w", encoding="utf-8") as f:
+        json.dump({"path": path, "stamp": [st.st_mtime_ns, st.st_size], "kind": "pdf", "state": None,
+                   "sealed": Seal("kite").close([[[0, 0, 90], [0, 2, 0]], []])}, f)
+
+
 def leds():
     """A flash, as the kernel shows one (KITE_LEDS)."""
     at("leds/white:flash/max_brightness", text="7\n")

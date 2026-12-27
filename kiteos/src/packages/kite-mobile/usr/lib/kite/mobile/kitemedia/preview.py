@@ -30,6 +30,7 @@ from . import away, called, photo, share, space, under  # noqa: E402
 from .files import data  # noqa: E402
 from .form import Form, Nothing, focus_soon, light  # noqa: E402
 from .kept import Kept, as_it_was, unsaved  # noqa: E402
+from .sealed import Seal  # noqa: E402
 from .longlist import PHOTOS, Look, LongList  # noqa: E402
 from .parts import FootPage, Note, OverTop, ToolBar, fit_words, on_night, symbol_surface  # noqa: E402
 from .pictures import Pictures  # noqa: E402
@@ -630,7 +631,8 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             self.photos = PhotosPage(self)
             # edits are on the disk a second after they were made, and offered again when the app was ended before
             # they were saved (no memory left, an empty battery)
-            self.kept = Kept("preview", {"path": None, "stamp": None, "kind": None, "state": None})
+            self.kept = Kept("preview", {"path": None, "stamp": None, "kind": None, "state": None, "sealed": None})
+            self.seal = self.sealing = None         # what closes the edits of a PDF with a password (sealed.py)
             self.seen_stamp, self.edited, self.offered = None, False, False
             self.connect("notify::is-active", lambda *_: self.is_active() or not self.kept.timer or self.kept.now())
 
@@ -665,30 +667,58 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             path = self.kept["path"]
             if path is None or self.edited or self.offered:
                 return False
-            if self.kept["state"] is None or textio.stamp(path) != self.kept["stamp"]:
+            if (self.kept["state"] is None and self.kept["sealed"] is None) or textio.stamp(path) != self.kept["stamp"]:
                 self._forget_edits()
                 return False
             return True
 
         def _forget_edits(self):
             self.edited = False
-            for key in ("path", "stamp", "kind", "state"):
+            for key in ("path", "stamp", "kind", "state", "sealed"):
                 self.kept[key] = None
             self.kept.now()
 
         def _keep_edits(self):
             if self.dirty():
-                if self.kind == "pdf" and (len(self.sources) != 1 or self.sources[0]["password"]):
-                    return                      # words from a locked PDF do not go to the disk in the open
+                if self.kind == "pdf" and len(self.sources) != 1:
+                    return
+                state, sealed = (self.img_hist if self.kind == "image" else self.pdf_hist).state, None
+                password = self.sources[0]["password"] if self.kind == "pdf" else None
+                if password:                    # words from a locked PDF do not go to the disk in the open
+                    if self.seal is None or self.seal.password != password:
+                        self._make_seal(password)
+                        return
+                    if state == getattr(self, "sealed_state", None) and self.kept["sealed"] is not None:
+                        return                  # (each time it is closed it looks otherwise)
+                    self.sealed_state = state
+                    state, sealed = None, self.seal.close(state)
                 self.edited = True
-                state = (self.img_hist if self.kind == "image" else self.pdf_hist).state
-                for key, value in (("path", self.path), ("stamp", self.seen_stamp), ("kind", self.kind), ("state", state)):
+                for key, value in (("path", self.path), ("stamp", self.seen_stamp), ("kind", self.kind), ("state", state),
+                                   ("sealed", sealed)):
                     self.kept[key] = value
             elif self.edited:                   # saved, thrown away or all undone
                 self._forget_edits()
             elif self.kept["path"] is not None and self.kept["path"] == self.path and self._there() and self._waiting():
                 self.offered = True
                 GLib.idle_add(lambda: self._offer() and False)
+
+        def _make_seal(self, password, words=None, then=None):
+            """The key takes a moment, on another thread; then the edits are kept, or THEN has it."""
+            if self.sealing == password and then is None:
+                return
+            self.sealing = password
+
+            def done(seal):
+                self.sealing = None
+                self.seal = seal
+                (then or self._keep_edits)()
+
+            def failed(e):                      # no python3-cryptography, no memory: in memory only, as before
+                print("kite-preview: the changes are not kept: %s" % e, flush=True)
+                if then is not None:
+                    self.sealing = None
+                    self._forget_edits()
+            kiteui.run_async(lambda: Seal(password, words), done, failed)
 
         def _there(self):
             return self.base is not None if self.kind == "image" else self.kind == "pdf" and bool(self.sources)
@@ -699,7 +729,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
 
             def go_on():
                 if self.path == path and self._there():
-                    self._put_back(state)
+                    self._unseal() if self.kept["sealed"] else self._put_back(state)
                     return
                 self.put_back = (path, state)
                 self.open_images([path], path) if kind == "image" else self.open_pdf(path)
@@ -707,6 +737,21 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                 ("document-edit-symbolic", "Go on with the changes", go_on),
                 ("edit-delete-symbolic", "Throw them away", self._forget_edits, "danger")],
                 text="Preview was ended before the changes were saved.").open()
+
+        def _unseal(self):
+            """The edits of a PDF with a password: it was asked for when the PDF was opened."""
+            words, password = self.kept["sealed"], self.sources[0]["password"] or ""
+
+            def then():
+                try:
+                    state = as_it_was(self.seal.open(words))
+                except ValueError as e:
+                    print("kite-preview: %s" % e, flush=True)
+                    self._forget_edits()
+                    km.message(self, "The changes cannot be put back", "The PDF has another password than it had then.")
+                    return
+                self._put_back(state)
+            self._make_seal(password, words, then)
 
         def _put_back(self, state):
             try:
@@ -1100,7 +1145,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             unsaved(self.dirty())
             if self.put_back and self.put_back[0] == self.path and self._there():
                 state, self.put_back = self.put_back[1], None
-                GLib.idle_add(lambda: self._put_back(state) and False)
+                GLib.idle_add(lambda: (self._unseal() if self.kept["sealed"] else self._put_back(state)) and False)
                 return
             self._keep_edits()
             if self.photo_page is not None and self.kind == "image" and self.path:
