@@ -86,7 +86,7 @@ def walk(vm, seen, until, back):
     return False
 
 
-def first_start(vm_class, folder, out, r, sign_in):
+def first_start(vm_class, folder, out, r, sign_in, only=None):
     disk = os.path.join(folder, "otherwise.qcow2")
     subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "raw", "-b", os.path.join(folder, "disk.img"), disk], check=True)
     try:
@@ -127,7 +127,7 @@ def first_start(vm_class, folder, out, r, sign_in):
         ok = vm.wait(owner("busctl --user get-property org.kiteos.Life1 /org/kiteos/Life1 org.kiteos.Life1 Settings") + " | grep -q '\"checkins\" s \"often\"'",
                      "the check-ins", 90)
         r.check("how often to look for messages, too", ok, vm.run(owner("busctl --user get-property org.kiteos.Life1 /org/kiteos/Life1 org.kiteos.Life1 Settings"))[1])
-        for part in (every_app, printer, card, backup, installing, aeroplane):
+        for part in only or (every_app, printer, card, backup, installing, aeroplane):
             try:
                 part(vm, r)
             except Exception as e:                  # noqa: BLE001 - the others still tell something
@@ -140,6 +140,73 @@ def first_start(vm_class, folder, out, r, sign_in):
         os.unlink(disk)
 
 
+FRONT = "kite-wf call kite-mobile/state"
+# What a program that shows no window is doing: each process of the session's apps, stopped or not, in which call of the kernel;
+# its Python stacks, where it writes them on SIGUSR2; what kitelife says; calls on the bus that wait.
+STUCK = """
+date '+%%T'; uptime
+cd /sys/fs/cgroup/user.slice/user-$(id -u %(who)s).slice/user@$(id -u %(who)s).service/app.slice
+grep -H . */cgroup.freeze */cgroup.events 2>/dev/null | grep -E 'freeze:1|frozen 1'
+ps -u %(who)s -o pid,ppid,stat,wchan:24,etimes,cputimes,args --sort=pid | grep -v '[]] *$' | cut -c1-150
+"""
+STACKS = """
+for p in $(pgrep -u %(who)s -f 'kite-apphost$'); do kill -USR2 $p; done; sleep 2
+"""
+
+
+def stuck(vm, r, what):
+    """Everything there is to know when a window has not come: asked for before anything is touched."""
+    _code, now = vm.run(STUCK % {"who": ACCOUNT}, 60)
+    _code, life = vm.run(owner("kite-life status"), 60)
+    _code, front = vm.run(owner(FRONT), 30)
+    vm.run(STACKS % {"who": ACCOUNT}, 30)
+    _code, said = vm.run("journalctl -b --no-pager -q -o short-precise --since -4min | tail -n 120 | cut -c1-240; tail -n 40 /home/%s/.cache/kite/shell.log" % ACCOUNT, 60)
+    r.note(what + " did not come", "\n\n".join((now, front[:600], life, said)))
+
+
+def speed(vm):
+    """Seconds this machine needs for a fixed piece of work (1.2 to 2.5 on GitHub's): two kinds of processor run these tests."""
+    _code, text = vm.run("python3 -c \"import time; t = time.process_time(); sum(i * i for i in range(3000000)); print('%.1f' % (time.process_time() - t))\"", 60)
+    return text
+
+
+def stays_lit(vm):
+    vm.run("systemd-run --quiet --unit=kite-test-lit --uid=%s --setenv=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u %s)/bus python3 -c \""
+           "from gi.repository import Gio, GLib; b = Gio.bus_get_sync(Gio.BusType.SESSION, None); b.call_sync('org.kiteos.Power1', '/org/kiteos/Power1', "
+           "'org.kiteos.Power1', 'KeepScreenOn', GLib.Variant('(ss)', ('kite-settings', 'A test')), None, 0, -1, None); GLib.MainLoop().run()\"" % (ACCOUNT, ACCOUNT))
+
+
+def opens(vm, r):
+    """Not in the ordinary run (only=opens). Settings from the process it shares with KiteOS's small apps, first time in that process,
+    asked for at every moment around the one when that process is paused, ten seconds after its last window has gone."""
+    vm.run("cat > /run/open.py <<'E'\n%s\nE" % OPEN)
+    stays_lit(vm)
+    lines, dead = ["the machine's fixed piece of work: %s s" % speed(vm)], 0
+    for n in range(16):
+        vm.run("pkill -KILL -u %s -f 'kite-apphost$'" % ACCOUNT)
+        vm.run(owner("kite-shell-action home"), 20)
+        vm.run(owner("python3 /run/open.py kite-calc.desktop"), 40)
+        front = owner(FRONT) + " | grep -q '\"base\": *\"app\"'"
+        there = vm.wait(front, "the first app", 45)
+        time.sleep(2 * SLOW)
+        vm.run(owner("kite-shell-action home"), 20)
+        began = time.time()
+        time.sleep(n % 8 * 1.5)
+        vm.run(owner("python3 /run/open.py kite-settings.desktop"), 40)
+        asked = time.time()
+        ok = vm.wait(front, "Settings, time %d" % (n + 1), 45)
+        lines.append("%2d  %s asked %4.1f s after Home, %s %4.1f s later" % (n + 1, "    " if there else "(no Calculator)", asked - began, "there" if ok else "NOT there",
+                                                                                                time.time() - asked))
+        print(lines[-1], flush=True)
+        if not ok:
+            dead += 1
+            if dead < 3:
+                stuck(vm, r, "Settings, time %d," % (n + 1))
+                vm.shot("26-none-%02d" % (n + 1), 1, 4)
+    r.note("Settings, again and again", "\n".join(lines))
+    r.check("Settings comes each time", not dead, "%d of 16 did not" % dead)
+
+
 def every_app(vm, r):
     """Each app that Start shows, opened as Start does: a window, and no exception on the way. In German, where what programs
     say to each other must not be taken for English."""
@@ -148,20 +215,23 @@ def every_app(vm, r):
     apps = [a for a in text.split() if a.endswith(".desktop")]
     r.note("What Start shows", "\n".join(apps))
     r.check("Notes and the browser are among the apps", {"org.kiteos.Notes.desktop", "org.kiteos.Browser.desktop"} <= set(apps), " ".join(apps))
-    vm.run("systemd-run --quiet --unit=kite-test-lit --uid=%s --setenv=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u %s)/bus python3 -c \""
-           "from gi.repository import Gio, GLib; b = Gio.bus_get_sync(Gio.BusType.SESSION, None); b.call_sync('org.kiteos.Power1', '/org/kiteos/Power1', "
-           "'org.kiteos.Power1', 'KeepScreenOn', GLib.Variant('(ss)', ('kite-settings', 'A test')), None, 0, -1, None); GLib.MainLoop().run()\"" % (ACCOUNT, ACCOUNT))
-    dead = []
+    stays_lit(vm)
+    dead, took = [], ["the machine's fixed piece of work: %s s" % speed(vm)]
     for app in apps:
         vm.run(owner("kite-shell-action home"), 20)
         time.sleep(1)
         vm.run(owner("python3 /run/open.py " + app), 40)
-        if vm.wait(owner("kite-wf call kite-mobile/state") + " | grep -q '\"base\": *\"app\"'", app, 45):
+        asked = time.time()
+        there = vm.wait(owner("kite-wf call kite-mobile/state") + " | grep -q '\"base\": *\"app\"'", app, 45)
+        took.append("%5.1f s  %s" % (time.time() - asked, app))
+        if there:
             time.sleep(3 * SLOW)
             vm.shot("25-" + app[:-8], 2, 10)
         else:
             dead.append(app)
+            stuck(vm, r, app)
             vm.shot("25-none-" + app[:-8], 1, 4)
+    r.note("How long each app took to its window", "\n".join(took))
     r.check("every app of Start opens", apps and not dead, " ".join(dead) or "%d of them" % len(apps))
     vm.run(owner("kite-shell-action home"), 20)
     vm.run(owner("busctl --user call org.kiteos.Life1 /org/kiteos/Life1 org.kiteos.Life1 CloseAll"), 30)
