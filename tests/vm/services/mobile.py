@@ -220,7 +220,11 @@ def a_hotel(phone):
     phone.shot("hotel-page")
     phone.go_home()
     phone.check("left without a word, mobile data goes on", phone.until(on, "data", 60), phone.out(DATA + "; journalctl -b --no-pager -n 12"))
-    phone.open("gtk-launch " + page, page)
+    phone.settings("network")                   # (as people come back to it; the window stood there paused)
+    phone.tap("Harbour", 3)
+    phone.tap("Sign in", 3)
+    phone.check("asked for again, its window comes to the front", phone.until(phone.user("kite-wf call kite-mobile/state") + " | grep -q '\"app_id\": *\"%s\"'" % page,
+                "the page", 40), str(phone.state())[:300])
     phone.check("back in it, mobile data waits again", phone.until(off, "no data", 30), phone.out(DATA))
     phone.tap("Done", 2)
     phone.check("closed, it goes on", phone.until(on, "data", 60), phone.out(DATA + "; journalctl -b --no-pager -u NetworkManager -n 12"))
