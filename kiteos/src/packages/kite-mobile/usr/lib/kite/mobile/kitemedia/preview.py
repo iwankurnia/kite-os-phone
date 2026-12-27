@@ -799,7 +799,10 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                 print("kite-preview: the changes are not kept: %s" % e, flush=True)
                 if then is not None:
                     self.sealing = None
-                    self._forget_edits()
+                    if isinstance(e, ValueError):
+                        self._forget_edits()
+                    km.message(self, "The changes cannot be put back", "They are not whole." if isinstance(e, ValueError) else
+                               "Not just now. They stay where they are: open the PDF again later.")
             kiteui.run_async(lambda: Seal(password, words), done, failed)
 
         def _there(self):
@@ -822,9 +825,11 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
 
         def _unseal(self):
             """The edits of a PDF with a password: it was asked for when the PDF was opened."""
-            words, password = self.kept["sealed"], self.sources[0]["password"] or ""
+            words, password, path = self.kept["sealed"], self.sources[0]["password"] or "", self.path
 
             def then():
+                if self.path != path:               # another one was opened meanwhile: these stay for the next time
+                    return
                 try:
                     state = as_it_was(self.seal.open(words))
                 except ValueError as e:

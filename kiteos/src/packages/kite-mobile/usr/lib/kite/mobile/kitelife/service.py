@@ -29,6 +29,7 @@ AGAIN = 15                      # a transfer, a camera: looked at again this oft
 PWDUMP = os.environ.get("KITE_PWDUMP", "pw-dump")
 PACTL = os.environ.get("KITE_PACTL", "pactl")
 CLOCK = os.environ.get("KITE_CLOCK_PROGRAM", "/usr/lib/kite/apps/kite-clock")
+CALENDAR = os.environ.get("KITE_CALENDAR_PROGRAM", "/usr/bin/kite-calendar")
 SET = 1.5                       # s: by less the clock is only corrected
 HOST = "apphost"                # kiteshell's scope for the apps that share one process
 STALL = b"some 100000 2000000\0"        # memory: work stood still for 100 ms within 2 s (no rights needed for 2 s)
@@ -1194,6 +1195,9 @@ class Life:
         """The clock was set (by the network after a start with an empty battery,
         by hand): everything planned by it is planned again."""
         self.offset = device.wall_offset()
+        self.zone_watch = Gio.File.new_for_path("/etc/localtime").monitor_file(Gio.FileMonitorFlags.NONE, None)
+        self.zone_watch.connect("changed", lambda *_a: self.zone_changed())
+        self.zone_wait = 0
         fd = device.clock_changes()
         if fd is not None:
             self.add_source(fd, GLib.IOCondition.IN, self.clock_changed)
@@ -1204,20 +1208,31 @@ class Life:
             if abs(self.offset - before) >= SET:        # else only awake again: that can be read here, too
                 debug("the clock was set")
                 self.sleeper.clock_alarm = None         # as the old clock had it: asked anew before a sleep
-                self.countdowns()
+                self.anew([CLOCK, "--clock-set"])
+                self.anew([CALENDAR, "--plan"])
             scheduler = getattr(self.daemon, "scheduler", None)
             if scheduler is not None:
                 scheduler.check()
             self.sleeper.clock_changed()
         return True
 
-    def countdowns(self):
-        """Clock's timers and snoozes are systemd's by the time on the wall: they are made anew
-        (kiteapps/clockdata.py says why). The phone stays awake that long."""
+    def zone_changed(self):
+        """Somebody has travelled. An alarm rings by the hour there without us; what a calendar means by "tomorrow" or "9:00" is
+        worked out again. The file is taken away and put there anew: once is enough."""
+        if not self.zone_wait:
+            def now():
+                self.zone_wait = 0
+                self.anew([CALENDAR, "--plan"])
+                return False
+            self.zone_wait = GLib.timeout_add(500, now)
+
+    def anew(self, command):
+        """Clock's timers and snoozes are systemd's by the time on the wall, and so is the next reminder of the calendar: they are
+        made anew (kiteapps/clockdata.py says why). The phone stays awake that long."""
         try:
-            work = Gio.Subprocess.new([CLOCK, "--clock-set"], Gio.SubprocessFlags.NONE)
+            work = Gio.Subprocess.new(command, Gio.SubprocessFlags.NONE)
         except GLib.Error as e:
-            log("Clock: %s" % e.message)
+            log("%s: %s" % (command[0], e.message))
             return
         self.sleeper.planning += 1
 
@@ -1225,7 +1240,7 @@ class Life:
             try:
                 process.wait_finish(result)
             except GLib.Error as e:
-                log("Clock: %s" % e.message)
+                log("%s: %s" % (command[0], e.message))
             self.sleeper.planning -= 1
             self.sleeper.look()
         work.wait_async(None, done)

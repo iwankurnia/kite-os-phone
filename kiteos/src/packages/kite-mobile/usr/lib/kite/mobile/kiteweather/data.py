@@ -12,6 +12,7 @@ goes there rounded to a tenth of a degree, about 11 km; their own finest model f
 Fetched when the app is opened, pulled down, or somebody looks at Home and the last answer is three hours old
 (`kite-weather --fetch`). No timer, no process of its own: nothing at all while the phone lies there."""
 import gzip
+import http.client
 import json
 import math
 import os
@@ -20,6 +21,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 
 FORECAST = "https://api.open-meteo.com/v1/forecast"
 SEARCH = "https://geocoding-api.open-meteo.com/v1/search"
@@ -33,6 +35,7 @@ OLD, OLD_SAVING = 3 * 3600, 6 * 3600        # s: worth asking again; in Battery 
 FRESH = 20 * 60                             # opened again so soon: nothing is asked
 LASTS = 24 * 3600                           # what was said a day ago is no forecast for now
 LARGEST = 1 << 20
+ANSWERS_IN = 45                             # s for all of an answer: one that drips would keep the phone up for hours
 FAHRENHEIT = ("US", "BS", "BZ", "KY", "PW", "LR", "FM", "MH")
 
 
@@ -51,9 +54,14 @@ def cache_dir():
 def _write(path, what):
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     new = "%s.%d.new" % (path, os.getpid())
-    with os.fdopen(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-        json.dump(what, f, ensure_ascii=False)
-    os.replace(new, path)
+    try:
+        with os.fdopen(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+            json.dump(what, f, ensure_ascii=False)
+        os.replace(new, path)
+    except OSError:
+        if os.path.exists(new):
+            os.unlink(new)
+        raise
 
 
 def settings():
@@ -77,7 +85,7 @@ def save(now):
 
 def make_place(name, about, lat, lon):
     """Rounded here and nowhere else: what is written down is already no better than what is sent."""
-    if not isinstance(name, str) or not name.strip() or not all(isinstance(v, (int, float)) and math.isfinite(v) for v in (lat, lon)):
+    if not isinstance(name, str) or not name.strip() or not all(isinstance(v, (int, float)) and -181 < v < 181 for v in (lat, lon)):
         return None
     if not -90 <= lat <= 90 or not -180 <= lon <= 180:
         return None
@@ -98,23 +106,47 @@ class Trouble(Exception):
     """Its words are for the person."""
 
 
+class _SameWay(urllib.request.HTTPRedirectHandler):
+    """The place somebody asked for goes nowhere without encryption, whoever sends us there."""
+
+    def redirect_request(self, request, fp, code, message, headers, there):
+        if request.type == "https" and not there.lower().startswith("https:"):
+            raise urllib.error.URLError("sent on to %s" % there[:60])
+        return super().redirect_request(request, fp, code, message, headers, there)
+
+
+def _read(answer):
+    until, out = time.monotonic() + ANSWERS_IN, b""
+    while len(out) <= LARGEST:
+        part = answer.read1(65536)
+        if not part:
+            return out
+        out += part
+        if time.monotonic() > until:
+            raise OSError("too slow")
+    return out
+
+
 def ask(url, **what):
     request = urllib.request.Request("%s?%s" % (url, urllib.parse.urlencode(what)), headers={"User-Agent": "KiteOS-Weather", "Accept-Encoding": "gzip"})
     try:
-        with urllib.request.urlopen(request, timeout=15) as answer:
-            data = answer.read(LARGEST + 1)
+        with urllib.request.build_opener(_SameWay).open(request, timeout=15) as answer:
+            data = _read(answer)
             if answer.headers.get("Content-Encoding") == "gzip" and len(data) <= LARGEST:
                 import io
                 data = gzip.GzipFile(fileobj=io.BytesIO(data)).read(LARGEST + 1)
         if len(data) > LARGEST:
             raise Trouble("Open-Meteo sent something else than the weather.")
-        return json.loads(data)
+        said = json.loads(data)
+        if not isinstance(said, dict):
+            raise Trouble("Open-Meteo sent something else than the weather.")
+        return said
     except urllib.error.HTTPError as e:
         raise Trouble("Open-Meteo is too busy. Try again later." if e.code in (429, 502, 503, 504) else
                       "Open-Meteo did not answer as it should (%d)." % e.code) from e
-    except (OSError, EOFError) as e:                    # no network, no name, a sign-in page of a hotel (its certificate)
+    except (OSError, EOFError, http.client.HTTPException) as e:                    # no network, no name, a sign-in page of a hotel (its certificate)
         raise Trouble("Open-Meteo could not be reached.") from e
-    except ValueError as e:
+    except (ValueError, RecursionError, zlib.error) as e:
         raise Trouble("Open-Meteo sent something else than the weather.") from e
 
 
@@ -122,9 +154,10 @@ def search(words, language="en"):
     """[place] for a name."""
     found = ask(SEARCH, name=words, count=12, language=language, format="json")
     out = []
-    for r in found.get("results") or []:
+    found = found.get("results")
+    for r in found[:50] if isinstance(found, list) else []:
         try:
-            place = make_place(r.get("name"), ", ".join(dict.fromkeys(t for t in (r.get("admin2"), r.get("admin1"), r.get("country")) if t and t != r.get("name"))),
+            place = make_place(r.get("name"), ", ".join(dict.fromkeys(t for t in (r.get("admin2"), r.get("admin1"), r.get("country")) if isinstance(t, str) and t and t != r.get("name"))),
                                r.get("latitude"), r.get("longitude"))
         except AttributeError:
             continue
@@ -177,7 +210,12 @@ def means(code, day=True):
 
 
 def _number(value):
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
+    """No weather has larger ones, and the clock and the screen fall over them."""
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and -1e5 < value < 1e5 else None
+
+
+def _moment(value):
+    return float(value) if isinstance(value, (int, float)) and 0 < value < 1e11 else None
 
 
 class Weather:
@@ -195,7 +233,7 @@ class Weather:
             self.days = self._table(said["daily"], {"code": "weather_code", "low": "temperature_2m_min", "high": "temperature_2m_max",
                                                     "chance": "precipitation_probability_max", "wet": "precipitation_sum", "rise": "sunrise",
                                                     "set": "sunset", "uv": "uv_index_max"})
-            self.shift = int(said.get("utc_offset_seconds") or 0)
+            self.shift = int(_number(said.get("utc_offset_seconds")) or 0)
         except (KeyError, TypeError, AttributeError, ValueError) as e:
             raise Trouble("Open-Meteo sent something else than the weather.") from e
         if self.now["temp"] is None or not self.hours or not self.days:
@@ -204,13 +242,13 @@ class Weather:
     @staticmethod
     def _table(said, names):
         out = []
-        for i, at in enumerate(said["time"]):
-            if _number(at) is None:
+        for i, at in enumerate(said["time"][:400]):
+            if not isinstance(at, (int, float)) or not 0 < at < 1e11 or out and at <= out[-1]["at"]:
                 continue
             row = {"at": float(at)}
             for name, theirs in names.items():
                 column = said.get(theirs) or []
-                row[name] = _number(column[i]) if i < len(column) else None
+                row[name] = (_moment if name in ("rise", "set") else _number)(column[i]) if i < len(column) else None
             out.append(row)
         return out
 

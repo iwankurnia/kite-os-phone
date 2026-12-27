@@ -5,19 +5,26 @@ the timer to the one after and ends. It is named like Clock's, because kite-powe
 phone for it, and the phone stays up until it was said (docs/BACKGROUND.md). A reminder whose time went by with the phone off
 is said at the next start, as long as the event is not over.
 
+Nothing would remind any more if the timer got lost, so it is set again at each start of the phone (kite-clock-restore.service), and
+when the clock or the time zone changes (kitelife). One at a time: two that plan at once could leave the older answer.
+
 The line on Home is worked out for two weeks at once, with the time each holds, so nobody has to wake to change it."""
+import contextlib
 import datetime as dt
+import fcntl
 import json
 import os
 import sys
 import time
 
 from . import ics
-from .store import Store, days_of, event_day, folder
+from .store import Store, days_of, event_day, folder, moments
 
 UNIT = "kite-clock-calendar"
 AHEAD = 400                     # days that are looked through for the next reminder
 LINES = 14                      # days that the line on Home is known for
+MOST_LINES = 300                # turns of the line on Home, and events it is worked out from
+AGAIN = 120                     # s until what could not be said is tried once more
 LATE = 3600                     # s after its start an event is still worth a word
 PROGRAM = os.environ.get("KITE_CALENDAR_PROGRAM", "/usr/bin/kite-calendar")
 
@@ -36,7 +43,7 @@ def coming(store, after, days=AHEAD):
             most = [r for e in (event, *event.others.values()) for r in e.reminders()]
             if not most:
                 continue
-            for m in event.between(begin - dt.timedelta(days=1), begin + dt.timedelta(days=days + max(0, max(most)) // 1440 + 1)):
+            for m in moments(event, begin - dt.timedelta(days=1), begin + dt.timedelta(days=days + max(0, max(most)) // 1440 + 1)):
                 out += [(when_of(m, r), m) for r in m.event.reminders() if when_of(m, r) > after]
     return sorted(out, key=lambda entry: entry[0])
 
@@ -80,6 +87,7 @@ def line_at(moments, now):
 def lines(store, now, days=LINES, clock=clock):
     """[{"text", "from", "until"}], Unix times, for DAYS days."""
     moments = store.between(now.date(), now.date() + dt.timedelta(days=days))
+    moments = sorted(moments, key=lambda m: event_day(m.start))[:MOST_LINES]
     turns = {now}
     for n in range(days + 1):
         day = dt.datetime.combine(now.date() + dt.timedelta(days=n), dt.time())
@@ -87,7 +95,7 @@ def lines(store, now, days=LINES, clock=clock):
     for m in moments:
         if isinstance(m.start, dt.datetime):
             turns |= {m.start, m.end + dt.timedelta(seconds=1), m.start + dt.timedelta(seconds=3601)}
-    turns = sorted(t for t in turns if now <= t <= now + dt.timedelta(days=days))
+    turns = sorted(t for t in turns if now <= t <= now + dt.timedelta(days=days))[:2 * MOST_LINES]
     # timed ones first: line_at takes the first that fits
     ordered = sorted(moments, key=lambda m: (not isinstance(m.start, dt.datetime), ics.order(m)))
     out = []
@@ -181,21 +189,40 @@ def _say_until(epoch):
     os.replace(_said_path() + ".new", _said_path())
 
 
+@contextlib.contextmanager
+def alone():
+    os.makedirs(folder(), mode=0o700, exist_ok=True)
+    with open(os.path.join(folder(), ".lock"), "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
 def plan(store=None, now=None, run=None):
     """After every change: the timer and the line. Returns False when nothing would remind."""
-    store = store or Store()
-    now = now or time.time()
-    if said_until() is None:
+    with alone():
+        return _plan(store or Store(), now or time.time(), run)
+
+
+def _plan(store, now, run, soon=0):
+    """SOON: something has to be said again, that many seconds from now."""
+    began = time.monotonic() - now
+    until = said_until()
+    if until is None or until > now + 60:               # it was said by a clock that went ahead: nothing would be said until then
         _say_until(now)
-    write_lines(store, dt.datetime.fromtimestamp(now).astimezone())
+    try:
+        write_lines(store, dt.datetime.fromtimestamp(now).astimezone())
+    except OSError as e:                                # a full disk is no reason to miss a reminder
+        print("kite-calendar: the line on Home: %s" % e, flush=True)
     ahead = []
     for days in (3, 30, AHEAD):                         # a year of everything is only looked through when there is little
         ahead = coming(store, now, days)
         if ahead and ahead[0][0] <= now + days * 86400:
             break
     again = now + (LINES - 1) * 86400                   # nothing to remind of till then: the line is known for two weeks only
-    if ahead and ahead[0][0] <= again:
-        return set_timer(ahead[0][0], run)
+    if soon or ahead and ahead[0][0] <= again:
+        # one that came while this was worked out would be a time that is over for systemd: it would never ring, and no other after it
+        first = min([now + soon] * bool(soon) + [when for when, _m in ahead[:1]])
+        return set_timer(max(first, time.monotonic() - began + 3), run, wakes=not soon)
     if not ahead and not store.calendars and not store.holidays and not store.born:
         return set_timer(None, run)
     return set_timer(again, run, wakes=False) or not ahead
@@ -204,7 +231,7 @@ def plan(store=None, now=None, run=None):
 def due(store, now):
     """The moments to say something about now: their reminder has passed since the last time, and they are not over."""
     since = said_until()
-    since = now - 60 if since is None else max(since, now - 40 * 86400)
+    since = now - 60 if since is None or since > now + 60 else max(since, now - 40 * 86400)
     out = {}
     for when, m in coming(store, since, days=41):
         if when > now + 1:
@@ -218,11 +245,24 @@ def remind(store=None, now=None, tell=None, run=None):
     """What the timer starts."""
     store = store or Store()
     now = now or time.time()
-    found = due(store, now)
-    for m in found:
-        (tell or notify)(m, dt.datetime.fromtimestamp(now).astimezone())
-    _say_until(now)
-    plan(store, now, run)
+    found, unsaid = [], 0
+    for m in due(store, now):
+        try:
+            said = (tell or notify)(m, dt.datetime.fromtimestamp(now).astimezone(), first=not found)
+        except Exception as e:                          # whatever it is: the ones after it have to come, too
+            print("kite-calendar: the reminder: %s: %s" % (type(e).__name__, e), file=sys.stderr, flush=True)
+            said = False
+        if said is False:
+            unsaid += 1
+        else:
+            found.append(m)
+    with alone():
+        if not unsaid:
+            _say_until(now)
+        elif found:                                     # some were heard: those are not said again
+            print("kite-calendar: %d reminders could not be shown" % unsaid, file=sys.stderr, flush=True)
+            _say_until(now)
+        _plan(store, now, run, AGAIN if unsaid and not found else 0)
     return found
 
 
@@ -237,19 +277,37 @@ def text_of(m, now, clock=clock):
     return out + (" · " + " ".join(m.event.place.split()) if m.event.place else "")
 
 
-def notify(m, now):
-    """A card, a sound and a buzz as for a text; silent mode and Do not disturb are kept by those who show and play it."""
+def notify(m, now, first=True):
+    """A card, a sound and a buzz as for a text; silent mode and Do not disturb are kept by those who show and play it. FIRST: one
+    sound for all that come together. False when nobody showed it."""
     from gi.repository import Gio, GLib
     try:
         bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        shown_by(bus)
         bus.call_sync("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
-                      GLib.Variant("(susssasa{sv}i)", ("Calendar", 0, "kite-calendar", m.event.title, text_of(m, now), [], {
+                      GLib.Variant("(susssasa{sv}i)", ("Calendar", 0, "kite-calendar", m.event.title, GLib.markup_escape_text(text_of(m, now)), [], {
                           "desktop-entry": GLib.Variant("s", "kite-calendar"), "category": GLib.Variant("s", "x-kite.calendar"),
                           "urgency": GLib.Variant("y", 1)}, 0)), GLib.VariantType.new("(u)"), Gio.DBusCallFlags.NONE, 20000, None)
     except GLib.Error as e:
         print("kite-calendar: the reminder: %s" % e.message, file=sys.stderr, flush=True)
-        return
-    sound(bus)
+        return False
+    if first:
+        try:
+            sound(bus)
+        except Exception as e:                          # it stands there, only silent
+            print("kite-calendar: the sound: %s: %s" % (type(e).__name__, e), file=sys.stderr, flush=True)
+    return True
+
+
+def shown_by(bus, most=60):
+    """Waits for the shell, which begins at the same time as the timers do after a start."""
+    from gi.repository import Gio, GLib
+    loop, name = GLib.MainLoop(), "org.freedesktop.Notifications"
+    watch = Gio.bus_watch_name_on_connection(bus, name, Gio.BusNameWatcherFlags.NONE, lambda *_: loop.quit(), None)
+    late = GLib.timeout_add_seconds(most, loop.quit)
+    loop.run()
+    GLib.source_remove(late)
+    Gio.bus_unwatch_name(watch)
 
 
 def sound(bus):

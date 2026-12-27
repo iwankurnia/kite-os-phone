@@ -20,6 +20,10 @@ import zoneinfo
 UTC = dt.timezone.utc
 DAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 MOST = 4000                     # repeats looked at for one event
+ALARMS = 10                     # reminders of one event that count: a stranger's file may have one for each minute
+FAR_OFF = 400 * 1440            # minutes before an event; a reminder further from it is none
+SOONEST, LATEST = 1000, 9000    # years; beyond them Python's own dates end
+LONGEST = {"SUMMARY": 300, "LOCATION": 500, "DESCRIPTION": 20000}      # letters that are shown; the file keeps them all
 Moment = collections.namedtuple("Moment", "start end event")
 
 # What Outlook and Exchange call the zones people here meet; all others by their IANA name
@@ -45,10 +49,64 @@ def local_name():
 
 
 def zone(name):
-    try:
-        return zoneinfo.ZoneInfo(WINDOWS.get(name, name).lstrip("/"))
-    except (zoneinfo.ZoneInfoNotFoundError, ValueError, OSError):
-        return None
+    """Also "/mozilla.org/20050126_1/Europe/Berlin"."""
+    name = WINDOWS.get(name, name).strip("/")
+    for tried in (name, "/".join(name.split("/")[-2:])):
+        try:
+            return zoneinfo.ZoneInfo(tried)
+        except (zoneinfo.ZoneInfoNotFoundError, ValueError, OSError):
+            pass
+    return None
+
+
+class Zone(dt.tzinfo):
+    """A zone as a file describes it (VTIMEZONE), when it has a name of its own: "Customized Time Zone"."""
+    key = None
+
+    def __init__(self, part):
+        self.part, self.name, self.turns = part, part.words("TZID"), []
+        for way in part.parts:
+            if way.name in ("STANDARD", "DAYLIGHT") and len(self.turns) < 20:
+                sign, h, m = re.fullmatch(r"([+-])(\d\d)(\d\d)(?:\d\d)?", way.get("TZOFFSETTO").value.strip()).groups()
+                offset = dt.timedelta(hours=int(h), minutes=int(m)) * (-1 if sign == "-" else 1)
+                begins, _utc = _naive(way.get("DTSTART").value)
+                if not isinstance(begins, dt.datetime) or abs(offset) >= dt.timedelta(hours=24):
+                    raise ValueError("no zone")
+                rule = way.get("RRULE")
+                rule = Rule(rule.value) if rule else None
+                self.turns.append((begins, None if rule is None or rule.odd or rule.every != "YEARLY" else rule, offset, way.name == "DAYLIGHT"))
+        if not self.turns:
+            raise ValueError("no zone")
+        self.years = {}
+
+    def _year(self, year):
+        """[(when, offset, summer)] of the turns up to the end of YEAR that matter in it."""
+        if year not in self.years:
+            out = []
+            for begins, rule, offset, summer in self.turns:
+                days = {begins.date()} if begins.year <= year else set()
+                if rule is not None:
+                    for y in (year - 1, year):
+                        if y >= begins.year and (not rule.until or y <= rule.until[0].year):
+                            days.update(d for d in rule._period((y - begins.year) // rule.step, begins.date()) if d >= begins.date())
+                out += [(dt.datetime.combine(day, begins.time()), offset, summer) for day in days]
+            self.years[year] = sorted(out, key=lambda turn: turn[0])
+        return self.years[year]
+
+    def _at(self, when):
+        before = [t for t in self._year(when.year) if t[0] <= when.replace(tzinfo=None)]
+        if before:
+            return before[-1]
+        return next(((b, o, s) for b, _r, o, s in self.turns if not s), (None, self.turns[0][2], False))
+
+    def utcoffset(self, when):
+        return self._at(when)[1] if when is not None else None
+
+    def dst(self, when):
+        return None if when is None else dt.timedelta(hours=1) if self._at(when)[2] else dt.timedelta(0)
+
+    def tzname(self, _when):
+        return self.name
 
 
 def here(moment):
@@ -61,7 +119,15 @@ Line = collections.namedtuple("Line", "name params value")
 
 
 def _unfold(text):
-    return re.sub(r"\r?\n[ \t]", "", text.replace("\ufeff", "")).splitlines()
+    return [line.rstrip("\r") for line in re.sub(r"\r?\n[ \t]", "", text.replace("\ufeff", "")).split("\n")]
+
+
+def decode(raw):
+    """The letters of a file: UTF-8, as the standard wants it, or what older programs write."""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("cp1252", "replace")
 
 
 def _line(raw):
@@ -102,7 +168,7 @@ def unescape(value):
 
 
 def escape(text):
-    return text.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\r\n", "\n").replace("\n", "\\n")
+    return text.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\\n")
 
 
 class Component:
@@ -117,7 +183,7 @@ class Component:
 
     def words(self, name):
         line = self.get(name)
-        return unescape(line.value).strip() if line else ""
+        return unescape(line.value[:4 * LONGEST[name]] if name in LONGEST else line.value).strip()[:LONGEST.get(name)] if line else ""
 
     def put(self, name, value, params=None):
         """Sets it (None: takes it out), in its old place."""
@@ -141,20 +207,22 @@ def _naive(value):
     if not m:
         raise ValueError("no time: %s" % value[:40])
     y, mo, d, h, mi, s, z = m.groups()
+    if not SOONEST <= int(y) <= LATEST:
+        raise ValueError("no such year here: %s" % y)
     if h is None:
         return dt.date(int(y), int(mo), int(d)), False
     return dt.datetime(int(y), int(mo), int(d), int(h), int(mi), min(59, int(s or 0))), bool(z)
 
 
-def moment(line):
-    """A date, or a time with its zone."""
+def moment(line, zones=None):
+    """A date, or a time with its zone. ZONES: {name: Zone} the file describes itself."""
     value, utc = _naive(line.value)
     if not isinstance(value, dt.datetime):
         return value
     if utc:
         return value.replace(tzinfo=UTC)
     name = line.params.get("TZID", "").strip('"')
-    known = zone(name) if name else None
+    known = (zone(name) or (zones or {}).get(name)) if name else None
     return value.replace(tzinfo=known) if known else value.astimezone()
 
 
@@ -251,16 +319,26 @@ class Rule:
             out = sorted({out[p - 1 if p > 0 else p] for p in self.places if -len(out) <= p <= len(out) and p})
         return out
 
-    def days_from(self, first, after):
-        """The days it falls on, from FIRST on; those well before AFTER may be left out when nobody counts them."""
+    def _begins(self, k, first):
+        """No day of the K-th period lies before this one."""
+        k *= self.step
+        if self.every in ("DAILY", "WEEKLY"):
+            return first + dt.timedelta(days=k * 7 - 6 if self.every == "WEEKLY" else k)
+        year, month = divmod(first.year * 12 + first.month - 1 + k, 12) if self.every == "MONTHLY" else (first.year + k, 0)
+        return dt.date(min(year, 9999), month + 1, 1)
+
+    def days_from(self, first, after, last):
+        """The days it falls on, from FIRST on, until past LAST; those well before AFTER may be left out when nobody counts them."""
         k = 0
         if self.count is None and after > first:
             gap = (after - first).days
             k = max(0, gap // ({"DAILY": 1, "WEEKLY": 7, "MONTHLY": 31, "YEARLY": 366}[self.every] * self.step) - 1)
         for _ in range(MOST):
             try:
+                if self._begins(k, first) > last:       # also a day that never comes, the 31st of February
+                    return
                 found = self._period(k, first)
-            except OverflowError:
+            except (OverflowError, ValueError):
                 return
             for day in found:
                 if day >= first:
@@ -302,14 +380,17 @@ class Event:
         self.uid = part.words("UID")
         self.title = part.words("SUMMARY") or "No title"
         self.place, self.note = part.words("LOCATION"), part.words("DESCRIPTION")
-        self.start = moment(part.get("DTSTART"))
+        zones = self.zones = self.calendar.zones if self.calendar is not None else {}
+        self.start = moment(part.get("DTSTART"), zones)
         self.all_day = not isinstance(self.start, dt.datetime)
         end, lasts = part.get("DTEND"), part.get("DURATION")
         try:
-            self.end = moment(end) if end else self.start + duration(lasts.value) if lasts else None
+            self.end = moment(end, zones) if end else self.start + duration(lasts.value) if lasts else None
         except (ValueError, OverflowError):
             self.end = None
         if self.end is None or isinstance(self.end, dt.datetime) == self.all_day or self.end < self.start:
+            self.end = self.start
+        if self.end.year > LATEST:
             self.end = self.start
         if self.all_day and self.end <= self.start:
             self.end = self.start + dt.timedelta(days=1)
@@ -327,7 +408,7 @@ class Event:
         for line in part.all("EXDATE"):
             for value in line.value.split(","):
                 try:
-                    self.without.add(self._key(moment(line._replace(value=value))))
+                    self.without.add(self._key(moment(line._replace(value=value), zones)))
                 except ValueError:
                     pass
         self.more = []
@@ -335,7 +416,9 @@ class Event:
             if line.params.get("VALUE") != "PERIOD":
                 for value in line.value.split(","):
                     try:
-                        self.more.append(moment(line._replace(value=value)))
+                        more = moment(line._replace(value=value), zones)
+                        if isinstance(more, dt.datetime) != self.all_day and len(self.more) < MOST:
+                            self.more.append(more)
                     except ValueError:
                         pass
         self.cancelled = part.words("STATUS").upper() == "CANCELLED"
@@ -344,12 +427,16 @@ class Event:
     def _key(value):
         return value.astimezone(UTC) if isinstance(value, dt.datetime) else value
 
+    def replaces(self):
+        """The time in its row that this changed day stands for."""
+        return self._key(moment(self.part.get("RECURRENCE-ID"), self.zones))
+
     @property
     def repeats(self):
         return self.rule is not None or bool(self.more)
 
     def reminders(self):
-        """Minutes before the start, [int]; what is told after it, by mail or at a fixed time is left out."""
+        """Minutes before the start, [int], ALARMS at most; what is told after it, by mail or at a fixed time is left out."""
         out = set()
         for alarm in self.part.parts:
             trigger = alarm.get("TRIGGER") if alarm.name == "VALARM" else None
@@ -357,11 +444,13 @@ class Event:
                 continue
             try:
                 before = -duration(trigger.value)
-            except ValueError:
+            except (ValueError, OverflowError):
+                continue
+            if abs(before) > dt.timedelta(minutes=FAR_OFF):
                 continue
             if before >= dt.timedelta(0) or self.all_day:       # on the morning of a whole day: "after" its midnight
                 out.add(int(before.total_seconds() // 60))
-        return sorted(out)
+        return sorted(out)[:ALARMS]
 
     def between(self, begin, end):
         """[Moment] that touch BEGIN to END (times with a zone), the first one first."""
@@ -384,7 +473,7 @@ class Event:
             last = (end + dt.timedelta(days=2)).date()
             until = self.rule.until
             number = 0
-            for day in self.rule.days_from(first, (begin - lasts - dt.timedelta(days=2)).date()):
+            for day in self.rule.days_from(first, self._well_before(begin, lasts), last):
                 start = day if self.all_day else self._at(day)
                 if until and self._after(start, until):
                     break
@@ -403,10 +492,17 @@ class Event:
                 take(other.start, other, other.end - other.start)
         return sorted(out, key=lambda m: order(m))
 
+    @staticmethod
+    def _well_before(begin, lasts):
+        try:
+            return (begin - lasts - dt.timedelta(days=2)).date()
+        except OverflowError:
+            return dt.date.min
+
     def _at(self, day):
         """That day at the hour of the start, as the clock on its wall shows it."""
         return dt.datetime.combine(day, self.start.time()).replace(tzinfo=self.start.tzinfo) if getattr(self.start.tzinfo, "key", None) or \
-            self.start.tzinfo is UTC else dt.datetime.combine(day, self.start.time()).astimezone()
+            self.start.tzinfo is UTC or isinstance(self.start.tzinfo, Zone) else dt.datetime.combine(day, self.start.time()).astimezone()
 
     @staticmethod
     def _after(start, until):
@@ -459,9 +555,8 @@ class Event:
     def leave_out(self, start):
         """That one time does not happen."""
         key = self._key(start)
-        if key in self.others:
-            del self.others[key]
-        params, text = written(start, True) if self.start.tzinfo is not UTC else written(start)
+        self.others.pop(key, None)
+        params, text = written(start, True) if getattr(self.start, "tzinfo", None) is not UTC else written(start)
         if not self.all_day and "TZID" in params and getattr(self.start.tzinfo, "key", None):
             text = start.astimezone(self.start.tzinfo).strftime("%Y%m%dT%H%M%S")
             params = {"TZID": self.start.tzinfo.key}
@@ -470,11 +565,18 @@ class Event:
         self.read()
 
     def end_before(self, start):
-        """Nothing from START on: the rule gets an end."""
+        """Nothing from START on: the rule gets an end, and the single days beside it go."""
+        key = self._key(start)
+        for more in [x for x in self.more if self._key(x) >= key]:
+            self.leave_out(more)
+        self.others = {k: v for k, v in self.others.items() if k < key}
+        if self.rule is None:
+            self.touched()
+            self.read()
+            return
         said = {k: v for k, v in self.rule.said.items() if k not in ("COUNT", "UNTIL")}
         said["UNTIL"] = (start - dt.timedelta(days=1)).strftime("%Y%m%d") if self.all_day else \
             (start - dt.timedelta(seconds=1)).astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
-        self.others = {k: v for k, v in self.others.items() if k < self._key(start)}
         self.part.put("RRULE", ";".join("%s=%s" % item for item in said.items()))
         self.touched()
         self.read()
@@ -497,7 +599,7 @@ class Calendar:
         self.root = Component("VCALENDAR")
         self.root.put("VERSION", "2.0")
         self.root.put("PRODID", "-//KiteOS//Calendar//EN")
-        self.events = []
+        self.events, self.zones = [], {}
         self.skipped = 0
 
     @classmethod
@@ -527,6 +629,12 @@ class Calendar:
             self.root.parts += other.parts
         changed = []
         for part in self.root.parts:
+            if part.name == "VTIMEZONE" and len(self.zones) < 50 and not zone(part.words("TZID")):
+                try:
+                    self.zones[part.words("TZID")] = Zone(part)
+                except (ValueError, AttributeError, KeyError, IndexError, OverflowError):
+                    pass
+        for part in self.root.parts:
             if part.name != "VEVENT":
                 continue
             try:
@@ -542,7 +650,7 @@ class Calendar:
                 self.events.append(event)
                 continue
             try:
-                whole.others[Event._key(moment(event.part.get("RECURRENCE-ID")))] = event
+                whole.others[event.replaces()] = event
             except ValueError:
                 self.skipped += 1
         return self
@@ -561,14 +669,27 @@ class Calendar:
         return "\r\n".join(out) + "\r\n"
 
     def add(self, event):
-        event.calendar = self
         self.events.append(event)
-        self.root.parts += [event.part, *(o.part for o in event.others.values())]
+        self.bring(event)
+        for other in event.others.values():
+            self.bring(other)
+
+    def bring(self, event):
+        """The lines of EVENT, out of another file: its own zones come with it."""
+        event.calendar = self
+        self.root.parts.append(event.part)
+        for name, known in event.zones.items():
+            if name not in self.zones and any(line.params.get("TZID", "").strip('"') == name for line in event.part.lines):
+                self.zones[name] = known
+                self.root.parts.insert(0, known.part)
 
     def remove(self, event):
-        gone = {id(event.part), *(id(o.part) for o in event.others.values())}
+        self.without([event.part, *(o.part for o in event.others.values())])
+
+    def without(self, parts):
+        gone = {id(p) for p in parts}
         self.root.parts = [p for p in self.root.parts if id(p) not in gone]
-        self.events.remove(event)
+        self.events = [e for e in self.events if id(e.part) not in gone]
 
     def tidy(self, event):
         """After an event lost changed days of its own."""
@@ -593,5 +714,7 @@ def new_event(title, start, end, **more):
 def alone(event):
     """One event as a file of its own, to send."""
     out = Calendar()
-    out.root.parts = [event.part, *(o.part for o in event.others.values())]
+    parts = [event.part, *(o.part for o in event.others.values())]
+    named = {line.params.get("TZID", "").strip('"') for part in parts for line in part.lines}
+    out.root.parts = [*(z.part for name, z in event.zones.items() if name in named), *parts]
     return out.text()

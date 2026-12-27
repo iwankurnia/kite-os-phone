@@ -16,6 +16,7 @@ import os
 import time
 
 KINDS = ("weather", "event")
+FAR = 8 * 3600                  # s; nothing is fresh for longer: a clock that went ahead wrote it
 
 
 def folder():
@@ -43,7 +44,7 @@ def old(now=None, base=None):
     try:
         with open(os.path.join(base or folder(), "weather.json"), encoding="utf-8") as f:
             data = json.load(f)
-        return ["kite-weather", "--fetch"] if data.get("app") == "kite-weather" and 0 < data["old"] < now else None
+        return ["kite-weather", "--fetch"] if data.get("app") == "kite-weather" and 0 < data["old"] and not now <= data["old"] < now + FAR else None
     except (OSError, ValueError, AttributeError, KeyError, TypeError):
         return None
 
