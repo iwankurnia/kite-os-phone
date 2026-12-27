@@ -24,7 +24,8 @@ def protocols(folder):
     std = "/usr/share/wayland-protocols/"
     files = ["/usr/share/wayland/wayland.xml", std + "stable/xdg-shell/xdg-shell.xml", std + "stable/viewporter/viewporter.xml",
              std + "staging/ext-session-lock/ext-session-lock-v1.xml", std + "unstable/text-input/text-input-unstable-v3.xml",
-             std + "unstable/idle-inhibit/idle-inhibit-unstable-v1.xml", os.path.join(HERE, "protocols", "wlr-layer-shell-unstable-v1.xml")]
+             std + "unstable/idle-inhibit/idle-inhibit-unstable-v1.xml", std + "staging/xdg-activation/xdg-activation-v1.xml",
+             std + "unstable/xdg-decoration/xdg-decoration-unstable-v1.xml", os.path.join(HERE, "protocols", "wlr-layer-shell-unstable-v1.xml")]
     out = os.path.join(folder, "proto")
     if not os.path.exists(os.path.join(out, "__init__.py")):
         os.makedirs(out, exist_ok=True)
@@ -33,7 +34,7 @@ def protocols(folder):
     sys.path.insert(0, folder)
     return [importlib.import_module("proto." + n) for n in
             ("wayland", "xdg_shell", "viewporter", "ext_session_lock_v1", "text_input_unstable_v3", "idle_inhibit_unstable_v1",
-             "wlr_layer_shell_unstable_v1")]
+             "xdg_activation_v1", "xdg_decoration_unstable_v1", "wlr_layer_shell_unstable_v1")]
 
 
 LAYERS = {"background": 0, "bottom": 1, "top": 2, "overlay": 3}
@@ -41,8 +42,8 @@ LAYERS = {"background": 0, "bottom": 1, "top": 2, "overlay": 3}
 
 class Client:
     def __init__(self, folder):
-        self.wl, self.xdg, self.vp, self.sl, self.ti, self.idle, self.layer = protocols(folder)
-        self.names = {}
+        self.wl, self.xdg, self.vp, self.sl, self.ti, self.idle, self.act, self.deco, self.layer = protocols(folder)
+        self.names, self.outputs = {}, []
         self.display = Display()
         self.display.connect()
         self.registry = self.display.get_registry()
@@ -52,12 +53,14 @@ class Client:
         self.shm = self.bind(self.wl.WlShm, 1)
         self.seat = self.bind(self.wl.WlSeat, 5)
         self.viewports = self.bind(self.vp.WpViewporter, 1)
-        self.wm = self.bind(self.xdg.XdgWmBase, 1)
+        self.wm = self.bind(self.xdg.XdgWmBase, 3)
         self.wm.dispatcher["ping"] = lambda wm, serial: wm.pong(serial)
         # (what a program in a sandbox is not shown is None)
         self.shell = self.bind(self.layer.ZwlrLayerShellV1, 3)
         self.subs = self.bind(self.wl.WlSubcompositor, 1)
         self.inhibitors = self.bind(self.idle.ZwpIdleInhibitManagerV1, 1)
+        self.activation = self.bind(self.act.XdgActivationV1, 1)
+        self.decorations = self.bind(self.deco.ZxdgDecorationManagerV1, 1)
         self.keys, self.presses, self.surfaces = [], [], {}
         self.focus = None
         self.display.roundtrip()
@@ -68,17 +71,35 @@ class Client:
         self.pointer = self.seat.get_pointer()
         self.pointer.dispatcher["button"] = lambda p, serial, time, button, state: self.presses.append((button, int(state)))
         texts = self.bind(self.ti.ZwpTextInputManagerV3, 1)
-        self.field = texts.get_text_input(self.seat) if texts else None
+        self.new_field = lambda: texts.get_text_input(self.seat)
+        self.field = self.new_field() if texts else None
         self.display.roundtrip()
 
     def _global(self, registry, name, interface, version):
         self.names[interface] = (name, version)
+        if interface == "wl_output":
+            self.outputs.append(name)
 
     def bind(self, cls, version):
         if cls.name not in self.names:
             return None
         name, there = self.names[cls.name]
         return self.registry.bind(name, cls, min(version, there))
+
+    def all_outputs(self):
+        """Every screen there has been."""
+        return [self.registry.bind(name, self.wl.WlOutput, 1) for name in self.outputs]
+
+    def token(self, surface):
+        """What a program shows to be let to the front."""
+        got = []
+        t = self.activation.get_activation_token()
+        t.dispatcher["done"] = lambda _t, word: got.append(word)
+        t.set_surface(surface)
+        t.commit()
+        self.sync()
+        t.destroy()
+        return got[0]
 
     def _name(self, surface):
         return next((n for n, s in self.surfaces.items() if s.surface == surface), None)
@@ -92,6 +113,11 @@ class Client:
         self.locking = self.bind(self.sl.ExtSessionLockManagerV1, 1).lock()
         self.locked = False
         self.locking.dispatcher["locked"] = lambda _l: setattr(self, "locked", True)
+        self.page_again()
+
+    def page_again(self):
+        """A page for the screen there is now."""
+        self.surfaces.pop("lock", None)
         self.lock_page = Surface(self, "lock")
         self.lock_role = self.locking.get_lock_surface(self.lock_page.surface, self.bind(self.wl.WlOutput, 1))
 
@@ -162,13 +188,15 @@ class Surface:
         if before:                  # the compositor has its own copy
             before.destroy()
 
-    def gone(self):
+    def gone(self, sync=True):
         if self.last:
             self.last.destroy()
         self.view.destroy()
         self.surface.destroy()
-        del self.client.surfaces[self.name]
-        self.client.sync()
+        if self.client.surfaces.get(self.name) is self:
+            del self.client.surfaces[self.name]
+        if sync:
+            self.client.sync()
 
 
 class Part:
@@ -195,7 +223,7 @@ class Part:
 
 
 class Window(Surface):
-    def __init__(self, client, name, rgb=(90, 90, 90), app_id=None, size=(480, 320), picture=None):
+    def __init__(self, client, name, rgb=(90, 90, 90), app_id=None, size=(480, 320), picture=None, parent=None):
         super().__init__(client, name)
         self.rgb, self.free, self.picture = rgb, size, picture or app
         self.xs = client.wm.get_xdg_surface(self.surface)
@@ -206,6 +234,8 @@ class Window(Surface):
         self.top.dispatcher["close"] = lambda top: setattr(self, "closed", True)
         self.top.set_title(name)
         self.top.set_app_id(app_id or name)
+        if parent:
+            self.top.set_parent(parent.top)
         self.serial = None
         self.surface.commit()
         client.sync()
@@ -230,20 +260,55 @@ class Window(Surface):
         else:
             self.draw(self.picture(w, h, self.rgb))
 
-    def gone(self):
+    def gone(self, sync=True):
         self.top.destroy()
         self.xs.destroy()
-        super().gone()
+        super().gone(sync)
+
+
+class Popup(Surface):
+    """A menu over the window (or the menu) OVER, at the box AT; GRAB: as menus are, it takes the keyboard."""
+
+    def __init__(self, over, at, rgb=(70, 90, 70), grab=False):
+        c = over.client
+        super().__init__(c, "menu of " + over.name)
+        x, y, w, h = at
+        place = c.wm.create_positioner()
+        place.set_size(w, h)
+        place.set_anchor_rect(x, y, 1, 1)
+        self.xs = c.wm.get_xdg_surface(self.surface)
+        self.pop = self.xs.get_popup(over.xs, place)
+        place.destroy()
+        self.closed, asked = False, []
+        self.xs.dispatcher["configure"] = lambda _xs, serial: asked.append(serial)
+        self.pop.dispatcher["popup_done"] = lambda _p: setattr(self, "closed", True)
+        if grab:
+            self.pop.grab(c.seat, 1)
+        self.surface.commit()
+        c.sync()
+        c.sync()
+        if asked:
+            self.xs.ack_configure(asked[-1])
+            self.draw(plain(w, h, rgb))
+
+    def gone(self, sync=True):
+        self.pop.destroy()
+        self.xs.destroy()
+        super().gone(sync)
 
 
 class Layer(Surface):
-    def __init__(self, client, name, layer, size=(0, 0), anchor=15, zone=-1):
+    def __init__(self, client, name, layer, size=(0, 0), anchor=15, zone=-1, keyboard=0, margin=None):
         super().__init__(client, name)
         self.ls = client.shell.get_layer_surface(self.surface, None, LAYERS[layer], name)
         self.ls.dispatcher["configure"] = self._configure
         self.ls.set_size(*size)
         self.ls.set_anchor(anchor)
         self.ls.set_exclusive_zone(zone)
+        if margin:
+            self.ls.set_margin(*margin)
+        if keyboard:
+            self.ls.set_keyboard_interactivity(keyboard)
         self.surface.commit()
         client.sync()
 

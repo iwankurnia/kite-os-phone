@@ -109,10 +109,16 @@ def gather():
     on_battery, lid, can_hibernate = system_answers()
     return {"battery": battery, "offered": offered, "limit": limit,
             "sleep": power.sleep_cost() if offered and battery else "",
+            "wake": power.wake_devices() if offered else [],
             "lock": util.lock_after(), "screen": power.screen_off(), "idle": power.idle_settings(),
             "buttons": power.buttons(), "on_battery": on_battery, "lid": lid,
             "percentage": util.wf_bool("kite-shell", "battery_percentage") if battery else False,
             "can_hibernate": can_hibernate, "health": batteryhealth.read() if battery else []}
+
+
+# (the lid and the power button always may, so they have no switch)
+WAKE_WORDS = {"keyboard": "Any key", "mouse": "A click or a movement", "network": "Another computer on the network may wake this one",
+              "bluetooth": "Bluetooth keyboards and mice"}
 
 
 def desktop_name(app_id):
@@ -145,6 +151,7 @@ class Page(BasePage):
             ("power-twice", "When I press it twice", "power key button double press twice lock"),
             ("power-hold", "When I hold it", "power key button long press hold lock"),
             ("lid", "When I close the lid", "lid close laptop sleep hibernate"),
+            ("wake", "What may wake the computer", "wake up sleep keyboard mouse usb network bluetooth receiver"),
             ("what", "What the power modes do", "explain battery saver balanced"))
 
     def __init__(self, window=None):
@@ -278,6 +285,13 @@ class Page(BasePage):
         widgets.show(self.lid_row, False)
         buttons_section = widgets.section("Power button and lid", self.buttons_card)
 
+        # what may wake it, besides the lid and the power button
+        self.wake_card = kiteui.Card()
+        self.wake_section = self.anchor("wake", widgets.section(
+            "What may wake the computer", self.wake_card,
+            widgets.note("Opening the lid and pressing the power button always wake it.")))
+        widgets.show(self.wake_section, False)
+
         # what the modes do, folded away
         self.what = Gtk.Revealer()
         self.what.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
@@ -301,7 +315,7 @@ class Page(BasePage):
         self.what_section.pack_start(what_card, False, False, 0)
         self.what_section.pack_start(self.what, False, False, 0)
         return widgets.column(self.mode_section, self.battery_section, self.health_section, idle_section,
-                              self.awake_section, buttons_section,
+                              self.awake_section, buttons_section, self.wake_section,
                               self.what_section)
 
     def sleep_plugged_only(self):
@@ -518,6 +532,7 @@ class Page(BasePage):
             if not (offered or info["sleep"] or self.upower is not None):
                 widgets.show(self.battery_section, False)
         self.fill_idle(info)
+        self.show_wake(info["wake"])
         self.lock_after.set_quietly(str(power.nearest(power.LOCK_CHOICES, info["lock"])))
         self.fill_buttons(info)
 
@@ -586,6 +601,38 @@ class Page(BasePage):
             self.limit_switch.set_quietly(bool(now))
 
         kiteui.run_async(lambda: power.set_charge_limit(on), done, lambda e: done(not on))
+
+    def show_wake(self, devices):
+        """A switch for each device that can wake the computer; the lid and the power button always may."""
+        icons = {"keyboard": "input-keyboard-symbolic", "mouse": "input-mouse-symbolic",
+                 "network": "network-wired-symbolic", "bluetooth": "bluetooth-active-symbolic"}
+
+        def make(d):
+            control = widgets.switch(d["on"], lambda on: self.on_wake(control, d["key"], on))
+            control.get_accessible().set_name("%s may wake the computer" % d["name"])
+            return kiteui.Row(d["name"], WAKE_WORDS.get(d["kind"]), icon=icons.get(d["kind"], "usb-symbolic"),
+                              control=control)
+
+        widgets.sync_rows(self.wake_card, [(d["key"], (d["name"], d["on"]), lambda d=d: make(d)) for d in devices])
+        widgets.show(self.wake_section, bool(devices))
+
+    def on_wake(self, control, key, on):
+        control.set_sensitive(False)
+
+        def done(devices):
+            if self.on_screen:
+                control.set_sensitive(True)
+                control.set_quietly(next((d["on"] for d in devices if d["key"] == key), not on))
+                self.show_wake(devices)
+
+        def failed(error):
+            control.set_sensitive(True)
+            control.set_quietly(not on)
+            if self.on_screen:
+                self.reread()
+                kiteui.message(self.window, "The choice could not be saved", str(error), error=True)
+
+        kiteui.run_async(lambda: power.set_wake(key, on), done, failed)
 
     def on_screen_off(self, which, value):
         """A screen-off time: kept per power source; the compositor gets the

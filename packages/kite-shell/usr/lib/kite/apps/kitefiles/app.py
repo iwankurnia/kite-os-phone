@@ -30,6 +30,8 @@ recent:/// the files you opened lately.
 
   -h, --help            show this help
   --new-window          always open a new window (the default)
+  --select PATH ...     one window with these items selected, where they are (a tab
+                        for each folder they are in)
   --properties PATH     show only the Properties of PATH
   --search TEXT [FOLDER]  search FOLDER (your home folder) and the folders
                         inside it for names holding TEXT (Start's "Show more
@@ -64,8 +66,9 @@ class FilesApp(kiteui.Application):
         self.clipboard = None
         self.volumes = None
         self.undos = []                   # what Ctrl+Z takes back, the last one at the end (window.remember)
+        self.redos = []                   # what Ctrl+Shift+Z does once more: undone, and nothing was done since
         self.undoing = False
-        self.undo_next = []               # (window, record): asked for while another is being reversed
+        self.undo_next = []               # (window, record, again): asked for while another is being reversed
         self.properties_only = False
         self.skip_activate = False        # `--search` on its own: no extra home window
         nw = Gio.SimpleAction.new("new-window", None)
@@ -80,6 +83,10 @@ class FilesApp(kiteui.Application):
         search = Gio.SimpleAction.new("search", GLib.VariantType.new("(ss)"))
         search.connect("activate", lambda _a, v: self.search(*v.unpack()))
         self.add_action(search)
+        # app.select([PATH ...]): `kite-files --select PATH ...`
+        select = Gio.SimpleAction.new("select", GLib.VariantType.new("as"))
+        select.connect("activate", lambda _a, v: self.select(v.unpack()))
+        self.add_action(select)
 
     def do_startup(self):
         Gtk.Application.do_startup(self)
@@ -110,6 +117,24 @@ class FilesApp(kiteui.Application):
             win._search_deep()
             return False
         GLib.idle_add(go)
+        return win
+
+    def select(self, paths):
+        """One window with PATHS selected: a tab for each folder they are in, the first one shown. For
+        one that is not there (its disk is away), the nearest folder above it that is."""
+        folders = {}
+        for path in paths:
+            there = os.path.lexists(path)
+            folder = os.path.dirname(path)
+            while not os.path.isdir(folder) and folder != "/":
+                folder = os.path.dirname(folder)
+            folders.setdefault(folder, []).extend([path] if there else [])
+        win = None
+        for folder, items in folders.items():
+            if win is None:
+                win = self.open_window(folder, items)
+            else:
+                win.new_tab(folder, select=items or None, background=True)
         return win
 
     def show_properties(self, path):
@@ -143,6 +168,11 @@ class FilesApp(kiteui.Application):
                 return 2, "kite-files: --search needs the TEXT to look for"
             folder = command_args(args[1:2], cwd)[0] if args[1:2] else None
             self.search(args[0].strip(), folder)
+            return 0, ""
+        if argv[1:2] == ["--select"]:
+            if not argv[2:]:
+                return 2, "kite-files: --select needs a PATH"
+            self.select(command_args(argv[2:], cwd))
             return 0, ""
         args = [a for a in argv[1:] if a != "--new-window"]
         if args and args[0] == "--properties":
@@ -207,9 +237,9 @@ class FilesApp(kiteui.Application):
             return False
         GLib.timeout_add(100, finish)
 
-    def open_window(self, location):
+    def open_window(self, location, select=None):
         from .window import FilesWindow
-        select = None
+        select = select or None
         if location and location not in places.SPECIAL and os.path.lexists(location) and not os.path.isdir(location):
             select = [location]
             location = os.path.dirname(location)
@@ -224,6 +254,8 @@ def main(argv):
     # what follows --search is the text and the folder, whatever they look like
     if args[:1] == ["--search"]:
         return search_main(args[1:])
+    if args[:1] == ["--select"]:
+        return select_main(args[1:])
     if any(a in ("-h", "--help") for a in args):
         print(USAGE, end="")
         return 0
@@ -271,6 +303,24 @@ def search_main(args):
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (app.stop_now(), False)[1])
     app.register(None)
     app.activate_action("search", GLib.Variant("(ss)", (text, folder)))
+    if app.get_is_remote():
+        conn = app.get_dbus_connection()
+        if conn is not None:
+            conn.flush_sync(None)            # the request must leave before we exit
+        return 0
+    return app.run([sys.argv[0]])
+
+
+def select_main(paths):
+    """kite-files --select PATH ...: a window with them selected, in the running Files when there is one."""
+    if not paths:
+        print("kite-files: --select needs a PATH", file=sys.stderr)
+        return 2
+    app = FilesApp()
+    app.skip_activate = True
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (app.stop_now(), False)[1])
+    app.register(None)
+    app.activate_action("select", GLib.Variant("as", command_args(paths, os.getcwd())))
     if app.get_is_remote():
         conn = app.get_dbus_connection()
         if conn is not None:

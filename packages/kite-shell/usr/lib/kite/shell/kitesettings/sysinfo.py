@@ -113,6 +113,33 @@ def disk(path="/"):
         return 0, 0
 
 
+def encrypted(path="/", sys_dir="/sys", mounts="/proc/self/mounts"):
+    """Does what holds PATH lie on an encrypted disk (LUKS, also under LVM)? None when that cannot be read."""
+    try:
+        with open(mounts, encoding="utf-8", errors="replace") as f:
+            source = [line.split()[0] for line in f if line.split()[1:2] == [path]][-1]
+    except (OSError, IndexError):
+        return None
+    if not source.startswith("/dev/"):
+        return None                         # the live stick, a container
+    start = os.path.basename(os.path.realpath(source))
+
+    def below(name, depth=0):
+        folder = os.path.join(sys_dir, "class/block", name)
+        try:
+            with open(os.path.join(folder, "dm/uuid")) as f:
+                if f.read().startswith("CRYPT-"):
+                    return True
+        except OSError:
+            pass
+        try:
+            under = os.listdir(os.path.join(folder, "slaves"))
+        except OSError:
+            under = []
+        return depth < 8 and any(below(u, depth + 1) for u in under)
+    return below(start) if os.path.exists(os.path.join(sys_dir, "class/block", start)) else None
+
+
 def kernel():
     return os.uname().release
 

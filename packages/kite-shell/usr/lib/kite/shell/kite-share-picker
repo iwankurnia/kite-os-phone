@@ -173,6 +173,7 @@ class Picker:
         gi.require_version("Gdk", "3.0")
         gi.require_version("Gtk", "3.0")
         from gi.repository import Gdk, GLib, Gtk, Pango
+        Gtk.Widget.set_default_direction(Gtk.TextDirection.LTR)     # English words: see kiteui.py
         from kiteshell import sysdialog
         try:
             from kiteshell import app as shell_app

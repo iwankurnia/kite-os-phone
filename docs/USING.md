@@ -66,7 +66,9 @@ volume, battery) and the clock on the right. Fluent theme, the KiteOS icons.
   on purpose (150 ms or less).
 - **Videos** open in **Video**, **music** in **Music**, folders in **Files**,
   text in **Text Editor**, pictures in **Image Viewer**. Video finds a
-  subtitle file with the video's name beside it (`.srt`, `.ass`, `.vtt` ...),
+  subtitle file with the video's name beside it (`.srt`, `.ass`, `.vtt`,
+  `.sup`, `.idx` with its `.sub` ...), shows the subtitles of films made from
+  Blu-rays, DVDs and television too,
   lets you choose subtitles and the audio track, and starts where you left
   off. Space plays or pauses, Left/Right skip 5 s (Ctrl: 60 s), Up/Down
   change the volume, F or a double-click is full screen. VLC is in App
@@ -599,6 +601,29 @@ a program is using is not moved: close the program first.
 While that disk is not connected, the backup keeps the copy from before and
 says from which day; it also says when only a part of a folder was copied, and
 names links to other drives, which it does not follow.
+
+## Another language
+
+**Settings → Region and language** has every language Debian knows, by its own
+name. Choosing one that is not on the computer yet asks for an administrator's
+password and makes it ready (a few seconds); the letters it needs and the
+translations of some apps come from the internet, and are offered again when
+there was none. **Sign out**, and Brave, OnlyOffice and the others use it. KiteOS's
+own windows are in English in every language. The formats of dates, numbers and
+money, the clock and the first day of the week are chosen apart from it. **Use mine**
+gives the login screen and new accounts the same.
+
+## Hotels, airports, trains: networks with a sign-in page
+
+KiteOS says "“Hotel” wants you to sign in". **Sign in** opens the network's page; for
+a network you have just joined it opens by itself. It is a window of its own, which
+knows nothing of your browser: no proxy, no cookies, and forgotten when you close it.
+If it does not show up, switch a VPN off and press **Sign in** beside the network in
+Quick settings or Settings → Network.
+
+To notice such networks, the computer fetches a small page from Debian
+(network-test.debian.org) at each connection and once an hour. **Settings → Network →
+Check for internet and sign-in pages** switches that off.
 
 ## Behind a proxy
 

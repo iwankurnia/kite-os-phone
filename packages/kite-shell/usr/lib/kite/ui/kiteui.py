@@ -29,6 +29,7 @@ classes kite-pill, kite-round and kite-pill-group are kept from an earlier
 look so that no caller breaks.
 """
 import math
+import locale
 import os
 import sys
 import threading
@@ -43,6 +44,15 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango  # noqa: E402
 import kitespoken  # noqa: E402,F401  (in this folder: names icon buttons for a screen reader)
 import kitetabs  # noqa: E402  (GTK-free, in this folder)
 import kitetouch  # noqa: E402  (in this folder)
+
+# KiteOS's own words are English, so its windows run from the left also where
+# the language of the desktop runs from the right (GTK would turn them round:
+# an English sentence then has its full stop in front). Names and texts in
+# Arabic or Hebrew still run their own way, each by itself.
+Gtk.Widget.set_default_direction(Gtk.TextDirection.LTR)
+# ... and so are GTK's own beside them (the dialog to open a file, Cut, Copy and Paste in a text box). Only here: the
+# environment stays, so programs that are started from here, the names of apps and kinds of files keep the language.
+locale.setlocale(locale.LC_MESSAGES, "C")
 
 CSS = os.environ.get("KITE_UI_CSS", "/usr/share/kite/ui/kite-ui.css")
 _loaded = False
@@ -89,6 +99,7 @@ def init(name=None, extra_css=None):
         Gtk.StyleContext.add_provider_for_screen(screen, provider,
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
     if not _loaded:
+        _wheel_for_all()
         _follow_contrast(screen)
         _follow_theme(screen)
     _loaded = True
@@ -141,7 +152,23 @@ def dark_content():
 
 
 CONTRAST_CSS = os.environ.get("KITE_UI_CONTRAST_CSS", "/usr/share/kite/ui/kite-ui-contrast.css")
-_contrast = {"provider": None}
+_contrast = {"provider": None, "controls": None}
+# Check boxes and radio buttons are drawn by the person's style sheet for all GTK apps (gtk-apps.css), which is above an
+# app's own: so this goes above that one. What is not chosen has an edge: a grey disc on white could not be seen.
+CONTRAST_CONTROLS = b"""
+check, checkbutton check, treeview.view check, list row check,
+radio, checkbutton radio, radiobutton radio, treeview.view radio, list row radio, radio:hover, radio:active {
+    border-color: @theme_fg_color; background-color: @theme_base_color; box-shadow: inset 0 0 0 1px @theme_fg_color;
+}
+check:checked, check:indeterminate, radio:checked, radio:checked:hover, radio:checked:active {
+    border-color: @theme_selected_bg_color; background-color: @theme_selected_bg_color; box-shadow: none;
+}
+"""
+
+
+def high_contrast():
+    """For what is drawn by hand (style sheets have kite-ui-contrast.css)."""
+    return _contrast["provider"] is not None
 
 
 def _follow_contrast(screen):
@@ -164,10 +191,14 @@ def _follow_contrast(screen):
                 return
             Gtk.StyleContext.add_provider_for_screen(screen, provider,
                                                      Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
-            _contrast["provider"] = provider
+            controls = Gtk.CssProvider()
+            controls.load_from_data(CONTRAST_CONTROLS)
+            Gtk.StyleContext.add_provider_for_screen(screen, controls, Gtk.STYLE_PROVIDER_PRIORITY_USER + 2)
+            _contrast.update(provider=provider, controls=controls)
         elif not high and _contrast["provider"] is not None:
-            Gtk.StyleContext.remove_provider_for_screen(screen, _contrast["provider"])
-            _contrast["provider"] = None
+            for provider in _contrast.values():
+                Gtk.StyleContext.remove_provider_for_screen(screen, provider)
+            _contrast.update(provider=None, controls=None)
 
     settings.connect("notify::gtk-theme-name", follow)
     follow()
@@ -1325,30 +1356,74 @@ def wheel_scrolls_page(widget):
     """The wheel (or two fingers) over a slider, number box or drop-down in
     WIDGET scrolls the page it is in. GTK 3 changes the value instead: a
     setting changed unseen while somebody scrolled past it. Where nothing
-    scrolls, the wheel goes on changing the value."""
+    scrolls, the wheel goes on changing the value, and in a number box that
+    somebody clicked or typed in. init() does this for every control the
+    program makes (_wheel_for_all)."""
     def wheel(control, event):
         if event.type != Gdk.EventType.SCROLL:
             return False
-        scroller = control.get_ancestor(Gtk.ScrolledWindow)
-        if scroller is None:
+        if isinstance(control, Gtk.SpinButton) and control.has_focus() and getattr(control, "kite_used", False):
             return False
-        adjustment = scroller.get_vadjustment()
-        if adjustment.get_upper() <= adjustment.get_page_size():
-            return False
-        scroller.event(event)
-        return True
+        part = control.get_parent()
+        while part is not None:                 # (a box that shows all it has may lie in a page that scrolls)
+            if isinstance(part, Gtk.ScrolledWindow) and part.get_policy()[1] != Gtk.PolicyType.NEVER:
+                adjustment = part.get_vadjustment()
+                if adjustment.get_upper() > adjustment.get_page_size():
+                    part.event(event)
+                    return True
+            part = part.get_parent()
+        return False
 
     def inside(part):                               # a drop-down's button takes the wheel
-        part.connect("event", wheel)
+        take(part)
         if isinstance(part, Gtk.Container):
             part.forall(inside)
 
+    def take(part):
+        if not getattr(part, "kite_wheel", False):
+            part.kite_wheel = True
+            part.connect("scroll-event", wheel)
+
     if isinstance(widget, (Gtk.Scale, Gtk.SpinButton)):
-        widget.connect("event", wheel)
+        take(widget)
+        if isinstance(widget, Gtk.SpinButton):      # (the keyboard's place on a page that just opened is no use of it)
+            for signal, used in (("button-press-event", True), ("key-press-event", True), ("focus-out-event", False)):
+                widget.connect(signal, _used, used)
     elif isinstance(widget, Gtk.ComboBox):
         inside(widget)
     elif isinstance(widget, Gtk.Container):
         widget.foreach(wheel_scrolls_page)
+
+
+def _used(control, _event, used):
+    control.kite_used = used
+    return False
+
+
+def _wheel_for_all():
+    """wheel_scrolls_page for every slider, number box and drop-down from now on, as each is made (GObject's
+    emission hooks would run for every widget under the pointer at each step of the wheel)."""
+    if getattr(Gtk.Scale, "kite_wheel_all", False):
+        return
+    Gtk.Scale.kite_wheel_all = True
+
+    def wrap(kind, name):
+        made = getattr(kind, name)
+        if name == "__init__":
+            def init(self, *args, **kwargs):
+                made(self, *args, **kwargs)
+                wheel_scrolls_page(self)
+            kind.__init__ = init
+        else:
+            def new(*args, **kwargs):
+                control = made(*args, **kwargs)
+                wheel_scrolls_page(control)
+                return control
+            setattr(kind, name, staticmethod(new))
+    for kind in (Gtk.Scale, Gtk.SpinButton, Gtk.ComboBox, Gtk.ComboBoxText):
+        for name in ("__init__", "new", "new_with_range", "new_with_entry", "new_with_model", "new_with_model_and_entry"):
+            if name in kind.__dict__ or (name == "__init__" and kind is not Gtk.ComboBoxText):
+                wrap(kind, name)
 
 
 class Row(Gtk.ListBoxRow):
@@ -1586,14 +1661,14 @@ def _footer_to_edges(dialog, footer):
         kids[-1].set_margin_bottom(kids[-1].get_margin_bottom() + bottom)
 
 
-def confirm(parent, title, text=None, ok="OK", cancel="Cancel", destructive=False):
-    """Ask; True when the person chose OK."""
+def confirm(parent, title, text=None, ok="OK", cancel="Cancel", destructive=False, careful=False):
+    """Ask; True when the person chose OK. CAREFUL: Enter alone means Cancel."""
     dialog = Gtk.MessageDialog(transient_for=parent, modal=True, message_type=Gtk.MessageType.QUESTION,
                                text=title, secondary_text=text)
     dialog.add_button(cancel, Gtk.ResponseType.CANCEL)
     button = dialog.add_button(ok, Gtk.ResponseType.OK)
     add_class(button, "destructive-action" if destructive else "suggested-action")
-    dialog.set_default_response(Gtk.ResponseType.CANCEL if destructive else Gtk.ResponseType.OK)
+    dialog.set_default_response(Gtk.ResponseType.CANCEL if destructive or careful else Gtk.ResponseType.OK)
     dialog_look(dialog)
     if destructive:
         # The second press of a double click on the question before lands on this one's button, which comes up at the
@@ -1711,6 +1786,52 @@ def _ask_lines(dialog, value, ok, placeholder):
     result = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False) if answer == Gtk.ResponseType.OK else None
     dialog.destroy()
     return result
+
+
+# What a key is called, where GTK's name for it is not the one on the keys and in KiteOS's sentences
+KEY_NAMES = {"Return": "Enter", "KP_Enter": "Enter", "ISO_Enter": "Enter", "Escape": "Esc", "BackSpace": "Backspace",
+             "space": "Space", "Page_Up": "Page Up", "Page_Down": "Page Down", "Prior": "Page Up", "Next": "Page Down",
+             "KP_Delete": "Delete", "plus": "+", "minus": "\u2212", "equal": "=", "comma": ",", "period": "."}
+
+
+def key_text(key, mods=0):
+    """"Ctrl+Shift+N", "Alt+Enter" for a keyval and its modifiers: Ctrl first, as it is written everywhere."""
+    names = [name for mask, name in ((Gdk.ModifierType.CONTROL_MASK, "Ctrl"), (Gdk.ModifierType.MOD1_MASK, "Alt"),
+                                     (Gdk.ModifierType.SHIFT_MASK, "Shift"), (Gdk.ModifierType.SUPER_MASK, "Super")) if mods & mask]
+    name = Gdk.keyval_name(key) or ""
+    sign = Gdk.keyval_to_unicode(key)
+    name = KEY_NAMES.get(name) or (chr(sign).upper() if sign > 32 and sign != 127 else name.replace("_", " "))
+    return "+".join(names + [name])
+
+
+def menu_keys(menu):
+    """The keys in a menu made from a model (Gtk.Menu.new_from_model) and in its submenus in KiteOS's words (key_text):
+    GTK 3 says "Shift+Ctrl+1" and "Return". Each moves from the item's GtkAccelLabel to a plain label at its right
+    (class kite-menu-key)."""
+    for child in menu.get_children():
+        if not isinstance(child, Gtk.MenuItem):
+            continue
+        if child.get_submenu() is not None:
+            menu_keys(child.get_submenu())
+        box = child.get_child()
+        for label in box.get_children() if isinstance(box, Gtk.Box) else ():
+            key, mods = label.get_accel() if isinstance(label, Gtk.AccelLabel) else (0, 0)
+            if not key:
+                continue
+            label.set_accel(0, 0)
+            # GtkModelMenuItem packs its label at the box's end: the name
+            # keeps the room on the left, the key goes after it
+            for part in box.get_children():
+                box.child_set_property(part, "pack-type", Gtk.PackType.START)
+                if isinstance(part, Gtk.Image):
+                    box.reorder_child(part, 0)
+            box.child_set_property(label, "expand", True)
+            label.set_xalign(0.0)
+            shown = Gtk.Label(label=key_text(key, mods), xalign=1.0)
+            add_class(shown, "kite-menu-key")
+            box.pack_end(shown, False, False, 0)
+            shown.show()
+    return menu
 
 
 def popup_menu(widget, event, items):
@@ -2281,6 +2402,10 @@ class TitleTab(Gtk.EventBox):
         if target is not None and target.name() == URI_TARGET and not self._hover_timer \
                 and not self.is_active():
             self._hover_timer = GLib.timeout_add(TAB_HOVER_OPEN_MS, self._hover_open)
+        if target is not None and target.name() == URI_TARGET and self.strip.drop_action is not None:
+            action = self.strip.drop_action(self.tab, ctx, self)
+            if action is not None:
+                Gdk.drag_status(ctx, action, time)      # what the pointer shows (GTK's own answer was "copy")
         return False
 
     def _hover_open(self):
@@ -2362,6 +2487,7 @@ class TitleTabs(Gtk.Box):
         self.set_valign(Gtk.Align.FILL)
         self.close_tooltip = close_tooltip
         self.accept_files = accept_files
+        self.drop_action = None         # drop_action(tab, context, widget): the Gdk.DragAction of files dropped on a tab
         self.buttons = {}                    # tab id -> TitleTab
         self.on_select = self.on_close = self.on_reorder = self.on_drop = self.on_menu = \
             lambda *a: None

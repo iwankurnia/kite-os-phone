@@ -10,7 +10,7 @@ shell. Secrets (passwords) come on stdin, never on a command line.
         the system user _kitesetup, the sudoers file, the "setup pending"
         flag, greetd showing the setup instead of the login screen
   kite-setup-apply locale LANG [FORMATS]    language and formats (en_GB.UTF-8),
-        made if missing (locale-gen), /etc/default/locale
+        made if missing (locale-gen), /etc/locale.conf
   kite-setup-apply timezone ZONE            Asia/Jakarta
   kite-setup-apply keyboard LAYOUTS [VARIANTS]   gb or gb,us (with variants:
         ",dvorak"); /etc/default/keyboard; two layouts switch with Alt+Shift
@@ -63,6 +63,7 @@ SUDOERS = "etc/sudoers.d/kite-setup"
 GREETD = "etc/kite/greetd.toml"
 DROPIN = "etc/systemd/system/greetd.service.d/kite.conf"
 HELPER = "/usr/lib/kite/setup/kite-setup-apply"
+LANGUAGE = "/usr/lib/kite/kite-language"
 SETUP_CAGE = "/usr/lib/kite/setup/kite-setup-cage"
 SESSION = "/usr/lib/kite/shell/kite-session"
 CLEANUP_UNIT = "kite-setup-cleanup.service"
@@ -181,6 +182,17 @@ def write(rel, text, mode=0o644, owner=None):
     os.chmod(tmp, mode)
     if owner is not None and LIVE:
         os.chown(tmp, *owner)
+    os.replace(tmp, target)
+
+
+def link(points_to, rel):
+    """REL is a link to POINTS_TO, in one step."""
+    target = path(rel)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    tmp = target + ".kite-new"
+    if os.path.lexists(tmp):
+        os.remove(tmp)
+    os.symlink(points_to, tmp)
     os.replace(tmp, target)
 
 
@@ -375,7 +387,9 @@ def cmd_locale(args):
     body = ["# Written by KiteOS setup (Settings > Time & language changes it)", "LANG=%s" % lang]
     if formats != lang:
         body += ["%s=%s" % (key, formats) for key in FORMAT_KEYS]
-    write("etc/default/locale", "\n".join(body) + "\n")
+    # /etc/default/locale is Debian's link to it: a file of its own there would hide what Settings writes later
+    write("etc/locale.conf", "\n".join(body) + "\n")
+    link("../locale.conf", "etc/default/locale")
     say("Language %s, formats %s" % (lang, formats))
 
 
@@ -657,9 +671,28 @@ def cmd_signin(args):
 
 
 # -------------------------------------------------------------- update --
+def language_letters():
+    """The letters of the language chosen before, now that there is a network
+    (a few MB for Thai, Hindi, Japanese ...; nothing for most). Settings
+    offers them again when this does not work."""
+    chosen = dict(line.split("=", 1) for line in (read("etc/locale.conf") or "").splitlines() if re.match("[A-Z_]+=", line))
+    lang = chosen.get("LANG", "")
+    formats = chosen.get("LC_TIME", lang)
+    known = world.supported(ROOT)
+    if lang not in known or formats not in known or lang.startswith(("C.", "en_")) and formats.startswith("en_"):
+        return
+    try:
+        rc, out = run([LANGUAGE, "add", "--letters", lang, formats], timeout=900)
+    except Refused:
+        return
+    if rc != 0:
+        print("kite-setup-apply: kite-language: %s" % out.strip()[-300:], file=sys.stderr)
+
+
 def cmd_update(args):
     if args:
         raise Refused("say: update")
+    language_letters()
     rc, _out = run(["kite-update"], stream=True, timeout=3600)
     if rc != 0:
         raise RuntimeError("KiteOS could not be updated now; App Centre's Updates page does it later")

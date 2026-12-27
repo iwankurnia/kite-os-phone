@@ -80,6 +80,8 @@ APPS = {
                   ("script", APPS_DIR + "/kite-clock"), "make_app", APPS_DIR + "/kite-clock"),
     "recorder": _app("recorder", "org.kiteos.SoundRecorder", "kite-recorder",
                      ("script", APPS_DIR + "/kite-recorder"), "make_app", APPS_DIR + "/kite-recorder"),
+    "webapps": _app("webapps", "org.kiteos.WebApps", "kite-webapps",
+                    ("script", APPS_DIR + "/kite-webapps"), "make_app", APPS_DIR + "/kite-webapps"),
     "settings": _app("settings", "org.kiteos.Settings", "kite-settings",
                      ("module", SHELL_DIR, "kitesettings.app"), "Settings", SHELL_DIR + "/kite-settings"),
 }

@@ -22,7 +22,7 @@ MPRIS_NAME = "org.mpris.MediaPlayer2.kitevideo"
 MPRIS_IDENTITY = "Video"
 TRACK_ID = "/org/kiteos/Video/Track"
 
-SUBTITLE_EXTS = (".srt", ".ass", ".ssa", ".vtt", ".sub")
+SUBTITLE_EXTS = (".srt", ".ass", ".ssa", ".vtt", ".sub", ".idx", ".sup")     # words before pictures
 VIDEO_EXTS = (".mp4", ".m4v", ".mkv", ".webm", ".avi", ".mov", ".qt", ".ts", ".mts", ".m2ts",
               ".mpg", ".mpeg", ".ogv", ".ogg", ".3gp", ".flv", ".wmv", ".asf", ".divx", ".vob")
 
@@ -56,8 +56,9 @@ def language_name(code):
 def find_subtitles(video, names=None):
     """Subtitle files beside VIDEO with its name: film.srt, film.en.srt,
     film.English.ass ... (any case of the extension). The file with exactly
-    the video's name comes first, then the others by name. NAMES is the
-    folder's listing (os.listdir when None)."""
+    the video's name comes first, then the others by name. Of film.idx and
+    film.sub (pictures, VobSub) only the .idx, which names the languages and
+    the colours. NAMES is the folder's listing (os.listdir when None)."""
     folder = os.path.dirname(os.path.abspath(video))
     base = os.path.splitext(os.path.basename(video))[0]
     if names is None:
@@ -66,12 +67,14 @@ def find_subtitles(video, names=None):
         except OSError:
             return []
     exact, tagged = [], []
-    low_base = base.lower()
+    low_base, lower = base.lower(), {n.lower() for n in names}
     for name in names:
         stem, ext = os.path.splitext(name)
         if ext.lower() not in SUBTITLE_EXTS:
             continue
         low = stem.lower()
+        if (ext.lower() == ".sub" and low + ".idx" in lower) or (ext.lower() == ".idx" and low + ".sub" not in lower):
+            continue
         if low == low_base:
             exact.append(name)
         elif low.startswith(low_base + ".") and len(low) > len(low_base) + 1:
@@ -90,6 +93,15 @@ def subtitle_label(video, sub):
         parts = [p for p in tag.split(".") if p]
         return "%s (file)" % " · ".join(language_name(p) or names.shown(p) for p in parts)
     return names.base(sub)
+
+
+def picture_label(video, sub, language, others):
+    """One language of a subtitle file with pictures: film.idx -> "English (file)". OTHERS: has it more than one?"""
+    name = language_name(language)
+    label = subtitle_label(video, sub)
+    if not name or (label.endswith(" (file)") and not others):
+        return label
+    return "%s (file)" % name if not label.endswith(" (file)") else "%s · %s" % (name, label)
 
 
 def track_label(kind, number, tags=None):

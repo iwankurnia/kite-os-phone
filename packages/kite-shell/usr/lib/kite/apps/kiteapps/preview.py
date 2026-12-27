@@ -10,7 +10,6 @@ import math
 import mimetypes
 import os
 import struct
-import subprocess
 import sys
 import time
 
@@ -78,6 +77,7 @@ MARKUP_COLOURS = (("Red", "#E5484D"), ("Orange", "#F76B15"), ("Yellow", "#FFC53D
                   ("Black", "#1C1C1C"), ("White", "#FFFFFF"))
 MARKUP_WIDTHS = (2, 4, 8)
 HIGHLIGHT_COLOURS = (("Yellow", "#FFE066"), ("Green", "#9BE89B"), ("Blue", "#9CD2FF"), ("Pink", "#FFA8D2"))
+TEXT_SIZES = (9, 12, 16, 24)        # points: words put on a PDF's page
 SLIDESHOW_SECONDS = (3, 5, 10, 20)
 
 DEFAULTS = {
@@ -88,6 +88,8 @@ DEFAULTS = {
     "markup_colour": "#E5484D",
     "markup_width": 4,
     "highlight_colour": "#FFE066",
+    "text_colour": "#1C1C1C",
+    "text_size": 12,
     "slideshow_seconds": 5,
 }
 
@@ -116,6 +118,10 @@ def clean_settings(data):
         out["markup_width"] = data["markup_width"]
     if data.get("highlight_colour") in [c[1] for c in HIGHLIGHT_COLOURS]:
         out["highlight_colour"] = data["highlight_colour"]
+    if data.get("text_colour") in [c[1] for c in MARKUP_COLOURS]:
+        out["text_colour"] = data["text_colour"]
+    if data.get("text_size") in TEXT_SIZES:
+        out["text_size"] = data["text_size"]
     if data.get("slideshow_seconds") in SLIDESHOW_SECONDS:
         out["slideshow_seconds"] = data["slideshow_seconds"]
     return out
@@ -186,6 +192,11 @@ def with_extension(path, fmt):
     if format_of_path(path) is None and not _document_ext(ext):
         stem = path                     # "holiday.v2" is a name, not a kind of file
     return stem + format_info(fmt)[2]
+
+
+def touched(steps):
+    """Was something cut off or painted over (not only turned, resized or its colours changed)?"""
+    return any(step[0] not in ("rotate", "flip", "resize") for step in steps)
 
 
 def saver_options(fmt, quality):
@@ -898,6 +909,11 @@ class History:
         self.state = state
         self._saved = state
 
+    def amend(self, state):
+        """STATE in place of the state now: more of the same step (the next letter of a word)."""
+        self.state = state
+        self._future = []
+
     def push(self, state):
         if state == self.state:
             return
@@ -931,8 +947,9 @@ class History:
     def dirty(self):
         return self.state != self._saved
 
-    def mark_saved(self):
-        self._saved = self.state
+    def mark_saved(self, state=None):
+        """The state now, or STATE: the one that was written, when something was changed meanwhile."""
+        self._saved = self.state if state is None else state
 
     def reset(self, state):
         self.__init__(state)
@@ -981,6 +998,13 @@ def pages_unchanged(pages, count):
     """True when PAGES is still the opened file's own pages in order, none
     turned: saving can then keep the file and only add annotations."""
     return tuple(pages) == pages_identity(count)
+
+
+# What was filled into the forms: {(source, field's group): value}, never changed in place either.
+
+def values_of(values, source):
+    """{group: value} of one source."""
+    return {group: v for (s, group), v in values.items() if s == source}
 
 
 def rotated_size(width, height, rotation):
@@ -1045,7 +1069,9 @@ def qpdf_args(pages, paths, out):
             turns.setdefault(r % 360, []).append(n + 1)
     for r in sorted(turns):
         args.append("--rotate=+%d:%s" % (r, page_ranges(turns[r])))
-    args += ["--empty", "--pages"]
+    # the opened file is what the pages go into: its bookmarks, attachments, tags and form stay
+    # (into an empty one only the pages came along, until 27 December 2026)
+    args += [paths[0], "--pages"]
     runs = []                               # consecutive pages from one file
     for s, i, _r in pages:
         if runs and runs[-1][0] == s:
@@ -1057,26 +1083,6 @@ def qpdf_args(pages, paths, out):
         args += [paths[s], page_ranges(nums) if nums == sorted(nums) else ",".join(map(str, nums))]
     args += ["--", out]
     return args
-
-
-def _qpdf_locked(args):
-    """Run qpdf with ARGS given on its standard input ("@-", one a line): a
-    password on the command line could be read by every program running."""
-    run = subprocess.run(["qpdf", "@-"], input="\n".join(args) + "\n", capture_output=True, text=True)
-    if run.returncode not in (0, 3):                  # 3: written, with warnings
-        raise RuntimeError(run.stderr.strip() or "qpdf failed")
-
-
-def unlock_pdf(path, password, out):
-    """Write the PDF at PATH to OUT without its password (for a private
-    working copy: qpdf then adds to it as to any other)."""
-    _qpdf_locked(["--password=" + password, "--decrypt", path, out])
-
-
-def lock_pdf(plain, original, password, out):
-    """Write PLAIN to OUT, protected as ORIGINAL is (opened with PASSWORD):
-    the same passwords, encryption and permissions."""
-    _qpdf_locked([plain, "--copy-encryption=" + original, "--encryption-file-password=" + password, out])
 
 
 # --------------------------------------------------------- PDF geometry --
@@ -1095,18 +1101,6 @@ def view_to_pdf(x, y, w, h, page_height, scale):
     return (x / scale, page_height - (y + h) / scale, (x + w) / scale, page_height - y / scale)
 
 
-def quads_for(rects, page_height):
-    """Top-origin rectangles (x, y, w, h, in points) -> the quadrilaterals of
-    a text-markup annotation in PDF space, each four (x, y) points in the
-    order the PDF format wants: upper left, upper right, lower left, lower
-    right."""
-    quads = []
-    for x, y, w, h in rects:
-        top, bottom = page_height - y, page_height - (y + h)
-        quads.append(((x, top), (x + w, top), (x, bottom), (x + w, bottom)))
-    return quads
-
-
 # Annotations go into the PDF through qpdf's JSON update (qpdf 11 or later):
 # Poppler's GLib binding can write notes, but its highlight, underline and
 # strike-out constructors take an array of structures that PyGObject cannot
@@ -1121,50 +1115,79 @@ def pdf_date(ts):
     return time.strftime("D:%Y%m%d%H%M%SZ", time.gmtime(ts))
 
 
-def _resolve(objects, value):
+def resolve(objects, value):
     """A qpdf JSON value with one level of indirection followed."""
     if isinstance(value, str) and value.endswith(" R"):
         return objects.get("obj:" + value, {}).get("value")
     return value
 
 
+def page_inherits(objects, page_ref, key):
+    """KEY of a page: its own, or its parents' in the page tree, as the PDF format says."""
+    ref, seen = page_ref, set()
+    while isinstance(ref, str) and ref not in seen:
+        seen.add(ref)
+        page = resolve(objects, ref)
+        if not isinstance(page, dict):
+            return None
+        value = resolve(objects, page.get(key))
+        if value is not None:
+            return value
+        ref = page.get("/Parent")
+    return None
+
+
 def page_box_origin(objects, page_ref):
-    """The lower-left corner of the page's visible box (CropBox, else
-    MediaBox, inherited from the page tree as the PDF format says): Poppler's
-    coordinates start there, the file's coordinates at 0, 0."""
+    """The lower-left corner of what is seen of the page: the CropBox, no larger than the MediaBox. Poppler's
+    coordinates start there, the file's at 0, 0."""
+    corners = []
     for key in ("/CropBox", "/MediaBox"):
-        ref, seen = page_ref, set()
-        while ref and ref not in seen:
-            seen.add(ref)
-            page = _resolve(objects, ref) or {}
-            box = _resolve(objects, page.get(key))
-            if isinstance(box, list) and len(box) == 4:
-                nums = [float(_resolve(objects, v)) for v in box]
-                return min(nums[0], nums[2]), min(nums[1], nums[3])
-            ref = page.get("/Parent")
-    return 0.0, 0.0
+        box = page_inherits(objects, page_ref, key)
+        nums = [resolve(objects, v) for v in box] if isinstance(box, list) and len(box) == 4 else []
+        if nums and all(isinstance(v, (int, float)) for v in nums):
+            corners.append((float(min(nums[0], nums[2])), float(min(nums[1], nums[3]))))
+    return (max(c[0] for c in corners), max(c[1] for c in corners)) if corners else (0.0, 0.0)
 
 
-def annot_objects(kind, colour, geom, text, page_ref, page_height, origin, date):
+def page_turn(objects, page_ref):
+    """The page's own /Rotate: 0, 90, 180 or 270. Poppler shows the page turned by it, and what Preview knows of
+    a page (its size, places on it) is of the turned one; the file's places are of the page before that."""
+    turn = page_inherits(objects, page_ref, "/Rotate")
+    return int(turn) // 90 * 90 % 360 if isinstance(turn, (int, float)) else 0
+
+
+def file_point(x, y, size, turn, origin):
+    """A place on the page as shown (SIZE, from its top left) -> in the file's coordinates."""
+    w, h = rotated_size(size[0], size[1], turn)             # before its own turn
+    x, y = unrotate_point(x, y, turn, w, h)
+    return round(origin[0] + x, 3), round(origin[1] + h - y, 3)
+
+
+def file_rect(rect, size, turn, origin):
+    """(x, y, w, h) on the page as shown -> the file's [left, bottom, right, top]."""
+    x, y, w, h = rect
+    a, b = file_point(x, y, size, turn, origin), file_point(x + w, y + h, size, turn, origin)
+    return [min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1])]
+
+
+def annot_objects(kind, colour, geom, text, page_ref, size, origin, date, turn=0):
     """The PDF dictionary (qpdf JSON form) of one of Preview's annotations.
     GEOM is Preview's own: top-origin rectangles in points for a text
-    markup, one (x, y) point for a note."""
-    ox, oy = origin
+    markup, one (x, y) point for a note, on a page of SIZE as it is shown."""
     rgb = [round(v, 4) for v in hex_to_rgb(colour)]
     base = {"/Type": "/Annot", "/P": page_ref, "/C": rgb, "/M": "u:" + date}
     if kind == "note":
-        x, y = geom[0]
-        top = oy + page_height - y
+        x, y = file_point(*geom[0], size, turn, origin)
         return dict(base, **{"/Subtype": "/Text", "/Name": "/Comment", "/Open": False,
-                             "/Rect": [ox + x, top - NOTE_SIZE, ox + x + NOTE_SIZE, top],
+                             "/Rect": [x, y - NOTE_SIZE, x + NOTE_SIZE, y],
                              "/Contents": "u:" + (text or ""),
                              "/F": ANNOT_PRINT | ANNOT_NO_ZOOM | ANNOT_NO_ROTATE})
     if kind not in MARKUP_SUBTYPES:
         raise ValueError(kind)
     quads = []
-    for quad in quads_for(geom, page_height):
-        for qx, qy in quad:
-            quads += [round(ox + qx, 3), round(oy + qy, 3)]
+    for x, y, w, h in geom:                     # upper left, upper right, lower left, lower right, as it is read
+        for corner in ((x, y), (x + w, y), (x, y + h), (x + w, y + h)):
+            quads += file_point(*corner, size, turn, origin)
     xs, ys = quads[0::2], quads[1::2]
     out = dict(base, **{"/Subtype": MARKUP_SUBTYPES[kind], "/QuadPoints": quads,
                         "/Rect": [min(xs), min(ys), max(xs), max(ys)], "/F": ANNOT_PRINT})
@@ -1173,12 +1196,12 @@ def annot_objects(kind, colour, geom, text, page_ref, page_height, origin, date)
     return out
 
 
-def annot_update(info, marks, heights, date):
+def annot_update(info, marks, sizes, date):
     """The --update-from-json document that adds MARKS to a PDF.
 
     INFO is qpdf's --json=2 output for the file (keys "pages" and "qpdf"),
-    MARKS a list of (page index, (kind, colour, geom, text)), HEIGHTS the
-    page heights Preview measured them in (Poppler's, by page index).
+    MARKS a list of (page index, (kind, colour, geom, text)), SIZES the
+    pages' sizes Preview measured them in (Poppler's, by page index).
     Annotations become new objects; each page's /Annots (or the array it
     points to) gets their references after the ones it had."""
     head, objects = info["qpdf"][0], info["qpdf"][1]
@@ -1188,18 +1211,24 @@ def annot_update(info, marks, heights, date):
         page_ref = info["pages"][idx]["object"]
         next_id += 1
         ref = "%d 0 R" % next_id
-        changed["obj:" + ref] = {"value": annot_objects(kind, colour, geom, text, page_ref, heights[idx],
-                                                        page_box_origin(objects, page_ref), date)}
-        page_key = "obj:" + page_ref
-        page = changed.get(page_key, objects[page_key])["value"]
-        annots = page.get("/Annots")
-        if isinstance(annots, str) and annots.endswith(" R"):         # an array object of its own
-            key = "obj:" + annots
-            arr = changed.get(key, objects.get(key, {"value": []}))["value"]
-            changed[key] = {"value": list(arr) + [ref]}
-        else:
-            changed[page_key] = {"value": dict(page, **{"/Annots": list(annots or []) + [ref]})}
+        changed["obj:" + ref] = {"value": annot_objects(kind, colour, geom, text, page_ref, sizes[idx],
+                                                        page_box_origin(objects, page_ref), date,
+                                                        page_turn(objects, page_ref))}
+        add_to_page(objects, changed, page_ref, ref)
     return {"qpdf": [dict(head, maxobjectid=next_id), changed]}
+
+
+def add_to_page(objects, changed, page_ref, ref):
+    """The annotation REF at the end of a page's /Annots, in CHANGED (objects as they will be, by key)."""
+    page_key = "obj:" + page_ref
+    page = changed.get(page_key, objects[page_key])["value"]
+    annots = page.get("/Annots")
+    if isinstance(annots, str) and annots.endswith(" R"):         # an array object of its own
+        key = "obj:" + annots
+        arr = changed.get(key, objects.get(key, {})).get("value")
+        changed[key] = {"value": (list(arr) if isinstance(arr, list) else []) + [ref]}
+    else:
+        changed[page_key] = {"value": dict(page, **{"/Annots": list(annots or []) + [ref]})}
 
 
 def merge_line_rects(rects, tolerance=2.0):

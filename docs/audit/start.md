@@ -27,7 +27,7 @@ key does there, and he saw them when he spoke. If they are meant too, they are `
 - **Card** 580 x 600, 12 px corners, frosted (`fit_room` for the on-screen keyboard and low screens), 20 px at the sides.
 - **Search field**: a rounded rectangle, 36 px high, "Search apps, files, or type >command…"; at its right `>_`, which puts ">" into it; with words in it a cross and "Esc". With the focus: accent outline and a soft ring.
 - **Pinned**: white cards, five in a line, icon 42 px (the size KiteOS's icons are drawn for), name in up to two lines; no limit to their number. Empty: "Drag an app here to pin it".
-- **Recent**: the four apps used last that have no card above. Not there while there are none.
+- **Recent**: the four apps opened last, wherever they were opened, pinned ones too (owner, 27 December 2026; before, only what Start opened and what had no card above). Not there while there are none.
 - **All Apps**: by the alphabet in two columns, letter headings, 33 px rows with a 20 px icon. An index A to Z at the right edge: a click, a drag or the arrow keys jump, letters without apps are pale; other scripts and digits
   under "#". A letter with very many apps goes on in the second column. The section's title stays at the top while the rows scroll (his wish of 8 December), now in the middle, where it covers no name.
 - **Foot**: picture and name (opens Your account); **CPU and RAM** (opens Task Manager), read from /proc every 2 s only while Start is open; Settings; Power. A right click on the foot chooses: Downloads (picture 2; off at first), Processor and memory.

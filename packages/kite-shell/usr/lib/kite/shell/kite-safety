@@ -322,6 +322,7 @@ class Safety:
         gi.require_version("Gdk", "3.0")
         gi.require_version("Gtk", "3.0")
         from gi.repository import Gdk, Gtk
+        Gtk.Widget.set_default_direction(Gtk.TextDirection.LTR)     # English words: see kiteui.py
         from kiteshell import sysdialog
 
         win = Gtk.Window(title="Safety options")

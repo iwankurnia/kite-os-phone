@@ -231,15 +231,15 @@ def test_locale_names():
     assert locales.normalise("en_GB.iso88591") is None
     assert locales.parse_installed("C\nC.utf8\nPOSIX\nid_ID.utf8\nen_GB.utf8\nen_GB.UTF-8\n") == \
         ["en_GB.UTF-8", "id_ID.UTF-8"]
-    assert locales.is_valid_locale_name("en_GB.UTF-8") and not locales.is_valid_locale_name("en_GB")
 
 
 def test_locale_words_and_examples():
     info = locales.parse_keywords('language="English"\nterritory="United Kingdom"\ndecimal_point="."\n'
                                   'thousands_sep=","\nmon_decimal_point="."\nmon_thousands_sep=","\n'
                                   'currency_symbol="£"\np_cs_precedes=1\np_sep_by_space=0\n')
-    assert locales.label_for(info, "en_GB.UTF-8") == "English (United Kingdom)"
-    assert locales.label_for({}, "de_DE.UTF-8") == "de (DE)"
+    assert locales.label_for(("English (Ireland)", "English (Ireland)")) == "English (Ireland)"
+    assert locales.label_for(("Deutsch (Belgien)", "German (Belgium)")).endswith("·  German (Belgium)")
+    assert locales.fallback_words("de_DE.UTF-8") == "de (DE)"
     assert locales.number_example(info) == "1,234,567.89"
     assert locales.money_example(info) == "£1,234.50"
     german = {"decimal_point": ",", "thousands_sep": ".", "currency_symbol": "€", "p_cs_precedes": "0",
@@ -251,6 +251,8 @@ def test_locale_words_and_examples():
     assert locales.date_order_of("%Y-%m-%d") == "ymd"
     assert locales.date_order_of("%e.%m.%Y") == "dmy"
     assert locales.date_order_of("%x") == "dmy"
+    assert locales.date_order_of("%Oy/%Om/%Od") == "ymd"            # Persian: its own digits
+    assert locales.date_order_of("%b %-d, %Y") == "mdy"
 
 
 def test_short_dates_as_the_clock_writes_them():
@@ -270,9 +272,11 @@ def test_your_language_and_formats(home, monkeypatch):
     assert conf["LANG"] == "id_ID.UTF-8"
     assert all(conf[key] == "en_GB.UTF-8" for key in locales.FORMAT_KEYS)
     assert locales.read_choice()["LC_TIME"] == "en_GB.UTF-8"
-    assert locales.localed_args("id_ID.UTF-8") == ["LANG=id_ID.UTF-8"]
-    assert locales.localed_args("id_ID.UTF-8", "en_GB.UTF-8")[1:] == \
-        ["%s=en_GB.UTF-8" % key for key in locales.FORMAT_KEYS]
+    assert locales.pending()                    # this session has neither yet: it takes signing out
+    monkeypatch.setenv("LANG", "id_ID.UTF-8")
+    for key in locales.FORMAT_KEYS:
+        monkeypatch.setenv(key, "en_GB.utf8")
+    assert not locales.pending()
     system = home / "default-locale"
     system.write_text('LANG="en_GB.UTF-8"\n')
     monkeypatch.setenv("KITE_SYSTEM_LOCALE", str(system))

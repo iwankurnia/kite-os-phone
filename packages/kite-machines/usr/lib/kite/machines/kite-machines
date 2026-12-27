@@ -129,6 +129,9 @@ def make_app():
                     self.sidebar.add(row)
                 self.rows[page_id] = row
             self.sidebar.connect("row-selected", self.on_row_selected)
+            self.sidebar.connect("row-activated", self.on_row_again)
+            self.sidebar.connect("button-press-event", lambda *_a: setattr(self, "row_was", self.current))
+            self.sidebar.connect("key-press-event", lambda *_a: setattr(self, "row_was", self.current))
             side.pack_start(self.sidebar, True, True, 0)
             self.settings_list.set_margin_bottom(12)
             from kitemachines import ui_foot
@@ -136,6 +139,7 @@ def make_app():
             foot.set_margin_bottom(8)
             side.pack_end(foot, False, False, 0)
             self.settings_list.set_margin_bottom(0)
+            side.pack_end(ui_foot.Work(self.ctx), False, False, 0)
             side.pack_end(self.settings_list, False, False, 0)
 
             self.stack = Gtk.Stack()
@@ -176,6 +180,12 @@ def make_app():
                 if field is not None and field.get_mapped():
                     field.grab_focus()
                     return True
+            views = getattr(page, "view_stack", None)
+            if views and getattr(views[-1], "escapes", False) and (
+                    event.keyval in (Gdk.KEY_Escape, Gdk.KEY_Back) or
+                    event.keyval == Gdk.KEY_Left and event.state & Gdk.ModifierType.MOD1_MASK):
+                page.back()
+                return True
             if event.keyval == Gdk.KEY_F5 and page is not None:
                 self._call(page, "shown")
                 return True
@@ -202,6 +212,12 @@ def make_app():
         def on_row_selected(self, _box, row):
             if row is not None and row.page_id != self.current:
                 self.show_page(row.page_id)
+
+        def on_row_again(self, _box, row):
+            """A press on the page that is open already leads to its list."""
+            page = self.pages.get(self.current)
+            if row.page_id == self.current == getattr(self, "row_was", None):
+                self._call(page, "home" if hasattr(page, "home") else "close_detail")
 
         def show_page(self, page_id, **kw):
             if page_id not in PAGE_IDS:
@@ -269,7 +285,32 @@ def make_app():
                 self.asleep = on
                 self._call(self.pages.get(self.current), "hidden" if on else "shown")
 
+        def leave_work(self):
+            """The window is to close while a machine is copied, imported or downloaded: asked first (the job
+            would end with the window, unseen); then each job ends and takes its unfinished files with it."""
+            tasks = list(self.ctx.work)
+            if not kiteui.confirm(self, "Stop %s?" % (tasks[0].title[:1].lower() + tasks[0].title[1:] if len(tasks) == 1
+                                                      else "%d jobs" % len(tasks)),
+                                  "Such work goes on only while Machines is open. What is done so far would be thrown away.",
+                                  ok="Stop and close", cancel="Keep going", destructive=True):
+                return
+            def ended(left=()):
+                if not left and ended in self.ctx.work_listeners:
+                    self.ctx.work_listeners.remove(ended)
+                    self.ctx.work = []
+                    GLib.idle_add(self.close)
+                return False
+            self.ctx.work_listeners.append(ended)
+            GLib.timeout_add_seconds(10, ended)     # (one that hangs does not hold the window)
+            self.toast("Stopping…")
+            for task in tasks:
+                task.cancel()
+
         def on_delete(self, *_):
+            if self.ctx.work:
+                if len(self.ctx.work_listeners) < 2:        # (not while they end already)
+                    self.leave_work()
+                return True
             if self.current:
                 self._call(self.pages.get(self.current), "hidden")
             for page in self.pages.values():

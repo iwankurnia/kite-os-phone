@@ -596,8 +596,10 @@ class Page(BasePage):
         if self.watcher is not None:
             return
         try:
-            self.watcher = Gio.Subprocess.new(["pactl", "subscribe"], Gio.SubprocessFlags.STDOUT_PIPE
-                                              | Gio.SubprocessFlags.STDERR_SILENCE)
+            launcher = Gio.SubprocessLauncher.new(Gio.SubprocessFlags.STDOUT_PIPE
+                                                  | Gio.SubprocessFlags.STDERR_SILENCE)
+            launcher.setenv("LC_ALL", "C", True)            # its words are read, in English
+            self.watcher = launcher.spawnv(["pactl", "subscribe"])
         except GLib.Error:
             self.watcher = None
             return

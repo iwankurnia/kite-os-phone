@@ -11,6 +11,8 @@
 # The source version is pinned: when Debian moves on (a security update), the
 # download fails here on purpose; check the patches still apply, then update
 # the version below and raise the KiteOS revision.
+# Beside the packages: OUT_DIR/symbols/<package>-symbols_<version>.tar.xz, with which
+# scripts/explain-crash.sh turns the record of a crash into lines of source.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${1:-$REPO/out/debs}
@@ -26,7 +28,7 @@ OUT=$(cd "$OUT" && pwd)
 # with a spinner from its first frame until the login page has drawn.
 # (The three XFCE packages patched here before KiteOS 2.0 left with XFCE.)
 PATCHED=(
-"wayfire|0.9.0-5|3|kite-wayfire"
+"wayfire|0.9.0-5|4|kite-wayfire"
 "cage|0.2.0-2|2|kite-cage"
 )
 if [ ${#PATCHED[@]} -eq 0 ]; then
@@ -80,9 +82,19 @@ for p in "${PATCHED[@]}"; do
     for f in "$dir/debian/$deb".*; do
         [ -e "$f" ] && mv "$f" "$dir/debian/$bin.${f##*/"$deb".}"
     done
+    # Without dwz: it puts parts of the symbols into a file of its own, where addr2line does not find them.
+    grep -q '^override_dh_dwz' "$dir/debian/rules" || printf '\noverride_dh_dwz:\n' >>"$dir/debian/rules"
     [ -f "$dir/debian/lintian-overrides" ] && sed -i "s/^$deb:/$bin:/" "$dir/debian/lintian-overrides"
     (cd "$dir" && dpkg-buildpackage -b -us -uc -j"$(nproc)" >"$WORK/$pkg.log" 2>&1) \
         || { tail -n 40 "$WORK/$pkg.log" >&2; exit 1; }
     cp "$SRC/${bin}_${new}_"*.deb "$OUT/"
+    # What a crash's record is read with (scripts/explain-crash.sh); no computer gets it.
+    if compgen -G "$SRC/$bin-dbgsym_${new}_*.deb" >/dev/null; then
+        mkdir -p "$WORK/sym/root" "$WORK/sym/debug" "$OUT/symbols"
+        dpkg-deb -x "$(ls "$SRC/${bin}_${new}_"*.deb)" "$WORK/sym/root"
+        dpkg-deb -x "$(ls "$SRC/$bin-dbgsym_${new}_"*.deb)" "$WORK/sym/debug"
+        "$REPO/scripts/keep-symbols.sh" "$WORK/sym/root" "$WORK/sym/debug/usr/lib/debug" "$OUT/symbols/$bin-symbols_$new.tar.xz"
+        rm -rf "$WORK/sym"
+    fi
     echo "built $OUT/$(cd "$SRC" && ls "${bin}_${new}_"*.deb)"
 done

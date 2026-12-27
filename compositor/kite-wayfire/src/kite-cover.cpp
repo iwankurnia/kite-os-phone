@@ -11,6 +11,7 @@
 // Over IPC (who asks: kiteshell/cover.py, for the shell and kite-lock):
 //
 //   kite-cover/show    {"file": "/dir/name-%ux%u.cover", "fade": 200, "limit": 8000}
+//                      "black": true: a screen without a picture of its size goes black (the shutdown's way out)
 //   kite-cover/hold    {"limit": 700}               keep the next frame as it is
 //   kite-cover/release {"delay": 0, "fade": 250}
 //   kite-cover/state   -> {"covered": every screen is covered, "active": any is}
@@ -64,6 +65,7 @@ namespace kite
 static constexpr int64_t START_LIMIT = 12000;                     // ms: a desktop that is not ready by then is shown
 static constexpr int64_t LONGEST     = 20000;                     // ms: what anyone may ask for
 static const wf::color_t PLAIN = {0.106, 0.165, 0.227, 1.0};      // the compositor's background colour
+static const wf::color_t BLACK = {0, 0, 0, 1};                     // the start screen's own
 
 __attribute__((format(printf, 1, 2))) static void note(const char *format, ...)
 {
@@ -117,6 +119,7 @@ class cover_output_t : public wf::per_output_plugin_instance_t
 
     std::string path;
     kite_cover file{};                // PICTURE: open while its spinner turns; no file: the plain colour
+    wf::color_t plain = PLAIN;
     GLuint picture = 0;
     uint32_t spin_shown = 0;
     std::vector<uint8_t> pixels;
@@ -136,8 +139,8 @@ class cover_output_t : public wf::per_output_plugin_instance_t
         end();
     }
 
-    // No file for this size and not PLAIN_TOO: nothing happens.
-    void show(const std::string& pattern, int64_t fade, int64_t limit, bool plain_too)
+    // No file for this size: PLAIN_TOO is the colour shown instead; without one nothing happens.
+    void show(const std::string& pattern, int64_t fade, int64_t limit, const wf::color_t *plain_too)
     {
         int width = 0, height = 0;
         wlr_output_transformed_resolution(output->handle, &width, &height);
@@ -158,6 +161,7 @@ class cover_output_t : public wf::per_output_plugin_instance_t
         const bool under_another = covered();
         end();
         file = found;
+        plain = plain_too ? *plain_too : PLAIN;
         begin(what_t::PICTURE, under_another ? 0 : fade, limit);
         spinner.set_timeout(file.head ? std::max(16u, file.head->spin_ms) : 200, [this] ()
         {
@@ -450,7 +454,7 @@ class cover_output_t : public wf::per_output_plugin_instance_t
         {
             OpenGL::render_begin(target);
             OpenGL::render_rectangle(output->get_relative_geometry(),
-                {PLAIN.r * a, PLAIN.g * a, PLAIN.b * a, a}, target.get_orthographic_projection());
+                {plain.r * a, plain.g * a, plain.b * a, a}, target.get_orthographic_projection());
             OpenGL::render_end();
         }
 
@@ -526,7 +530,7 @@ class kite_cover_t : public wf::plugin_interface_t, private wf::per_output_track
         const auto now = wf::get_current_time();
         if (!start.empty() && (now < start_end))
         {
-            output_instance[output]->show(start, 0, start_end - now, true);
+            output_instance[output]->show(start, 0, start_end - now, &PLAIN);
         } else
         {
             hide_cursor(cursor_hidden && any());
@@ -571,9 +575,11 @@ class kite_cover_t : public wf::plugin_interface_t, private wf::per_output_track
             return wf::ipc::json_error("no file");
         }
 
+        const bool black = data.contains("black") && data["black"].is_boolean() && data["black"].get<bool>();
         for (auto& [wo, inst] : output_instance)
         {
-            inst->show(data["file"].get<std::string>(), number(data, "fade", 200), number(data, "limit", 8000), false);
+            inst->show(data["file"].get<std::string>(), number(data, "fade", 200), number(data, "limit", 8000),
+                black ? &BLACK : nullptr);
         }
 
         hide_cursor(any());

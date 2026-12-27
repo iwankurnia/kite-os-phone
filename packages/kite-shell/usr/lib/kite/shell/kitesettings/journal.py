@@ -303,7 +303,7 @@ def details(entry):
 def kite_logs(home=None):
     """[(name, path, what it is)] of KiteOS's own session logs that exist: what the
     desktop session (Wayfire) and the shell wrote, the copies from the start
-    before (.old), and the shell's last crash."""
+    before (.old), the shell's last crash, and where the window manager crashed (the newest three times)."""
     home = home or os.path.expanduser("~")
     state = os.environ.get("XDG_STATE_HOME") or os.path.join(home, ".local", "state")
     cache = os.environ.get("XDG_CACHE_HOME") or os.path.join(home, ".cache")
@@ -314,6 +314,11 @@ def kite_logs(home=None):
                   ("shell.log.old", os.path.join(cache, "kite", "shell.log.old"),
                    "The taskbar, Start and notifications, the start before"),
                   ("shell-crash.log", os.path.join(cache, "kite", "shell-crash.log"), "The shell's last crash"))
+    try:
+        crashes = sorted((n for n in os.listdir(os.path.join(state, "kite")) if n.startswith("wayfire-crash-")), reverse=True)[:3]
+    except OSError:
+        crashes = []
+    candidates += tuple((n, os.path.join(state, "kite", n), "Where the desktop stopped unexpectedly") for n in crashes)
     return [(name, path, what) for name, path, what in candidates if os.path.isfile(path)]
 
 

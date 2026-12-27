@@ -413,7 +413,7 @@ class OverviewPage(Gtk.Box):
         self.put(self.disk, box)
 
     def show_lately(self):
-        said = details.joined(details.activity(self.data.get("events"), 30))[:7]
+        said = details.joined(details.activity(self.data.get("events"), None))[:7]
         sig = [(a["words"], a["when"], a["times"]) for a in said]
         if sig == getattr(self, "lately_sig", None):
             return

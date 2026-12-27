@@ -1,0 +1,12 @@
+#!/bin/bash
+# Web Apps with the Brave that is installed here, on a desk of its own (tests/desk): no
+# network but this computer's, nothing of the desktop in use. The tests in tests/shell
+# have a pretended Brave; what only the real one can show is here. Two minutes.
+#   KITE_DESK_TOOLS=... tests/webapps/run [NAME OF THE DESK]
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+desk=$here/../desk/desk name=${1:-webapps}
+command -v brave-browser-stable >/dev/null || { echo "no Brave here: passed over"; exit 0; }
+trap '"$desk" down "$name"' EXIT
+"$desk" up "$name" --no-sound
+"$desk" sh "$name" 'python3 -B /tests/webapps/inside.py 2>&1'

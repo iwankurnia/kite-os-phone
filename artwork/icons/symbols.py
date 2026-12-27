@@ -1012,7 +1012,7 @@ def _sun(p, *arrow):
 # These have a form for 20 px too, beside all of status and categories (kite-icons.py, SYM_20): every
 # name KiteOS's own code uses, as a row of any app shows its symbol at that size (kiteui.Row). A test
 # says which are missing here.
-AT_20 = set("""actions/go-jump places/folder-remote places/folder-publicshare devices/input-tablet devices/multimedia-player devices/camera-web
+AT_20 = set("""devices/usb actions/go-jump places/folder-remote places/folder-publicshare devices/input-tablet devices/multimedia-player devices/camera-web
 actions/kite-paint-marker actions/go-next actions/go-previous actions/pan-up actions/pan-end actions/pan-down places/folder-download places/user-home actions/list-add
 actions/list-remove actions/window-close actions/kite-taskview actions/edit-copy actions/edit-cut actions/edit-paste actions/edit-delete
 actions/edit-find-replace actions/edit-select-all actions/edit-undo actions/edit-redo actions/document-new actions/document-save
@@ -1026,7 +1026,7 @@ actions/kite-files-check-boxes actions/kite-files-extensions actions/kite-files-
 actions/kite-preview-crop actions/kite-preview-select actions/kite-preview-pen actions/kite-preview-line actions/kite-preview-arrow
 actions/kite-preview-rect actions/kite-preview-ellipse actions/kite-preview-note actions/kite-preview-highlight actions/kite-preview-textselect
 actions/kite-preview-adjust actions/kite-preview-resize actions/kite-preview-slideshow actions/kite-paint-calligraphy actions/kite-paint-airbrush
-actions/kite-paint-natural actions/kite-paint-eraser actions/kite-paint-fill actions/kite-paint-picker actions/kite-paint-text actions/insert-text
+actions/kite-paint-natural actions/kite-paint-eraser actions/kite-paint-fill actions/kite-paint-picker actions/kite-paint-text actions/insert-text actions/signature
 actions/kite-paint-select-free actions/kite-paint-rectangle actions/kite-paint-outline actions/kite-paint-shape-fill actions/kite-paint-size
 places/folder-pictures actions/insert-image actions/media-playback-start actions/media-playback-pause actions/media-playback-stop actions/media-record
 actions/media-skip-forward actions/media-skip-backward actions/media-seek-forward actions/media-seek-backward actions/media-view-subtitles

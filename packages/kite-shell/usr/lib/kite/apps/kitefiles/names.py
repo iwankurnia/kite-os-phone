@@ -1,6 +1,7 @@
 """Names, sizes, sorting and the small text formats a file manager reads and
 writes. No GTK here: tested by tests/shell/test_files_names.py."""
 import functools
+import gettext
 import locale
 import os
 import re
@@ -8,7 +9,7 @@ import time
 import unicodedata
 from urllib.parse import quote, unquote, urlparse
 
-from kiteapps.common import kitetime
+from kiteapps.common import kitedate, kitetime
 
 # ------------------------------------------------------------------ sizes --
 
@@ -72,15 +73,15 @@ def format_date(ts, now=None):
     if (t.tm_year, t.tm_yday) == (y.tm_year, y.tm_yday):
         return "Yesterday, %s" % kitetime.clock(t)
     if t.tm_year == n.tm_year:
-        return "%d %s, %s" % (t.tm_mday, time.strftime("%b", t), kitetime.clock(t))
-    return "%d %s %d" % (t.tm_mday, time.strftime("%b", t), t.tm_year)
+        return "%s, %s" % (kitedate.date(t, short=True, year=False), kitetime.clock(t))
+    return kitedate.date(t, short=True)
 
 
 def format_date_long(ts):
     if not ts:
         return "Unknown"
     t = time.localtime(ts)
-    return "%d %s %d, %s" % (t.tm_mday, time.strftime("%b", t), t.tm_year, kitetime.clock(t))
+    return "%s, %s" % (kitedate.date(t, short=True), kitetime.clock(t))
 
 
 def format_mode(mode):
@@ -209,6 +210,17 @@ def path_of_row(text):
     if text.isascii():
         return text
     return "".join(chr(ord(c) - _WHOLE + _HALF) if _WHOLE + 0x80 <= ord(c) <= _WHOLE + 0xFF else c for c in text)
+
+
+def kind_of_empty(name):
+    """What a file with nothing in it is, by its name: the system says "Empty document" of all of them, with a program's
+    cogwheel, also of the text file that was just made. One whose name says nothing is a text to be written, too."""
+    from gi.repository import Gio
+    kind = Gio.content_type_guess(name, None)[0] or ""
+    return "text/plain" if kind in ("", "application/octet-stream", EMPTY) else kind
+
+
+EMPTY = "application/x-zerosize"
 
 
 def is_hidden(name):
@@ -363,10 +375,10 @@ def is_inside(path, folder):
     return p == f or p.startswith(f.rstrip("/") + "/")
 
 
-def crumbs(path, home=None, places=None):
+def crumbs(path, home=None, places=None, known=None):
     """The path bar's chips for PATH: a list of (label, path). Below the
     home folder the first chip is 'Home'; elsewhere it is the root '/'.
-    PLACES maps other roots (a mounted drive) to a label."""
+    PLACES maps other roots (a mounted drive) to a label, KNOWN the known folders to theirs."""
     home = (home or os.path.expanduser("~")).rstrip("/") or "/"
     path = os.path.normpath(path) if path else "/"
     roots = [(home, "Home")]
@@ -385,7 +397,7 @@ def crumbs(path, home=None, places=None):
         base = "/"
     for part in rest.split("/") if rest else []:
         base = os.path.join(base, part)
-        out.append((shown(part), base))
+        out.append(((known or {}).get(base) or shown(part), base))
     return out
 
 
@@ -534,6 +546,18 @@ def parse_user_dirs(text, home):
             continue
         out[m.group(1)] = value
     return out
+
+
+def known_name(default, name, language):
+    """What the known folder DEFAULT ("Documents") is called that has the name NAME on the disk: in English, as all of
+    KiteOS, also when it was made in LANGUAGE ("de_DE": Dokumente). A folder of the person's own choice keeps its name."""
+    if name == default:
+        return default
+    try:
+        made = gettext.translation("xdg-user-dirs", languages=[language], fallback=True).gettext(default) if language else default
+    except (OSError, UnicodeError):
+        made = default
+    return default if name == made else shown(name)
 
 
 USER_DIR_DEFAULTS = (("DESKTOP", "Desktop"), ("DOCUMENTS", "Documents"), ("DOWNLOAD", "Downloads"),

@@ -849,6 +849,17 @@ def desktop_entry(path):
     return dict(cp.items("Desktop Entry"))
 
 
+# A web app's window ends with its launcher's name, and its browser is told where its profile is (kitewebapps/store.py)
+WEB_APP_WINDOW = re.compile(r"^[a-z]+-.*-(kite-webapp-[a-z0-9]{4,24})$")
+WEB_APP_PROFILE = re.compile(r"--user-data-dir=.*?/kite/webapps/([a-z0-9]{4,24})/profile(?=\s|$)")
+
+
+def web_app(p):
+    """The web app (its launcher's name) this process works for: Brave with the app's own profile, or None."""
+    m = WEB_APP_PROFILE.search(" ".join(p.argv[:40]))        # (Brave writes its command line as one word)
+    return "kite-webapp-" + m.group(1) if m else None
+
+
 class AppIndex:
     """Matches a program to its .desktop file (name and icon)."""
 
@@ -899,6 +910,9 @@ class AppIndex:
         a = (app_id or "").lower()
         if not a:
             return None
+        web = WEB_APP_WINDOW.match(a)              # a web app's (kite-webapps), whatever page it began with
+        if web and web.group(1) in self.by_id:
+            return self.by_id[web.group(1)]
         if a in self.by_id:
             return self.by_id[a]
         if a in self.by_class:
@@ -1193,7 +1207,8 @@ def group_processes(procs, uid, index, window_pids=None, admin=False, window_app
                     app = index.find_id(window_apps[pid])
                     if app:
                         break
-            app = app or index.find(prog, p.comm)
+            web = next(filter(None, (web_app(procs[pid]) for pid in sorted(pids))), None)
+            app = app or index.by_id.get(web) or index.find(prog, p.comm)
         if window_pids is None:
             is_app = bool(app)
         else:
@@ -2056,7 +2071,8 @@ def main_ui(gtk_settings=None):
 
         # --------------------------------------------------- processes --
         def build_processes(self):
-            self.store = Gtk.TreeStore(str, str, str, float, str, str, float, str, str, int, bool, int,
+            self.icons = {}                 # an icon's name or file -> its Gio.Icon
+            self.store = Gtk.TreeStore(str, Gio.Icon, str, float, str, str, float, str, str, int, bool, int,
                                        float, str, str, float, str, str, float, str, str, str)
             self.filter = self.store.filter_new()
             self.filter.set_visible_func(self.visible)
@@ -2072,7 +2088,7 @@ def main_ui(gtk_settings=None):
             name_col = Gtk.TreeViewColumn("Name")
             pix = Gtk.CellRendererPixbuf(stock_size=Gtk.IconSize.SMALL_TOOLBAR, xpad=4)
             name_col.pack_start(pix, False)
-            name_col.add_attribute(pix, "icon-name", C_ICON)
+            name_col.add_attribute(pix, "gicon", C_ICON)
             txt = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END, ypad=3)
             name_col.pack_start(txt, True)
             name_col.add_attribute(txt, "text", C_NAME)
@@ -2530,8 +2546,15 @@ def main_ui(gtk_settings=None):
                 return None
             return busiest(combine(*(gpu.get(p) for p in pids)))
 
+        def gicon(self, icon):
+            """ICON, a name of the theme's or a file (a web app's), as the list shows it; None without one."""
+            if icon and icon not in self.icons:
+                self.icons[icon] = Gio.FileIcon.new(Gio.File.new_for_path(icon)) if icon.startswith("/") else \
+                    Gio.ThemedIcon.new(icon)
+            return self.icons.get(icon)
+
         def upsert(self, key, parent, icon, name, cpu, mem, total_mem, disk=None, net=0.0, bold=False, gpu=None):
-            gpct = gpu[0] if gpu else None
+            gpct, icon = gpu[0] if gpu else None, self.gicon(icon)
             vals = {C_ICON: icon, C_NAME: name, C_CPU: cpu, C_CPU_T: "%.1f%%" % cpu,
                     C_CPU_BG: self.heat(cpu / 100.0), C_MEM: float(mem), C_MEM_T: fmt_bytes(mem),
                     C_MEM_BG: self.heat(mem / total_mem * 4),

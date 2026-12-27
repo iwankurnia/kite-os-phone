@@ -3,6 +3,7 @@
 # kite-wayfire-plugins_<version>_amd64.deb. Run as root on Debian 13 (as
 # build.sh's debian:trixie container does): it installs what the build needs.
 #   scripts/build-compositor.sh [OUT_DIR]
+# Beside it: OUT_DIR/symbols/kite-wayfire-plugins-symbols_<version>.tar.xz (scripts/explain-crash.sh).
 # The plug-ins are built against Debian's Wayfire 0.9 and only load into a
 # Wayfire of the same ABI, hence the exact Depends below.
 set -euo pipefail
@@ -30,7 +31,7 @@ version=$(sed -n "s/^ *version: '\([^']*\)'.*/\1/p" "$WORK/src/meson.build" | he
 [ -n "$version" ] || { echo "no version in meson.build" >&2; exit 1; }
 arch=$(dpkg --print-architecture)
 
-meson setup "$WORK/build" "$WORK/src" --prefix=/usr --buildtype=release >"$WORK/meson.log" 2>&1 \
+meson setup "$WORK/build" "$WORK/src" --prefix=/usr --buildtype=release -Ddebug=true >"$WORK/meson.log" 2>&1 \
     || { tail -n 40 "$WORK/meson.log" >&2; exit 1; }
 ninja -C "$WORK/build" >"$WORK/ninja.log" 2>&1 || { tail -n 40 "$WORK/ninja.log" >&2; exit 1; }
 meson test -C "$WORK/build" --print-errorlogs
@@ -42,6 +43,9 @@ find "$root" \( -name 'easing-table' -o -name 'drag-hover' -o -name 'touchpad-ge
 
 find "$root" -type d -exec chmod 755 {} +
 find "$root" -type f -exec chmod 644 {} +
+# What a crash's record is read with (scripts/explain-crash.sh), kept beside the package; then off with it.
+mkdir -p "$OUT/symbols"
+"$REPO/scripts/keep-symbols.sh" "$root" "" "$OUT/symbols/$PKG-symbols_$version.tar.xz"
 strip --strip-unneeded "$root"/usr/lib/*/wayfire/*.so "$root"/usr/lib/kite/compositor/kite-splash
 chmod 755 "$root"/usr/lib/kite/compositor/kite-splash
 mkdir -p "$root/DEBIAN" "$root/usr/share/doc/$PKG"

@@ -92,7 +92,7 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
 fetch() {   # fetch ADDRESS FILE SHA256
-    curl -fsSL --retry 3 -o "$2" "$1" || { echo "build-howdy: could not download $1" >&2; exit 1; }
+    curl -fsSL --retry 8 --retry-delay 20 --retry-all-errors -o "$2" "$1" || { echo "build-howdy: could not download $1" >&2; exit 1; }
     echo "$3  $2" | sha256sum -c --quiet - >/dev/null 2>&1 \
         || { echo "build-howdy: $1 is not the file KiteOS knows (its checksum differs)" >&2; exit 1; }
 }

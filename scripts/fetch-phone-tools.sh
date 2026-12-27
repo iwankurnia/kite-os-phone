@@ -28,7 +28,7 @@ fetch() {
         return 0
     fi
     rm -f "$file.part"
-    curl -fsSL --max-filesize "$MAX_BYTES" -o "$file.part" "$url" || fail "could not download $url"
+    curl -fsSL --retry 8 --retry-delay 20 --retry-all-errors --max-filesize "$MAX_BYTES" -o "$file.part" "$url" || fail "could not download $url"
     if ! echo "$sha  $file.part" | sha256sum -c --status; then
         rm -f "$file.part"
         fail "$(basename "$file") does not match the checksum in phone-tools.conf; nothing was changed"

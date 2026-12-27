@@ -10,6 +10,8 @@ import re
 
 from gi.repository import Gio, GLib
 
+from kiteshell import netcheck
+
 LOGIND = ("org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager")
 ACTIONS = {"sleep": "Suspend", "restart": "Reboot", "shutdown": "PowerOff"}
 UPOWER = ("org.freedesktop.UPower", "/org/freedesktop/UPower/devices/DisplayDevice",
@@ -153,6 +155,10 @@ def network_text(props):
         return None
     state = int(props.get("State", 0))
     kind = props.get("PrimaryConnectionType") or ""
+    missing = netcheck.words(netcheck.STATES.get(int(props.get("Connectivity", 0)))) \
+        if props.get("ConnectivityCheckAvailable") and props.get("ConnectivityCheckEnabled") else ""
+    if state >= NM_CONNECTED_LOCAL and kind and missing:
+        return "network-wireless-no-route-symbolic" if kind == "802-11-wireless" else "network-wired-no-route-symbolic", missing
     if state >= NM_CONNECTED_LOCAL:
         if kind == "802-11-wireless":
             return "network-wireless-signal-good-symbolic", "Connected to Wi-Fi"
@@ -191,10 +197,13 @@ class Network:
     def _tell(self):
         props = {}
         if self.proxy.get_name_owner():
-            for name in ("State", "PrimaryConnectionType"):
+            for name in ("State", "PrimaryConnectionType", "Connectivity", "ConnectivityCheckAvailable",
+                         "ConnectivityCheckEnabled"):
                 value = self.proxy.get_cached_property(name)
                 if value is not None:
                     props[name] = value.unpack()
+        if netcheck.STATES.get(int(props.get("Connectivity", 0))) == netcheck.LIMITED and netcheck.proxy_set():
+            props["Connectivity"] = 0               # (the check does not go through a proxy)
         self.changed(network_text(props))
 
     def stop(self):

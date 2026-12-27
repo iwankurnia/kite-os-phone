@@ -26,6 +26,28 @@
 /.config/**/component_crx_cache/
 /.config/**/Crashpad/
 
+# Web apps (Web Apps): their sign-ins and settings are kept, what the browser
+# fetches again is not
+/.local/share/kite/webapps/*/profile/**/Cache/
+/.local/share/kite/webapps/*/profile/**/Code Cache/
+/.local/share/kite/webapps/*/profile/**/GPUCache/
+/.local/share/kite/webapps/*/profile/**/DawnCache/
+/.local/share/kite/webapps/*/profile/**/DawnGraphiteCache/
+/.local/share/kite/webapps/*/profile/**/DawnWebGPUCache/
+/.local/share/kite/webapps/*/profile/**/Service Worker/CacheStorage/
+/.local/share/kite/webapps/*/profile/**/Service Worker/ScriptCache/
+/.local/share/kite/webapps/*/profile/GrShaderCache/
+/.local/share/kite/webapps/*/profile/GraphiteDawnCache/
+/.local/share/kite/webapps/*/profile/ShaderCache/
+/.local/share/kite/webapps/*/profile/GPUPersistentCache/
+/.local/share/kite/webapps/*/profile/component_crx_cache/
+/.local/share/kite/webapps/*/profile/extensions_crx_cache/
+/.local/share/kite/webapps/*/profile/Crashpad/
+/.local/share/kite/webapps/*/profile/Safe Browsing/
+/.local/share/kite/webapps/*/profile/WidevineCdm/
+/.local/share/kite/webapps/*/profile/[a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p][a-p]/
+/.local/share/kite/webapps/*/profile/Singleton*
+
 # VS Code
 /.config/Code/CachedData/
 /.config/Code/CachedExtensionVSIXs/

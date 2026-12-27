@@ -1,0 +1,35 @@
+Description: A window moved with the mouse does not hang on the pen
+ A pen that comes near switches the pointer off. The move and resize plugins
+ took the mouse's motions until its button was let go of, and of that they
+ heard no more: the window followed the pen until the next click. Now the
+ button counts as let go of when the pointer is switched off, and the window
+ stays where it was.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-27
+
+--- a/src/core/seat/pointer.cpp
++++ b/src/core/seat/pointer.cpp
+@@ -62,6 +62,22 @@
+     // reset grab
+     if (!focus_enabled())
+     {
++        if (const auto focus = cursor_focus; focus && focus->wants_raw_input())
++        {
++            // A window is being moved or resized with the mouse, and a pen comes near: the lift of the mouse's
++            // button will be told to nobody, and the window went on hanging on the pointer, that is, on the pen.
++            // It is let go of here. (What is no grab gets its lifts as it is left, below.)
++            const auto pressed = std::exchange(currently_sent_buttons, {});
++            for (auto button : pressed)
++            {
++                wlr_pointer_button_event event = {};
++                event.button    = button;
++                event.state     = WL_POINTER_BUTTON_STATE_RELEASED;
++                event.time_msec = wf::get_current_time();
++                focus->pointer_interaction().handle_pointer_button(event);
++            }
++        }
++
+         grab_surface(nullptr);
+         this->update_cursor_focus(nullptr);
+     } else

@@ -11,7 +11,24 @@ if [ "$1" = configure ]; then
         done
     fi
     # The backlight rule applies to a screen already there (not only at boot).
+    # kite-connectivity: begin
+    # Whoever has switched the check for internet off Debian's way (an empty file of the
+    # name of Debian's own settings, or a link to /dev/null) does not want KiteOS's either.
+    own=/etc/NetworkManager/conf.d mask=
+    if { [ -e "$own/20-connectivity-debian.conf" ] || [ -L "$own/20-connectivity-debian.conf" ]; } \
+            && ! grep -qs '^[[:space:]]*[^#;[:space:]]' "$own/20-connectivity-debian.conf" \
+            && [ ! -e "$own/21-kite-connectivity.conf" ] && [ ! -L "$own/21-kite-connectivity.conf" ]; then
+        printf '%s\n' "# Empty, as 20-connectivity-debian.conf beside it: no check for internet and sign-in pages." \
+            "# Without this file KiteOS checks (Settings > Network)." > "$own/21-kite-connectivity.conf" && mask=1 || true
+    fi
+    # kite-connectivity: end
     if [ -d /run/systemd/system ]; then
+        # The check for internet and sign-in pages (NetworkManager/conf.d/21-kite-connectivity.conf)
+        # begins now, not at the next start. Reading its settings again drops no connection.
+        if [ -n "$mask" ] || [ "$(busctl --timeout=5 get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager \
+                org.freedesktop.NetworkManager ConnectivityCheckAvailable 2>/dev/null)" = "b false" ]; then
+            systemctl reload NetworkManager >/dev/null 2>&1 || true
+        fi
         udevadm control --reload-rules >/dev/null 2>&1 || true
         udevadm trigger --subsystem-match=backlight --action=add >/dev/null 2>&1 || true
         # So may kite-splash keep the text console quiet, from the next sign-out on (74-kite-splash.rules).
@@ -84,9 +101,26 @@ if [ "$1" = configure ]; then
     if getent passwd _greetd >/dev/null; then       # tmpfiles.d makes it again at every start
         install -d -m 0755 -o _greetd -g "$(id -gn _greetd)" /var/cache/kite-cover || true
     fi
+    # kite-language: begin
+    # The computer's language is in /etc/locale.conf, and /etc/default/locale
+    # is Debian's link to it. KiteOS's setup had put a file of its own there,
+    # which hid what Settings wrote later. The newer of the two that name a language counts.
+    old=/etc/default/locale new=/etc/locale.conf
+    named() { grep -qE "^[[:space:]]*(export[[:space:]]+)?LANG=[\"']?[A-Za-z]" "$1" 2>/dev/null; }
+    if [ -f "$old" ] && [ ! -L "$old" ]; then
+        # (in older Debian it was the other way round: locale.conf the link)
+        if named "$old" && { [ -L "$new" ] || ! named "$new" || [ -n "$(find "$old" -newer "$new")" ]; }; then
+            cp "$old" "$new.kite-new" && mv -T "$new.kite-new" "$new" || true
+        fi
+        if [ ! -L "$new" ] && named "$new"; then
+            ln -sfn ../locale.conf "$old.kite-new" && mv -T "$old.kite-new" "$old" || true
+        fi
+        rm -f "$new.kite-new" "$old.kite-new" || true
+    fi
+    # kite-language: end
     # kite-password-guard: begin
     # Wrong passwords in a row make the next try wait, in the login stack itself
-    # (three profiles for pam-auth-update; whatever fails in them lets PAM go on).
+    # (four profiles for pam-auth-update; whatever fails in them lets PAM go on).
     if command -v pam-auth-update >/dev/null; then
         DEBIAN_FRONTEND=noninteractive pam-auth-update --package || \
             echo "kite-shell: PAM's files were changed by hand; wrong passwords are not slowed down (see pam-auth-update)" >&2

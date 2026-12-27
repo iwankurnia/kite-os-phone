@@ -1,0 +1,74 @@
+Description: A request over IPC with a value of the wrong kind gets an error, not the session's end
+ What a method's JSON throws (a word where a number is expected) went up
+ through the event loop, where nobody catches it. Now the program that asked
+ is told, as since Wayfire 0.10 (03ba88ee), and the log says what it asked. A
+ program that has not read its events for so long that the socket is full (the
+ shell standing still, some 130 events) is disconnected, and looks at everything
+ anew when it has connected again. Until now it missed what did not fit, and
+ after a part of a message took all that followed for something else.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-27
+
+--- a/plugins/ipc/ipc.cpp
++++ b/plugins/ipc/ipc.cpp
+@@ -133,7 +133,19 @@
+ void wf::ipc::server_t::handle_incoming_message(
+     client_t *client, nlohmann::json message)
+ {
+-    client->send_json(method_repository->call_method(message["method"], message["data"], client));
++    // A value of the wrong kind throws, in here or in the method, and what is thrown through the event loop
++    // ends the session.
++    nlohmann::json answer;
++    try {
++        answer = method_repository->call_method(message["method"], message["data"], client);
++    } catch (const std::exception& e)
++    {
++        LOGE("IPC: ", message.dump(-1, ' ', false, nlohmann::detail::error_handler_t::ignore).substr(0, 300),
++            ": ", e.what());
++        answer = json_error(std::string("The request could not be used: ") + e.what());
++    }
++
++    client->send_json(std::move(answer));
+ }
+ 
+ /* --------------------------- Per-client code ------------------------------*/
+@@ -297,6 +309,11 @@
+ 
+ void wf::ipc::client_t::send_json(nlohmann::json json)
+ {
++    if (cut_off)
++    {
++        return;
++    }
++
+     std::string serialized = json.dump(-1, ' ', false, nlohmann::detail::error_handler_t::ignore);
+     if (serialized.length() > MAX_MESSAGE_LEN)
+     {
+@@ -306,9 +323,14 @@
+     }
+ 
+     uint32_t len = serialized.length();
+-    if (write_exact(fd, (char*)&len, 4))
++    if (!write_exact(fd, (char*)&len, 4) || !write_exact(fd, serialized.data(), len))
+     {
+-        write_exact(fd, serialized.data(), len);
++        // It has not read for a long time (a program that stands still), and the socket is full. What it does not
++        // hear now it would never know of, and after a part of a message it would take all that follows for
++        // something else. So the connection ends: it makes a new one, and looks at everything anew.
++        LOGW("IPC client ", this, " does not read what it asked for: its connection is ended");
++        cut_off = true;
++        shutdown(fd, SHUT_RDWR);
+     }
+ }
+ 
+--- a/plugins/ipc/ipc.hpp
++++ b/plugins/ipc/ipc.hpp
+@@ -26,6 +26,7 @@ class client_t : public client_interface_t
+     int fd;
+     wl_event_source *source;
+     server_t *ipc;
++    bool cut_off = false; // it did not read
+ 
+     int current_buffer_valid = 0;
+     std::vector<char> buffer;

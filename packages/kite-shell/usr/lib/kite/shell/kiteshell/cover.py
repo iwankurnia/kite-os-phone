@@ -3,6 +3,7 @@
     cover.ready(done)           the shell: fade the sign-in picture away once the desktop is drawn
     cover.goodbye()             before the session ends: "Signing out" over everything
     cover.last()                right before it does: the same where the console will be
+    cover.farewell()            before the computer switches off: the start screen's picture (kiteshell/farewell.py)
     cover.hold()                keep the screen as it is; True once it is held
     cover.release(delay, fade)  fade it into what is behind it now
 
@@ -22,6 +23,7 @@ SETTLE_FRAMES = 2           # frames each of the shell's windows has drawn befor
 SETTLE_LIMIT = 2500         # ms after they are started: shown however far the rest is
 FADE = 250
 WORD = "Signing out"
+FAREWELL_FADE = 250             # ms
 SPLASH = "/usr/lib/kite/compositor/kite-splash"
 
 
@@ -175,6 +177,20 @@ def goodbye(word=WORD, fade=200, limit=8000):
     except Exception as e:              # signing out goes on without it
         print("kiteshell.cover: %s: %s" % (type(e).__name__, e), file=sys.stderr)
         return False
+
+
+def farewell(fade=FAREWELL_FADE, limit=20000):
+    """The start screen's look over everything, as the shutdown screen has it: the computer switches off or starts
+    again. (It does not wait; `covered()` says when the screen is covered.) False when there is no such picture."""
+    from kitelock import cover as pictures
+    try:
+        if not any(n.startswith("boot-") and n.endswith(".cover") for n in os.listdir(pictures.FOLDER)):
+            return False
+    except OSError:
+        return False
+    if ask("show", {"file": pictures.pattern("boot"), "fade": fade, "limit": limit, "black": True}) is None:
+        return False
+    return bool((ask("state") or {}).get("active"))     # (a plug-in from before knows no "black")
 
 
 def last():

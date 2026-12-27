@@ -20,8 +20,9 @@ Wall-clock time, not GLib's monotonic clock: that one stops while the
 computer sleeps, so a GLib timer of an hour set before a night asleep would
 come due an hour after waking. Here the jobs are checked again when the
 computer wakes (logind's PrepareForSleep), when Battery saver comes or goes,
-and whenever the one timer fires (a clock set back only makes it fire early,
-when the jobs are found not yet due and the timer is set again).
+and whenever the one timer fires. A clock that is set takes the jobs of after()
+and every() with it (_clock_set); those of at() mean the clock's own time: put
+back, the timer fires early, finds them not yet due and is set again.
 
 `snap(earliest, window, grid)` is the rule alone, for anything that wants it.
 
@@ -70,9 +71,10 @@ def read_power_state(path=None):
 
 
 class Job:
-    __slots__ = ("earliest", "window", "callback", "interval", "name", "due")
+    __slots__ = ("earliest", "window", "callback", "interval", "name", "due", "relative")
 
-    def __init__(self, earliest, window, callback, interval=None, name=None):
+    def __init__(self, earliest, window, callback, interval=None, name=None, relative=False):
+        self.relative = relative            # "in an hour", not "at three o'clock"
         self.earliest, self.window, self.callback = earliest, window, callback
         self.interval, self.name, self.due = interval, name or getattr(callback, "__name__", "job"), None
 
@@ -86,7 +88,14 @@ class Scheduler:
     unless a test gives its own; watch() adds the wake and Battery saver
     events (left out in tests)."""
 
-    def __init__(self, clock=time.time, add_timer=None, remove_timer=None, power_state=read_power_state):
+    def __init__(self, clock=time.time, add_timer=None, remove_timer=None, power_state=read_power_state, steady=None):
+        """STEADY: a clock nobody can set, which goes on while the computer sleeps (CLOCK_BOOTTIME; none in a test
+        with a clock of its own). By it is seen that the time was set: "in an hour" then stays an hour."""
+        if steady is None and clock is time.time:
+            def steady():
+                return time.clock_gettime(time.CLOCK_BOOTTIME)
+        self.steady = steady
+        self.apart = clock() - steady() if steady else 0
         self.watched = add_timer is not None        # a test's own timers: no real events
         if add_timer is None:
             from gi.repository import GLib
@@ -102,13 +111,15 @@ class Scheduler:
         return self._add(Job(float(earliest), window, callback, name=name))
 
     def after(self, seconds, window, callback, name=None):
-        return self.at(self.clock() + max(0, seconds), window, callback, name)
+        self._clock_set()
+        return self._add(Job(float(self.clock() + max(0, seconds)), window, callback, name=name, relative=True))
 
     def every(self, interval, window, callback, name=None, first=None):
         """CALLBACK again INTERVAL s after each run (window WINDOW), while it
         returns True; the first run after FIRST s (default INTERVAL)."""
+        self._clock_set()
         start = self.clock() + (interval if first is None else max(0, first))
-        return self._add(Job(start, window, callback, interval=interval, name=name))
+        return self._add(Job(start, window, callback, interval=interval, name=name, relative=True))
 
     def cancel(self, job):
         if job in self.jobs:
@@ -129,7 +140,20 @@ class Scheduler:
     def grid(self):
         return grid_for(self.power_state())
 
+    def _clock_set(self):
+        """Has somebody set the clock (by hand, from the network after a flat battery)? The jobs that run "in an hour"
+        go with it; without that a clock put back a month kept them away for a month."""
+        if not self.steady:
+            return
+        apart = self.clock() - self.steady()
+        by, self.apart = apart - self.apart, apart
+        if abs(by) > 5:
+            for job in self.jobs:
+                if job.relative:
+                    job.earliest += by
+
     def _arm(self):
+        self._clock_set()
         grid = self.grid()
         for job in self.jobs:
             job.due = snap(job.earliest, job.window, grid)
@@ -154,6 +178,7 @@ class Scheduler:
     def check(self):
         """Run every job whose time has come, then set the timer for the next
         (called by the timer, on waking and when the power mode changes)."""
+        self._clock_set()
         now = self.clock()
         grid = self.grid()
         due = []

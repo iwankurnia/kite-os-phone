@@ -240,6 +240,16 @@ def gst_or_skip():
     return check()
 
 
+def arrived(sink, count, seconds=15, pids=()):
+    """Wait for COUNT packets, with all PIDS among them: a busy computer encodes slowly, and the sound may be late."""
+    from test_cast_media import ts_pids
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if len(sink.packets) >= count and all(pid in ts_pids(b"".join(p[12:] for p in list(sink.packets))) for pid in pids):
+            return
+        time.sleep(0.2)
+
+
 def test_engine_end_to_end(tmp_path):
     gst_or_skip()
     from test_cast_media import decode, ts_pids
@@ -266,6 +276,7 @@ def test_engine_end_to_end(tmp_path):
         with open(eng.restore_file()) as f:
             assert json.load(f)["display"] == {"id": PEER, "name": "Test display"}
         time.sleep(2.5)
+        arrived(sink, 70, 45, (0x1011, 0x1100))
         packets = list(sink.packets)
         assert len(packets) > 40
         ts = b"".join(p[12:] for p in packets)
@@ -284,6 +295,7 @@ def test_engine_end_to_end(tmp_path):
         with open(eng.restore_file()) as f:
             assert json.load(f)["outputs"] == [{"name": "HEADLESS-TEST", "display": "Test display"}]
         time.sleep(1.5)
+        arrived(sink, n + 30)
         after = sink.packets[n:]
         assert len(after) > 20
         gaps = [(int.from_bytes(b[2:4], "big") - int.from_bytes(a[2:4], "big")) & 0xFFFF

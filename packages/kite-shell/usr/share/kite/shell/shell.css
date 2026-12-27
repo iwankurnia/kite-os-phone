@@ -487,6 +487,8 @@ popover.kite-popover button.menu-row:active { background-color: @shell_fill_acti
 .kite-quick .chooser-row .row-sub { font-size: 9pt; color: @shell_muted; }
 .kite-quick .chooser-row .row-body { padding: 2px 12px 12px 40px; }
 .kite-quick .chooser-empty { padding: 12px; color: @shell_muted; }
+.kite-quick .chooser-empty .ask-title { color: @theme_fg_color; font-weight: 600; }
+.kite-quick .chooser-empty .ask-code { color: @theme_fg_color; font-size: 16pt; font-weight: 600; letter-spacing: 2px; }
 /* "Your devices" / "Devices nearby" over the Bluetooth list (owner, 2026-12-12) */
 .kite-quick .chooser-section { padding: 10px 12px 2px; font-size: 9pt; font-weight: 600; color: @shell_muted; }
 .kite-quick .chooser button.action {

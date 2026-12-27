@@ -96,3 +96,49 @@ def test_the_shell_starts_it_and_it_never_polls():
     assert "crashnotice" in app.MODULES and "crashnotice" not in app.FIRST
     text = open(crashnotice.__file__, encoding="utf-8").read()
     assert "timeout_add" not in text and "file_monitor" not in text
+
+
+def test_a_crash_of_the_window_manager_is_told_once(tmp_path):
+    (tmp_path / "pstore").mkdir()
+    state = tmp_path / "state" / "crash-notice"
+    state.parent.mkdir()
+    (state.parent / "wayfire-crash-1766312400.log").write_text("KiteOS: the window manager has crashed\n")
+    for again in (False, True):
+        bus = Bus()
+        crashnotice.Notice(App(bus), str(tmp_path / "pstore"), proc_stat(tmp_path), str(state)).start()
+        assert [c[1][3] for c in bus.calls] == ([] if again else ["The desktop stopped unexpectedly last time"])
+    (state.parent / "wayfire-crash-1766312999.log").write_text("again\n")        # another one is news
+    bus = Bus()
+    crashnotice.Notice(App(bus), str(tmp_path / "pstore"), proc_stat(tmp_path), str(state)).start()
+    assert len(bus.calls) == 1
+
+
+def session_block():
+    """kite-session's lines about crash records and the log of the session before."""
+    text = open(os.path.join(ROOT, "shell", "kite-session"), encoding="utf-8").read()
+    begin, end = text.index("crashes=$("), text.index("# The log, without the lines")
+    return text[begin:end]
+
+
+def sign_in(log):
+    import subprocess
+    assert not subprocess.run(["sh", "-u", "-c", 'log=$1\n' + session_block(), "sh", str(log)], stderr=subprocess.PIPE).stderr
+
+
+def test_the_end_of_the_log_goes_with_the_crash_and_five_are_kept(tmp_path):
+    sign_in(tmp_path)                                              # the first sign-in of all: nothing there
+    crash = tmp_path / "wayfire-crash-1766312400.log"
+    crash.write_text("KiteOS: the window manager has crashed\n")
+    (tmp_path / "session.log").write_text("".join("line %d\n" % n for n in range(500)))
+    sign_in(tmp_path)
+    text = crash.read_text()
+    assert text.startswith("KiteOS: the window manager") and "line 499\n(end of the log)\n" in text and "line 299\n" not in text
+    assert (tmp_path / "session.log.old").exists() and not (tmp_path / "session.log").exists()
+    (tmp_path / "session.log").write_text("the next session's\n")
+    sign_in(tmp_path)
+    assert crash.read_text() == text                               # that log is not of the crash
+    for n in range(8):
+        (tmp_path / ("wayfire-crash-176631250%d.log" % n)).write_text("x\n")
+    sign_in(tmp_path)
+    assert sorted(p.name for p in tmp_path.glob("wayfire-crash-*"))[0] == "wayfire-crash-1766312503.log"
+    assert len(list(tmp_path.glob("wayfire-crash-*"))) == 5

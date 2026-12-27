@@ -313,7 +313,7 @@ check "default apps: folders in Files, text in Text Editor, pictures in Image Vi
 check "every default app named exists (KiteOS's own, or Brave, ONLYOFFICE)" bash -c \
     "sed -n 's/^[^#[][^=]*=//p' '$M' | tr ';' '\n' | sort -u | while read -r d; do [ -z \"\$d\" ] && continue; ls '$REPO'/packages/*/usr/share/applications/\"\$d\" >/dev/null 2>&1 || case \$d in brave-browser.desktop|onlyoffice-desktopeditors.desktop) ;; *) echo \"\$d\"; exit 1 ;; esac; done"
 check "keyring for apps (VS Code, Brave), unlocked by the login password (greetd's PAM)" dep libpam-gnome-keyring
-check "kite-shell needs the kite-system that knows Balanced, the charge limit, the new desktop and the kite-update that picks its release by major (earlyoom spares it)" grep -q 'kite-system (>= 1.5.25)' "$SC"
+check "kite-shell needs the kite-system that knows Balanced, the charge limit, the new desktop and the kite-update that picks its release by major (earlyoom spares it)" grep -q 'kite-system (>= 1.5.26)' "$SC"
 
 echo "== kite-login-theme (login screen background)"
 LT=$REPO/packages/kite-shell/usr/bin/kite-login-theme; G=$T/greeter/login.conf; GS=$T/greeter/store; LG=$T/greeter/legacy.conf
@@ -1396,13 +1396,27 @@ ku.install = lambda files, **k: got.append((sorted(os.path.basename(f) for f in 
 rc, out, err = out_err(ku.main, ["--previous"])
 assert rc == 0 and got == [(["kite-shell_2.0.14_all.deb", "kite-system_1.4.0_all.deb"], {"downgrade": True})], (got, out, err)
 assert "Going back from KiteOS v2.0.15 to v2.0.14" in out, out'
+check "--previous without a record, releases numbered by year: the one before the noted one, also when a later one has the same desktop" ku_py "$ku_rec"'
+ku.recover = lambda: True
+ku.installed_kite = lambda: {"kite-shell": ("ii", "2.1.90"), "kite-system": ("ii", "1.5.25")}
+rels = [rel("v2026.12.22", ["kite-shell_2.1.90_all.deb", "kite-system_1.5.26_all.deb"]), rel("v2026.12.21", ["kite-shell_2.1.90_all.deb", "kite-system_1.5.25_all.deb"]),
+        rel("v2026.12.9", ["kite-shell_2.1.80_all.deb", "kite-system_1.5.20_all.deb"]), rel("v2.7.0", ["kite-shell_2.1.70_all.deb"]), rel("v1.6.10", ["kite-desktop_1.4.13_all.deb"])]
+ku.fetch = getter(rels); ku.record_release("v2026.12.21")
+got = []
+ku.install = lambda files, **k: got.append(sorted(os.path.basename(f) for f in files)) or 0
+rc, out, err = out_err(ku.main, ["--previous"])
+assert rc == 0 and got == [["kite-shell_2.1.80_all.deb", "kite-system_1.5.20_all.deb"]] and "from KiteOS v2026.12.21 to v2026.12.9" in out, (got, out, err)
+ku.installed_kite = lambda: {"kite-shell": ("ii", "2.1.80"), "kite-system": ("ii", "1.5.20")}
+rc, out, err = out_err(ku.main, ["--previous"])
+assert rc == 0 and got[1] == ["kite-shell_2.1.70_all.deb"], (got, out, err)
+ku.record_release(None)'
 check "--previous: no earlier release, or the installed one unknown -> says so, exit 1, nothing installed" ku_py "$ku_rec"'
 ku.recover = lambda: True
 ku.install = lambda *a, **k: 1 / 0
 ku.installed_kite = lambda: {"kite-shell": ("ii", "2.0.0")}
 ku.fetch = getter([rel("v2.0.0", ["kite-shell_2.0.0_all.deb"]), rel("v1.6.10", ["kite-desktop_1.4.13_all.deb"])])
 rc, out, err = out_err(ku.main, ["--previous"])
-assert rc == 1 and "no KiteOS 2.x release before v2.0.0" in err.replace("There is", "").lower().replace("kiteos", "KiteOS"), err
+assert rc == 1 and "There is no KiteOS release before v2.0.0" in err, err
 ku.installed_kite = lambda: {"kite-shell": ("ii", "2.0.7+local")}
 rc, out, err = out_err(ku.main, ["--previous"])
 assert rc == 1 and "Cannot tell which KiteOS release is installed" in err, err'
@@ -1428,8 +1442,23 @@ check "GRUB: hidden 1 s menu normally, 5 s menu after a failed boot (valid shell
     "( . '$GC'; [ \"\$GRUB_TIMEOUT\" = 1 ] && [ \"\$GRUB_TIMEOUT_STYLE\" = hidden ] && [ \"\$GRUB_RECORDFAIL_TIMEOUT\" = 5 ] )"
 GF=$REPO/packages/kite-system/etc/grub.d/01_kite_failed_boot
 GB=$REPO/packages/kite-system/etc/grub.d/06_kite_black
-check "GRUB's menu is black, unless somebody has a picture, a theme or colours of their own" bash -c \
-    "[ -x '$GB' ] && '$GB' | grep -qx 'set menu_color_normal=light-gray/black' && [ -z \"\$(GRUB_THEME=/x '$GB')\$(GRUB_BACKGROUND=/x '$GB')\$(GRUB_COLOR_NORMAL=red/blue '$GB')\" ]"
+mkdir -p "$T/gb/grub.d"
+gb() { env KITE_GRUB_DEFAULT="$T/gb/grub" "$@" "$GB" | tr '\n' ';'; }
+black='# kite-black 1;set color_normal=light-gray/black;set color_highlight=white/black;set menu_color_normal=light-gray/black;set menu_color_highlight=black/light-gray;'
+check "GRUB's menu is black, unless somebody has a picture or a theme of their own" bash -c \
+    "[ -x '$GB' ] && [ '$(gb)' = '$black' ] && [ -z '$(gb GRUB_THEME=/x)$(gb GRUB_BACKGROUND=/x)' ]"
+# grub-mkconfig does not hand GRUB_COLOR_* on: they are read where they are set
+printf 'GRUB_TIMEOUT=5\nGRUB_COLOR_NORMAL="yellow/blue"\n' > "$T/gb/grub"; echo 'GRUB_COLOR_HIGHLIGHT=white/light-red; echo words; false' > "$T/gb/grub.d/50-mine.cfg"
+check "colours in /etc/default/grub and grub.d are used" bash -c "case '$(gb)' in *';set menu_color_normal=yellow/blue;set menu_color_highlight=white/light-red;') ;; *) false ;; esac"
+echo 'GRUB_COLOR_NORMAL="blue; reboot"; GRUB_COLOR_HIGHLIGHT=mauve' > "$T/gb/grub.d/60.cfg"
+check "what is no pair of colours is not written into the menu" test "$(gb)" = "$black"
+for bad in 'if then (' 'exit 3' 'set -eu; $no_such' 'return 4'; do
+    echo "$bad" > "$T/gb/grub.d/60.cfg"
+    gb > "$T/gb/out" && rc=0 || rc=1
+    check "a file with “$bad” in it stops nothing" bash -c "[ $rc = 0 ] && grep -q 'kite-black 1.*menu_color_highlight=' '$T/gb/out'"
+done
+echo 'GRUB_THEME=/boot/mine/theme.txt' > "$T/gb/grub.d/60.cfg"
+check "a theme that is only in the files counts as well" test -z "$(gb)"
 check "GRUB failed-boot script is executable, POSIX sh, sorts after 00_header" bash -c "[ -x '$GF' ] && sh -n '$GF' && [ \"\$(printf '%s\n' 00_header 01_kite_failed_boot 10_linux | sort | sed -n 2p)\" = 01_kite_failed_boot ]"
 mkdir -p "$T/grub"
 fake_probe() { printf '#!/bin/sh\ncase "$1" in --target=abstraction) printf "%%s\\n" "%s" ;; --target=fs) echo %s ;; esac\nexit %s\n' "$1" "$2" "${3:-0}" > "$T/grub/probe"; chmod 755 "$T/grub/probe"; }
@@ -1542,7 +1571,11 @@ printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/ra/busctl.args"\nexit 0\n' "$T" > 
 out=$(env -i KITE_SYSTEMD_RUN="$T" PATH="$T/ra/bin:/usr/bin:/bin" DBUS_SESSION_BUS_ADDRESS=x \
       sh -c 'echo 200 > /proc/self/oom_score_adj; exec sh "$1" --desktop --id kite-shell-guard -- sh -c "echo pid=\$\$ oom=\$(cat /proc/self/oom_score_adj)"' _ "$RA" 2>&1)
 pid=${out#pid=}; pid=${pid%% *}
+if sh -c 'echo 200 > /proc/self/oom_score_adj; echo 0 > /proc/self/oom_score_adj' 2>/dev/null; then
 check "kite-run-app --desktop: a desktop part started from an app gets the desktop's score back (200 -> 0)" bash -c "printf '%s' \"\$1\" | grep -q 'oom=0'" _ "$out"
+else
+    echo "  --   not tried: nobody may lower the out-of-memory killer's score here (a container without real root)"
+fi
 check "kite-run-app --desktop: kite-<id>-<pid>.scope in session.slice, not an app scope" bash -c \
     "a=\$(tr '\n' ' ' < '$T/ra/busctl.args'); case \"\$a\" in *'kite-kite\\x2dshell\\x2dguard-$pid.scope fail 5 PIDs au 1 $pid Slice s session.slice'*) ;; *) echo \"\$a\"; exit 1 ;; esac"
 check "kite-run-app --desktop takes a command, not --pid" bash -c "sh '$RA' --desktop --pid 1 >/dev/null 2>&1; [ \$? = 2 ]"
@@ -1609,6 +1642,15 @@ printf '#!/bin/sh\nexit 1\n' > "$G/bin/ischroot"; chmod +x "$G/bin/"*
 once() { : > "$G/calls"; PATH="$G/bin:$PATH" sh -e "$G/once" && wc -l < "$G/calls" | tr -d ' '; }
 printf '# kite-failed-boot 1\n\tlinux\t/vmlinuz root=x ro quiet splash\n' > "$G/boot/grub/grub.cfg"
 check "an installed computer gets the new boot line once: update-grub runs, and not again at the next update" bash -c "[ '$(once)' = 1 ] && [ '$(once)' = 0 ] && grep -q 'linux.* rcu_nocbs=all workqueue.power_efficient=1' '$G/boot/grub/grub.cfg'"
+# the menu's colours (06_kite_black) are set after an update that brought the black ones
+sed "s#/etc/#$G/etc/#g" "$GB" > "$G/etc/grub.d/06_kite_black"; chmod +x "$G/etc/grub.d/06_kite_black"
+printf '%s >> "%s"\n' "$G/etc/grub.d/06_kite_black" "$G/boot/grub/grub.cfg" >> "$G/bin/update-grub"
+check "a menu without the black part gets it once" bash -c "[ '$(once)' = 1 ] && [ '$(once)' = 0 ] && grep -qx 'set menu_color_normal=light-gray/black' '$G/boot/grub/grub.cfg'"
+echo GRUB_COLOR_NORMAL=yellow/blue > "$G/etc/default/grub.d/10-colours.cfg"
+check "colours that were not looked at before come with the next update, once" bash -c "[ '$(once)' = 1 ] && [ '$(once)' = 0 ] && grep -qx 'set menu_color_normal=yellow/blue' '$G/boot/grub/grub.cfg'"
+echo GRUB_THEME=/boot/mine/theme.txt > "$G/etc/default/grub.d/20-theme.cfg"
+check "colours that are not wanted any more go out of the menu, once" bash -c "[ '$(once)' = 1 ] && [ '$(once)' = 0 ] && ! grep -q 'kite-black' '$G/boot/grub/grub.cfg'"
+rm "$G/etc/default/grub.d/20-theme.cfg"
 echo KITE_FEWER_WAKEUPS=no > "$G/etc/default/grub.d/00-local.cfg"
 check "the way back: the line in 00-local.cfg takes them out, and an update never brings them again" bash -c "[ '$(once)' = 1 ] && [ '$(once)' = 0 ] && ! grep -q rcu_nocbs '$G/boot/grub/grub.cfg'"
 touch "$T/mnt/etc/default/grub.d/kite-idle.cfg"; mkdir -p "$T/mnt/boot/grub"; echo ' linux /vmlinuz quiet rcu_nocbs=all' > "$T/mnt/boot/grub/grub.cfg"

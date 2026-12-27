@@ -54,11 +54,12 @@ def folder_text(path):
 def test_new_encrypted_notebook_keeps_nothing_readable(tmp):
     nb = model.create(tmp, "Diary of secrets", password="hunter2!")
     pid = nb.page_ids[0]
-    nb.page(pid)["items"] = [stroke("s1", 4321), text("t1", SECRET)]
+    # a number long enough: "4321" is found by chance in what is not secret (ids, times, base64), as on 27 December 2026
+    nb.page(pid)["items"] = [stroke("s1", 432198765), text("t1", SECRET)]
     nb.save_page(pid)
     nb.save_notebook()
     raw = folder_text(nb.path)
-    assert b"Diary" not in raw and SECRET.encode() not in raw and b"4321" not in raw and b"c62828" not in raw
+    assert b"Diary" not in raw and SECRET.encode() not in raw and b"432198765" not in raw and b"c62828" not in raw
     stored = json.loads(open(nb.page_path(pid), encoding="utf-8").read())["items"]
     assert {tuple(sorted(i)) for i in stored} == {("enc", "id", "t", "type")}
 
@@ -73,7 +74,7 @@ def test_new_encrypted_notebook_keeps_nothing_readable(tmp):
     again.unlock("hunter2!")
     assert again.title == "Diary of secrets"
     items = again.page(pid)["items"]
-    assert items[0]["points"][0] == 4321 and items[1]["text"] == SECRET
+    assert items[0]["points"][0] == 432198765 and items[1]["text"] == SECRET
 
 
 def test_unchanged_items_keep_their_ciphertext(tmp):

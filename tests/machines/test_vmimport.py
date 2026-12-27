@@ -3,6 +3,7 @@ import os
 import shutil
 import struct
 import subprocess
+import unittest
 
 from kitemachines import vmimport
 
@@ -108,8 +109,7 @@ def test_windows_gets_sata_and_e1000e(tmp):
 
 def test_real_vmdk_converts_with_progress(tmp):
     if not shutil.which("qemu-img"):
-        print("     skipped: no qemu-img here")
-        return
+        raise unittest.SkipTest("no qemu-img")
     from kitemachines import virt
     vmdk = os.path.join(tmp, "disk.vmdk")
     subprocess.run(["qemu-img", "create", "-q", "-f", "vmdk", "-o", "subformat=twoGbMaxExtentSparse",

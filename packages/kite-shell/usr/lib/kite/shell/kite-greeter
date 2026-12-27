@@ -115,6 +115,7 @@ def run(windowed):
     gi.require_version("Gtk", "3.0")
     gi.require_version("Gdk", "3.0")
     from gi.repository import Gdk, GLib, Gtk, Pango
+    Gtk.Widget.set_default_direction(Gtk.TextDirection.LTR)     # English words: see kiteui.py
     from kitelock import clock, cover, dark, greetd, keyboard, loginconf, people, sessions, signin, system, tries, ui
     from kitelock import wallpaper
 
@@ -142,7 +143,9 @@ def run(windowed):
         settings.set_property("gtk-font-name", "Inter 10")
 
     def twelve_hour():
-        return os.environ.get("KITE_CLOCK_FORMAT") == "12h"
+        """As the formats of this computer have it (Settings > Region: "Use mine")."""
+        chosen = os.environ.get("KITE_CLOCK_FORMAT")
+        return chosen == "12h" if chosen else clock.kitedate.region_twelve()
 
     class Greeter:
         def __init__(self):
@@ -242,6 +245,13 @@ def run(windowed):
                 self.view.backdrop.prepare_for_screen(lambda: self.answered("background"))
             self.view.show_stage("card", animate=False)
             self.arm_clock()
+            if not windowed and system.system_bus() is not None:        # Restart and Shut down fade into the kite's screen
+                try:
+                    from kiteshell import farewell
+                    from kitelock import leaving
+                    self.farewell = farewell.Farewell(system.system_bus(), leaving.Leaving(self.view))
+                except Exception as e:                      # noqa: BLE001 - they work without it
+                    print("kite-greeter: farewell: %s" % e, file=sys.stderr)
             # Alone for a minute it goes dark, with the backlight (kitelock/dark.py). Not while somebody's
             # finger, face or password is looked at.
             self.dark = dark.Dark(self.window, self.view, lambda: self.busy, None if windowed else system.system_bus(),
@@ -811,13 +821,14 @@ def run(windowed):
             return GLib.SOURCE_REMOVE
 
     greeter = Greeter()
-    greeter.build()
     # PRIORITY_DEFAULT, never HIGH: with PyGObject 3.50's Gtk.main(), a
     # Gtk.main_quit() from a source of higher priority leaves Gtk.main()
     # waiting for ever, so systemd's SIGTERM at Shut down or Restart did not
     # end the login screen and the shutdown waited 90 s to kill it.
+    # Before the page is built, which asks greetd at once: they are answered when the main loop runs.
     for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signum, greeter.quit)
+    greeter.build()
     Gtk.main()
     return 0
 

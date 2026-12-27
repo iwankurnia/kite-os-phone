@@ -67,6 +67,8 @@ while IFS='=' read -r name value; do
 done < <(cat "${KITE_PROXY_FILE:-/etc/kite/proxy}" 2>/dev/null || true)
 unset name value
 
+# (App Centre shows this line in place of its own "Done.")
+partial() { printf 'kite-storage: partial: %s\n' "$*"; }
 log()  { [ "$QUIET" = 1 ] || printf '%s\n' "$*"; }
 warn() { printf '%s: warning: %s\n' "$PROG" "$*" >&2; }
 die()  { printf '%s: error: %s\n' "$PROG" "$*" >&2; exit 1; }
@@ -100,6 +102,70 @@ keep_going() {
 # Directories that belong to many packages and must never be moved as a whole.
 SHARED_DIRS_RE='^/(opt|usr|usr/lib|usr/lib64|usr/lib/x86_64-linux-gnu|usr/libexec|usr/share|usr/local|usr/bin|usr/sbin|etc|var|var/lib)$'
 SHARED_NAMES_RE='^/usr/(share|lib|lib/x86_64-linux-gnu)/(doc|man|info|locale|icons|pixmaps|applications|mime|metainfo|appdata|menu|bash-completion|zsh|fish|fonts|dbus-1|polkit-1|glib-2\.0|gtk-[0-9.]+|gtk-doc|lintian|help|sounds|themes|thumbnailers|X11|alsa|systemd|udev|tmpfiles\.d|sysusers\.d|sysctl\.d|modules-load\.d|binfmt\.d|python3|python3\.[0-9]+|perl5|perl|girepository-1\.0|gdk-pixbuf-2\.0|gstreamer-1\.0|gio|dri|vdpau|debug|pkgconfig|cmake|mozilla|xdg-desktop-portal|gnome-shell|kservices5|kservices6|plasma|qt5|qt6|vulkan|apparmor|apparmor\.d|initramfs-tools|kernel|firmware|modules|grub|ca-certificates|keyrings|bug|common-licenses)$'
+
+# ------------------------------------------------------- whose folder it is --
+# root must not work on names that somebody else can change under it: a folder in a home,
+# or one above it, is a link to /etc/systemd/system a moment later (audit, 2026-12-27).
+# What belongs to a person is therefore done AS that person, each mv, ln, rm and cp of it,
+# in their home and in their folder on the external disk: the kernel then says no,
+# whatever a name leads to by then. root keeps the records, and moves only what lies in
+# folders that nobody but root can change.
+OWNER='' OWNER_GID=''               # the person, or empty: root itself
+own() {                         # a program (no function of this file), as OWNER
+    if [ -z "$OWNER" ] || [ "$EUID" -ne 0 ]; then "$@"; return; fi
+    # (a session of its own: root's terminal takes no keys from it; the lock's file is not handed on)
+    ( cd / && exec setsid -w setpriv --reuid "$OWNER" --regid "$OWNER_GID" --init-groups --no-new-privs -- "$@" 9>&- </dev/null )
+}
+is() { own test "$@"; }
+user_home() { getent passwd "$1" | cut -d: -f6; }
+# The account whose home PATH is in, by its words; nothing when it is in none.
+account_of() {
+    local name uid home _
+    while IFS=: read -r name _ uid _ _ home _; do
+        (( uid >= 1000 && uid < 60000 )) && [ "${home:-/}" != / ] && [[ "$1" == "${home%/}"/?* ]] || continue
+        echo "$name"
+        return 0
+    done < <(getent passwd)
+}
+# Can nobody but root change what a name in these FOLDERS leads to?
+roots_folder() {
+    local uid gid mode said
+    said=$(stat -Lc '%u %g %a' -- "$@" 2>/dev/null) || return 1
+    while read -r uid gid mode; do
+        [ "$uid" = 0 ] || return 1
+        (( (8#$mode & 8#1000) || !((8#$mode & 8#2) || ((8#$mode & 8#20) && gid != 0)) )) || return 1      # (sticky, as /tmp: each their own)
+    done <<< "$said"
+}
+roots_way() {                   # PATH: all folders above it, as it is written and as it leads
+    local d real all=(/)
+    real=$(realpath -m -- "${1%/*}/" 2>/dev/null) || return 1
+    for d in "${1%/*}" "$real"; do
+        while [ -n "${d%/}" ]; do       # (what is not there yet, only root can make in one that is good)
+            if [ -e "$d" ] || [ -L "$d" ]; then all+=("$d"); fi
+            d=${d%/*}
+        done
+    done
+    roots_folder "${all[@]}"
+}
+# whose FOLDER [USER]: sets OWNER for what follows, or fails and says why.
+whose() {
+    local orig=$1 user=${2:-} home uid up
+    OWNER='' OWNER_GID=''
+    [ "$user" != - ] || user=
+    [ -n "$user" ] || user=$(account_of "$orig")
+    if [ -n "$user" ] && [ "$user" != root ]; then
+        uid=$(id -u -- "$user" 2>/dev/null) && home=$(user_home "$user") && [ -n "$home" ] && [ "$uid" != 0 ] ||
+            { warn "$orig: there is no account $user"; return 1; }
+        [[ "$orig" == "${home%/}"/?* ]] && [[ "$orig/" != */../* ]] || { warn "$orig is not in the home folder of $user"; return 1; }
+        OWNER=$user OWNER_GID=$(id -g -- "$user")
+        [ "$EUID" -eq 0 ] || return 0
+        up=$(dirname "$orig")
+        is -w "$up" || { warn "$orig: the folder it is in is not one $user may change; left alone"; return 1; }
+        return 0
+    fi
+    [ "$EUID" -eq 0 ] || return 0
+    roots_way "$orig" || { warn "$orig is not in a folder that only the system can change; left alone"; return 1; }
+}
 
 # FILE gets what comes in, in one step: a power cut leaves the old or the new
 # one, never half of it (without its fstab a computer does not start).
@@ -157,6 +223,50 @@ hold_on() {
     HOLDER=$!
 }
 let_go() { [ -z "${HOLDER:-}" ] || kill "$HOLDER" 2>/dev/null || true; HOLDER=; }
+# Whoever's folder it is has to hear that two of it are there now: a note in a folder the
+# desktop watches (kiteshell/storagenotes.py; App Centre lists them too). Only that person can
+# read it, or the administrators where the folder is no one's own. Written before the folder
+# gets its other name and given out after it: a cut between the two is made good by heal.
+#   note WHY FOLDER OTHER [USER]     then: note_out
+# WHY: kept (the copies differ), anew (OTHER was made meanwhile), before (OTHER has what was in
+# it), late (written to during the move), older (OTHER was on the disk already)
+NOTES=$STATE_DIR/notes
+NOTE=
+note() {
+    local who=${4:-}
+    NOTE=
+    [[ "$2$3" != *[$'\t\n']* ]] || return 0
+    [ "$who" != - ] || who=
+    [ -n "$who" ] || who=$(account_of "$2")
+    { mkdir -p "$NOTES" && chmod 755 "$NOTES" && NOTE=$(mktemp "$NOTES/.$(date +%Y%m%d%H%M%S)-XXXXXX"); } || { NOTE=; return 0; }
+    if ! { printf '%s\t%s\t%s\n' "$1" "$2" "$3" > "$NOTE" && sync "$NOTE"; }; then rm -f "$NOTE"; NOTE=; return 0; fi     # (a full disk)
+    if [ -n "$who" ]; then chown "$who" "$NOTE" && chmod 400 "$NOTE" || true
+    else chgrp sudo "$NOTE" && chmod 440 "$NOTE" || true; fi
+}
+note_out() {
+    [ -z "$NOTE" ] || mv -T "$NOTE" "$NOTES/$(basename "$NOTE" | cut -c2-)" || true
+    NOTE=
+}
+notes_left() { compgen -G "$NOTES/[0-9]*" >/dev/null || compgen -G "$NOTES/.[0-9]*" >/dev/null; }
+# (with the lock) Notes a cut left half way: given out where the other folder came to be.
+# One whose other folder was deleted since has done its work (on the external disk
+# nobody can tell: another disk may have its place now. Those go after half a year).
+# (The note is that person's: they may have written any name into it, so it is they who look.)
+notes_heal() {
+    local f other _
+    for f in "$NOTES"/[0-9]* "$NOTES"/.[0-9]*; do
+        OWNER=$(stat -c %U "$f") OWNER_GID=$(stat -c %g "$f")
+        if [ "$OWNER" = root ]; then OWNER=; elif [ "$OWNER" = UNKNOWN ]; then rm -f "$f"; continue
+        else OWNER_GID=$(id -g -- "$OWNER"); fi
+        IFS=$'\t' read -r _ _ other < "$f" || other=
+        case ${f##*/} in
+            .*) if [ -n "$other" ] && { is -e "$other" || is -L "$other"; }; then NOTE=$f; note_out; else rm -f "$f"; fi ;;
+            *) [ -n "$other" ] && { is -e "$other" || is -L "$other" || ! is -d "$(dirname "$other")" ||
+                    { [[ "$other" == "$EXT_MOUNT"/* ]] && [ -z "$(find "$f" -mtime +180)" ]; }; } || rm -f "$f" ;;
+        esac
+    done
+    OWNER=
+}
 cut_here() { [ "${KITE_TEST_CUT:-}" != "$1" ] || kill -KILL $$; }       # (tests: the power goes at this moment)
 
 # --------------------------------------------------------- external disk --
@@ -179,7 +289,29 @@ require_ext() {
         mount "$EXT_MOUNT" 2>/dev/null || true
         ext_ready || die "the external disk is not connected (expected at $EXT_MOUNT)"
     fi
-    [ "$(id -u)" -ne 0 ] || make_trash
+    [ "$(id -u)" -ne 0 ] || { secure_ext || die "the external disk could not be made safe to keep apps on"; make_trash; }
+}
+# The top of the disk and KiteOS's folders on it are root's: a disk "used as it is" may
+# belong to somebody at its top, who could put folders of their own in the place of these.
+# Their files stay theirs, and everybody can go on making some at the top, as in /tmp.
+secure_ext() { ! ext_ready || secure_top; }
+secure_top() {
+    local d
+    [ -L "$(ext_root)" ] || roots_folder "$EXT_MOUNT" || { chown root:root "$EXT_MOUNT" && chmod 1777 "$EXT_MOUNT"; } || return 1
+    for d in "$(ext_root)" "$(ext_root)/system" "$(ext_root)/home" "$(ext_root)/apt-archives"; do
+        [ ! -L "$d" ] || { warn "$d is a link"; return 1; }
+        [ ! -e "$d" ] || { [ -d "$d" ] && { roots_folder "$d" || { chown -h root:root "$d" && chmod 755 "$d"; }; }; } || return 1
+    done
+    [ ! -L "$(ext_root)/apt-archives/partial" ] || { warn "$(ext_root)/apt-archives/partial is a link"; return 1; }
+}
+# A disk that is set up: KiteOS's folders on it and its mark. It may have been prepared by
+# somebody, with links in the place of these: looked at first, and the mark is made anew.
+mark_ext() {
+    secure_top || return 1
+    mkdir -p "$(ext_root)/system" "$(ext_root)/home" "$(ext_root)/apt-archives/partial"
+    chmod 755 "$(ext_root)" "$(ext_root)/system" "$(ext_root)/home"
+    rm -rf "$(ext_root)/.kite-storage"
+    printf 'machine=%s\ncreated=%s\n' "$(cat /etc/machine-id 2>/dev/null)" "$(date -Is)" > "$(ext_root)/.kite-storage"
 }
 
 # nosuid, nodev: whoever has the disk in another computer can put a program on it
@@ -250,17 +382,17 @@ dir_is_protected() {
 }
 
 free_mib() { df --output=avail -BM "$1" | tail -n1 | tr -dc '0-9'; }
-dir_mib() { du -sxm "$1" 2>/dev/null | awk '{print $1}'; }
+dir_mib() { own du -sxm "$1" 2>/dev/null | awk '{print $1}'; }
 
 # ---------------------------------------------------- move / restore dirs --
 # Copy SRC to DST and make sure the copy is complete.
 copy_verified() {
     local src=$1 dst=$2
-    mkdir -p "$(dirname "$dst")"
+    own mkdir -p "$(dirname "$dst")"
     # (the original goes after this: the copy has to be on the disk, not in memory)
-    if ! cp -a --reflink=auto "$src" "$dst" || ! sync -f "$dst" ||
-        ! diff -rq --no-dereference "$src" "$dst" >/dev/null 2>&1; then
-        rm -rf "$dst"
+    if ! own cp -a --reflink=auto "$src" "$dst" || ! own sync -f "$dst" ||
+        ! own diff -rq --no-dereference "$src" "$dst" >/dev/null 2>&1; then
+        own rm -rf "$dst"
         die "copy of $src did not verify — nothing was changed"
     fi
 }
@@ -270,7 +402,7 @@ copy_verified() {
 # paths alone (~/.config may be a link).
 writers() {
     local dir pid pids
-    dir=$(realpath -- "$1" 2>/dev/null) || dir=$1
+    dir=$(own realpath -- "$1" 2>/dev/null) || dir=$1
     dir=${dir//\\/\\\\}
     dir=${dir//\*/\\*}; dir=${dir//\?/\\?}; dir=${dir//\[/\\[}
     pids=$(find /proc/[0-9]*/fd /proc/[0-9]*/map_files -maxdepth 1 -lname "$dir/*" -perm -200 2>/dev/null | cut -d/ -f3 | sort -u || true)
@@ -285,48 +417,62 @@ no_writers() {
 # The verified copy NEW gets what changed in OLD since: new, changed and
 # deleted files. OLD has another name by now, so nothing new is opened in it.
 # Times to the nanosecond: a file saved again within the second was taken for the same.
-catch_up() { [ -z "$(writers "$1")" ] && rsync -aHAX --modify-window=-1 --delete "$1/" "$2/" && sync -f "$2"; }
+catch_up() { [ -z "$(writers "$1")" ] && own rsync -aHAX --modify-window=-1 --delete "$1/" "$2/" && own sync -f "$2"; }
 
 # A name for the folder while it is on its way (a kept one is not touched).
 moving_name() {
     local name=$1.kite-moving n=1
-    while [ -e "$name" ] || [ -L "$name" ]; do n=$((n + 1)); name=$1.kite-moving-$n; done
+    while is -e "$name" || is -L "$name"; do n=$((n + 1)); name=$1.kite-moving-$n; done
     echo "$name"
 }
 
+# (relocate_dir's and unrelocate_dir's variables: orig, user)
 # Delete OLD, whose copy is in place; not when something was still written to
-# it after SINCE (a program that stands in the folder itself, say).
+# it after SINCE (a program that stands in the folder itself, say): then it is kept beside NAME.
 drop_moved() {
-    local old=$1 since=$2 late
-    late=$(find "$old" -xdev ! -type d -newerct "@$since" -print -quit 2>/dev/null) || late=unknown
+    local old=$1 since=$2 name=$3 aside late
+    late=$(own find "$old" -xdev ! -type d -newerct "@$since" -print -quit 2>/dev/null) || late=unknown
     if [ -n "$late" ] || [ -n "$(writers "$old")" ]; then
-        warn "$old is kept: something was written to it while it was moved, and may be only there"
+        aside="$name.kept-$(date +%Y%m%d%H%M%S)"
+        note late "$orig" "$aside" "${user:-}"
+        cut_here late1
+        if ! own mv -T "$old" "$aside"; then
+            aside=$old
+            [ -z "$NOTE" ] || rm -f "$NOTE"
+            note late "$orig" "$aside" "${user:-}"
+        fi
+        cut_here late2
+        note_out
+        partial "“$orig” was moved, but something was written to it meanwhile. What was in it before is kept in “$aside”: look at both before you delete one."
         return 0
     fi
-    rm -rf --one-file-system "$old"
+    own rm -rf --one-file-system "$old" && return 0
+    # (something in it is another account's: all of it is in the new place, so this is no reason to stop)
+    partial "“$orig” was moved, but what it was before could not all be deleted: “$old” is left."
 }
 
 # Is every file of A in B too? By size and time to the nanosecond: a copy has both of its original.
 contained() {
     local out
-    [ -d "$2" ] && [ ! -L "$2" ] || return 1
-    out=$(rsync -rltDn --modify-window=-1 --out-format='%i' "$1/" "$2/" 2>&1) || return 1
+    is -d "$2" && ! is -L "$2" || return 1
+    out=$(own rsync -rltDn --modify-window=-1 --out-format='%i' "$1/" "$2/" 2>&1) || return 1
     [ -z "$(printf '%s' "$out" | grep -v '^\.' || true)" ]       # ("." = there, only the time of a folder differs)
 }
 # COPY goes where all of it is in KEPT; else it stays, under a name of its own beside NAME.
 drop_copy() {
     local copy=$1 kept=$2 aside a b
     # Two names of one folder (a folder above it became a link), or one inside the other: there is no copy.
-    a=$(realpath -- "$copy" 2>/dev/null) && b=$(realpath -- "$kept" 2>/dev/null) || return 0
-    if [[ "$a/" == "$b/"* || "$b/" == "$a/"* ]] || [ "$copy" -ef "$kept" ]; then
+    a=$(own realpath -- "$copy" 2>/dev/null) && b=$(own realpath -- "$kept" 2>/dev/null) || return 0
+    if [[ "$a/" == "$b/"* || "$b/" == "$a/"* ]] || is "$copy" -ef "$kept"; then
         warn "$copy and $kept are the same folder now: left as it is"
         return 0
     fi
-    if contained "$copy" "$kept" && [ -z "$(writers "$copy")" ]; then
-        rm -rf --one-file-system "$copy"
-    else
+    if ! { contained "$copy" "$kept" && [ -z "$(writers "$copy")" ] && own rm -rf --one-file-system "$copy"; }; then
         aside="$3.kept-$(date +%Y%m%d%H%M%S)"
-        mv -T "$copy" "$aside" || return 0
+        note kept "$orig" "$aside" "${user:-}"
+        own mv -T "$copy" "$aside" || return 0
+        cut_here note1
+        note_out
         warn "a move of $orig was broken off, and $aside has something that is not in $kept: look at it before you delete it"
     fi
 }
@@ -336,55 +482,66 @@ drop_copy() {
 # disk since, so nothing is deleted on trust (drop_copy). What cannot be told now, as with
 # the disk away, stays in the list for the next time.
 heal() {
-    [ -f "$MOVING" ] || return 0
+    [ -f "$MOVING" ] || notes_left || return 0
     move_lock -n || { move_unlock; return 0; }          # somebody is at it: nothing was broken off
-    local op kind pkg user orig ext moving since disk
+    notes_heal
+    [ -f "$MOVING" ] || { move_unlock; return 0; }
+    local op kind pkg user orig ext moving since disk aside
     while IFS=$'\t' read -r op kind pkg user orig ext moving since disk; do
         [ -n "${since:-}" ] || continue
         [ "$user" != - ] || user=
+        whose "$orig" "$user" || continue               # (stays in the list: it can be put right by hand)
         case "$op" in
             out|out-drop) ! heal_out || moving_del "$orig" ;;
             back|back-drop) ! heal_back || moving_del "$orig" ;;
         esac
     done < <(cat "$MOVING")
+    OWNER=
     move_unlock
 }
 # (heal's variables) Is the link still the one that was made?
-link_stands() { [ -L "$orig" ] && [ "$(readlink "$orig")" = "$ext" ]; }
+link_stands() { is -L "$orig" && [ "$(own readlink "$orig")" = "$ext" ]; }
 # Is the disk of this move connected, and not another one that was set up since?
 right_disk() { ext_ready && { [ -z "$disk" ] || [ "$disk" = "$EXT_UUID" ]; }; }
-nothing_there() { [ ! -e "$orig" ] && [ ! -L "$orig" ]; }
+nothing_there() { ! is -e "$orig" && ! is -L "$orig"; }
 # What was made at the folder's place meanwhile steps aside.
 make_way() {
     local aside
     ! nothing_there || return 0
-    [ -L "$orig" ] || [ -z "$(writers "$orig")" ] || { warn "$orig: a move was broken off, and what was in it is in $1; close the programs that use the folder"; return 1; }
-    [ -L "$orig" ] || ! rmdir "$orig" 2>/dev/null || return 0
+    is -L "$orig" || [ -z "$(writers "$orig")" ] || { warn "$orig: a move was broken off, and what was in it is in $1; close the programs that use the folder"; return 1; }
+    is -L "$orig" || ! own rmdir "$orig" 2>/dev/null || return 0
     aside="$orig.new-$(date +%Y%m%d%H%M%S)"
-    mv -T "$orig" "$aside" || return 1
+    note anew "$orig" "$aside" "${user:-}"
+    own mv -T "$orig" "$aside" || return 1
+    note_out
     warn "$orig was made anew after a move had been broken off: that one is $aside now"
 }
 heal_out() {
     if [ "$op" = out ] && ! link_stands; then           # not in its place: the folder here is whole
-        if [ -d "$moving" ]; then
+        if is -d "$moving"; then
             make_way "$moving" || return 1
             cut_here heal1
-            mv -T "$moving" "$orig" || return 1
+            own mv -T "$moving" "$orig" || return 1
             cut_here heal2
             state_del "$orig" || return 1
-            if right_disk && [ -d "$ext" ]; then drop_copy "$ext" "$orig" "$ext"; fi
+            if right_disk && is -d "$ext"; then drop_copy "$ext" "$orig" "$ext"; fi
             log "a move that was broken off is undone: $orig is in its place"
             return 0
-        elif [ -d "$orig" ] && [ ! -L "$orig" ]; then   # it had not begun: the copy alone was made
-            if right_disk && [ -d "$ext" ]; then drop_copy "$ext" "$orig" "$ext"; fi
+        elif is -d "$orig" && ! is -L "$orig"; then   # it had not begun: the copy alone was made
+            if right_disk && is -d "$ext"; then drop_copy "$ext" "$orig" "$ext"; fi
             return 0
         fi
     fi
     ext_ready || return 1                               # the disk has all of it, and what is left here may be a part
-    if ! right_disk || [ ! -d "$ext" ]; then
-        if [ -d "$orig" ] && [ ! -L "$orig" ]; then     # begun afresh here: the rest gets a name that is seen
+    if ! right_disk || ! is -d "$ext"; then
+        if is -d "$orig" && ! is -L "$orig"; then     # begun afresh here: the rest gets a name that is seen
             state_del "$orig" || return 1
-            [ ! -d "$moving" ] || mv -T "$moving" "$orig.kept-$(date +%Y%m%d%H%M%S)" || return 1
+            if is -d "$moving"; then
+                aside="$orig.kept-$(date +%Y%m%d%H%M%S)"
+                note kept "$orig" "$aside" "${user:-}"
+                own mv -T "$moving" "$aside" || return 1
+                note_out
+            fi
             warn "$orig: what was in it before is on the disk it was moved to, and what was still here is beside it (.kept-…)"
             return 0
         fi
@@ -394,38 +551,39 @@ heal_out() {
     if link_stands; then
         state_add "$kind" "$pkg" "$user" "$orig" "$ext" || return 1
     elif nothing_there; then
-        ln -sT "$ext" "$orig" || return 1
+        own ln -sT "$ext" "$orig" || return 1
         state_add "$kind" "$pkg" "$user" "$orig" "$ext" || return 1
     else
         state_del "$orig" || return 1
+        note before "$orig" "$ext" "${user:-}"; note_out
         warn "$orig was made anew after a move had been broken off: what was in it before is in $ext"
     fi
-    [ ! -d "$moving" ] || drop_copy "$moving" "$ext" "$orig"
+    ! is -d "$moving" || drop_copy "$moving" "$ext" "$orig"
 }
 heal_back() {
     local part
-    if [ "$op" = back ] && { link_stands || { nothing_there && [ ! -d "$orig.kite-restored" ]; }; }; then
+    if [ "$op" = back ] && { link_stands || { nothing_there && ! is -d "$orig.kite-restored"; }; }; then
         right_disk || return 1                          # the disk is away: later
-        if [ -d "$moving" ]; then
-            if [ -e "$ext" ] && ! rmdir "$ext" 2>/dev/null; then
+        if is -d "$moving"; then
+            if is -e "$ext" && ! own rmdir "$ext" 2>/dev/null; then
                 warn "$orig: bringing it back was broken off, and both $ext and $moving are there"
                 return 1
             fi
-            mv -T "$moving" "$ext" || return 1
+            own mv -T "$moving" "$ext" || return 1
             cut_here heal3
         fi
-        if [ -d "$ext" ]; then
-            link_stands || ln -sT "$ext" "$orig" || return 1
+        if is -d "$ext"; then
+            link_stands || own ln -sT "$ext" "$orig" || return 1
             for part in "$orig.kite-restoring" "$orig.kite-restored"; do
-                [ ! -d "$part" ] || drop_copy "$part" "$ext" "$orig"
+                ! is -d "$part" || drop_copy "$part" "$ext" "$orig"
             done
             log "bringing back $orig was broken off: it is on the external disk as before"
             return 0
         fi
         for part in "$orig.kite-restored" "$orig.kite-restoring"; do    # the disk has lost it: the copy here is all there is
-            [ -d "$part" ] || continue
-            rm -f "$orig"
-            mv -T "$part" "$orig" || return 1
+            is -d "$part" || continue
+            own rm -f "$orig"
+            own mv -T "$part" "$orig" || return 1
             state_del "$orig"
             warn "$ext is gone from the external disk: $orig is the copy that was made of it"
             return 0
@@ -433,28 +591,29 @@ heal_back() {
         warn "$orig: bringing it back was broken off, and $ext is not on this disk: connect the one it was moved to"
         return 1
     fi
-    if [ "$op" = back ] && [ -d "$orig.kite-restored" ]; then
+    if [ "$op" = back ] && is -d "$orig.kite-restored"; then
         make_way "$orig.kite-restored" || return 1
         cut_here heal4
-        mv -T "$orig.kite-restored" "$orig" || return 1
+        own mv -T "$orig.kite-restored" "$orig" || return 1
         cut_here heal5
     fi
-    if [ -d "$orig" ] && [ ! -L "$orig" ]; then
+    if is -d "$orig" && ! is -L "$orig"; then
         state_del "$orig"
         if ! right_disk; then
             ! ext_ready || return 0                     # (another disk has its place now; the old copy stays on the first)
             [ "$op" = back-drop ] || moving_drop "$orig"
             return 1                                    # (the old copy waits on the disk)
         fi
-        [ ! -d "$moving" ] || drop_copy "$moving" "$orig" "$ext"
-        [ ! -d "$orig.kite-restoring" ] || drop_copy "$orig.kite-restoring" "$orig" "$orig"
+        ! is -d "$moving" || drop_copy "$moving" "$orig" "$ext"
+        ! is -d "$orig.kite-restoring" || drop_copy "$orig.kite-restoring" "$orig" "$orig"
         log "restored: $orig"
         return 0
     fi
     right_disk || return 1                              # something else has its place, or nothing
-    [ ! -d "$moving" ] || [ -e "$ext" ] || mv -T "$moving" "$ext" || return 1
-    [ ! -d "$orig.kite-restoring" ] || [ ! -d "$ext" ] || drop_copy "$orig.kite-restoring" "$ext" "$orig"
+    ! is -d "$moving" || is -e "$ext" || own mv -T "$moving" "$ext" || return 1
+    ! is -d "$orig.kite-restoring" || ! is -d "$ext" || drop_copy "$orig.kite-restoring" "$ext" "$orig"
     state_del "$orig"
+    note before "$orig" "$ext" "${user:-}"; note_out
     warn "$orig: bringing it back was broken off, and something else is in its place: what was in it is in $ext"
 }
 pending() { [ -f "$MOVING" ] && [ -n "$(O=$1 awk -F'\t' '$5 == ENVIRON["O"]' "$MOVING")" ]; }
@@ -465,19 +624,33 @@ no_pending() {
 
 # Move directory ORIG to EXT and leave a symlink behind; KIND PKG USER: its record.
 relocate_dir() {
-    local orig=$1 ext=$2 kind=$3 pkg=$4 user=$5 moving since
-    [ -L "$orig" ] && { log "already on the external disk: $orig"; return 0; }
-    [ -d "$orig" ] || die "not a directory: $orig"
+    local orig=$1 ext=$2 kind=$3 pkg=$4 user=$5 moving since up theirs
+    whose "$orig" "$user" || die "$orig cannot be moved — nothing was changed"
+    is -L "$orig" && { log "already on the external disk: $orig"; return 0; }
+    is -d "$orig" || die "not a directory: $orig"
     [[ "$orig" != *[$'\t\n']* ]] || die "$orig: a folder with a tab or a line break in its name cannot be moved"
-    ! [ "$orig" -ef "$ext" ] || die "$orig is on the external disk already"
+    ! is "$orig" -ef "$ext" || die "$orig is on the external disk already"
+    if [ -n "$OWNER" ] && [ "$EUID" -eq 0 ]; then
+        # (~/a may be a link to /etc: whoever gives the password read “a”)
+        up=$(own realpath -- "$(dirname "$orig")") && theirs=$(own realpath -- "$(user_home "$OWNER")") ||
+            die "$orig cannot be looked at"
+        [[ "$up/" == "$theirs/"* ]] || die "$orig is not in the home folder of $OWNER: it is in $up"
+        up=$(own find "$orig" -xdev ! -user "$OWNER" -print -quit 2>/dev/null) || true
+        [ -z "$up" ] || die "$up belongs to another account than $OWNER: such a folder cannot be moved — nothing was changed"
+    elif [ "$EUID" -eq 0 ]; then
+        [ "$(stat -c %u "$orig")" = 0 ] || die "$orig is not the system's: move it for its owner (--user), from their home folder"
+        roots_way "$ext" || die "$ext is in a folder that not only the system can change"
+    fi
     no_writers "$orig"
     move_lock -w 5 || die "another folder is being moved: try again when that is done"
     no_pending "$orig"
-    if [ -e "$ext" ]; then
+    if is -e "$ext"; then
         local stale
         stale="$ext.stale-$(date +%Y%m%d%H%M%S)"
         warn "$ext already exists, keeping it as $stale"
-        mv "$ext" "$stale"
+        note older "$orig" "$stale" "${user:-}"
+        own mv -T "$ext" "$stale"
+        note_out
     fi
     local need have
     need=$(dir_mib "$orig")
@@ -491,27 +664,27 @@ relocate_dir() {
     since=$(date +%s.%N)
     moving_add out "$kind" "$pkg" "$user" "$orig" "$ext" "$moving" "$since"
     cut_here out0
-    mv -T "$orig" "$moving"
+    own mv -T "$orig" "$moving"
     cut_here out1
     if ! catch_up "$moving" "$ext"; then
-        mv -T "$moving" "$orig" || die "$orig could not be moved; everything in it is in $moving"
-        rm -rf "$ext"
+        own mv -T "$moving" "$orig" || die "$orig could not be moved; everything in it is in $moving"
+        own rm -rf "$ext"
         moving_del "$orig"
         die "$orig is in use, or the disk is full: close the apps that use it, make room and try again — nothing was changed"
     fi
     cut_here out2
     # (the record before the link: a link without a record comes back never)
-    if ! { state_add "$kind" "$pkg" "$user" "$orig" "$ext" && cut_here out3 && ln -sT "$ext" "$orig"; }; then
+    if ! { state_add "$kind" "$pkg" "$user" "$orig" "$ext" && cut_here out3 && own ln -sT "$ext" "$orig"; }; then
         state_del "$orig" || true
-        mv -T "$moving" "$orig" || die "could not create the link for $orig; everything in it is in $moving"
-        rm -rf "$ext"
+        own mv -T "$moving" "$orig" || die "could not create the link for $orig; everything in it is in $moving"
+        own rm -rf "$ext"
         moving_del "$orig"
         die "could not create the link for $orig, or write it down (is the disk full?) — nothing was changed"
     fi
     cut_here out4
     moving_drop "$orig" || die "$orig has its place, but what it was before could not be deleted ($moving): make room on the disk and try again"
     cut_here out-drop
-    drop_moved "$moving" "$since"
+    drop_moved "$moving" "$since" "$orig"
     cut_here out5
     moving_del "$orig"
     let_go
@@ -521,14 +694,18 @@ relocate_dir() {
 
 # Bring a relocated directory back to the internal disk, and take its record out.
 unrelocate_dir() {
-    local orig=$1 ext=$2 moving since
-    if [ ! -L "$orig" ]; then
-        [ -d "$orig" ] || die "$orig is missing; what was in it should be in $ext"
+    local orig=$1 ext=$2 user=${3:-} moving since part
+    whose "$orig" "$user" || die "$orig cannot be brought back"
+    [ -n "$OWNER" ] || [ "$EUID" -ne 0 ] || roots_way "$ext" || die "$ext is in a folder that not only the system can change"
+    if ! is -L "$orig"; then
+        is -d "$orig" || die "$orig is missing; what was in it should be in $ext"
         log "already on the internal disk: $orig"
         state_del "$orig"
         return 0
     fi
-    [ -d "$ext" ] || die "the external copy $ext is missing (is the disk connected?)"
+    is -d "$ext" || die "the external copy $ext is missing (is the disk connected?)"
+    part=$(own find "$ext" -xdev ! -type l ! -readable -print -quit 2>/dev/null) || true
+    [ -z "$part" ] || die "$part can only be read by another account${OWNER:+ (sudo chown -R $OWNER “$ext” mends that)}"
     no_writers "$ext"
     move_lock -w 5 || die "another folder is being moved: try again when that is done"
     no_pending "$orig"
@@ -537,33 +714,33 @@ unrelocate_dir() {
     have=$(free_mib "$(dirname "$orig")")
     (( have > need + 256 )) || die "not enough internal space to bring back $orig (${need} MiB needed, ${have} MiB free)"
     log "copying $orig (${need} MiB) back to the internal disk…"
-    rm -rf "$orig.kite-restoring"                       # (a copy that was not finished)
-    [ ! -d "$orig.kite-restored" ] || drop_copy "$orig.kite-restored" "$ext" "$orig"
+    own rm -rf "$orig.kite-restoring"                       # (a copy that was not finished)
+    ! is -d "$orig.kite-restored" || drop_copy "$orig.kite-restored" "$ext" "$orig"
     copy_verified "$ext" "$orig.kite-restoring"
     hold_on
     moving=$(moving_name "$ext")
     since=$(date +%s.%N)
-    moving_add back - - - "$orig" "$ext" "$moving" "$since"
-    mv -T "$ext" "$moving"
+    moving_add back - - "$user" "$orig" "$ext" "$moving" "$since"
+    own mv -T "$ext" "$moving"
     cut_here back1
     if ! catch_up "$moving" "$orig.kite-restoring"; then
-        mv -T "$moving" "$ext"
-        rm -rf "$orig.kite-restoring"
+        own mv -T "$moving" "$ext"
+        own rm -rf "$orig.kite-restoring"
         moving_del "$orig"
         die "$orig is in use, or the disk is full: close the apps that use it, make room and try again — nothing was changed"
     fi
     cut_here back2
-    mv -T "$orig.kite-restoring" "$orig.kite-restored"  # (whole: heal may put it in its place)
+    own mv -T "$orig.kite-restoring" "$orig.kite-restored"  # (whole: heal may put it in its place)
     cut_here back3
-    rm -f "$orig"
+    own rm -f "$orig"
     cut_here back4
-    mv -T "$orig.kite-restored" "$orig"
+    own mv -T "$orig.kite-restored" "$orig"
     cut_here back5
     state_del "$orig"
-    sync -f "$orig"
+    own sync -f "$orig"
     moving_drop "$orig" || die "$orig has its place, but what it was before could not be deleted ($moving): make room on the disk and try again"
     cut_here back-drop
-    drop_moved "$moving" "$since"
+    drop_moved "$moving" "$since" "$ext"
     cut_here back6
     moving_del "$orig"
     let_go
@@ -674,7 +851,6 @@ remove_desktop_overrides() {
 }
 
 # ------------------------------------------------------------ data dirs --
-user_home() { getent passwd "$1" | cut -d: -f6; }
 
 # Per-user directories (relative to $HOME) that hold an app's settings/data.
 data_dirs_for() {
@@ -688,13 +864,13 @@ data_dirs_for() {
     # Unknown app: folders named after the package (any letter case).
     local base
     for base in .config .local/share .cache; do
-        [ -d "$home/$base" ] || continue
-        find "$home/$base" -mindepth 1 -maxdepth 1 -type d -iname "$pkg" -printf "$base/%f\n"
+        is -d "$home/$base" || continue
+        own find "$home/$base" -mindepth 1 -maxdepth 1 -type d -iname "$pkg" -printf "$base/%f\n"
     done
-    [ -d "$home/.$pkg" ] && [ ! -L "$home/.$pkg" ] && echo ".$pkg"
+    is -d "$home/.$pkg" && ! is -L "$home/.$pkg" && echo ".$pkg"
     # Nothing yet (app never opened): most apps keep their settings in
     # ~/.config/<name>, so prepare that one on the external disk.
-    if [ ! -e "$home/.config/$pkg" ] && [ -z "$(find "$home/.config" "$home/.local/share" -mindepth 1 -maxdepth 1 -iname "$pkg" 2>/dev/null | head -n1)" ] && [ ! -e "$home/.$pkg" ]; then
+    if ! is -e "$home/.config/$pkg" && [ -z "$(own find "$home/.config" "$home/.local/share" -mindepth 1 -maxdepth 1 -iname "$pkg" 2>/dev/null | head -n1)" ] && ! is -e "$home/.$pkg"; then
         echo ".config/$pkg"
     fi
     return 0
@@ -704,14 +880,14 @@ move_data() {
     local pkg=$1 user=$2 home rel orig ext n=0
     home=$(user_home "$user")
     [ -n "$home" ] && [ -d "$home" ] || die "unknown user: $user"
+    [[ "$pkg" =~ ^[A-Za-z0-9][A-Za-z0-9+._-]*$ ]] || die "not a package: $pkg"
+    whose "$home/.$pkg" "$user" || die "nothing was moved"
     while IFS= read -r rel; do
         [ -n "$rel" ] || continue
         orig="$home/$rel"
         ext=$(ext_path_for_user "$user" "$rel")
-        if [ ! -e "$orig" ]; then
-            # App not started yet: create the folder so it lands on the disk.
-            install -d -o "$user" -g "$(id -gn "$user")" -m 700 "$orig"
-        fi
+        # App not started yet: create the folder so it lands on the disk.
+        is -e "$orig" || (umask 077; own mkdir -p "$orig")
         mk_user_parents "$user" "$(dirname "$ext")"
         relocate_dir "$orig" "$ext" data "$pkg" "$user"
         n=$((n + 1))
@@ -724,22 +900,19 @@ restore_data() {
     while IFS=$'\t' read -r kind p u orig ext; do
         [ -n "${orig:-}" ] || continue
         [ "$kind" = data ] && [ "$p" = "$pkg" ] && [ "$u" = "$user" ] || continue
-        unrelocate_dir "$orig" "$ext"
+        unrelocate_dir "$orig" "$ext" "$u"
     done <<< "$(state_lines)"
 }
 
-# Create the parent folders of a user's external path owned by that user.
+# Create the parent folders of a user's external path owned by that user. The
+# first one is root's to make (in a folder of root's), all in it is theirs.
 mk_user_parents() {
     local user=$1 dir=$2 base
     base="$(ext_root)/home/$user"
-    install -d -o "$user" -g "$(id -gn "$user")" -m 700 "$base"
-    local rel=${dir#"$base"} cur=$base part
-    IFS=/ read -ra parts <<< "${rel#/}"
-    for part in "${parts[@]}"; do
-        [ -n "$part" ] || continue
-        cur="$cur/$part"
-        [ -d "$cur" ] || install -d -o "$user" -g "$(id -gn "$user")" -m 700 "$cur"
-    done
+    [ -e "$base" ] || [ -L "$base" ] || install -d -o "$user" -g "$(id -gn "$user")" -m 700 "$base"
+    [ -d "$base" ] && [ ! -L "$base" ] && [ "$(stat -c %U "$base")" = "$user" ] ||
+        die "$base is not the folder of $user (is this the disk of another computer?)"
+    (umask 077; own mkdir -p "$dir")
 }
 
 # ------------------------------------------------------------- commands --
@@ -841,9 +1014,14 @@ cmd_setup() {
     printf 'ACTION=="add", SUBSYSTEM=="block", ENV{ID_FS_UUID}=="%s", ENV{SYSTEMD_WANTS}+="%s"\n' "$uuid" "$unit" > "$UDEV_RULE"
     udevadm control --reload 2>/dev/null || true
 
-    mkdir -p "$(ext_root)/system" "$(ext_root)/home" "$(ext_root)/apt-archives/partial"
-    chmod 755 "$(ext_root)" "$(ext_root)/system" "$(ext_root)/home"
-    printf 'machine=%s\ncreated=%s\n' "$(cat /etc/machine-id 2>/dev/null)" "$(date -Is)" > "$(ext_root)/.kite-storage"
+    if ! mark_ext; then                         # as if nothing had been
+        umount "$EXT_MOUNT" || true
+        awk -v m="$EXT_MOUNT" '$2 != m' "$FSTAB" | replace_file "$FSTAB"
+        rm -f "$UDEV_RULE"
+        systemctl daemon-reload 2>/dev/null || true
+        udevadm control --reload 2>/dev/null || true
+        die "$dev has a folder “kite” that is not KiteOS's: rename it, or format the disk"
+    fi
 
     mkdir -p "$(dirname "$CONF")"
     cat > "$CONF" <<EOF
@@ -859,6 +1037,7 @@ EOF
 
 move_app_dirs() {
     local main=$1; shift
+    OWNER=
     local path size ext n=0
     while IFS=$'\t' read -r path size; do
         ext=$(ext_path_for_system "$path")
@@ -890,7 +1069,7 @@ cmd_restore_app() {
         while IFS=$'\t' read -r kind p u orig ext; do
             [ -n "${orig:-}" ] || continue
             [ "$kind" = app ] && [ "$p" = "$pkg" ] || continue
-            unrelocate_dir "$orig" "$ext"
+            unrelocate_dir "$orig" "$ext" "$u"
         done <<< "$(state_lines)"
         remove_desktop_overrides "$pkg"
     done
@@ -942,6 +1121,19 @@ cmd_qt_parts() {
     apt-mark auto "${parts[@]}" >/dev/null || true
 }
 
+# root's own copy of a file that somebody named: read by whoever asked (App Centre's
+# question may have been answered by another person, an administrator).
+fetch_file() {
+    local file
+    file=$(realpath -s -- "$1")
+    OWNER=
+    if [ "$EUID" -eq 0 ] && [ -n "${PKEXEC_UID:-}" ] && [ "$PKEXEC_UID" != 0 ]; then
+        OWNER=$(id -nu "$PKEXEC_UID") OWNER_GID=$(id -g "$PKEXEC_UID")
+    fi
+    own cat -- "$file" > "$2" || die "$1 cannot be read"
+    OWNER=
+}
+
 cmd_install() {
     need_root
     # pkgs: what apt installs (package names or .deb files); names: the
@@ -967,7 +1159,7 @@ cmd_install() {
                 # Everything is read from root's own copy, still in a folder nobody else
                 # can open: the file lies where other programs may write (Downloads).
                 chmod 700 "$debdir"
-                cp -- "$1" "$debdir/file"
+                fetch_file "$1" "$debdir/file"
                 [ -z "$sum" ] || [ "$(sha256sum < "$debdir/file" | cut -d' ' -f1)" = "$sum" ] ||
                     die "$1 is not installed: it has changed since you were asked about it"
                 f=$(dpkg-deb -f "$debdir/file" Package 2>/dev/null) || die "not a package file: $1"
@@ -1073,25 +1265,28 @@ cmd_move_dir() {
     done
     [ -n "$dir" ] || die "which folder?"
     dir=$(realpath -s "$dir")
-    [ -d "$dir" ] && [ ! -L "$dir" ] || die "$dir is not a folder (or is already moved)"
+    # App Centre always names the user: then only folders in that user's home.
+    local home ext inner real
+    home=$(user_home "${user:-root}")
+    if (( explicit )); then
+        [[ "$dir" == "$home"/* ]] || die "only folders inside $home can be moved for $user"
+    elif [ -z "$user" ] || [[ "$dir" != "$home"/* ]]; then
+        user=$(account_of "$dir")
+        home=$(user_home "${user:-root}")
+    fi
     [[ "$dir" =~ $SHARED_DIRS_RE ]] && die "$dir is a system folder and cannot be moved"
     dir_is_protected "$dir" && die "$dir is a system folder (or has a disk mounted in it) and cannot be moved"
-    local inner
+    whose "$dir" "$user" || die "$dir cannot be moved — nothing was changed"
+    is -d "$dir" && ! is -L "$dir" || die "$dir is not a folder (or is already moved)"
+    real=$(own realpath -- "$dir") || die "$dir cannot be looked at"
+    ! dir_is_protected "$real" && ! [[ "$real" =~ $SHARED_DIRS_RE ]] || die "$dir is the system folder $real and cannot be moved"
     inner=$(state_lines | awk -F'\t' -v d="$dir/" 'index($4, d) == 1 { print $4; exit }')
     [ -z "$inner" ] || die "$inner is on the external disk already: bring it back first, then move $dir"
-    local home ext
-    home=$(user_home "${user:-root}")
-    # App Centre always names the user: then only folders in that user's home.
-    if (( explicit )) && [[ "$dir" != "$home"/* ]]; then
-        die "only folders inside $home can be moved for $user"
-    fi
-    if [ -n "$user" ] && [[ "$dir" == "$home"/* ]]; then
-        local rel=${dir#"$home"/}
-        ext=$(ext_path_for_user "$user" "$rel")
+    if [ -n "$user" ] && [ "$user" != root ]; then
+        ext=$(ext_path_for_user "$user" "${dir#"$home"/}")
         mk_user_parents "$user" "$(dirname "$ext")"
         relocate_dir "$dir" "$ext" data folder "$user"
     else
-        [ "$dir" != "$home" ] || die "refusing to move a whole home folder"
         ext=$(ext_path_for_system "$dir")
         relocate_dir "$dir" "$ext" data folder ""
     fi
@@ -1103,7 +1298,7 @@ cmd_restore_dir() {
     dir=$(realpath -s "${1:?which folder?}")
     while IFS=$'\t' read -r kind p u orig ext; do
         [ -n "${orig:-}" ] && [ "$orig" = "$dir" ] || continue
-        unrelocate_dir "$orig" "$ext"
+        unrelocate_dir "$orig" "$ext" "$u"
         return 0
     done <<< "$(state_lines)"
     die "$dir is not on the external disk"
@@ -1130,39 +1325,42 @@ cmd_verify() {
     local -A seen=()
     while IFS=$'\t' read -r kind pkg user orig ext; do
         [ -n "${orig:-}" ] || continue
+        whose "$orig" "$user" || { rc=1; continue; }
         if [ "$kind" = app ] && ! pkg_installed "$pkg"; then
             log "$pkg was removed; cleaning up $orig"
             if (( repair )); then
                 [ -L "$orig" ] && rm -f "$orig"
-                ext_ready && rm -rf "$ext"
+                if ext_ready && roots_way "$ext"; then rm -rf "$ext"; fi
                 state_del "$orig"
                 remove_desktop_overrides "$pkg"
             fi
             continue
         fi
-        if [ -L "$orig" ]; then
+        if is -L "$orig"; then
             if [ "$kind" = app ] && [ -z "${seen[$pkg]:-}" ] && (( repair )) && [ "$(id -u)" -eq 0 ]; then
                 write_desktop_overrides "$pkg"   # keep launchers in sync after upgrades
                 seen[$pkg]=1
             fi
             continue
         fi
-        if [ -d "$orig" ]; then
+        if is -d "$orig"; then
             warn "$orig is a real folder again (was on the external disk)"
             rc=1
             ! pending "$orig" || continue       # (heal could not tell yet)
             if (( repair )) && ext_ready; then
                 # (a person's own folder is kept beside it, relocate_dir: the files may be only there)
-                [ "$kind" != app ] || rm -rf "$ext"
+                [ "$kind" != app ] || ! roots_way "$ext" || rm -rf "$ext"
                 [ "$user" != - ] || user=
-                relocate_dir "$orig" "$ext" "$kind" "$pkg" "$user"
+                ( relocate_dir "$orig" "$ext" "$kind" "$pkg" "$user" ) || rc=1       # (one that cannot be holds up no other)
             fi
-        elif [ ! -e "$orig" ]; then
+        elif ! is -e "$orig"; then
             warn "$orig is missing"
             rc=1
         fi
     done <<< "$(state_lines)"
+    OWNER=
     if (( repair )) && [ "$(id -u)" -eq 0 ]; then
+        secure_ext || true
         harden_mount
         make_trash          # (a disk set up before 2026-12-26, an account made since)
     fi
@@ -1388,7 +1586,7 @@ cmd_flatpak_install() {
             tmp=$(mktemp -d -p "${KITE_FLATPAK_TMP:-/var/tmp}" kite-flatpak.XXXXXX)
             # shellcheck disable=SC2064
             trap "rm -rf '$tmp'" EXIT
-            cp -- "$what" "$tmp/app.$ext"
+            fetch_file "$what" "$tmp/app.$ext"
             chmod 600 "$tmp/app.$ext"
             info=$(fp_check_file "$tmp/app.$ext") || die "$what is not installed: it could not be checked"
             IFS=$'\t' read -r kind name ref url rr <<< "$info"

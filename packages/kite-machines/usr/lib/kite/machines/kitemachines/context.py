@@ -40,6 +40,8 @@ class Context:
         self._vms = None
         self.engine = {"on": None}              # what the foot of the side bar shows (tell)
         self.listeners = []
+        self.work = []                          # the copies, imports and downloads that go on (ui_vms.TaskView)
+        self.work_listeners = []
         self.first_start()
 
     def first_start(self):
@@ -86,6 +88,12 @@ class Context:
             self.engine.update(news)
             for listener in list(self.listeners):
                 listener(self.engine)
+
+    def working(self, tasks):
+        """The jobs that go on, or how far one is: for the side bar, which shows them on every page."""
+        self.work = list(tasks)
+        for listener in list(self.work_listeners):
+            listener(self.work)
 
     def reset_containers(self):
         client, self._containers = self._containers, None

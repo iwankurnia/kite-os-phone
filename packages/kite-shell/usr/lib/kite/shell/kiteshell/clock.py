@@ -57,7 +57,15 @@ and a finger's swipe does not drag the days.
 Costs while idle: one wake a minute.
 """
 import datetime
+import os
+import sys
 import time
+
+_UI = os.environ.get("KITE_UI_LIB") or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "ui")
+if _UI not in sys.path:
+    sys.path.append(_UI)
+import kitedate  # noqa: E402
 
 DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August",
@@ -67,7 +75,7 @@ _REFERENCE_MONDAY = datetime.date(2001, 1, 1)          # a Monday
 
 
 def date_order(value=None):
-    """shell.ini's date_order (or VALUE): "dmy", "mdy" or "ymd"."""
+    """shell.ini's date_order (or VALUE): "dmy", "mdy" or "ymd"; the region's where none is chosen."""
     if value is None:
         try:
             from . import shellconf
@@ -75,7 +83,7 @@ def date_order(value=None):
         except Exception:
             value = None
     value = str(value or "").strip().lower()
-    return value if value in ORDERS else "dmy"
+    return value if value in ORDERS else kitedate.region_order()
 
 
 def _locale_name(fmt, when, fallback):
@@ -116,9 +124,43 @@ def weekday_short(weekday):
 
 # ---------------------------------------------------------------- data
 
-def first_weekday(order=None):
-    """The calendar's first column: 6 (Sunday) for mdy, else 0 (Monday)."""
-    return 6 if date_order(order) == "mdy" else 0
+WEEK_STARTS = {"monday": 0, "sunday": 6, "saturday": 5}
+
+
+def region_weekday():
+    """The first day of the week in the region whose formats are in use
+    (LC_TIME; Monday is 0), or None where none is set (the C locale)."""
+    import ctypes
+    import locale
+    try:
+        if (locale.setlocale(locale.LC_TIME) or "C").split(".")[0] in ("C", "POSIX"):
+            return None
+        libc = ctypes.CDLL(None)
+        libc.nl_langinfo.restype = ctypes.c_void_p
+        # glibc's own items, as GtkCalendar reads them: a date the count begins
+        # at (the number itself, in 32 bits), and which day after it is the first
+        base = {19971130: 6, 19971201: 0}.get((libc.nl_langinfo(0x20066) or 0) & 0xffffffff)
+        day = ctypes.string_at(libc.nl_langinfo(0x20068), 1)[0]
+    except (AttributeError, OSError, ValueError, TypeError, locale.Error):
+        return None
+    return (base + day - 1) % 7 if base is not None and 1 <= day <= 7 else None
+
+
+def first_weekday(order=None, chosen=None):
+    """The calendar's first column (0 is Monday): the day chosen in Settings
+    (kite-shell week_start), else Sunday for mdy, else the region's."""
+    if chosen is None:
+        try:
+            from . import shellconf
+            chosen = shellconf.values().get("week_start")
+        except Exception:
+            chosen = None
+    chosen = WEEK_STARTS.get(str(chosen or "").strip().lower())
+    if chosen is not None:
+        return chosen
+    if date_order(order) == "mdy":
+        return 6
+    return region_weekday() or 0
 
 
 def time_text(now, twenty_four=True):
@@ -149,14 +191,9 @@ def day_text(now):
 
 
 def long_date_text(now, order=None):
-    """"1 December 2026"; "December 1, 2026" (mdy); "2026 December 1" (ymd)."""
-    order = date_order(order)
-    month = month_name(now.month)
-    if order == "mdy":
-        return "%s %d, %d" % (month, now.day, now.year)
-    if order == "ymd":
-        return "%d %s %d" % (now.year, month, now.day)
-    return "%d %s %d" % (now.day, month, now.year)
+    """The date in words as the region writes it: "1 December 2026",
+    "December 1, 2026" (mdy), "1. Dezember 2026", "2026年12月1日" (kitedate.py)."""
+    return kitedate.date(now, date_order(order))
 
 
 def ms_to_midnight(now):
@@ -188,9 +225,7 @@ def step_month(year, month, delta):
 
 
 def month_title(year, month, order=None):
-    if date_order(order) == "ymd":
-        return "%d %s" % (year, month_name(month))
-    return "%s %d" % (month_name(month), year)
+    return kitedate.month(year, month, date_order(order))
 
 
 # ------------------------------------------------- paging the month
@@ -449,9 +484,7 @@ def ago_text(then, now, twenty_four=True, order=None):
         return time_text(a, twenty_four)
     if (b.date() - a.date()).days == 1:
         return "Yesterday"
-    if date_order(order) == "mdy":
-        return "%s %d" % (month_abbr(a.month), a.day)
-    return "%d %s" % (a.day, month_abbr(a.month))
+    return kitedate.date(a, date_order(order), short=True, year=False)
 
 
 def app_label(note):
@@ -1188,7 +1221,7 @@ def _make_calendar(app):
             """Settings > Region changed the date order while the calendar
             is open: the long date, the month's title and the first day of
             the week follow at once."""
-            if "date_order" in keys and self.page is not None:
+            if ("date_order" in keys or "week_start" in keys) and self.page is not None:
                 self.set_today()
                 self.show_month()
 

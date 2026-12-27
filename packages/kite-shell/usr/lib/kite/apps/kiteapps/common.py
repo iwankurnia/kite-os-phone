@@ -12,6 +12,7 @@ _UI = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realp
 if _UI not in sys.path:
     sys.path.append(_UI)         # the toolkit beside these apps; use_toolkit() puts the chosen one first
 
+import kitedate  # noqa: E402, F401  (common.kitedate: dates as the region writes them)
 import kitetime  # noqa: E402, F401  (common.kitetime: the clock of 12 or 24 hours for every app)
 
 
@@ -75,6 +76,16 @@ def write_new(choose, write):
     return path
 
 
+def began(pid):
+    """The moment process PID began (in ticks since the computer's start, as words), None when there is none: with its
+    number a sure sign of it, as numbers are used again."""
+    try:
+        with open("/proc/%d/stat" % pid, "rb") as f:
+            return f.read().rsplit(b")", 1)[1].split()[19].decode()
+    except (OSError, IndexError):
+        return None
+
+
 def write_over(path, write):
     """WRITE(tmp) a file next to PATH, then rename it over PATH (keeping PATH's
     permissions), so a failed write never leaves half a file, nor a power cut
@@ -85,7 +96,7 @@ def write_over(path, write):
     if os.path.exists(path) and not os.access(path, os.W_OK):
         raise PermissionError(errno.EACCES, "The file is read-only. Save it as a copy, or change that in its "
                               "Properties in Files.", path)
-    fd, tmp = tempfile.mkstemp(prefix=".kite-save-", suffix=os.path.splitext(path)[1], dir=os.path.dirname(path) or ".")
+    fd, tmp = tempfile.mkstemp(prefix=".kite-save-%d-%s-" % (os.getpid(), began(os.getpid())), suffix=os.path.splitext(path)[1], dir=os.path.dirname(path) or ".")
     os.close(fd)
     try:
         write(tmp)
@@ -160,3 +171,54 @@ def to_trash(window, path, what, failed="It could not be moved to the Trash"):
     except OSError as e:
         kiteui.message(window, "It could not be deleted", e.strerror or str(e), error=True)
         return False
+
+
+LARGE_COPY = 2_000_000          # pixels: GTK makes a PNG of a picture on the main loop, and of a photo that takes a second
+_copies = [0]
+
+
+def is_large(width, height):
+    return width * height > LARGE_COPY
+
+
+def copy_now(px):
+    from gi.repository import Gdk, Gtk
+    _copies[0] += 1
+    Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_image(px)
+
+
+def copy_picture(make, done, failed):
+    """MAKE() a pixbuf on a thread and put it on the clipboard; DONE() or FAILED(error). A large one is made a PNG on
+    that thread and handed over by wl-copy (GTK does it when somebody asks for the picture, and the clipboard's
+    history asks at once). Of two at a time the later one stays."""
+    import shutil
+    import subprocess
+
+    import kiteui
+    _copies[0] += 1
+    turn = _copies[0]
+
+    def work():
+        px = make()
+        tool = shutil.which("wl-copy")
+        if tool is None or not is_large(px.get_width(), px.get_height()):
+            return px
+        fd, path = tempfile.mkstemp(prefix="kite-copy-", suffix=".png", dir=os.environ.get("XDG_RUNTIME_DIR") or None)
+        try:
+            with os.fdopen(fd, "rb") as f:
+                px.savev(path, "png", ["compression"], ["1"])
+                if turn == _copies[0]:
+                    subprocess.run([tool, "--type", "image/png"], stdin=f, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   check=True, timeout=20)
+            return None
+        except Exception as e:                  # noqa: BLE001 - no Wayland, no room: GTK's way
+            print("copy_picture: %s" % e, file=sys.stderr)
+            return px
+        finally:
+            os.unlink(path)
+
+    def made(px):
+        if px is not None and turn == _copies[0]:
+            copy_now(px)
+        done()
+    kiteui.run_async(work, made, failed)

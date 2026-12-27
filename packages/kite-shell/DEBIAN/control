@@ -1,5 +1,5 @@
 Package: kite-shell
-Version: 2.1.91
+Version: 2.1.93
 Section: x11
 Priority: optional
 Architecture: all
@@ -7,7 +7,7 @@ Maintainer: KiteOS builder <root@localhost>
 Provides: kite-desktop, polkit-1-auth-agent
 Replaces: kite-desktop (<< 2.0~)
 Breaks: kite-desktop (<< 2.0~)
-Depends: kite-system (>= 1.5.25), kite-wayfire-plugins (>= 0.5.43), dmz-cursor-theme, libglx-mesa0, mesa-vulkan-drivers, rtkit, at-spi2-core, wayfire, xwayland, greetd, cage, swayidle, heif-gdk-pixbuf, libheif-plugin-libde265, libavif-gdk-pixbuf,
+Depends: kite-system (>= 1.5.26), kite-wayfire-plugins (>= 0.5.45), dmz-cursor-theme, libglx-mesa0, mesa-vulkan-drivers, rtkit, at-spi2-core, wayfire, xwayland, greetd, cage, swayidle, heif-gdk-pixbuf, libheif-plugin-libde265, libavif-gdk-pixbuf,
  python3, python3-gi, python3-gi-cairo, python3-pampy, gir1.2-gtk-3.0, gir1.2-gdkpixbuf-2.0,
  gir1.2-gtklayershell-0.1, gir1.2-gtksessionlock-0.1, libgtk-session-lock0, gir1.2-libxfce4windowing-0.0,
  gir1.2-nm-1.0, gir1.2-upowerglib-1.0, gir1.2-dbusmenu-gtk3-0.4, gir1.2-accountsservice-1.0, accountsservice,

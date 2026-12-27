@@ -5602,3 +5602,36 @@ the auditors' reports: the ends of **docs/lessons/audit-safety.md** and **docs/l
 - **Battery:** nothing new runs by itself. Printers on the network are asked for only while Settings > Printers is open.
 - **Not tried on real hardware:** a printer, a disk pulled out in the middle of a move, a proxy of a real office, the boot menu on the Chromebook and beside Windows, HEIC from a real iPhone.
 - **Left out:** changing the system's language without a terminal; the sign-in page of hotel Wi-Fi; `~/.config` as an absolute link with an older backup; what "may wait" in the auditors' reports.
+
+## Everything that was still open, two audits, and Recent (2026-12-27, for KiteOS 2026.12.22 and 2026.12.23)
+
+**Released, Latest** (tag on 8039e45d; run 52046337021, its packages job repeated once as GitHub refused a download for some seconds; before it the whole build with an encrypted install, run 52037251595). kite-shell 2.1.92, kite-system 1.5.26, kite-storage 1.3.22, kite-wayfire 0.9.0-5+kite4, kite-wayfire-plugins 0.5.44, kite-machines 1.1.3, kite-notes 1.1.8, kite-phone 1.3.29, kite-firewall 1.0.4. **2026.12.22** was 2026.12.21 and the first half of Recent (kite-shell 2.1.91).
+
+Owner: "Do still open one, audit and fix ALL the finding.... the release them. I WANT EVERYTHING FIXED"; "can we make it 2 release, one including the recent apps, one the full release"; "in release 23 please look start menu recent closely", "try open it from pinned apps".
+The list with what was done: **docs/NEXT-2026-12-27.md**; how, per area: **docs/lessons/all-{compositor,language,storage,apps}.md**; the auditors' reports with their second looks: **docs/lessons/audit-22-{safety,use}.md**. Only what the next session needs is here.
+
+- **Recent in Start** is the four apps opened last, pinned or not, wherever they were opened: `taskbar.count_use` (each new window), `appscope.note_use` (each launch by the shell, also of an app that runs already), `start.note_use`. Windows of the first 20 s are the sign-in's.
+- **What is a person's is done as that person** (kite-storage, `own`): root touches nothing by name in a home or on what a home's folder leads to. A folder moved once was a way to root (S1). tests/test-storage-owner.sh.
+- **The compositor's crashes:** patches 25 to 38. The best explanation of 26 December's: an X11 window that closed while it had been asked for another size left two pointers that were written later into somebody else's memory (28). A crash leaves `~/.local/state/kite/wayfire-crash-*.log`;
+  `scripts/explain-crash.sh RECORD SYMBOLS` names the lines, the symbols are on the release (`kite-*-symbols_*.tar.xz`). `tests/film/ends.py` ends the released Wayfire in each way on purpose; `tests/film/crowd` finds new ones.
+- **A question that closes** gives the keyboard to its own window (patch 25).
+- **Languages:** `kite-language` (root, polkit org.kiteos.language) makes one; /etc/default/locale is a link to /etc/locale.conf again. Output of other tools is read in English (tests/shell/test_english_tools.py finds a call that forgets it). Dates in words: `ui/kitedate.py`; no region: the day first.
+- **Sign-in pages of networks:** NetworkManager asks Debian's address at each connection and once an hour (21-kite-connectivity.conf, a switch in Settings > Network); `kiteshell/netsignin.py`, `kite-wifi-signin` (the browser that is there with a profile of its own). tests/signin/run.sh has a made-up hotel.
+- **Files' icon views** are `kitefiles/grid.py`, a Gtk.IconView without a model that draws only what is on the screen.
+- **A cast** asks for both places in the muxer before anything flows, and gives the sound's back when it stands still (`cast/media.py`).
+- **Tests: nothing is passed over in silence any more.** The container has a display (xvfb), cage, GStreamer, g++, libvirt, all languages; the shell's tests run four files at a time, and once more as an ordinary account; `-rs` says what is still passed over. Ninety-eight had been, and one of them would have shown the cast without its picture. `tests/local/each.sh` runs three suites at a time.
+- **Battery:** one small request an hour and at each connection for the sign-in page; the switches for what may wake the computer are set by the sleep hook. Nothing else is new that runs.
+- **Not tried on real hardware:** a real hotel, two real screens (Super+P with Task view open; locked with the lid closed), a pen beside a mouse, a real external disk pulled out, a real sssd, a real TV, a finger that drags a file, Orca's voice.
+- **Left out on purpose:** an encrypted home for installed computers; a key for signed releases (only the owner can make it); typing Japanese or Chinese (needs an input method); KiteOS's own words in other languages; the matters of taste at the end of docs/lessons/all-apps.md.
+
+## Web Apps, forms, picture subtitles, and the way out (2026-12-27, for KiteOS 2026.12.24)
+
+RELEASE_LINE
+
+Owner: "filling in and signing PDF forms in Preview", "picture subtitles from DVDs and Blu-rays in Video", "check screen continuity from booting to login screen and from desktop to shutdown/restart", web apps on Brave's engine with a background worker; "Do until you confident then release them all". State while it was made: **docs/NEXT-2026-12-27b.md**. Each part was built by one helper and audited by another, two or three times: **docs/lessons/audit-24-{pdf,video,webapps}.md** say per finding what became of it.
+
+- **Web Apps** (docs/WEBAPPS.md, docs/lessons/web-apps.md): `kite-webapps` is the window, `usr/lib/kite/webapps/kitewebapps` the engine, `kiteshell/webapps.py` the one waker (`Keeper`). A profile per app under ~/.local/share/kite/webapps; Brave without a window over a pipe (two descriptors, no port); messages are taken by `page.js` and sent on by KiteOS. Window and background take turns by a lock. `tests/webapps/run` tries it with the real Brave (not in run-all: the container has none).
+- **Forms in Preview** (docs/PREVIEW.md, docs/lessons/pdf-forms.md): `pdfform.py` (fields, signatures), `formview.py` (controls on the page), `pdffile.py` (holding, checking, limits), `signing.py`, `signatures.py`. A PDF is held open from the start, and nothing takes the old one's place before it was read again. Fields are matched by page, place, name and kind, never by counting. About a signature only what openssl proves is said.
+- **Subtitles in Video** (docs/lessons/picture-subs.md): they no longer pass through GStreamer's selector (it hung): `substream.py` takes them from the demuxer, `picsub.py` decodes, `picfile.py` reads files, `subwords.py` reads words and guesses encodings, `picview.py` draws.
+- **The way out** (docs/lessons/screens.md): `kiteshell/farewell.py`, `kitelock/leaving.py`, kite-farewell.service, `kite-splash --until-off`. The film rig is `tests/vm/film`.
+- **Not tried:** web apps with somebody signed in, their memory limit in effect, real sleep; a real disc's subtitles; Acrobat; the way out on real graphics; a shell that is stopped altogether still costs a shutdown 30 seconds.

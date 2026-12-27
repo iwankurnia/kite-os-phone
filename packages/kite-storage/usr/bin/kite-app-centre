@@ -6,6 +6,8 @@ replaces the yad dialogs of kite-apps).
 
   kite-app-centre                     open the window
   kite-app-centre --page PAGE         open on discover (Home, the default), categories, installed, storage or updates
+  kite-app-centre --app LAUNCHER      open Installed at the app of a launcher (its .desktop
+                                      file), with its menu: Start's "Uninstall in App Centre…"
   kite-app-centre --install-file F    install a .deb, .flatpakref or .flatpak file (double-
                                       clicking one in Files or a download opens this:
                                       kite-install-package.desktop)
@@ -64,6 +66,7 @@ KS = "/usr/sbin/kite-storage"
 KS_REFRESH = "/usr/lib/kite/storage/refresh"         # no password for whoever sits here
 KITE_UPDATE = "/usr/bin/kite-update"
 CONF = os.environ.get("KITE_STORAGE_CONF", "/etc/kite/storage.conf")
+KEPT_NOTES = os.environ.get("KITE_STORAGE_NOTES", "/var/lib/kite/storage/notes")
 APPS_DIR = "/usr/share/applications"
 DEFAULT_MOUNT = "/mnt/kite-external"
 LINUX_FS = ("ext4", "ext3", "btrfs", "xfs", "f2fs")
@@ -186,6 +189,45 @@ def moved_apps(moved, user):
 def moved_folders(moved, user):
     """Folders moved with move-dir: this user's and system-wide ones."""
     return [e for e in moved if e["pkg"] == "folder" and e["user"] in ("", user)]
+
+
+def kept_folders(folder=None):
+    """[(folder, the other one)]: what a move kept twice (kite-storage's notes,
+    readable for whoever's folder it is), for as long as both are there."""
+    folder, out = folder or KEPT_NOTES, []
+    for path in sorted(glob.glob(os.path.join(folder, "[0-9]*"))):
+        try:
+            with open(path, encoding="utf-8", errors="surrogateescape") as f:
+                parts = f.readline(65536).rstrip("\n").split("\t")
+        except OSError:                          # somebody else's
+            continue
+        if len(parts) == 3 and os.path.isdir(parts[2]) and (parts[1], parts[2]) not in out:
+            out.append((parts[1], parts[2]))
+    return out
+
+
+def kept_words(folder, other):
+    """(title, line) for one of kept_folders(): what tells the two apart comes first."""
+    m = re.search(r"\.(kept|new|stale)-(\d{14})$", other)
+    when = ""
+    if m:
+        try:
+            t = time.strptime(m.group(2), "%Y%m%d%H%M%S")
+            months = ("January February March April May June July August September October November December").split()
+            when = "%d %s %d at %02d:%02d" % (t.tm_mday, months[t.tm_mon - 1], t.tm_year, t.tm_hour, t.tm_min)
+        except ValueError:
+            pass
+    place = "beside it" if os.path.dirname(folder) == os.path.dirname(other) else "on the external disk"
+    home = os.path.expanduser("~")
+    up = os.path.dirname(folder)
+    where = "in your home folder" if up == home else "in “%s”" % shown(os.path.relpath(up, home) if up.startswith(home + "/") else up)
+    what = {"new": "The new one", "stale": "The older one"}.get(m.group(1) if m else "", "The other one")
+    return "“%s”, %s" % (shown(os.path.basename(folder)), where), "%s is %s%s" % (what, place, when and ", from %s" % when)
+
+
+def shown(path):
+    """A path as a label can show it, whatever bytes are in it."""
+    return path.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
 
 
 def parse_df(text):
@@ -1175,6 +1217,28 @@ def pick_installed_apps(owners, entries):
     return sorted(apps, key=lambda a: (a["name"].lower(), a["pkg"]))
 
 
+def app_of_launcher(path, apps, owner=None):
+    """The one of APPS (rows of the Installed page) that the launcher PATH
+    belongs to, or None. OWNER(path): the package that has the file."""
+    base = os.path.basename(path)
+    for a in apps:
+        if a.get("desktop") == path or a.get("source") == "flathub" and (
+                base == a["pkg"] + ".desktop" or a.get("desktop") and os.path.basename(a["desktop"]) == base):
+            return a
+    for a in apps:                      # one of several a Flathub app has: org.x.App.Settings.desktop
+        if a.get("source") == "flathub" and "/flatpak/" in path and re.match(re.escape(a["pkg"]) + r"[.-]", base):
+            return a
+    # kite-storage's own copies for moved apps lie in /usr/local; the app's is the package's
+    pkg = (owner or package_of)(path) or (owner or package_of)(os.path.join(APPS_DIR, base))
+    return next((a for a in apps if a["pkg"] == pkg and a.get("source") != "flathub"), None)
+
+
+def package_of(path):
+    rc, out, _ = run(["dpkg-query", "-S", path], env=C_ENV)
+    owners = parse_dpkg_search(out) if rc == 0 else []
+    return owners[0][0] if owners else None
+
+
 def parse_simulated_removal(text):
     """`apt-get -s remove PKG` -> packages apt would remove."""
     return re.findall(r"^Remv (\S+)", text, re.M)
@@ -1387,7 +1451,7 @@ def collect_overview(user):
             "external": df.get(mount) if state == "ready" else None,
             "status_text": (status_text + err).strip() or "kite-storage status failed (%d)" % rc,
             "moved": status["moved"], "apps": apps, "sizes": sizes, "user": user,
-            "flatpaks": installed_flatpak_rows()}
+            "flatpaks": installed_flatpak_rows(), "kept": kept_folders()}
 
 
 def collect_system_updates():
@@ -2181,7 +2245,7 @@ def header(title, search_placeholder=None, buttons=()):
 
 
 class AppCentre:
-    def __init__(self, app, page):
+    def __init__(self, app, page, launcher=None):
         self.user = pwd.getpwuid(os.getuid()).pw_name
         self.busy = None             # title of the running task
         self.task_note = None        # what a task that did only part of it said
@@ -2189,6 +2253,8 @@ class AppCentre:
         self.updates_loaded = False
         self.last_search = ""
         self.self_path = os.path.realpath(__file__)
+        self.wanted = None               # the launcher whose app Installed is to open at (--app)
+        self.inst_rows = []              # [(app, its row, its "…")]
         self.building = {}               # what is being built step by step (in_steps)
         self.catalogue_busy = False      # Flathub's catalogue is being fetched
 
@@ -2231,18 +2297,73 @@ class AppCentre:
             outer.pack_start(right, True, True, 0)
             self.win.add(outer)
         self.win.show_all()
-
-        self.stack.set_visible_child_name(page)
-        self.on_page()
-        for row in self.nav.get_children():
-            if row.page == page:
-                self.nav.select_row(row)
+        self.go(page, launcher)
         self.refresh()
         # Flathub's catalogue: fetched again when it is older than a day, only
         # now (App Centre opened), never on a timer.
         if not self.catalogue_busy and flathub_configured() and catalogue_due(catalogue_stamp(), time.time()):
             self.catalogue_busy = True
             self.bg(refresh_flathub_catalogue, self.catalogue_refreshed)
+
+    def go(self, page, launcher=None):
+        """Show PAGE, and on Installed the app of LAUNCHER."""
+        self.stack.set_visible_child_name(page)
+        self.on_page()
+        for row in self.nav.get_children():
+            if row.page == page:
+                self.nav.select_row(row)
+                if not launcher:
+                    row.grab_focus()            # (else the frame stays round Home)
+        if launcher:
+            self.wanted = launcher
+            if self.inst_rows:
+                self.show_wanted()              # else when the list is there
+
+    def show_wanted(self):
+        path, self.wanted = self.wanted, None
+        rows = list(self.inst_rows)
+
+        def found(app):
+            row = next((r for r in self.inst_rows if app is r[0]), None) if isinstance(app, dict) else None
+            if row is None:
+                if rows == self.inst_rows:
+                    name = parse_desktop_entry(read_text(path)).get("Name") or os.path.basename(path).removesuffix(".desktop")
+                    self.message("%s is not in this list." % name,
+                                 "It is a part of KiteOS, or was added in another way, so App Centre cannot uninstall it.",
+                                 kind="info")
+                else:                           # the list was read anew meanwhile
+                    self.wanted = path
+                    self.show_wanted()
+                return False
+            self.inst_search.set_text("")
+            GLib.timeout_add(50, self.point_at, *row)
+            return False
+        self.bg(lambda: app_of_launcher(path, [r[0] for r in rows]), found)
+
+    def point_at(self, app, card_, menu, tries=40):
+        """The app's row in the middle of the page, with its menu open at Uninstall (what Start was asked for)."""
+        scroller = self.stack.get_child_by_name("installed")
+        if card_.get_parent() is None:
+            return False
+        place = card_.translate_coordinates(self.inst_list, 0, 0)
+        if (not card_.get_mapped() or place is None or card_.get_allocated_height() < 2) and tries:
+            GLib.timeout_add(50, self.point_at, app, card_, menu, tries - 1)
+            return False
+        adj = scroller.get_vadjustment()
+        _x, top = card_.translate_coordinates(scroller.get_child().get_child(), 0, 0) or (0, 0)
+        adj.set_value(max(0, min(adj.get_upper() - adj.get_page_size(),
+                                 top - (adj.get_page_size() - card_.get_allocated_height()) / 2)))
+        menu.grab_focus()
+
+        def open_menu():
+            if menu.get_mapped():
+                menu.set_active(True)
+                item = next((i for i in menu.get_popover().get_child().get_children() if i.get_property("text") == "Uninstall"), None)
+                if item is not None:
+                    GLib.idle_add(lambda: (item.grab_focus(), False)[1])      # (the popover gives it to its first one)
+            return False
+        GLib.idle_add(open_menu)
+        return False
 
     # ----------------------------------------------------------- layout --
     def build_sidebar(self):
@@ -3083,7 +3204,7 @@ class AppCentre:
     def message(self, text, secondary=None, kind="error"):
         types = {"error": Gtk.MessageType.ERROR, "info": Gtk.MessageType.INFO}
         d = Gtk.MessageDialog(transient_for=self.win, modal=True, message_type=types[kind],
-                              buttons=Gtk.ButtonsType.OK, text=text)
+                              buttons=Gtk.ButtonsType.CLOSE, text=text)
         if secondary:
             d.format_secondary_text(secondary)
         dialog_look(d)
@@ -3288,6 +3409,7 @@ class AppCentre:
         it is kept, ONE button (Open) and a "…" menu for the rest."""
         clear(self.inst_list)
         self.inst_cards = []
+        self.inst_rows = []
         moved = moved_apps(ov["moved"], self.user)
         sizes = dict(ov.get("sizes") or {})
         n_ext = 0
@@ -3315,8 +3437,10 @@ class AppCentre:
             else:
                 tag = badge("This computer", "internal")
                 tag.set_tooltip_text("Kept on the internal disk")
+            more = self.more_button(app, kinds, sizes.get(app["pkg"]))
             c = row_body(list_row(), app_image(app["icon"], 32), text, size, tag,
-                         button("Open", self.open_app, app), end=self.more_button(app, kinds, sizes.get(app["pkg"])))
+                         button("Open", self.open_app, app), end=more)
+            self.inst_rows.append((app, c, more))
             c.show_all()
             self.inst_list.pack_start(c, False, False, 0)
             self.inst_cards.append((("%s %s %s" % (app["name"], app["summary"], app["pkg"])).lower(), c))
@@ -3325,6 +3449,8 @@ class AppCentre:
             plural(len(everything), "app"), (" · %s" % size_text(total)) if total else "",
             (" · %d from Flathub" % len(flatpaks)) if flatpaks else "", n_ext))
         self.filter_installed()
+        if self.wanted:
+            self.show_wanted()
 
     def more_button(self, app, kinds, size):
         """"…": the things done less often (moving, uninstalling, details)."""
@@ -3411,6 +3537,7 @@ class AppCentre:
         b.set_popover(pop)
         c = row_body(list_row(), app_image(app["icon"], 32), text, sz, badge("This computer", "internal"),
                      button("Open", self.open_flatpak, app["pkg"]), end=b)
+        self.inst_rows.append((app, c, b))
         c.show_all()
         self.inst_list.pack_start(c, False, False, 0)
         self.inst_cards.append((("%s %s %s flathub" % (app["name"], app["summary"], app["pkg"])).lower(), c))
@@ -3459,7 +3586,37 @@ class AppCentre:
             trail = [label(f["state"], dim=True)] if f["state"] != "ok" else []
             row_body(row, app_image("folder", 24), path, *(trail + [button("Bring back", self.restore_folder, f["path"])]))
             self.st_folders.pack_start(row, False, False, 0)
+        kept = ov.get("kept") or []
+        if kept:
+            self.st_folders.pack_start(heading("Kept twice"), False, False, 6)
+            self.st_folders.pack_start(label("Something came between while these were moved, so both folders were "
+                                             "kept. Look at both before you delete one.", dim=True, wrap=True),
+                                       False, False, 0)
+        for folder, other in kept:
+            row = Gtk.Box(spacing=10)
+            title, line = kept_words(folder, other)
+            words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            words.pack_start(label(title, wrap=True, cls="kite-ac-row-title"), False, False, 0)
+            words.pack_start(label(line, wrap=True, cls="kite-ac-row-sub"), False, False, 0)
+            words.set_tooltip_text("%s\n%s" % (shown(folder), shown(other)))
+            row_body(row, app_image("folder", 24), words, button("Show both", self.show_both, folder, other))
+            self.st_folders.pack_start(row, False, False, 0)
         self.st_folders.show_all()
+
+    def show_both(self, *folders):
+        """Both in Files, selected beside each other; without KiteOS's Files, a window each."""
+        try:
+            if shutil.which("kite-files"):
+                line = " ".join(shlex.quote(a).replace("%", "%%") for a in ("kite-files", "--select") + folders)
+                context = kiteui.launch_context(self.win) if kiteui else self.win.get_display().get_app_launch_context()
+                Gio.AppInfo.create_from_commandline(line, "Files", Gio.AppInfoCreateFlags.NONE).launch([], context)
+                return
+            for f in folders:
+                if os.path.isdir(f):
+                    context = kiteui.launch_context(self.win) if kiteui else self.win.get_display().get_app_launch_context()
+                    Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(f).get_uri(), context)
+        except GLib.Error as e:
+            self.message("Files could not be opened.", str(e))
 
     def show_kiteos_updates(self, r):
         self.up_kite_btn.set_visible(False)
@@ -3981,8 +4138,8 @@ class AppCentre:
             for piece in pieces:
                 self.log(piece + "\n")
                 note = task_note(piece)
-                if note:
-                    self.task_note = note
+                if note and note not in (self.task_note or "").split("\n"):
+                    self.task_note = "\n".join(filter(None, (self.task_note, note)))
                 f = progress.feed(piece) if progress is not None else None
                 if f is not None and f != last:
                     last = f
@@ -4103,7 +4260,8 @@ def main(argv):
         rest = args[1:] if args[:1] == ["--askpass"] else args
         return askpass(" ".join(rest))
     page = "discover"                  # Home, as the Store opens
-    deb = None
+    deb = launcher = None
+    asked = False                      # a page was asked for (one that is open goes there)
     if args[:1] in (["-h"], ["--help"]):
         print(__doc__.split("\n\n")[1])
         return 0
@@ -4123,7 +4281,9 @@ def main(argv):
         return 0
     if args[:1] == ["--page"] and len(args) == 2 and args[1] in ("installed", "discover", "categories",
                                                                     "storage", "updates"):
-        page = args[1]
+        page, asked = args[1], True
+    elif args[:1] == ["--app"] and len(args) == 2:
+        page, launcher, asked = "installed", os.path.abspath(args[1]), True
     elif args[:1] == ["--install-file"] and len(args) == 2:
         deb = os.path.abspath(args[1])
     elif args:
@@ -4156,7 +4316,14 @@ def main(argv):
                                                      Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         except GLib.Error as e:                  # a theme without a colour: plain look
             print("kite-app-centre: style not loaded: %s" % e, file=sys.stderr)
-        state["ui"] = AppCentre(application, page)
+        state["ui"] = AppCentre(application, page, launcher)
+
+    def go(_action, where):
+        application, (page_, launcher_) = app, where.unpack()
+        if "ui" not in state:
+            activate(application)
+        state["ui"].win.present()
+        state["ui"].go(page_, launcher_ or None)
 
     def open_files(application, files, _n, _hint):
         activate(application)
@@ -4166,6 +4333,18 @@ def main(argv):
 
     app.connect("activate", activate)
     app.connect("open", open_files)
+    action = Gio.SimpleAction.new("go", GLib.VariantType.new("(ss)"))
+    action.connect("activate", go)
+    app.add_action(action)
+    if asked:
+        try:
+            app.register(None)
+        except GLib.Error as e:
+            print("kite-app-centre: %s" % e.message, file=sys.stderr)
+        if app.get_is_remote():                  # open already: it goes to that page
+            app.activate_action("go", GLib.Variant("(ss)", (page, launcher or "")))
+            app.get_dbus_connection().flush_sync(None)
+            return 0
     return app.run([argv[0], deb] if deb else [argv[0]])
 
 

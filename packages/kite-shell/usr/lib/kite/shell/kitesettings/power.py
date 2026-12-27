@@ -7,6 +7,7 @@ unplugged, or the computer restarts. /run/kite/power says "ac", "saving",
 changes it (polkit action org.kiteos.power lets the person at the computer
 do so without a password).
 """
+import json
 import os
 
 from . import util
@@ -96,6 +97,23 @@ def charge_limit():
 def set_charge_limit(on):
     util.run(["pkexec", kite_power(), "charge-limit", "on" if on else "off"], timeout=120)
     return charge_limit()[1]
+
+
+def wake_devices():
+    """What may wake this computer from sleep: [{"key", "name", "kind", "on"}] from `kite-power wake`."""
+    rc, out = util.run([kite_power(), "wake"], timeout=10)
+    try:
+        return json.loads(out) if rc == 0 else []
+    except ValueError:
+        return []
+
+
+def set_wake(key, on):
+    """One device's choice; the list as it is then."""
+    rc, out = util.run(["pkexec", kite_power(), "wake", key, "on" if on else "off"], timeout=120)
+    if rc not in (0, 126):              # (126: the question was closed)
+        raise RuntimeError("The device is no longer connected." if rc == 3 else out.strip() or "It was not taken.")
+    return wake_devices()
 
 
 def sleep_cost():

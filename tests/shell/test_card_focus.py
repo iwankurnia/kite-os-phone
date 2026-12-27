@@ -16,6 +16,14 @@ if not Gtk.init_check([])[0]:
 import kiteui  # noqa: E402
 
 
+def in_front(window):
+    """The keyboard is with WINDOW; on a bare X screen without a window manager somebody has to say so."""
+    if not window.is_active():
+        window.get_window().focus(0)
+        settle(window.is_active)
+    assert window.is_active()
+
+
 def settle(done, most_ms=1500):
     """Until DONE(): GTK gives the focus only to what is on the screen."""
     loop, end = GLib.MainLoop(), GLib.get_monotonic_time() + most_ms * 1000
@@ -37,7 +45,8 @@ def walk(rows, back=False):
         box.add(widget)
     window.add(box)
     window.show_all()
-    settle(lambda: after.get_mapped() and window.is_active())
+    settle(after.get_mapped)
+    in_front(window)
     (after if back else before).grab_focus()
     seen = []
     for _ in range(8):
@@ -76,7 +85,8 @@ def test_a_side_list_is_one_stop_and_opens_nothing_on_the_way():
         box.add(widget)
     window.add(box)
     window.show_all()
-    settle(lambda: after.get_mapped() and window.is_active())
+    settle(after.get_mapped)
+    in_front(window)
     side.select_row(side.get_row_at_index(1))
     del opened[:]
     before.grab_focus()

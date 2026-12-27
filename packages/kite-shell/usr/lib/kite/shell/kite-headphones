@@ -101,10 +101,14 @@ def search(words, db, limit=50):
 
 
 # ------------------------------------------------------------------ output --
+# pactl's words and decimal points are parsed: English ones, whatever language the desktop has
+C_ENV = dict(os.environ, LC_ALL="C.UTF-8")
+
+
 def pactl_json(*args):
     try:
         out = subprocess.run(["pactl", "-f", "json"] + list(args), capture_output=True,
-                             text=True, timeout=10).stdout
+                             text=True, timeout=10, env=C_ENV).stdout
         return json.loads(out or "[]")
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return []
@@ -365,7 +369,7 @@ def run():
     runner = Runner(db)
     signal.signal(signal.SIGTERM, lambda *_: (runner.stop(), sys.exit(0)))
     signal.signal(signal.SIGHUP, lambda *_: runner.update())   # Settings changed a choice
-    events = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE, text=True)
+    events = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE, text=True, env=C_ENV)
     runner.update()
     try:
         for line in events.stdout:

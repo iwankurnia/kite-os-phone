@@ -25,6 +25,8 @@ import re
 import time
 import unicodedata
 
+from .clock import kitedate
+
 CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
                       "kite", "start.json")
 COLUMNS = 5             # cards in a row of Pinned
@@ -213,6 +215,8 @@ def sync_config(cfg, apps):
             order.append(fkey(n))
     # An app that is away for a moment (an update, a phone) keeps its pin.
     pinned = [k for k in pinned if not k.startswith("folder:") or k[7:] in folders]
+    # A web app (kite-webapps) that has no launcher was removed, for good.
+    pinned = [k for k in pinned if not k.startswith("kite-webapp-") or k in live]
     return tidy(dict(cfg, order=order, folders=folders, known=sorted(known | live), pinned=pinned,
                      recent=[i for i in cfg.get("recent", []) if i in live]))
 
@@ -369,9 +373,9 @@ def shown_pins(cfg, have):
 
 
 def recent(cfg, have):
-    """The apps opened last that have no card above already."""
-    pins = set(shown_pins(cfg, have))
-    return [i for i in cfg.get("recent", []) if i in have and i not in pins][:RECENT_SHOWN]
+    """The apps opened last, also those with a card above. (Until 2026.12.22 a pinned app was left out:
+    somebody who opens what they pinned saw a list that never changed; owner, 27 December 2026.)"""
+    return [i for i in cfg.get("recent", []) if i in have][:RECENT_SHOWN]
 
 
 def pin(cfg, key, live=None):
@@ -509,8 +513,8 @@ def ago(mtime, now=None):
     if days < 7:
         return "%d days ago" % days
     if then[0] == today[0]:
-        return "%d %s" % (then[2], time.strftime("%b", then))
-    return time.strftime("%b %Y", then)
+        return kitedate.date(then, short=True, year=False)
+    return kitedate.month(then[0], then[1], short=True)
 
 
 def cpu_ticks(text):

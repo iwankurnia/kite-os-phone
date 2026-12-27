@@ -90,11 +90,7 @@ def clock_text(now, twenty_four=True, order=None):
     from . import clock
     order = clock.date_order(order)
     day = clock.weekday_abbr(now.weekday())
-    month = clock.month_abbr(now.month)
-    if order == "mdy":
-        date = "%s %s %d" % (day, month, now.day)
-    else:
-        date = "%s %d %s" % (day, now.day, month)
+    date = "%s %s" % (day, clock.kitedate.date(now, order, short=True, year=False))
     return "%s %s" % (date, clock.time_text(now, twenty_four))
 
 

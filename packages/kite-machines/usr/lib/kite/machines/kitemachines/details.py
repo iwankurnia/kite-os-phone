@@ -279,7 +279,7 @@ _SAID = {
 
 def activity(events, limit=8, hidden=()):
     """The newest events in words. One that comes again and again (a container that
-    crashes and is started again) is told once, with how often."""
+    crashes and is started again) is told once, with how often. LIMIT None: all of them (joined() counts)."""
     out, seen = [], {}
     for e in reversed(events or []):
         kind = e.get("Type") or "container"
@@ -306,7 +306,7 @@ def activity(events, limit=8, hidden=()):
         if key in seen:
             seen[key]["times"] += 1
             continue
-        if len(out) >= limit:
+        if limit is not None and len(out) >= limit:
             continue
         seen[key] = {"when": e.get("time") or (e.get("timeNano") or 0) // 10 ** 9, "words": words, "kind": kind, "look": look,
                      "id": ident, "name": name, "shown": containers._short_image(name), "times": 1}

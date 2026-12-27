@@ -199,7 +199,7 @@ def test_keys_read_ctrl_first_and_the_menus_carry_the_class():
         box = child.get_child()
         if isinstance(box, Gtk.Box):
             texts += [w.get_text() for w in box.get_children()
-                      if isinstance(w, Gtk.Label) and w.get_style_context().has_class("kite-files-key")]
+                      if isinstance(w, Gtk.Label) and w.get_style_context().has_class("kite-menu-key")]
         if child.get_submenu() is not None:
             subs.append(child.get_submenu())
     assert "Ctrl+Shift+1" in texts and "Ctrl+Shift+7" in texts
@@ -244,3 +244,37 @@ def test_tiles_extra_large_compact_and_extensions_in_the_view(tmp_path):
     assert shown == ["Folder.d", "a.tar", "b"]           # a folder keeps its whole name
     assert sorted(row[view.COL_NAME] for row in v.store) == ["Folder.d", "a.tar.gz", "b.txt"]
     win.destroy()
+
+
+def test_keys_are_named_as_in_every_sentence():
+    import kiteui
+    from gi.repository import Gdk
+    ctrl, shift, alt = Gdk.ModifierType.CONTROL_MASK, Gdk.ModifierType.SHIFT_MASK, Gdk.ModifierType.MOD1_MASK
+    assert kiteui.key_text(Gdk.KEY_Return) == "Enter" == kiteui.key_text(Gdk.KEY_KP_Enter)
+    assert kiteui.key_text(Gdk.KEY_Return, ctrl) == "Ctrl+Enter" and kiteui.key_text(Gdk.KEY_Return, alt) == "Alt+Enter"
+    assert kiteui.key_text(Gdk.KEY_n, ctrl | shift) == "Ctrl+Shift+N" and kiteui.key_text(Gdk.KEY_1, ctrl) == "Ctrl+1"
+    assert [kiteui.key_text(k) for k in (Gdk.KEY_F2, Gdk.KEY_Delete, Gdk.KEY_Page_Up)] == ["F2", "Delete", "Page Up"]
+
+
+def test_the_known_folders_have_one_name(monkeypatch):
+    from kitefiles import names, tabs
+    monkeypatch.setattr(names.gettext, "translation", lambda _d, languages, fallback: type("T", (), {
+        "gettext": staticmethod(lambda t: {("de_DE", "Documents"): "Dokumente"}.get((languages[0], t), t))}))
+    assert names.known_name("Documents", "Dokumente", "de_DE") == "Documents"
+    assert names.known_name("Documents", "Work", "de_DE") == "Work"                 # the person's own choice
+    assert names.known_name("Documents", "Dokumente", "") == "Dokumente"
+    known = {"/home/x/Dokumente": "Documents"}
+    assert names.crumbs("/home/x/Dokumente/a", "/home/x", known=known) == [
+        ("Home", "/home/x"), ("Documents", "/home/x/Dokumente"), ("a", "/home/x/Dokumente/a")]
+    assert tabs.title_for("/home/x/Dokumente", "/home/x", known) == "Documents"
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../packages/kite-shell/usr/share/kite/shell/xdg-config/autostart/xdg-user-dirs.desktop")) as f:
+        assert "Exec=env LC_ALL=C xdg-user-dirs-update\n" in f.read()
+
+
+def test_gtk_speaks_english_too():
+    import subprocess
+    ui = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../packages/kite-shell/usr/lib/kite/ui")
+    out = subprocess.run([sys.executable, "-W", "ignore", "-c", "import sys, locale; sys.path.insert(0, %r); import kiteui; "
+                          "print(locale.setlocale(locale.LC_MESSAGES))" % ui], capture_output=True, text=True,
+                         env=dict(os.environ, LC_ALL="C.UTF-8")).stdout
+    assert out.split()[-1:] == ["C"], out                               # else GTK's file dialog has the language of the formats

@@ -30,7 +30,7 @@ VENDORS=(
 
 for v in "${VENDORS[@]}"; do
     IFS='|' read -r name url keyid line <<< "$v"
-    curl -fsSL --retry 3 "$url" -o "$WORK/$name.raw"
+    curl -fsSL --retry 8 --retry-delay 20 --retry-all-errors "$url" -o "$WORK/$name.raw"
     export GNUPGHOME=$WORK/gnupg-$name
     mkdir -p "$GNUPGHOME"; chmod 700 "$GNUPGHOME"
     gpg -q --import "$WORK/$name.raw" 2>/dev/null

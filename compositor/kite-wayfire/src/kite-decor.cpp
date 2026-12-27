@@ -1629,6 +1629,15 @@ class undecided_t
             // Wayfire's own listeners were connected first, so this answer
             // is the later one and counts
             one->on_request.set_callback([deco] (void*) { answer(deco); });
+            // Not before the window's first commit: see answer()
+            one->on_commit.set_callback([deco] (void*)
+            {
+                if (deco->toplevel->base->initial_commit)
+                {
+                    answer(deco);
+                }
+            });
+            one->on_commit.connect(&deco->toplevel->base->surface->events.commit);
             one->on_destroy.set_callback([this, deco] (void*) { known.erase(deco); });
             one->on_request.connect(&deco->events.request_mode);
             one->on_destroy.connect(&deco->events.destroy);
@@ -1640,12 +1649,15 @@ class undecided_t
   private:
     struct listeners_t
     {
-        wf::wl_listener_wrapper on_request, on_destroy;
+        wf::wl_listener_wrapper on_request, on_commit, on_destroy;
     };
 
     static void answer(wlr_xdg_toplevel_decoration_v1 *deco)
     {
-        if (deco->requested_mode == WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_NONE)
+        // A configure for a window that has not begun would let its program show it before it has, which wlroots
+        // takes for impossible: an assertion, and the session is gone.
+        if (deco->toplevel->base->initialized &&
+            (deco->requested_mode == WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_NONE))
         {
             wlr_xdg_toplevel_decoration_v1_set_mode(deco, WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
         }

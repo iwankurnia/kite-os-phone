@@ -9,9 +9,11 @@ windows, the on-screen keyboard's news).
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import traceback
 
+import ends
 import film as F
 import puppet as P
 from film import H, S, W, bounds, differs, share
@@ -694,6 +696,207 @@ def hostile(s):
         s.reset()
 
 
+X_DIALOG = """
+import sys
+from Xlib import X, Xatom, display
+d = display.Display()
+root = d.screen().root
+def window(name, over=None):
+    w = root.create_window(200, 200, 300, 200, 0, X.CopyFromParent, background_pixel=0x3250c8, event_mask=X.StructureNotifyMask)
+    w.set_wm_name(name)
+    w.set_wm_class(name, name)
+    w.change_property(d.intern_atom("_NET_WM_WINDOW_TYPE"), Xatom.ATOM, 32, [d.intern_atom("_NET_WM_WINDOW_TYPE_" + ("DIALOG" if over else "NORMAL"))])
+    if over:
+        w.set_wm_transient_for(over)
+    w.map()
+    d.sync()
+    return w
+main = window("x-main")
+print("main", flush=True)
+sys.stdin.readline()
+question = window("x-question", main)
+print("question", flush=True)
+sys.stdin.readline()
+question.destroy()
+d.sync()
+sys.stdin.readline()
+"""
+
+
+def dialog_closes(s):
+    """A question that closes with the keyboard gives it to its own window, and to nobody else's; one without it changes nothing."""
+    def has():
+        info = s.ipc.ask("window-rules/get-focused-view")["info"]
+        return info and info["title"]
+
+    def turn(w):
+        s.ipc.ask("window-rules/focus-view", id=w.id)
+        s.settle()
+
+    def away(name):
+        s.windows.pop(name).gone()
+        s.settle()
+
+    def keyboard(what, name):
+        s.ok(what, has() == name and s.c.focus == name, f"{has()} / {s.c.focus}, not {name}")
+
+    def three(parent="main"):
+        """The window used longest ago has the question; the question has just been brought forward again."""
+        s.reset()
+        main = s.window("main", RED, (60, 60, 500, 400))
+        s.window("question", BLUE, parent=main, size=(300, 200))
+        s.window("other", GREEN, (600, 100, 500, 400))
+        keyboard("the window opened last has the keyboard", "other")
+        turn(main)
+        keyboard("a window with a question open over it gives it the keyboard", "question")
+        return main
+
+    three()
+    away("question")
+    keyboard("the question closes: its window has the keyboard", "main")
+    away("main")
+    keyboard("and then the one used before", "other")
+
+    three()
+    s.ipc.ask("kite-switcher/next")
+    s.ipc.ask("kite-switcher/commit")
+    s.settle()
+    keyboard("Alt+Tab goes to the window used before, not to the question's own", "other")
+
+    main = three()
+    s.window("sure?", GREY, parent=s.windows["question"], size=(200, 120))
+    turn(s.windows["other"])
+    turn(main)
+    keyboard("a question of a question comes first", "sure?")
+    away("sure?")
+    keyboard("the inner one closes: the outer one", "question")
+    away("question")
+    keyboard("the outer one closes: the window", "main")
+
+    main = three()
+    s.window("second", GREY, parent=main, size=(200, 120))
+    turn(s.windows["other"])
+    turn(main)
+    front = has()
+    away(front)
+    keyboard("of two questions the one that is left", "question" if front == "second" else "second")
+
+    three()
+    turn(s.windows["other"])
+    away("question")
+    keyboard("a question without the keyboard closes: nothing changes", "other")
+    away("other")
+    keyboard("and the window is next", "main")
+
+    three()
+    s.windows.pop("question").gone(sync=False)
+    away("main")
+    keyboard("a window that goes with its question", "other")
+
+    main = three()
+    s.ipc.ask("wm-actions/set-minimized", view_id=main.id, state=True)
+    s.settle()
+    away("question")
+    keyboard("the question of a minimised window", "other")
+    s.ok("the window stays minimised", s.view("main")["minimized"])
+
+    # The window on another desktop, its question on this one
+    s.ipc.ask("kite-overview/desktops", names=["", ""])
+    main = three()
+    s.ipc.ask("window-rules/configure-view", id=main.id, geometry=dict(x=W + 60, y=60, width=500, height=400))
+    s.ipc.ask("window-rules/configure-view", id=s.windows["question"].id, geometry=dict(x=100, y=100, width=300, height=200))
+    s.settle()
+    turn(s.windows["other"])
+    s.ipc.ask("window-rules/focus-view", id=s.windows["question"].id)
+    s.settle()
+    away("question")
+    keyboard("the window is on another desktop: the one used last on this", "other")
+    s.ok("and the desktop stays", s.ipc.ask("window-rules/list-outputs")[0]["workspace"]["x"] == 0)
+    s.reset()
+    s.ipc.ask("kite-overview/desktops", names=[""])
+
+    # Start, Quick settings: whoever has the keyboard keeps it
+    three()
+    panel = P.Layer(s.c, "kite-start", "top", size=(300, 300), anchor=0, zone=0, keyboard=1)
+    panel.draw(P.plain(300, 300, GREY))
+    s.settle()
+    s.ok("a panel takes the keyboard", s.c.focus == "kite-start", str(s.c.focus))
+    away("question")
+    s.ok("a question closes under it: it keeps the keyboard", s.c.focus == "kite-start", str(s.c.focus))
+    panel.gone()
+    s.settle()
+    keyboard("the panel closes: the question's window", "main")
+
+    # A whole-screen window with a question
+    main = three()
+    s.ipc.ask("wm-actions/set-fullscreen", view_id=main.id, state=True)
+    s.settle()
+    away("question")
+    keyboard("a window that fills the screen", "main")
+
+    # X11
+    s.reset()
+    s.window("other", GREEN, (600, 100, 500, 400))
+    p = subprocess.Popen([sys.executable, "-c", X_DIALOG], env=dict(os.environ, DISPLAY=s.ipc.ask("stipc/get_xwayland_display")["display"]),
+                         text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+    def next_step():
+        p.stdin.write("\n")
+        p.stdin.flush()
+    try:
+        p.stdout.readline()
+        s.wait(lambda: has() == "x-main")
+        next_step()
+        p.stdout.readline()
+        s.ok("X11: a question gets the keyboard", s.wait(lambda: has() == "x-question"), str(has()))
+        turn(s.windows["other"])
+        s.ipc.ask("window-rules/focus-view", id=s.view("x-main")["id"])
+        s.ok("X11: its window brought forward again", s.wait(lambda: has() == "x-question"), str(has()))
+        next_step()
+        s.wait(lambda: s.view("x-question") is None)
+        s.ok("X11: the question closes: its window has the keyboard", s.wait(lambda: has() == "x-main"), str(has()))
+    finally:
+        p.kill()
+        p.wait()
+    s.wait(lambda: s.view("x-main") is None)
+
+
+def crowd(s):
+    """Badly behaved programs, five at a time and X11 ones, killed at random, with input, requests, screens that come and go: it stands."""
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "crowd")
+    seconds = os.environ.get("CROWD", "25")
+    s.ipc.ask("film/end")                       # in real time
+    env = dict(os.environ, DISPLAY=s.ipc.ask("stipc/get_xwayland_display")["display"])
+    try:
+        for seed in range(1, int(os.environ.get("CROWD_SEEDS", "3")) + 1):      # (half a minute each)
+            many = [subprocess.Popen(argv + [str(seed), seconds] + more, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    for argv, more in (([os.environ["CROWD_BIN"]], ["5"]), ([sys.executable, "-B", here + "/xcrowd.py"], []))]
+            with tempfile.TemporaryFile("w+") as said:
+                asked = subprocess.Popen([sys.executable, "-B", here + "/drive.py", str(seed), seconds], env=env, stdout=said, stderr=said)
+                while asked.poll() is None:     # (who reads nothing for minutes is cut off, and so would this program be)
+                    try:
+                        s.c.sync()
+                    except EOFError:
+                        break
+                    time.sleep(0.2)
+                asked.wait()
+                said.seek(0)
+                words = said.read()[-1800:]
+            for p in many:
+                p.kill()
+                p.wait()
+            s.ok(f"seed {seed}: it stands", asked.returncode == 0, words)
+            if asked.returncode:
+                raise EOFError("the compositor has gone")
+    finally:
+        s.ipc = F.Ipc(s.path)
+        s.ipc.each = s.c.sync
+        s.ipc.ask("film/start", dir="")
+    s.wait(lambda: False, 1.5)
+    s.park()
+    ends.stands(s, "windows open as ever")
+
+
 def slow_answer(s):
     """A program that needs 0.3 s to draw the size it was asked for gets that size, and is not asked for the old one again."""
     w = s.window("red", RED, (100, 100, 600, 500))
@@ -751,7 +954,7 @@ def copies_wait(s):
         s.ipc.ask("kite-power-key/screen-on")
 
 
-SCENES = [windows_move, task_view, task_view_lives, cards, snapped, slow_answer, minimised_video, copies_wait, sandboxed, locked, lock_page_dies, dark_screen, field_kinds, x_draws_once, hostile]
+SCENES = [windows_move, dialog_closes, task_view, task_view_lives, cards, snapped, slow_answer, minimised_video, copies_wait, sandboxed, locked, lock_page_dies, dark_screen, field_kinds, x_draws_once, *ends.ENDS, hostile, crowd]
 
 
 def quiet(e):

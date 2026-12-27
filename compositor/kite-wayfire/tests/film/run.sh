@@ -21,6 +21,9 @@ mkdir -p "$BUILD"
 nice ninja -j"${JOBS:-$(nproc)}" -C "$BUILD/b" >"$OUT/build.log" 2>&1 \
     || { grep -E 'error|Error|undefined' -A6 "$OUT/build.log" | head -n 150; exit 1; }
 
+[[ $# -gt 0 && " $* " != *" crowd"* ]] || bash "$HERE/crowd/build.sh" "$BUILD/crowd" 2>&1 | tail -n 20
+export CROWD_BIN=$BUILD/crowd/crowd
+
 export HOME=$BUILD/home XDG_RUNTIME_DIR=$BUILD/run
 rm -rf "$HOME" "$XDG_RUNTIME_DIR"
 mkdir -p "$HOME/.config/kite" "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
@@ -41,11 +44,12 @@ cp "$conf" "$OUT/wayfire.ini"
 grep '^plugins' "$conf"
 
 preload=()
-[ -n "${ASAN:-}" ] && preload=(env "LD_PRELOAD=$(gcc -print-file-name=libasan.so)" \
+[ -z "${ASAN:-}" ] || gcc -shared -fPIC -g -O1 -fno-omit-frame-pointer -fsanitize=address -o "$BUILD/lists.so" "$HERE/lists.c"
+[ -n "${ASAN:-}" ] && preload=(env "LD_PRELOAD=$(gcc -print-file-name=libasan.so) $BUILD/lists.so" \
     "ASAN_OPTIONS=detect_leaks=0:new_delete_type_mismatch=0:log_path=$OUT/asan")
 ulimit -c 0
 "${preload[@]}" gdb -q -batch -ex 'handle SIGPIPE nostop noprint' -ex 'handle SIGUSR1 nostop noprint' -ex run -ex 'bt 40' \
-    --args wayfire -c "$conf" -d scanout >"$OUT/wayfire.log" 2>&1 &
+    --args wayfire -c "$conf" -d scanout >"$OUT/wayfire.log" 2>&1 & gdb=$!
 for _ in $(seq 150); do [ -S "$_WAYFIRE_SOCKET" ] && break; sleep 0.2; done
 [ -S "$_WAYFIRE_SOCKET" ] || { grep -vE 'extensions|Thread|MESA-LOADER' "$OUT/wayfire.log" | cut -c1-300 | tail -n 60
     echo "Wayfire did not start" >&2; exit 1; }
@@ -57,6 +61,8 @@ export WAYLAND_DISPLAY WAYFIRE_INI=$conf
 status=0
 timeout "${LIMIT:-900}" python3 -B "$HERE/scenes.py" "$OUT" "$@" || status=1
 for _ in 1 2 3 4 5; do rm -rf "$OUT/raw" "$OUT/proto" 2>/dev/null && break; sleep 1; done
+# (gdb needs its time to say where it was.)
+! grep -q '^Thread .* received signal SIG' "$OUT/wayfire.log" || timeout 90 tail --pid="$gdb" -f /dev/null || true
 if ! pgrep -x wayfire >/dev/null; then
     echo "WAYFIRE HAS GONE"; status=1
     grep -n -E 'SIG|^#|kite' "$OUT/wayfire.log" | tail -n 60
@@ -65,4 +71,5 @@ grep -vE '^DD' "$OUT/wayfire.log" >"$OUT/wayfire.short" && mv "$OUT/wayfire.shor
 grep -E '^EE|not found in program|Failed' "$OUT/wayfire.log" | sed 's/^\(..\) [0-9-]* [0-9:.]*/\1/; s/0x[0-9a-f]*//' | sort | uniq -c | sort -rn | head -n 12 || true
 cat "$OUT"/asan.* 2>/dev/null | head -n 120 && status=1
 pkill -x wayfire || true
+[ -n "${ASAN:-}" ] || bash "$HERE/crash.sh" "$OUT" || status=1
 exit "$status"
