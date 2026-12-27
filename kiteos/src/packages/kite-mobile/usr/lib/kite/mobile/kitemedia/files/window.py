@@ -267,7 +267,9 @@ class FilesWindow(km.PhoneWindow):
             if failed:
                 km.message(self, "Some things could not be put back",
                            "\n".join("%s: %s" % (called(p), words) for p, words in failed[:6]))
-            else:
+            if record.stopped:                  # what is left of it can still be undone
+                self.said("Stopped before the end", record)
+            elif not failed:
                 self.snack("Undone")
             self.changed()
         self.jobs.start(record.label(), "edit-undo-symbolic", "undo", lambda job: record.reverse(job.cancel), done=done)

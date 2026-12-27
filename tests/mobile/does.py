@@ -218,7 +218,8 @@ def case(what):
                 return name, "", ""
             if time.monotonic() > end:
                 session.picture(os.path.join(sys.argv[1], "does-%s.png" % re.sub(r"\W+", "-", name)))
-                return name, "nobody asked for %s" % " then ".join(wanted), "\n".join(asked.splitlines()[-12:])
+                return name, "nobody asked for %s" % " then ".join(wanted), "\n".join(
+                    ["the last tap: " + getattr(app, "found", "none")] + asked.splitlines()[-12:])
             time.sleep(0.2)
     except Exception as e:
         try:
@@ -237,20 +238,21 @@ def main():
     make_look(("light", SILK))
     SCREENS.update({s["name"]: s for s in read_screens([]) + read_screens(["does", "files", "media", "tools"])})
     bad, words = 0, sys.argv[2:]
-    cases = [c for c in CASES + CALLS + does_apps.CASES if not words or any(w.lower() in (c[0] + " " + c[1]).lower() for w in words)]
+    times = int(words.pop()[1:]) if words and re.fullmatch(r"x\d+", words[-1]) else 1       # WORDS x30: what is only red now and then
+    cases = [c for c in CASES + CALLS + does_apps.CASES if not words or any(w.lower() in (c[0] + " " + c[1]).lower() for w in words)] * times
     # Where the processor draws (GitHub), four at once keep the compositor busy for most of a second while a finger moves
     with concurrent.futures.ThreadPoolExecutor(4 if os.environ.get("KITE_TEST_GPU") else 2) as pool:
         said = list(zip(cases, pool.map(case, cases)))
     for what, (name, fault, more) in said:
         again = ""
-        if fault:                               # once more, alone: a fault of ours is there then, too
+        if fault and times == 1:                # once more, alone: a fault of ours is there then, too
             print("     %s: %s; once more, alone" % (name, fault), flush=True)
             name, fault, more = case(what)
             again = " (at the second try)"
         print("%s %s%s" % ("FAIL" if fault else "ok  ", name, ": " + fault if fault else again), flush=True)
         if fault:
             bad += 1
-            print("\n".join("       " + line[:300] for line in more.splitlines()))
+            print("\n".join("       " + line[:700] for line in more.splitlines()))
     return 1 if bad else 0
 
 

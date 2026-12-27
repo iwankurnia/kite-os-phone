@@ -163,6 +163,10 @@ class Gallery(km.PhoneWindow):
             ("edit-delete-symbolic", "Delete", lambda: self.snack("Weekend plans.md deleted", undo=nothing), "danger")
         ]).open())
 
+    def show_sheet_first(self):
+        """A question that is there before its window is (Contacts, started with a file)."""
+        km.Sheet(self, "Add 3 contacts?", km.Card(km.Row("Laras"), km.Row("Surya")), text="It comes over the window all the same.").open()
+
     def show_choose(self):
         self.later(lambda: km.choose(self, "Sort by", [
             ("name", "Name"), ("date", "Date changed", "The newest first"), ("size", "Size"), ("kind", "Kind")],

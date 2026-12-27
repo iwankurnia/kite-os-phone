@@ -80,6 +80,8 @@ def look(tree, picture, scale, size, variant, allow, lines=None, front=None):
         widgets, (ox, oy) = window["widgets"], window["at"]
         if window["width"] > size[0]:
             findings.append("the window is %d wide, the screen %d" % (window["width"], size[0]))
+        if "km-sheet-window" in widgets[0]["classes"] and window["height"] >= size[1] - 1:
+            findings.append("the sheet is as high as the screen: it came as a page")
         layers = {w["layer"] for w in widgets if "km-sheet" in w["classes"]}
         for i, w in enumerate(widgets):
             x, y, width, height = w["rect"]

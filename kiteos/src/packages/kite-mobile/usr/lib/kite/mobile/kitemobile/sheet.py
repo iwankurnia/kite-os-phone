@@ -134,8 +134,21 @@ class Sheet:
                 frame.sheets[-1].host.cover(True)
             frame.sheets.append(self)
         self.fit()
-        self.host.show()
+        if isinstance(self.host, _OwnWindow) and frame is not None:
+            frame.when_seen(self._show)
+        else:
+            self._show()
         return self
+
+    def _show(self):
+        if self.is_open:                        # (it may have been put away before anybody saw it)
+            self.fit()
+            self.host.show()
+
+    def _screen(self):
+        """(width, height) of the window it belongs to; GTK says 1 x 1 of one that is not there yet."""
+        width, height = (self.parent.get_allocated_width(), self.parent.get_allocated_height()) if self.parent is not None else (0, 0)
+        return (width, height) if width > 1 and height > 1 else metrics.SCREEN
 
     def run(self):
         """Open it and wait until it is closed; returns `result`."""
@@ -183,8 +196,7 @@ class Sheet:
         keyboard on a screen that lies on its side a question's buttons go (Enter
         says what the main one does, Back is the other), or no field would be seen."""
         bottom = self.frame.get_insets()[2] if self.frame is not None else metrics.GESTURE_BAR
-        width = (self.parent.get_allocated_width() if self.parent is not None else 0) or metrics.SCREEN[0]
-        height = (self.parent.get_allocated_height() if self.parent is not None else 0) or metrics.SCREEN[1]
+        width, height = self._screen()
         if getattr(self.host, "insets", None) is not None:      # the shell's: its parent keeps its height
             bottom = self.host.insets[2]
             height -= self.host.covered()
@@ -253,7 +265,7 @@ class _OwnWindow:
         """As high as the content is at the screen's width, also when that
         changes. (By itself GTK takes the height of a narrow column of words, and
         keeps the first one.)"""
-        width = (self.sheet.parent.get_allocated_width() if self.sheet.parent is not None else 0) or metrics.SCREEN[0]
+        width = self.sheet._screen()[0]
         self.window.set_size_request(width, -1)     # else GTK's least height is that of the narrowest column
         size = (width, self.sheet.body.get_preferred_height_for_width(width)[1])
         if size != self.size:
@@ -268,6 +280,7 @@ class _OwnWindow:
         return False
 
     def show(self):
+        self._fit()
         self.window.show()
 
     def cover(self, _covered):
