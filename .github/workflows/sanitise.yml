@@ -1,7 +1,7 @@
 name: Compositor, sanitised
 # The phone's whole compositor (libwayland, wlroots, wf-config, Wayfire with KiteOS's patches, our plug-ins) with AddressSanitizer and
 # UndefinedBehaviorSanitizer, under the phone's real shell, keyboard and apps (tests/mobile/sanitise, tests/mobile/together/moments.py).
-# By hand: it takes long, and the laptop does the same (tools/local sanitised; SAN=1 tools/local run OUT --moments).
+# By hand (it takes long, and the laptop does the same (tools/local sanitised; SAN=1 tools/local run OUT --moments)).
 on:
   push:                             # (a workflow that main has not yet can be started no other way)
     branches: [wip/sanitise]
