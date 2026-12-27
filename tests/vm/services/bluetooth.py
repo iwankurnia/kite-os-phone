@@ -121,7 +121,11 @@ def files_received(phone):
     phone.settings("bluetooth")
     phone.tap("Receive files", 3)
     phone.shot("bt-receive")
-    phone.until("bluetoothctl show | grep -q 'OBEX Object Push'", "the service for files", 40)
+    if not phone.until("bluetoothctl show | grep -q 'OBEX Object Push'", "the service for files", 40):
+        phone.r.note("No service for files", phone.out(
+            "bluetoothctl show | grep -E 'UUID|Class'; loginctl list-sessions --no-legend; loginctl show-user %s -p State -p Display -p Sessions; "
+            "for s in $(loginctl list-sessions --no-legend | awk '{print $1}'); do loginctl show-session $s -p Id -p Name -p Class -p Type -p State -p Active -p Seat -p VTNr -p Leader | tr '\\n' ' '; echo; done; "
+            "cat /sys/class/tty/tty0/active; journalctl -b --no-pager -o short-monotonic | grep -E 'obexd|bluetoothd' | tail -n 15; pgrep -af obexd" % phone.account))
     phone.run("(%sworld.sh tell phone 'send %s /run/kite-test/Kite festival.jpg' > /run/kite-test/sent 2>&1 &)" % ("/usr/share/kite-test/", address(phone)))
     said = phone.see("saved in Downloads", "wants to send", limit=90)
     if "wants" in said:
@@ -232,7 +236,11 @@ def from_the_shade(phone):
     ok = phone.until("bluetoothctl devices Connected | grep -q Pier", "connected", 60)
     phone.check("headphones chosen in the shade are paired and connected", ok, " | ".join(phone.words())[:300] + phone.out("bluetoothctl devices Paired"))
     phone.check("and come back by themselves later: they are trusted", device(phone, "Pier", "Trusted") == "yes", device(phone, "Pier", "Trusted"))
-    phone.tap(FRIEND, 3, 40)
+    for _again in range(3):                     # a search ends after half a minute
+        if phone.here(FRIEND, 20):
+            break
+        phone.tap("Search again", 3)
+    phone.tap(FRIEND, 3, 10)
     said = phone.see("code", limit=40)
     phone.shot("bt-shade-code")
     phone.check("another phone: its code is asked about there, too", re.search(r"\d{6}", said), " | ".join(phone.words())[:300])
