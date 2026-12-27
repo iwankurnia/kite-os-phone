@@ -18,6 +18,12 @@ def test_those_without_a_queue():
     assert printers.parse_network("") == printers.parse_network("lpstat: Error - no destinations") == []
 
 
+def test_names_have_one_space_between_words():
+    said = "EPSON_ET_2850_Series__USB_ network none ipp://x/\n"
+    assert printers.parse_network(said) == [{"name": "EPSON_ET_2850_Series__USB_", "title": "EPSON ET 2850 Series USB"}]
+    assert printers.shown("Office") == "Office" and printers.shown("__") == "__"
+
+
 def test_no_answer_is_none(monkeypatch):
     monkeypatch.setattr(printers, "available", lambda: True)
     monkeypatch.setattr(printers.util, "run", lambda *_a, **_k: (124, SAID))

@@ -251,6 +251,10 @@ def test_kite_logs_and_tail(tmp_path, monkeypatch):
     (cache / "shell-crash.log").write_text("Traceback\n")
     names = [name for name, _path, _what in journal.kite_logs(str(tmp_path))]
     assert names == ["session.log", "shell.log.old", "shell-crash.log"]
+    for n in range(5):
+        (state / ("wayfire-crash-%d.log" % n)).write_text("where the window manager crashed\n")
+    names = [name for name, _path, _what in journal.kite_logs(str(tmp_path))]
+    assert names[3:] == ["wayfire-crash-4.log", "wayfire-crash-3.log", "wayfire-crash-2.log"]
     big = tmp_path / "big.log"
     big.write_text("".join("line %d\n" % i for i in range(1000)))
     tail = journal.tail_text(str(big), 100)

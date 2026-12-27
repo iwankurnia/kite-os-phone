@@ -171,6 +171,18 @@ def platform_pid(platform_data):
         return None
 
 
+def note_use(info):
+    """Opened from the desktop, a notification ...: Start's Recent begins with it, also when the app runs
+    already and only comes to the front (a new window is told of by the taskbar)."""
+    try:
+        name = info.get_id() if info is not None else None
+        start = sys.modules.get(__package__ + ".start") if __package__ else None
+        if name and start is not None:
+            start.note_use(name)
+    except Exception as e:                      # noqa: BLE001 - never in the way of a launch
+        log("Recent: %s" % e)
+
+
 def hook(context, app=None):
     """CONTEXT (a Gio.AppLaunchContext, may be None) moves each app it starts
     into a scope of its own. APP names it; else the launched app's desktop id.
@@ -179,6 +191,7 @@ def hook(context, app=None):
         return None
 
     def launched(_ctx, info, platform_data):
+        note_use(info)
         pid = platform_pid(platform_data)
         if pid:
             move(pid, app if app is not None else info)

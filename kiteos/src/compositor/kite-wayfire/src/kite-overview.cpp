@@ -394,6 +394,11 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
             finish(); // (on its way out already)
         }
 
+        if ((phase != SHUT) && std::all_of(screens.begin(), screens.end(), [] (auto& one) { return is_stand_in(one.first); }))
+        {
+            finish(); // no other one has come
+        }
+
         if (phase == SHUT)
         {
             wf::output_t *old = nullptr;
@@ -437,6 +442,17 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
         }
 
         newcomers.clear();
+        if (home && is_stand_in(home))
+        {
+            // (a real one is there: not in a second, when Wayfire takes the stand-in away)
+            for (auto& [o, s] : screens)
+            {
+                home = (s->node && !is_stand_in(o)) ? o : home;
+            }
+
+            home_went = true;
+        }
+
         if (home_went)
         {
             // The search field, the thumbnails and the keys are here now.
@@ -541,6 +557,11 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
             return;
         }
 
+        if (((phase == OPENING) || (phase == OPEN)) && it->second->node)
+        {
+            wait_for_another(output);
+        }
+
         const bool others = std::any_of(screens.begin(), screens.end(),
             [output] (auto& one) { return (one.first != output) && one.second->node; });
         if ((phase != SHUT) && it->second->node && !others)
@@ -576,6 +597,33 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
         }
 
         settle_soon();
+    }
+
+    /** The last screen with Task view on it goes. When one screen takes the
+     *  other's place ("only this one" to "only that one", Super+P) Wayfire
+     *  switches the old one off before it switches the new one on, with its
+     *  stand-in between them: it waits there, where nobody sees it, until the
+     *  idle knows whether another screen has come (settle_screens). */
+    void wait_for_another(wf::output_t *going)
+    {
+        for (auto& [o, s] : screens)
+        {
+            if ((o != going) && s->node)
+            {
+                return;
+            }
+        }
+
+        const int number = number_of(std::clamp((int)std::round(scroll.to), 0, (int)desks.size() - 1));
+        match_grids(count());
+        for (auto& [o, s] : screens)
+        {
+            if ((o != going) && !o->is_inhibited() && o->activate_plugin(&s->active))
+            {
+                put_on(o->wset().get(), number);
+                raise(*s);
+            }
+        }
     }
 
     /** Lets go of everything that is on S, which goes while Task view is open. */

@@ -92,7 +92,7 @@ class Battery(battery.Battery):
         icon = "battery-level-0-symbolic" if step == "last" else "battery-level-10-symbolic" if step == "save" else \
             "battery-level-20-symbolic"
         bus.call(battery.NOTIFY, battery.NOTIFY_PATH, battery.NOTIFY, "Notify",
-                 GLib.Variant("(susssasa{sv}i)", (battery.APP_NAME, self.note_id, icon, title, words, actions, hints, 0)),
+                 GLib.Variant("(susssasa{sv}i)", (battery.APP_NAME, self.note_id, icon, title, GLib.markup_escape_text(words), actions, hints, 0)),
                  GLib.VariantType.new("(u)"), Gio.DBusCallFlags.NONE, -1, None, self.on_notified)
         feedback.trigger(battery.FEEDBACK_EVENTS["critical" if step == "last" else "low"])
 

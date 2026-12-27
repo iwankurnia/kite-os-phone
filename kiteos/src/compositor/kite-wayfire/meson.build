@@ -1,5 +1,5 @@
 project('kite-wayfire', 'c', 'cpp',
-    version: '0.5.45',
+    version: '0.5.46',
     license: 'MIT',
     meson_version: '>=0.60.0',
     default_options: ['c_std=gnu11', 'cpp_std=c++17', 'warning_level=2', 'buildtype=release'])

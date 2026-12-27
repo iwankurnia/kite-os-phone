@@ -97,7 +97,9 @@ def list_details(path, limit=20000, timeout=60):
             return out
     except (OSError, EOFError, zipfile.BadZipFile, tarfile.TarError):
         out = []
-    proc = subprocess.run([BSDTAR, "--passphrase", "none", "-tvf", path], capture_output=True, timeout=timeout)
+    # (the month's name in some languages has a space in it, which moved every column after it)
+    proc = subprocess.run([BSDTAR, "--passphrase", "none", "-tvf", path], capture_output=True, timeout=timeout,
+                          env=dict(os.environ, LC_ALL="C.UTF-8"))
     if proc.returncode != 0:
         raise OSError(plain(proc.stderr.decode("utf-8", "replace").strip()) or "This archive could not be read.")
     for line in proc.stdout.decode("utf-8", "surrogateescape").splitlines()[:limit]:

@@ -430,7 +430,8 @@ def test_the_card_keeps_its_size_whatever_it_says():
     def size():
         while Gtk.events_pending():
             Gtk.main_iteration_do(False)
-        return card.get_preferred_width()[1], card.get_preferred_height()[1]
+        width = card.get_preferred_width()[1]
+        return width, card.get_preferred_height_for_width(width)[1]
     empty = size()
     assert empty[1] >= bare + 28                    # no empty strip without a reader or a camera
     for kind in ("fingerprint", "face"):

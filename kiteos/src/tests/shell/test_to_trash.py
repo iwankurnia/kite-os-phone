@@ -15,7 +15,8 @@ from gi.repository import Gio, GLib  # noqa: E402
     (Gio.io_error_quark(), Gio.IOErrorEnum.NO_SPACE, "The drive is full"),
     (GLib.file_error_quark(), GLib.FileError.NOSPC, "The drive is full"),       # writing the note of where it came from
     (Gio.io_error_quark(), Gio.IOErrorEnum.NOT_SUPPORTED, "This drive has no Trash"),
-    (Gio.io_error_quark(), Gio.IOErrorEnum.PERMISSION_DENIED, None)])
+    (Gio.io_error_quark(), Gio.IOErrorEnum.PERMISSION_DENIED, None)],
+    ids=["no space", "no space for the note", "no trash here", "not allowed"])        # (a quark is another number in each process)
 @pytest.mark.parametrize("yes", [True, False])
 def test_what_the_trash_does_not_take(tmp_path, monkeypatch, quark, code, words, yes):
     from kiteapps import common

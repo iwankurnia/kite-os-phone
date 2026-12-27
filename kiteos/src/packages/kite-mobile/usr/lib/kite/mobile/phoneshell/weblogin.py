@@ -3,7 +3,7 @@ goes when the network lets the phone through or is left. Mobile data that waited
 on then.
 
 Costs nothing: NetworkManager's signals, no timer."""
-from phonesettings import celldata, internet
+from phonesettings import internet
 
 from . import log
 
@@ -50,10 +50,8 @@ class WebLogin:
 
     def go_on(self):
         """Mobile data that had to wait."""
-        conn, modem = celldata.connection(self.client), celldata.device(self.client)
-        if conn is not None and modem is not None and celldata.wanted(self.client) and celldata.active(self.client) is None:
+        if internet.go_on(self.client):
             log("mobile data goes on")
-            self.client.activate_connection_async(conn, modem, None, None, None, None)
 
     # -- the card
     def say(self, name):
@@ -77,7 +75,7 @@ class WebLogin:
     def on_action(self, _bus, _sender, _path, _iface, _signal, params):
         note, _action = params.unpack()
         if note == self.note_id and note:
-            internet.sign_in(self.client, self.app.open_uri)
+            internet.sign_in(self.client)
 
     def take_back(self):
         if self.note_id:

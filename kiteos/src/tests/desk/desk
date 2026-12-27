@@ -132,6 +132,11 @@ class Desk:
                 "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/run", "--dir", "/run/user", "--bind", self.run, "/run/user/%d" % os.getuid(),
                 "--bind", self.dir + "/tmp", "/tmp", "--tmpfs", "/home", "--bind", self.dir + "/home", os.path.expanduser("~"),
                 "--ro-bind", HERE, "/desk", "--ro-bind", REPO + "/tests", "/tests", "--tmpfs", "/dev/shm", "--dir", "/run/kite"]
+        # The icon theme's list is the installed one's: an icon that is new in the checkout was shown as a broken
+        # picture. Without a usable list GTK looks into the folders.
+        cache = "/usr/share/icons/KiteOS/icon-theme.cache"
+        if os.path.exists(cache):
+            cmd += ["--ro-bind", "/dev/null", cache]
         if os.path.isdir("/opt"):
             cmd += ["--ro-bind", "/opt", "/opt"]
         if os.path.isdir("/dev/dri"):

@@ -5,6 +5,7 @@
 #define HEIGHT 120u
 #define AFTER 300u
 #define QUIET 600u
+#define AWAY 250u
 #define ROWS_SIZE ((HEIGHT - 1) * WIDTH * 4)      /* one row less than the picture has */
 #define KITE_SPLASH_TEST
 #include "kite-splash.c"
@@ -804,6 +805,66 @@ static void phone(void)
 	front("tty7\n");
 }
 
+/* --until-off, as kite-farewell.service has it: from the desktop to the shutdown screen. */
+static void until_the_end(void)
+{
+	until_off = 1;
+	framebuffer(32, 16, 8, 0);
+	front("tty7\n");
+	blank(0xee);
+	state_set("0\n");
+	kernel->master = 1;
+	pid_t child = start("a", 10);
+	expect(state_soon('1') && (shows_soon(1, -1) >= 0), "drawn, and the console quiet, while the desktop has the screen");
+	pause_ms(QUIET + 100);
+	expect(!waitpid(child, NULL, WNOHANG) && (state_is() == '1'), "however long that takes");
+	console_clears(0x55);                          /* not seen by the probes: they look at the memory */
+	kernel->master = 0;
+	expect(shows_soon(1, -1) >= 0, "drawn again when the console gets the screen");
+	pause_ms(QUIET + 100);
+	expect(!waitpid(child, NULL, WNOHANG) && (state_is() == '1'), "no text, however long nobody takes it");
+	front("tty63\n");                              /* Plymouth: its terminal first, then the screen */
+	pause_ms(AWAY / 2);
+	expect(!waitpid(child, NULL, WNOHANG) && (state_is() == '1'), "it waits for whoever came to the front");
+	kernel->master = 1;
+	expect((ended(child, 3000) >= 0) && (state_is() == '1'), "the shutdown screen has it: no text any more");
+
+	/* a person looks at another terminal */
+	kernel->master = 0;
+	front("tty7\n");
+	state_set("0\n");
+	child = start("a", 10);
+	expect(state_soon('1'), "quiet");
+	front("tty2\n");
+	expect((ended(child, 3000) >= 0) && (state_is() == '0'), "somebody who wants to read can read");
+	front("tty7\n");
+
+	/* the computer waits for something, and there is no shutdown screen */
+	child = start("a", 1);
+	expect(state_soon('1'), "quiet");
+	expect((ended(child, 3000) >= 0) && (state_is() == '0'), "at its limit the console draws what it is waiting for");
+
+	/* called off: a compositor takes the screen again, and wakes the console */
+	child = start("a", 10);
+	expect(state_soon('1'), "quiet");
+	kernel->master = 1;
+	pause_ms(60);
+	state_set("0\n");
+	pause_ms(100);
+	expect(state_is() == '0', "a console that a compositor woke stays awake");
+	expect((ended(child, 3000) >= 0) && (state_is() == '0'), "also at the end");
+
+	/* ended with all others at the very end */
+	kernel->master = 0;
+	child = start("a", 10);
+	expect(state_soon('1'), "quiet");
+	kill(child, SIGTERM);
+	waitpid(child, NULL, 0);
+	expect(state_is() == '1', "ended with everything else: no text");
+	until_off = 0;
+	state_set("0\n");
+}
+
 static void nothing(const char *name, const char *what)
 {
 	framebuffer(32, 16, 8, 0);
@@ -888,6 +949,7 @@ int main(void)
 	quiet_console();
 	phone();
 	state_set("0\n");
+	until_the_end();
 	state_file = "/nonexistent";
 	bad_files();
 

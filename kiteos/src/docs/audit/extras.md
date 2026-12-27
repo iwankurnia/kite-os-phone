@@ -96,7 +96,7 @@ Worktree `../audit-extras`, branch `claude/audit-extras`. Each fault in one line
 - `kitelock/system.py`: the D-Bus prefix in its errors (see Phone).
 
 ## Proposals (owner's taste)
-- App Centre asks "No external disk is set up, so X will be installed on the internal disk" at every installation: only when a disk is set up but not connected?
+- App Centre asks "No external disk is set up, so X will be installed on the internal disk" at every installation: only when a disk is set up but not connected? (So since 2026.12.20.)
 - Phone settings could have the Phone link switch as well (now: Quick settings, and the Phone app while the phone is away).
-- A copy, import or download of a machine is lost from sight when another page of machines is opened; a line in the list would keep it.
-- The Firewall's switch is on two pages (Overview and Settings).
+- A copy, import or download of a machine is lost from sight when another page of machines is opened; a line in the list would keep it. (There since 2026.12.20; on every page, in the side bar, since 27 December 2026.)
+- The Firewall's switch is on two pages (Overview and Settings). (On Overview alone since 2026.12.20.)

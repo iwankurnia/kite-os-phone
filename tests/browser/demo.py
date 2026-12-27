@@ -35,6 +35,10 @@ def page(host, path):
                 "<h2>Programme</h2>" + rows + "<h2>How to get there</h2>" + "<p>%s</p>" % WORDS * 6 +
                 "<script src='https://securepubads.g.doubleclick.net/tag/js/gpt.js'></script><script src='https://www.google-analytics.com/analytics.js'></script>"
                 "<img src='https://pagead2.googlesyndication.com/pagead/x.gif'><script src='https://connect.facebook.net/en_US/fbevents.js'></script></main>")
+    if host == "hotel.test":
+        return (HEAD.replace("@", "Harbour Hotel Wi-Fi") + "<main><div class=k>HARBOUR HOTEL</div><h1>Welcome aboard</h1><p>Sign in with your room and "
+                "your name to use the Wi-Fi.</p><form action='/in'><input name=room placeholder=Room inputmode=numeric><input name=name "
+                "placeholder='Last name'><button class=b>Connect</button></form></main>")
     if host == "harbour.test":
         return (HEAD.replace("@", "How a town learnt to fly") + "<meta name=author content='A. Harbourmaster'><nav><a href=/>Home</a> <a href=/>Sport</a></nav>" + SKY +
                 "<article><main><h1>How a town learnt to fly</h1><h2>The first morning</h2>" + "<p>%s</p>" % WORDS * 3 + "<h2>What the wind does</h2><blockquote>"

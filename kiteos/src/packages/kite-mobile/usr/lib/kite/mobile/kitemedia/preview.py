@@ -161,6 +161,20 @@ class PhotosPage(FootPage):
         self.viewer.throw_away(paths, self.reload)
 
 
+def flat(state):
+    """A PDF's (pages, marks, what is in its form's fields) as JSON can have it: no pairs as keys."""
+    if state is None:
+        return None
+    pages, marks, values = state
+    return pages, marks, [[source, group, value] for (source, group), value in values.items()]
+
+
+def full(state):
+    """And back; one that an older KiteOS kept has no fields."""
+    pages, marks, values = (*state, ())[:3]
+    return pages, marks, {(source, group): value for source, group, value in values}
+
+
 def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):     # noqa: N803 - classes
     class PhotoView(ImageView):
         """Looking: a texture under the window, moved by the finger. Editing
@@ -773,8 +787,9 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                     if state == getattr(self, "sealed_state", None) and self.kept["sealed"] is not None:
                         return                  # (each time it is closed it looks otherwise)
                     self.sealed_state = state
-                    state, sealed = None, self.seal.close(state)
+                    state, sealed = None, self.seal.close(flat(state))
                 self.edited = True
+                state = flat(state) if self.kind == "pdf" else state
                 for key, value in (("path", self.path), ("stamp", self.seen_stamp), ("kind", self.kind), ("state", state),
                                    ("sealed", sealed)):
                     self.kept[key] = value
@@ -845,7 +860,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                 if self.kind == "image":
                     self.ensure_full(lambda: (self.img_hist.push(state), self.refresh_image(refit=True), self.edit(True)))
                 else:
-                    self.pdf_hist.push(state)
+                    self.pdf_hist.push(full(state))
                     self.after_pages_changed()
                     self.update_ui()
             except (IndexError, KeyError, TypeError, ValueError) as e:      # of another KiteOS: the file is as it was
@@ -854,18 +869,29 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
 
         put_back = None
 
-        def save(self):
-            """Two apps on one file: what the other one wrote is not written over without a word."""
-            if self.dirty() and self.seen_stamp is not None and textio.stamp(self.path) not in (None, self.seen_stamp) and \
+        def save(self, then=None, over=False, settled=None):
+            """Two apps on one photo: what the other one wrote is not written over without a word. (Of a PDF the laptop's asks.)"""
+            if self.kind == "image" and not over and self.writing is None and self.dirty() and self.seen_stamp is not None and \
+                    textio.stamp(self.path) not in (None, self.seen_stamp) and \
                     not km.confirm(self, "“%s” has changed" % called(self.path), "Another app wrote it since it was opened "
                                    "here. Saving puts this one in its place.", ok="Save anyway", danger=True):
-                return False
-            before = self.path
-            if not super().save():
-                return False
-            if self.path == before:
-                self.seen_stamp = textio.stamp(self.path)
-            return True
+                return
+            self.saving = True
+            try:
+                super().save(then, over, settled)
+            finally:
+                self.saving = False
+
+        saving = False                          # write_file() is about this very file
+
+        def write_file(self, work, done, failed):
+            path = self.path if self.saving else None
+
+            def written(result):
+                if path is not None and self.path == path:
+                    self.seen_stamp = textio.stamp(path)
+                done(result)
+            super().write_file(work, written, failed)
 
         def set_visible_child_name(self, name):
             if name in ("image", "pdf"):
@@ -1283,8 +1309,18 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             if not on and self.editing:
                 self.edit(False)
 
-        def say(self, text):
+        def say(self, text, stay=False):
+            """STAY: "Saving…", which is over before it was read, mostly; what follows takes its place."""
             self.phone.snack(text)
+
+        def unsay(self):
+            """A snack goes by itself."""
+
+        def notice(self, key, words):
+            """The laptop has a line for it under its bars: here it is said once."""
+            if words and self.notices.get(key) != words:
+                self.phone.snack(words)
+            self.notices[key] = words
 
         def go(self, delta):
             """True when another photo is shown now."""
@@ -1345,18 +1381,25 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                 fmt, name = "png", os.path.splitext(name)[0] + ".png"
             target = os.path.join(folder, names.free_name(name, lambda n: os.path.lexists(os.path.join(folder, n))))
             try:
-                write_picture(self.final_picture(), target, fmt, self.settings["jpeg_quality"])
-            except (GLib.Error, OSError) as e:
+                self._write_as(target, fmt)
+            except (GLib.Error, OSError, cairo.Error, RuntimeError) as e:
                 km.message(self, "Could not save the copy", getattr(e, "message", None) or str(e))
                 return False
             self.say("Saved as “%s”" % called(target))
             return True
 
-        def export_dialog(self):
-            """Which kind, then its name and place: the laptop's one window has both side by side. True when it was saved
+        def _write_as(self, target, fmt):
+            write_picture(self.picture_maker()(), target, fmt, self.settings["jpeg_quality"], self.path,
+                          pv.touched(self.img_hist.state[0]))
+
+        def export_dialog(self, then=None):
+            """Which kind, then its name and place: the laptop's one window has both side by side. THEN() when it was saved
             (save() asks for this where a kind of picture can be read and not written)."""
+            if self.kind == "pdf":
+                self._pdf_copy(then)
+                return
             if self.kind != "image" or self.failed_picture():
-                return False
+                return
             own = pv.format_of_path(self.path)
             sheet, card = km.Sheet(self, "Save as another kind"), km.Card()
             for fmt in pv.export_formats("image", writable):
@@ -1364,7 +1407,14 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                     card.add_row(km.Row(pv.format_info(fmt)[1], chevron=False, on_activate=lambda f=fmt: sheet.close(f)))
             sheet.add(card)
             fmt = sheet.run()
-            return bool(fmt) and self._export_as(fmt)
+            if fmt and self._export_as(fmt) and then is not None:
+                then()
+
+        def _pdf_copy(self, then):
+            """Beside the file it came from: where a signed one, or one another app changed, must stay as it is."""
+            folder, name = os.path.split(self.path)
+            name = names.free_name(name, lambda n: os.path.lexists(os.path.join(folder, n)))
+            self.export(os.path.join(folder, name), "pdf", self.settings["jpeg_quality"], then)
 
         def _export_as(self, fmt):
             dialog = Gtk.FileChooserDialog(title="Save as %s" % pv.format_info(fmt)[1], transient_for=self,
@@ -1381,7 +1431,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             if not kiteui.confirm_replace(self, asked, target):
                 return False
             try:
-                write_picture(self.final_picture(), target, fmt, self.settings["jpeg_quality"])
+                self._write_as(target, fmt)
             except (GLib.Error, OSError, cairo.Error, RuntimeError) as e:
                 km.message(self, "It could not be saved", getattr(e, "message", None) or str(e))
                 return False

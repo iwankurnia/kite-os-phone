@@ -1,0 +1,75 @@
+Description: An X11 window's surface is not used after it has closed
+ An X11 window that closes while it is being resized is taken down when the
+ resize has ended or timed out. Until then its view still named the surface,
+ which was freed meanwhile when the window had changed its kind (a new view is
+ made for it then, and only that one was told): the list of windows the
+ taskbar asks for, or the keyboard coming back to it, read freed memory. Now
+ the view lets go of it at once, and takes the new one when the window is
+ shown again before that.
+
+ The view and its toplevel also stayed on the surface's commit event for that
+ time (handle_dissociate() was written for this, and nobody called it: upstream
+ too, December 2026). Taking them off it afterwards wrote two pointers into
+ memory that something else had by then, and the session ended a moment, or
+ minutes, later, wherever that memory was used next.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-27
+
+--- a/src/view/xwayland/xwayland-toplevel-view.hpp
++++ b/src/view/xwayland/xwayland-toplevel-view.hpp
+@@ -285,9 +285,12 @@ class wayfire_xwayland_view : public wf::toplevel_view_interface_t, public wayfi
+         wf::toplevel_view_interface_t::set_activated(active);
+     }
+ 
++    /** The surface is freed right after this. Whoever stays on its commit event until the window's transaction is done
++     *  (half a second, when it has been asked for another size) then writes into memory that is somebody else's. */
+     void handle_dissociate() override
+     {
+         on_surface_commit.disconnect();
++        toplevel->set_main_surface(nullptr);
+     }
+ 
+     virtual void destroy() override
+@@ -303,6 +306,7 @@ class wayfire_xwayland_view : public wf::toplevel_view_interface_t, public wayfi
+         on_request_minimize.disconnect();
+         on_request_fullscreen.disconnect();
+         on_surface_commit.disconnect();
++        toplevel->set_main_surface(nullptr);
+ 
+         wayfire_xwayland_view_internal_base::destroy();
+     }
+@@ -364,6 +368,9 @@ class wayfire_xwayland_view : public wf::toplevel_view_interface_t, public wayfi
+     {
+         LOGC(VIEWS, "Start unmapping ", self());
+         emit_view_pre_unmap();
++        // Until the transaction that unmaps it nobody is to use its surface: that can be half a second (the window
++        // has been asked for another size), and the surface is freed now.
++        priv->wsurface = nullptr;
+         // Store a reference to this until the view is actually unmapped with a transaction.
+         _self_ref = shared_from_this();
+         toplevel->set_main_surface(nullptr);
+@@ -439,6 +446,13 @@ class wayfire_xwayland_view : public wf::toplevel_view_interface_t, public wayfi
+         if (xw && xw->surface && !old_state.mapped && toplevel->current().mapped)
+         {
+             map(xw->surface);
++        } else if (xw && xw->surface && old_state.mapped && toplevel->current().mapped &&
++                   (priv->wsurface != xw->surface))
++        {
++            // Unmapped and mapped anew before the first of the two had been done
++            priv->set_mapped(xw->surface);
++            on_surface_commit.disconnect();
++            on_surface_commit.connect(&xw->surface->events.commit);
+         }
+ 
+         if (is_mapped() && !toplevel->current().mapped)
+--- a/src/view/xwayland.cpp
++++ b/src/view/xwayland.cpp
+@@ -100,6 +100,7 @@ class xwayland_view_controller_t
+         on_dissociate.set_callback([&] (void*)
+         {
+             view->priv->wsurface = nullptr;
++            view->handle_dissociate();
+             on_map.disconnect();
+             on_unmap.disconnect();
+         });

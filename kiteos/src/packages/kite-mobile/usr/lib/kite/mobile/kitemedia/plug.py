@@ -8,6 +8,7 @@ The sound server is asked (pactl), not the jack: Bluetooth counts the same. One
 `pactl subscribe` waits for its words while a song plays; nothing is polled.
 """
 import json
+import os
 import subprocess
 
 import kiteui
@@ -30,7 +31,8 @@ def own_speaker(sinks, default):
 
 def ask():
     def run(*words):
-        return subprocess.run(["pactl", *words], capture_output=True, text=True, timeout=4, check=True).stdout
+        return subprocess.run(["pactl", *words], capture_output=True, text=True, timeout=4, check=True,
+                              env=dict(os.environ, LC_ALL="C.UTF-8")).stdout
     try:
         return own_speaker(json.loads(run("--format=json", "list", "sinks")), run("get-default-sink").strip())
     except (OSError, ValueError, subprocess.SubprocessError):

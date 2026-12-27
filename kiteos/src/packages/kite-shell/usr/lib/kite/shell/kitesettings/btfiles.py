@@ -604,6 +604,6 @@ def notify(title, body):
     if app is None:
         return
     note = Gio.Notification.new(title)
-    note.set_body(body)
+    note.set_body(GLib.markup_escape_text(body))      # a device's and a file's name
     note.set_icon(Gio.ThemedIcon.new("bluetooth-symbolic"))
     app.send_notification(None, note)

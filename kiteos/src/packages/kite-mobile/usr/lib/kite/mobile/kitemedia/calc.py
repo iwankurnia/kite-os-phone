@@ -31,6 +31,11 @@ UPRIGHT = ("C ⌫ ( )", "√ ^ % ÷", "7 8 9 ×", "4 5 6 −", "1 2 3 +", "ans 0
 ACROSS = ("7 8 9 ÷ ( )", "4 5 6 × √ ^", "1 2 3 − % ⌫", "ans 0 . + C =")
 
 
+def typed(name):
+    """What the key NAME puts into the sum: the region's decimal mark (1,5 in much of the world, where 1.125 is over a thousand)."""
+    return calcparse.decimal_mark() if name == "." else "√(" if name == "√" else name
+
+
 class Calculator(km.PhoneWindow):
     def _nought(self, entry, cr):
         """GTK takes the placeholder away from a field that has the focus: the "0" went out as the app came to the front."""
@@ -92,10 +97,10 @@ class Calculator(km.PhoneWindow):
     # -- the keys
     def key(self, name):
         button = Gtk.Button()
-        button.add(Gtk.Label(label=name))
+        button.add(Gtk.Label(label=typed(name) if name == "." else name))
         kiteui.add_class(button, "kite-key", "kk-key", "kite-key-" + KIND.get(name, "num"))
         button.set_can_focus(False)
-        km.set_name(button, NAMES.get(name, name))
+        km.set_name(button, "Decimal comma" if name == "." and typed(name) == "," else NAMES.get(name, name))
         button.connect("clicked", lambda *_: self.press(name))
         if name == "⌫":
             km.on_long_press(button, self.clear)
@@ -144,7 +149,7 @@ class Calculator(km.PhoneWindow):
         elif name == "⌫":
             self.delete()
         else:
-            self.type("√(" if name == "√" else name)
+            self.type(typed(name))
         self.entry.grab_focus_without_selecting()
 
     def delete(self):

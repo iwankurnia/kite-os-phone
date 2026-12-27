@@ -1,0 +1,960 @@
+#!/usr/bin/python3
+"""KiteOS Web Apps: a website as an app of its own.
+
+    kite-webapps                    the apps that are there
+    kite-webapps --add [ADDRESS]    add one
+    kite-webapps --app ID           the settings of one (its launcher's "App settings")
+
+The work is done by /usr/lib/kite/webapps (docs/WEBAPPS.md); this is its
+window. It listens to the files the settings and the last check are in, and
+does nothing by itself."""
+import os
+import shutil
+import sys
+import tempfile
+import warnings
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+LIB = os.environ.get("KITE_WEBAPPS_LIB") or os.path.join(os.path.dirname(HERE), "webapps")
+if LIB not in sys.path:
+    sys.path.append(LIB)
+
+from kiteapps import common  # noqa: E402
+
+APP_ID = "org.kiteos.WebApps"
+NAME = "kite-webapps"
+CSS = os.path.join(os.path.dirname(common.APPS_CSS), "webapps.css")
+PICTURES = (("image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp", "image/svg+xml", "image/x-icon",
+             "image/vnd.microsoft.icon", "image/avif"))
+
+
+def main(argv):
+    if any(a in ("-h", "--help") for a in argv[1:]):
+        print(__doc__.strip())
+        return 0
+    app = make_app()
+    from gi.repository import GLib
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 15, lambda: (app.quit(), False)[1])
+    return app.run(argv)
+
+
+def make_app():
+    """The Gtk.Application, not registered or run yet: main() runs it on its
+    own, kite-apphost registers it beside the other KiteOS apps."""
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, Gio, GLib, Gtk
+
+    common.use_toolkit()
+    import kiteproxy
+    import kiteui
+    from kitewebapps import brave, fetch, lock, lookup, made, pictures, rules, store, words
+
+    kiteui.init(NAME, extra_css=CSS if os.path.exists(CSS) else None)
+    GLib.set_application_name("Web Apps")
+
+    def clock(when):
+        """14:02 today, else with the day."""
+        import time
+        text = common.kitetime.clock(when)
+        if time.localtime(when)[:3] == time.localtime()[:3]:
+            return text
+        return "%s, %s" % (common.kitedate.date(when, short=True, year=False), text)
+
+    def gicon_of(app):
+        icon = store.icon_of(app)
+        return Gio.FileIcon.new(Gio.File.new_for_path(icon)) if icon.startswith("/") else Gio.ThemedIcon.new(icon)
+
+    def picture_of(app, size):
+        image = Gtk.Image.new_from_gicon(gicon_of(app), Gtk.IconSize.DIALOG)
+        image.set_pixel_size(size)
+        return image
+
+    def drawn_by_kiteos(url):
+        """The name of KiteOS's own drawing of a well-known service, when the icon theme in use has one."""
+        name = lookup.drawn(url)
+        found = Gtk.IconTheme.get_default().lookup_icon(name, 48, 0) if name else None
+        return name if found is not None and "/hicolor/" not in (found.get_filename() or "") else None
+
+    def button(text, action, **look):
+        b = kiteui.pill_button(text, **look)
+        b.connect("clicked", lambda *_: action())
+        return b
+
+    def field(title, entry):
+        """A label over an entry."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        name = kiteui.label(title, "kite-field-label")
+        name.set_mnemonic_widget(entry)
+        entry.get_accessible().set_name(title)
+        box.pack_start(name, False, False, 0)
+        box.pack_start(entry, False, False, 0)
+        return box
+
+    def line_entry(**more):
+        entry = Gtk.Entry(**more)
+        entry.set_width_chars(10)
+        kiteui.add_class(entry, "kite-field")
+        return entry
+
+    def drop(items, active, changed):
+        """A drop-down of (value, words)."""
+        combo = Gtk.ComboBoxText()
+        kiteui.add_class(combo, "kite-drop")
+        for value, text in items:
+            combo.append(str(value), text)
+        combo.set_active_id(str(active))
+        values = {str(v): v for v, _text in items}
+        combo.connect("changed", lambda c: c.get_active_id() is not None and changed(values[c.get_active_id()]))
+        return combo
+
+    def background_choice(active, changed):
+        """Off, Now and then, Stay connected; a drop-down in a narrow window."""
+        items = list(words.BACKGROUND)
+        group = kiteui.pill_group(items, changed, active)
+        group.set_halign(Gtk.Align.START)
+        choice = kiteui.choice_or_list(group, items)
+        choice.combo.get_accessible().set_name("In the background")
+        return choice
+
+    def switch(on, changed):
+        s = Gtk.Switch(active=on)
+        s.connect("notify::active", lambda w, _p: changed(w.get_active()))
+        return s
+
+    class IconChoice(Gtk.Box):
+        """The icons an app can have, one chosen: the site's, KiteOS's own drawing, its letter, a picture of one's own."""
+
+        def __init__(self, window, folder, changed=None):
+            super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            self.window, self.folder, self.changed = window, folder, changed
+            self.items, self.busy, self.own = {}, False, 0
+            self.row = kiteui.Wrap(spacing=8, line_spacing=8)
+            self.pack_start(self.row, False, False, 0)
+            self.error = kiteui.label("", "kite-error-text", wrap=True)
+            self.error.set_no_show_all(True)
+            self.pack_start(self.error, False, False, 0)
+            self.more = kiteui.pill_button("Choose a picture…", compact=True)
+            self.more.connect("clicked", lambda *_: self.choose_file())
+            self.row.add(self.more)
+            self.chosen = None
+
+        def offer(self, key, kind, source, what):
+            """KIND and SOURCE are made.dress()'s."""
+            image = Gtk.Image.new_from_gicon(
+                Gio.ThemedIcon.new(source) if kind == "theme" else Gio.FileIcon.new(Gio.File.new_for_path(source)), Gtk.IconSize.DIALOG)
+            image.set_pixel_size(48)
+            b = Gtk.ToggleButton()
+            b.add(image)
+            b.set_tooltip_text(what)
+            b.get_accessible().set_name(what)
+            kiteui.add_class(b, "kite-webapp-icon", "flat")
+            b.connect("toggled", self.toggled, key)
+            if key in self.items:
+                self.items[key][0].destroy()
+            self.items[key] = (b, kind, source)
+            self.row.remove(self.more)              # the button for a picture stays the last
+            self.row.add(b)
+            self.row.add(self.more)
+            b.show_all()
+
+        def toggled(self, b, key):
+            if self.busy:
+                return
+            if not b.get_active() and self.chosen == key:
+                self.choose(key, tell=False)        # one is always chosen
+            elif b.get_active():
+                self.choose(key)
+
+        def choose(self, key, tell=True):
+            self.busy = True
+            for k, (b, _kind, _source) in self.items.items():
+                b.set_active(k == key)
+            self.busy = False
+            self.chosen = key
+            if tell and self.changed is not None:
+                self.changed(*self.get())
+
+        def get(self):
+            """(kind, source) of the chosen one."""
+            return self.items[self.chosen][1:] if self.chosen in self.items else ("letter", None)
+
+        def set_letter(self, name, colour):
+            path = os.path.join(self.folder, "letter-%d.png" % len(os.listdir(self.folder)))
+            pictures.letter(name or "W", path, colour)
+            here = self.chosen
+            self.offer("letter", "letter", path, "Its first letter")
+            if here == "letter":
+                self.choose("letter", tell=False)
+
+        def choose_file(self):
+            chooser = Gtk.FileChooserNative.new("Choose a picture", self.window, Gtk.FileChooserAction.OPEN, "Choose", "Cancel")
+            kinds = Gtk.FileFilter()
+            kinds.set_name("Pictures")
+            for kind in PICTURES:
+                kinds.add_mime_type(kind)
+            chooser.add_filter(kinds)
+            folder = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES)
+            if folder:
+                chooser.set_current_folder(folder)
+            path = chooser.get_filename() if chooser.run() == Gtk.ResponseType.ACCEPT else None
+            chooser.destroy()
+            if path:
+                self.take_file(path)
+
+        def take_file(self, path):
+            self.own += 1
+            out = os.path.join(self.folder, "own-%d.png" % self.own)
+
+            def work():
+                with open(path, "rb") as f:
+                    raw = f.read(pictures.LARGE + 1)
+                return pictures.apart(raw, out, most=pictures.LARGE)
+
+            def done(found):
+                if not self.get_realized():
+                    return
+                self.error.set_visible(not found)
+                if found:
+                    self.offer("own", "own", out, "Your picture")
+                    self.choose("own")
+                else:
+                    self.error.set_text("“%s” is not a picture that can be used. Choose a PNG, JPEG or SVG." %
+                                        os.path.basename(path))
+            kiteui.run_async(work, done, lambda e: done(None))
+
+    # -------------------------------------------------------- the window --
+    class Window(kiteui.Window):
+        def __init__(self, app):
+            super().__init__(application=app, title="Web Apps", default_size=(640, 640))
+            self.set_icon_name("kite-webapps")
+            self.back = kiteui.round_button("go-previous-symbolic", "Back")
+            self.back.connect("clicked", lambda *_: self.show_list())
+            self.back.set_no_show_all(True)
+            self.back.get_child().show()
+            self.header.pack_start(self.back)
+            self.plus = kiteui.round_button("list-add-symbolic", "Add a web app")
+            self.plus.connect("clicked", lambda *_: self.show_add())
+            self.plus.set_no_show_all(True)
+            self.plus.get_child().show()
+            self.header.pack_end(self.plus)
+            self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=100)
+            self.add(self.stack)
+            self.page, self.shown = None, ("", None)
+            self.monitors = []
+            for folder in (store.config_dir(), store.state_dir(), store.run_dir()):
+                try:
+                    os.makedirs(folder, mode=0o700, exist_ok=True)
+                    monitor = Gio.File.new_for_path(folder).monitor_directory(Gio.FileMonitorFlags.NONE, None)
+                    monitor.connect("changed", self.on_file)
+                    self.monitors.append(monitor)
+                except (OSError, GLib.Error):
+                    pass
+            self.due = 0
+            self.connect("destroy", self.on_gone)
+            self.connect("key-press-event", self.on_key)
+            self.show_list()
+
+        def on_gone(self, *_):
+            for monitor in self.monitors:
+                monitor.cancel()
+            if self.due:
+                GLib.source_remove(self.due)
+                self.due = 0
+
+        def on_file(self, *_):
+            if not self.due:
+                self.due = GLib.timeout_add(150, self.refresh)
+
+        def refresh(self):
+            self.due = 0
+            if self.page is not None and self.page.get_parent() is not None:
+                self.page.refresh()
+            return False
+
+        def put(self, page, what, title):
+            old, self.page, self.shown = self.page, page, what
+            page.show_all()
+            self.stack.add(page)
+            self.stack.set_visible_child(page)
+            if old is not None:
+                GLib.timeout_add(150, lambda: (old.destroy(), False)[1])
+            self.back.set_visible(what[0] != "list")
+            self.plus.set_visible(what[0] == "list" and bool(store.ids()))
+            self.header.set_title(title)
+            self.set_title(title)
+
+        def show_list(self):
+            here = self.shown[1]
+            self.put(ListPage(self), ("list", None), "Web Apps")
+            self.page.focus_app(here)
+
+        def show_add(self, address=""):
+            self.put(AddPage(self, address), ("add", None), "Add a web app")
+            self.page.begin()
+
+        def show_app(self, ident):
+            app = store.load(ident)
+            if app is None:
+                self.show_list()
+            else:
+                self.put(AppPage(self, app), ("app", ident), app["name"])
+                self.page.begin()
+
+        def on_key(self, _w, event):
+            if event.keyval == Gdk.KEY_Escape or event.keyval == Gdk.KEY_Left and event.state & Gdk.ModifierType.MOD1_MASK:
+                if self.shown[0] != "list":
+                    self.show_list()
+                    return True
+            if event.keyval in (Gdk.KEY_n, Gdk.KEY_N) and event.state & Gdk.ModifierType.CONTROL_MASK:
+                self.show_add()
+                return True
+            return False
+
+        def start(self, *argv, done=None):
+            """Run kite-webapp ARGV; DONE(exit status, what it said)."""
+            try:
+                process = Gio.Subprocess.new([store.PROGRAM] + list(argv), Gio.SubprocessFlags.STDERR_PIPE |
+                                             Gio.SubprocessFlags.STDOUT_SILENCE)
+            except GLib.Error as e:
+                print("%s: %s" % (NAME, e.message), file=sys.stderr)
+                return
+
+            def over(p, result):
+                try:
+                    _ok, _out, said = p.communicate_utf8_finish(result)
+                except GLib.Error:
+                    said = ""
+                if done is not None:
+                    done(p.get_exit_status() if p.get_if_exited() else -1, (said or "").strip())
+            process.communicate_utf8_async(None, None, over)
+
+        def open_app(self, app):
+            info = Gio.DesktopAppInfo.new_from_filename(store.launcher_path(app["id"]))
+            if info is None:
+                store.write_launcher(app)       # deleted by hand: made again
+                info = Gio.DesktopAppInfo.new_from_filename(store.launcher_path(app["id"]))
+            try:
+                info.launch([], kiteui.launch_context(self))
+            except (GLib.Error, AttributeError) as e:
+                kiteui.message(self, "It could not be opened", str(e), error=True)
+
+    def no_browser(window):
+        """The note that Brave is missing, or None."""
+        if brave.find() is not None:
+            return None
+
+        def centre():
+            try:
+                Gio.Subprocess.new(["kite-app-centre", "--app", "brave-browser"], Gio.SubprocessFlags.NONE)
+            except GLib.Error as e:
+                kiteui.message(window, "App Centre could not be opened", e.message, error=True)
+        return kiteui.banner("Web apps are shown by the Brave browser, which is not installed. They keep their data until it is.",
+                             "warning", button=button("Open App Centre", centre, compact=True) if shutil.which("kite-app-centre") else None)
+
+    def page_of(page, *children, **more):
+        body = kiteui.page(*[c for c in children if c is not None], **more)
+        page.pack_start(body, True, True, 0)
+        return body
+
+    # ---- the apps that are there
+    class ListPage(Gtk.Box):
+        def __init__(self, window):
+            super().__init__(orientation=Gtk.Orientation.VERTICAL)
+            self.window, self.rows, self.seen = window, {}, None
+            self.refresh()
+
+        def refresh(self):
+            apps = store.every_app()
+            missing = brave.find() is None
+            now = [(a["id"], a["name"], a["icon"], a["url"], a["background"], a["every"]) for a in apps] + [missing]
+            if now == self.seen:
+                return
+            place, self.seen = kiteui.focus_place(self), now
+            for child in self.get_children():
+                child.destroy()
+            self.rows = {}
+            note = no_browser(self.window)
+            if not apps:
+                add = button("Add a web app", self.window.show_add, suggested=True)
+                empty = kiteui.empty_state("kite-webapps", "Turn a website into an app",
+                                           "It gets its own window, its own icon in Start and on the taskbar, and it can look for "
+                                           "new messages while it is closed.", add)
+                if note is not None:
+                    note.set_margin_top(16)
+                    note.set_margin_start(16)
+                    note.set_margin_end(16)
+                    self.pack_start(note, False, False, 0)
+                self.pack_start(empty, True, True, 0)
+                self.add_button = add
+            else:
+                card = kiteui.Card()
+                for app in apps:
+                    b = button("Open", lambda a=app: self.window.open_app(a), compact=True)
+                    b.set_sensitive(not missing)
+                    b.get_accessible().set_name("Open %s" % app["name"])
+                    row = kiteui.Row(app["name"], self.line(app), icon=picture_of(app, 32), control=b,
+                                     on_activate=lambda i=app["id"]: self.window.show_app(i))
+                    row.get_accessible().set_name("%s, settings" % app["name"])
+                    self.rows[app["id"]] = card.add_row(row)
+                page_of(self, note, card)
+            self.window.plus.set_visible(bool(apps)) if self.window.shown[0] == "list" else None
+            self.show_all()
+            kiteui.focus_at(self, place)
+
+        @staticmethod
+        def line(app):
+            host = lookup.host_name(app["url"])
+            if app["background"] == store.TIMES:
+                return "%s · Looks for messages every %s" % (host, words.every(app["every"]))
+            return host + (" · Stays connected" if app["background"] == store.ALWAYS else "")
+
+        def focus_app(self, ident):
+            if ident in self.rows:
+                self.rows[ident].grab_focus()
+            elif self.rows:
+                next(iter(self.rows.values())).grab_focus()
+            elif hasattr(self, "add_button"):
+                self.add_button.grab_focus()
+
+    # ---- adding one
+    class AddPage(Gtk.Box):
+        def __init__(self, window, address):
+            super().__init__(orientation=Gtk.Orientation.VERTICAL)
+            self.window, self.turn, self.getter, self.found = window, 0, None, None
+            self.folder = tempfile.mkdtemp(prefix="kite-webapps-")
+            self.connect("destroy", self.on_gone)
+            self.address = line_entry(text=address, placeholder_text="chat.example.org", input_purpose=Gtk.InputPurpose.URL)
+            self.address.connect("activate", lambda *_: self.look())
+            self.address.connect("changed", lambda *_: self.typed())
+            self.go = button("Look it up", self.look, suggested=True)
+            row = kiteui.Reflow(self.address, self.go, spacing=8)
+            top = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            name = kiteui.label("The website's address", "kite-field-label")
+            name.set_mnemonic_widget(self.address)
+            self.address.get_accessible().set_name("The website's address")
+            top.pack_start(name, False, False, 0)
+            top.pack_start(row, False, False, 0)
+            self.state = Gtk.Box(spacing=8)
+            self.spinner = Gtk.Spinner()
+            self.said = kiteui.label("", "kite-muted", wrap=True)
+            self.state.pack_start(self.spinner, False, False, 0)
+            self.state.pack_start(self.said, True, True, 0)
+            self.state.set_no_show_all(True)
+            self.anyway = button("Use it anyway", self.use_unsafe, compact=True)
+            self.anyway.set_halign(Gtk.Align.START)
+            self.anyway.set_no_show_all(True)
+
+            self.icon = IconChoice(window, self.folder)
+            self.name = line_entry(max_length=60)
+            self.name.connect("changed", lambda *_: self.named())
+            self.name.connect("activate", lambda *_: self.add_it())
+            # where it starts: said, or chosen when the site wants another page than the one that was typed
+            self.start = kiteui.label("", "kite-muted", "kite-small", lines=2)
+            self.start.set_no_show_all(True)
+            self.starts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            self.starts.set_no_show_all(True)
+            self.at = []                        # [(its button, the address)]
+            self.background = background_choice(None, lambda _v: self.explain())
+            self.explained = kiteui.label("", "kite-muted", "kite-small", wrap=True)
+            self.ok = button("Add", self.add_it, suggested=True)
+            self.ok.set_halign(Gtk.Align.END)
+            back = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            for child in (kiteui.label("In the background", "kite-field-label"), self.background, self.explained):
+                back.pack_start(child, False, False, 0)
+            icon = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            icon.pack_start(kiteui.label("Icon", "kite-field-label"), False, False, 0)
+            icon.pack_start(self.icon, False, False, 0)
+            named = field("Name", self.name)
+            named.pack_start(self.start, False, False, 0)
+            named.pack_start(self.starts, False, False, 0)
+            self.rest = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+            for child in (named, icon, back, self.ok):
+                self.rest.pack_start(child, False, False, 0)
+            self.rest.show_all()
+            self.rest.hide()
+            self.rest.set_no_show_all(True)
+            page_of(self, no_browser(window), top, self.state, self.anyway, self.rest, spacing=14)
+            self.explain()
+
+        def on_gone(self, *_):
+            self.stop_looking()
+            shutil.rmtree(self.folder, ignore_errors=True)
+
+        def refresh(self):
+            pass
+
+        def begin(self):
+            self.address.grab_focus()
+            if self.address.get_text():
+                self.look()
+
+        def say(self, text, busy=False, error=False):
+            self.state.set_visible(bool(text))
+            self.said.set_visible(True)
+            self.said.set_text(text or "")
+            self.spinner.set_visible(busy)
+            self.spinner.start() if busy else self.spinner.stop()
+            kind = self.said.get_style_context()
+            kind.remove_class("kite-error-text" if not error else "kite-muted")
+            kind.add_class("kite-error-text" if error else "kite-muted")
+
+        def typed(self):
+            """Another address: what was found belongs to the one before."""
+            self.stop_looking()
+            self.found = None
+            self.go.get_style_context().add_class("suggested-action")
+            self.rest.hide()
+            self.anyway.hide()
+            self.say("")
+
+        def stop_looking(self):
+            self.turn += 1
+            if self.getter is not None:
+                self.getter.end = 0
+                self.getter = None
+
+        def look(self):
+            try:
+                url = lookup.address(self.address.get_text())
+            except fetch.Failed as e:
+                self.typed()
+                self.say(words.LOOK_UP[e.why], error=True)
+                return
+            if url.startswith("http://") and not kiteui.confirm(
+                    self.window, "Use an address without a safe connection?",
+                    "What you type and read there can be seen on the way. Most sites have a safe address that begins with https.",
+                    ok="Use it", careful=True):
+                return
+            self.look_at(url)
+
+        def look_at(self, url):
+            self.stop_looking()
+            self.rest.hide()
+            self.anyway.hide()
+            turn = self.turn
+            getter = self.getter = made.fetcher(kiteproxy.env())
+            folder = tempfile.mkdtemp(dir=self.folder)
+            self.say("Looking at %s…" % lookup.host_name(url), busy=True)
+
+            def work():
+                found = lookup.look_up(url, made.introduce(getter))
+                return found, lookup.icons(found, folder, getter, stop=lambda: turn != self.turn)
+
+            def failed(e):
+                if turn == self.turn:
+                    self.say(words.LOOK_UP.get(getattr(e, "why", ""), words.LOOK_UP[fetch.UNREACHABLE]), error=True)
+            kiteui.run_async(work, lambda got: self.looked(turn, url, *got), failed)
+
+        def looked(self, turn, url, found, icons):
+            if turn != self.turn:
+                return
+            self.getter, self.found = None, found
+            if found.blocked == fetch.UNSAFE:
+                self.say(words.LOOK_UP[fetch.UNSAFE], error=True)
+                self.anyway.set_visible(True)
+                return
+            self.say(words.LOOK_UP[found.blocked] if found.blocked else "")
+            self.fill(found, icons)
+
+        def use_unsafe(self):
+            """The person knows this site (their own server at home, mostly). Brave asks about it once more."""
+            self.anyway.hide()
+            self.say("Brave will warn you before it shows this site.")
+            self.fill(self.found, [])
+
+        def fill(self, found, icons):
+            self.icon.items, self.icon.chosen = {k: self.icon.items[k][0].destroy() for k in list(self.icon.items)} and {}, None
+            drawn = drawn_by_kiteos(found.url)
+            if drawn:
+                self.icon.offer("theme", "theme", drawn, "KiteOS's drawing")
+            for n, icon in enumerate(icons):
+                self.icon.offer("site%d" % n, "site", icon["file"], "The site's icon" + (" %d" % (n + 1) if n else ""))
+            self.name.set_text(found.name)
+            self.icon.set_letter(found.name, found.colour)
+            self.icon.choose("theme" if drawn else "site0" if icons else "letter")
+            self.offer_starts(lookup.starts(found), found.url)
+            self.rest.show()
+            self.go.get_style_context().remove_class("suggested-action")        # Add is the next thing to press
+            self.name.grab_focus()
+
+        def offer_starts(self, addresses, typed):
+            for child in self.starts.get_children():
+                child.destroy()
+            self.at = [(None, addresses[0])]
+            several = len(addresses) > 1
+            self.start.set_visible(not several)
+            self.starts.set_visible(several)
+            self.start.set_text("Starts at %s" % addresses[0])
+            if several:
+                self.at, group = [], None
+                title = kiteui.label("Starts at", "kite-field-label")
+                title.set_margin_top(8)
+                self.starts.pack_start(title, False, False, 0)
+                for address in addresses:
+                    choice = Gtk.RadioButton.new_from_widget(group)
+                    choice.set_size_request(-1, 36)             # (a finger's)
+                    group = group or choice
+                    choice.add(kiteui.label("%s: %s" % ("The page you typed" if address == typed else "The site's own start", address), lines=2))
+                    self.starts.pack_start(choice, False, False, 0)
+                    self.at.append((choice, address))
+                for child in self.starts.get_children():
+                    child.show_all()
+
+        def start_address(self):
+            return next((a for b, a in self.at if b is None or b.get_active()), self.found.url)
+
+        def named(self):
+            self.ok.set_sensitive(bool(store.clean(self.name.get_text(), 60)))
+            if self.found is not None and self.icon.items:
+                self.icon.set_letter(store.clean(self.name.get_text(), 60), self.found.colour)
+
+        def explain(self):
+            self.explained.set_text(words.EXPLAINED[self.background.get_active_id()])
+
+        def add_it(self):
+            name = store.clean(self.name.get_text(), 60)
+            if self.found is None or not name:
+                return
+            kind, source = self.icon.get()
+            found = self.found
+            try:
+                app = made.add(self.start_address(), name, kind, source, found.colour, found.scope, background=self.background.get_active_id(),
+                               looked_up=found.blocked != fetch.UNREACHABLE)
+            except (OSError, ValueError) as e:
+                self.say("It could not be added: %s." % (getattr(e, "strerror", None) or e), error=True)
+                return
+            self.window.show_app(app["id"])
+
+    # ---- the settings of one
+    class AppPage(Gtk.Box):
+        def __init__(self, window, app):
+            super().__init__(orientation=Gtk.Orientation.VERTICAL)
+            self.window, self.app, self.checking, self.filling = window, app, False, False
+            self.folder = tempfile.mkdtemp(prefix="kite-webapps-")
+            self.connect("destroy", lambda *_: shutil.rmtree(self.folder, ignore_errors=True))
+            self.picture = picture_of(app, 64)
+            self.picture.set_valign(Gtk.Align.START)
+            self.title = kiteui.label(app["name"], "kite-title", lines=2)
+            self.host = kiteui.label(lookup.host_name(app["url"]), "kite-subtitle", lines=2)
+            text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            text.pack_start(self.title, False, False, 0)
+            text.pack_start(self.host, False, False, 0)
+            self.open = button("Open", lambda: window.open_app(self.app), suggested=True)
+            self.open.set_sensitive(brave.find() is not None)
+            head = Gtk.Box(spacing=16)
+            head.pack_start(self.picture, False, False, 0)
+            text.set_valign(Gtk.Align.CENTER)
+            head.pack_start(kiteui.Reflow(text, self.open), True, True, 0)
+
+            # -- in the background
+            self.background = background_choice(app["background"], lambda v: self.set(background=v))
+            self.explained = kiteui.label("", "kite-muted", "kite-small", wrap=True)
+            choice = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            choice.pack_start(self.background, False, False, 0)
+            choice.pack_start(self.explained, False, False, 0)
+            self.better = kiteui.banner("", button=button("Stay connected", self.connect_instead, compact=True))
+            self.better.words = next(w for w in self.labels_of(self.better) if not w.get_text())
+            self.better.show_all()
+            self.better.set_no_show_all(True)
+            choice.pack_start(self.better, False, False, 0)
+            self.now = button("Check now", self.check_now, compact=True)
+            self.last = kiteui.Row("Messages", " ", control=self.now)
+            self.every = kiteui.Row("Look for messages every", control=drop(
+                [(m, words.every(m)) for m in store.EVERY], app["every"], lambda v: self.set(every=v)))
+            self.longest = kiteui.Row("Stop looking after", "It stops sooner when the site has nothing more to do.", control=drop(
+                [(m, words.minutes(m)) for m in store.LONGEST], app["longest"], lambda v: self.set(longest=v)))
+            self.saver = kiteui.Row("In Battery saver", control=drop(
+                self.saver_words(app), rules.saver(app), lambda v: self.set(saver=v)))
+            self.metered = kiteui.Row("Also on a connection paid by use", "Your phone's hotspot, for example", control=switch(
+                app["metered"], lambda v: self.set(metered=v)))
+            self.card = kiteui.Card()
+            for row in (self.last, self.every, self.longest, self.saver, self.metered):
+                self.card.add_row(row)
+                row.show_all()
+            self.card.set_no_show_all(True)
+
+            # -- notifications, look, data
+            tell = kiteui.Card()
+            tell.add_row(kiteui.Row("Show its notifications", "Off: it shows none, open or closed.", control=switch(
+                app["notifications"], lambda v: self.set(notifications=v))))
+            look = kiteui.Card()
+            self.named = kiteui.Row("Name", app["name"], control=button("Change…", self.rename, compact=True))
+            self.named.control.get_accessible().set_name("Change the name")
+            self.where = kiteui.Row("Starts at", app["url"], control=button("Change…", self.readdress, compact=True))
+            self.where.control.get_accessible().set_name("Change the address")
+            for row in (self.named, self.where):
+                row.subtitle.set_lines(3)
+                row.subtitle.set_ellipsize(3)
+                look.add_row(row)
+            self.icons = IconChoice(window, self.folder, self.dress)
+            icons = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            icons.pack_start(kiteui.label("Icon", "kite-row-title"), False, False, 0)
+            icons.pack_start(self.icons, False, False, 0)
+            self.more = button("Look for the site's icons", self.find_icons, compact=True)
+            self.more.set_halign(Gtk.Align.START)
+            icons.pack_start(self.more, False, False, 0)
+            data = kiteui.Card()
+            self.clear = button("Clear…", self.clear_data, compact=True)
+            self.clear.get_accessible().set_name("Clear its data")
+            self.kept = kiteui.Row("Its data", "Your sign-in and what the site has stored on this computer", control=self.clear)
+            data.add_row(self.kept)
+            self.gone = button("Remove…", self.remove_app, compact=True, destructive=True)
+            self.gone.get_accessible().set_name("Remove %s" % app["name"])
+            data.add_row(kiteui.Row("Remove this app", "Its sign-in and data go with it.", control=self.gone))
+            page_of(self, no_browser(window), head,
+                    kiteui.section_label("In the background"), choice, self.card,
+                    kiteui.section_label("Notifications"), tell,
+                    kiteui.section_label("Name and icon"), look, kiteui.card_box(icons),
+                    kiteui.section_label("Data"), data, spacing=12)
+            self.first_icons()
+            self.refresh()
+            kiteui.run_async(lambda: store.size_of(app["id"]), self.sized)
+
+        @staticmethod
+        def labels_of(widget):
+            found = []
+
+            def walk(w):
+                if isinstance(w, Gtk.Label):
+                    found.append(w)
+                elif isinstance(w, Gtk.Container):
+                    w.forall(walk)
+            walk(widget)
+            return found
+
+        def connect_instead(self):
+            self.background.set_active_id(store.ALWAYS)
+            self.set(background=store.ALWAYS)
+
+        @staticmethod
+        def saver_words(app):
+            if app["background"] == store.ALWAYS:
+                return [("rare", "Stay connected"), ("off", "Disconnect")]
+            return [("rare", "Half as often"), ("off", "Not at all")]
+
+        def begin(self):
+            (self.open if self.open.get_sensitive() else self.background.group.get_children()[0]).grab_focus()
+            if not self.app["looked_up"]:
+                proxy, ident = kiteproxy.env(), self.app["id"]
+                kiteui.run_async(lambda: made.look_again(ident, proxy))      # its file tells when something was found
+
+        def sized(self, size):
+            if self.get_parent() is not None and size:
+                self.kept.set_subtitle("Your sign-in and what the site has stored on this computer (%s)" % kiteui.format_size(size))
+
+        # ---- the record <-> the screen
+        def set(self, **what):
+            if self.filling:
+                return
+            if "background" in what:
+                what["saver"] = ""              # (what was chosen for the other way means something else for this one)
+            app = store.change(self.app["id"], **what)
+            if app is None:
+                self.window.show_list()
+                return
+            was, self.app = self.app, app
+            if was["background"] != app["background"]:
+                self.filling = True
+                combo = self.saver.control
+                combo.remove_all()
+                for value, text in self.saver_words(app):
+                    combo.append(value, text)
+                combo.set_active_id(rules.saver(app))
+                self.filling = False
+            self.refresh()
+
+        def refresh(self):
+            app = store.load(self.app["id"])
+            if app is None:
+                if not self.checking:
+                    self.window.show_list()
+                return
+            if app["icon"] != self.app["icon"] or app["icon_kind"] != self.app["icon_kind"]:
+                self.picture.set_from_gicon(gicon_of(app), Gtk.IconSize.DIALOG)
+                self.picture.set_pixel_size(64)
+            if app["name"] != self.app["name"]:
+                self.window.header.set_title(app["name"])
+                self.window.set_title(app["name"])
+            self.app = app
+            self.title.set_text(app["name"])
+            self.host.set_text(lookup.host_name(app["url"]))
+            self.named.set_subtitle(app["name"])
+            self.where.set_subtitle(app["url"])
+            mode = app["background"]
+            state = store.state(app["id"])
+            others = [(a, store.state(a["id"])["usual"]) for a in store.every_app()]
+            takes, battery = rules.pace(app, others, True)
+            self.explained.set_text(words.explained(app, state["usual"], takes, rules.pace(app, others, False)[1], battery))
+            better = words.better_connected(app, state["usual"])
+            self.better.set_visible(bool(better))
+            self.better.words.set_text(better or "")
+            self.card.set_visible(mode != store.OFF)
+            for row in (self.every, self.longest, self.now):
+                row.set_visible(mode == store.TIMES)
+            who = lock.holder(app["id"])
+            if state["running"] and who != state["running"]:
+                state["running"] = ""           # it was cut off
+            busy = self.checking or who == "check"
+            self.now.set_sensitive(not busy and who != "window" and brave.find() is not None)
+            if mode == store.ALWAYS:
+                self.last.set_subtitle("The app is open" if who == "window" else words.connected(state, clock))
+            elif busy:
+                self.last.set_subtitle("Looking now…")
+            elif self.said:
+                self.last.set_subtitle(self.said)
+            else:
+                self.last.set_subtitle(words.last_check(state, clock))
+
+        said = ""
+
+        # ---- doing
+        def check_now(self):
+            self.checking, self.said = True, ""
+            self.now.set_sensitive(False)
+            self.last.set_subtitle("Looking now…")
+
+            def done(code, said):
+                self.checking = False
+                if self.get_parent() is None:
+                    return
+                self.said = said if code == 3 and said else ""
+                self.refresh()
+                self.said = ""
+            self.window.start("check", self.app["id"], "--now", done=done)
+
+        def first_icons(self):
+            app = self.app
+            self.filling = True
+            drawn = drawn_by_kiteos(app["url"])
+            if drawn:
+                self.icons.offer("theme", "theme", drawn, "KiteOS's drawing")
+            self.icons.set_letter(app["name"], app["colour"])
+            if app["icon_kind"] in ("site", "own"):
+                copy = os.path.join(self.folder, "now.png")
+                try:
+                    shutil.copyfile(os.path.join(store.data_dir(app["id"]), app["icon"]), copy)
+                    self.icons.offer("now", app["icon_kind"], copy, "The icon it has now")
+                except OSError:
+                    pass
+            self.icons.choose({"theme": "theme", "letter": "letter"}.get(app["icon_kind"], "now"), tell=False)
+            self.filling = False
+
+        def dress(self, kind, source):
+            if self.filling:
+                return
+            try:
+                made.dress(self.app, kind, source)
+            except OSError as e:
+                kiteui.message(self.window, "The icon could not be changed", e.strerror or str(e), error=True)
+            self.refresh()
+
+        def find_icons(self):
+            self.more.set_sensitive(False)
+            self.more.set_label("Looking…")
+            url, getter, folder = self.app["url"], made.fetcher(kiteproxy.env()), tempfile.mkdtemp(dir=self.folder)
+
+            def work():
+                return lookup.icons(lookup.look_up(url, made.introduce(getter)), folder, getter, stop=lambda: self.get_parent() is None)
+
+            def done(icons):
+                if self.get_parent() is None:
+                    return
+                self.more.set_label("Look for the site's icons")
+                self.more.set_sensitive(True)
+                self.icons.error.set_visible(not icons)
+                self.icons.error.set_text("" if icons else "No icon was found. Look at your connection, or choose a picture.")
+                for n, icon in enumerate(icons):
+                    self.icons.offer("site%d" % n, "site", icon["file"], "The site's icon" + (" %d" % (n + 1) if n else ""))
+            kiteui.run_async(work, done, lambda _e: done([]))
+
+        def rename(self):
+            name = kiteui.ask_text(self.window, "Change the name", value=self.app["name"], ok="Change")
+            if name is not None and store.clean(name, 60):
+                self.app = made.rename(store.load(self.app["id"]) or self.app, name)
+                self.icons.set_letter(self.app["name"], self.app["colour"])
+                self.title.set_text(self.app["name"])
+                self.window.header.set_title(self.app["name"])
+                self.refresh()
+
+        def readdress(self):
+            text, said = self.app["url"], "A sign-in counts for one site only: at another one you sign in again."
+            while True:
+                text = kiteui.ask_text(self.window, "Change where it starts", said, value=text, ok="Change")
+                if text is None:
+                    return
+                try:
+                    url = lookup.address(text)
+                except fetch.Failed as e:
+                    said = words.LOOK_UP[e.why]
+                    continue
+                if url.startswith("http://") and not self.app["url"].startswith("http://") and not kiteui.confirm(
+                        self.window, "Use an address without a safe connection?",
+                        "What you type and read there can be seen on the way.", ok="Use it", careful=True):
+                    continue
+                self.set(url=url)
+                return
+
+        def clear_data(self):
+            if not kiteui.confirm(self.window, "Clear the data of “%s”?" % self.app["name"],
+                                  "You are signed out, and what the site has stored on this computer is deleted. The app stays.",
+                                  ok="Clear", destructive=True):
+                return
+            self.end_first("Its data could not be cleared", lambda: store.forget_data(self.app["id"]), lambda: self.kept.set_subtitle(
+                "Nothing is stored"))
+
+        def remove_app(self):
+            app = self.app
+            if not kiteui.confirm(self.window, "Remove “%s”?" % app["name"],
+                                  "Its sign-in, what the site has stored on this computer and its place in Start and on the taskbar "
+                                  "are deleted. Your account at the site itself stays.", ok="Remove", destructive=True):
+                return
+
+            self.end_first("“%s” could not be removed" % app["name"], lambda: store.remove(app["id"]), self.window.show_list)
+
+        def end_first(self, failed, work, done):
+            """Its window or its background part is ended, then WORK on a thread, then DONE."""
+            self.set_sensitive(False)
+            self.checking = True
+
+            def ended(code, _said):
+                if code != 0:
+                    self.checking = False
+                    self.set_sensitive(True)
+                    kiteui.message(self.window, failed, "It is still running. Close its window and try again.", error=True)
+                    return
+
+                def over(_result=None):
+                    self.checking = False
+                    if self.window.get_realized():
+                        self.set_sensitive(True)
+                        done()
+                kiteui.run_async(work, over, over)
+            self.window.start("stop", self.app["id"], done=ended)
+
+    class App(kiteui.Application):
+        def __init__(self):
+            super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+
+        def do_command_line(self, cl):
+            args = cl.get_arguments()[1:]
+            win = next((w for w in self.get_windows() if isinstance(w, Window)), None)
+            if win is None:
+                win = Window(self)
+                win.show_all()
+            if args[:1] == ["--app"] and len(args) > 1 and store.is_id(args[1]):
+                win.show_app(args[1])
+            elif args[:1] == ["--add"]:
+                win.show_add(args[1] if len(args) > 1 else "")
+            win.present()
+            return 0
+
+    App.window_class, App.rules = Window, rules
+    return App()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

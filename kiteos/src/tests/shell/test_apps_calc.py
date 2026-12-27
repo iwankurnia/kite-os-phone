@@ -52,8 +52,8 @@ def test_ans():
     ("sqrt(-4)", "square root of a negative"), ("(-8)^0.5", "Not a real number"),
     ("2+", "not finished"), ("*3", "Unexpected '[*]'"), ("(1+2", "Missing"), ("1+2)", "Unmatched"),
     ("2 3", "Unexpected"), ("", "Type a sum"), ("   ", "Type a sum"), ("()", "Unexpected"),
-    ("1..2", "Unexpected"), ("abc", "Unknown word"), ("2&3", "Unexpected '&'"), (".", "Unexpected"),
-    ("9^9^9", "too large"), ("1,5", "Unexpected"),
+    ("1..2", "Not a number: 1..2"), ("abc", "Unknown word"), ("2&3", "Unexpected '&'"), (".", "Unexpected"),
+    ("9^9^9", "too large"), ("1,5", "Not a number: 1,5"),
 ])
 def test_errors(text, message):
     with pytest.raises(CalcError, match=message):
@@ -97,5 +97,31 @@ def test_a_decimal_comma_is_never_taken_for_thousands(monkeypatch):
             evaluate(text)
     from kiteapps import calcparse
     monkeypatch.setattr(calcparse.locale, "localeconv", lambda: {"decimal_point": ","})
-    with pytest.raises(CalcError):              # 1.25 there, not 1250
-        evaluate("1,250")
+    assert evaluate("1,250") == Decimal("1.25")         # there, not 1250
+
+
+def test_where_the_comma_is_the_decimal_mark(monkeypatch):
+    from kiteapps import calcparse
+    monkeypatch.setattr(calcparse.locale, "localeconv", lambda: {"decimal_point": ","})
+    assert evaluate("1,5+0,25") == Decimal("1.75") and evaluate("1.5+1") == Decimal("2.5")
+    assert evaluate("1.234,50") == Decimal("1234.5") and evaluate("1.234.567") == Decimal("1234567")
+    assert format_number(Decimal("1.5")) == "1,5" and format_number(Decimal("1.5e30")) == "1,5E+30"
+    assert evaluate(format_number(Decimal(1) / 3)) == Decimal("0.3333333333333333")     # an answer goes on as it is
+    with pytest.raises(CalcError):
+        evaluate("1,5,")
+
+
+def test_thousands_with_points_and_what_is_no_number(monkeypatch):
+    from kiteapps import calcparse
+
+    def refused(text):
+        with pytest.raises(CalcError) as e:
+            evaluate(text)
+        return str(e.value)
+    assert refused("1.2.3") == "Not a number: 1.2.3" and refused("1,23") == "Not a number: 1,23"
+    assert refused(".") == "Unexpected '.'"
+    monkeypatch.setattr(calcparse.locale, "localeconv", lambda: {"decimal_point": ","})
+    assert evaluate("1.000*2") == 2000 and evaluate("12.500") == 12500 and evaluate("1.000e2") == 100000
+    assert evaluate("0.125") == Decimal("0.125") and evaluate("1.25") == Decimal("1.25") and evaluate("1234.500") == Decimal("1234.5")
+    assert refused("3,14.15") == "Not a number: 3,14.15"            # what was typed, not "0.15"
+    assert refused("1.0000.000") == "Not a number: 1.0000.000"

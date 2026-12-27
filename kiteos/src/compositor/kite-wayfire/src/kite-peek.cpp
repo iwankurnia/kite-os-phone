@@ -1213,7 +1213,8 @@ class kite_peek_t : public wf::plugin_interface_t, public wf::pointer_interactio
             end_peek(false);
         }
 
-        faded.erase(ev->view.get());
+        // (A window that faded away for the peek and closes now keeps its place in FADED, which holds it, until
+        // the peek is over: an X11 one can be shown again as the same view, and had stayed invisible.)
         auto it = std::find_if(tiles.begin(), tiles.end(),
             [&] (auto& t) { return t->preview->view.get() == ev->view.get(); });
         if (it == tiles.end())

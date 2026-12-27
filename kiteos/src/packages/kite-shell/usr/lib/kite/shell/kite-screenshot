@@ -34,7 +34,7 @@ say() {
 saved() {
     # $1 body, $2 the file
     quoted=$(printf '%s' "$2" | sed "s/\\\\/\\\\\\\\/g; s/'/\\\\'/g")
-    body=$(printf '%s' "$1" | sed "s/\\\\/\\\\\\\\/g; s/'/\\\\'/g")
+    body=$(printf '%s' "$1" | sed "s/&/\\&amp;/g; s/</\\&lt;/g; s/\\\\/\\\\\\\\/g; s/'/\\\\'/g")
     if command -v gdbus >/dev/null 2>&1 && gdbus call --session --dest org.freedesktop.Notifications \
             --object-path /org/freedesktop/Notifications --method org.freedesktop.Notifications.Notify \
             Screenshot 0 applets-screenshooter "Screenshot saved" "$body" \

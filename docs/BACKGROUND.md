@@ -91,7 +91,7 @@ A paused program answers nothing. Each case found, and what is done:
 | a server it started for others (adb, tmux) | hang | moved to a scope of its own |
 | `SIGTERM` at sign-out | wait 90 s | the service lets all go on as it stops |
 | anything not foreseen | hang | when an app stops answering, all paused ones go on for 10 s |
-| **kitelife itself**, cut off from the compositor's news (more than 4 MB unread: `patches/wayfire/25`) | pause the app in front | all go on, nothing is paused until it hears again **and has been told how things stand**: a compositor that cuts one off is a busy one |
+| **kitelife itself**, cut off from the compositor's news (more than 4 MB unread: `patches/wayfire/39`) | pause the app in front | all go on, nothing is paused until it hears again **and has been told how things stand**: a compositor that cuts one off is a busy one |
 
 Not covered: the middle button of a mouse (the "primary" selection) with the app it was marked in paused; a program outside D-Bus and the list above that talks to a paused app over a
 socket of its own while nothing on the screen hangs. HTTP/3 uploads are not counted as a transfer (UDP has no counters);

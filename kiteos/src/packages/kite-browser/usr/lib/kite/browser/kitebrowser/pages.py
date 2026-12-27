@@ -7,6 +7,7 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
+import kitedate  # noqa: E402
 import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
 from kitemobile import metrics  # noqa: E402
@@ -324,7 +325,7 @@ def _day(at):
         return "Today"
     if then[:3] == time.localtime(time.time() - 86400)[:3]:
         return "Yesterday"
-    return time.strftime("%A" if days < 6 else "%-d %B %Y", then)
+    return kitedate.weekday(then) if days < 6 else kitedate.date(then)
 
 
 def clear_sheet(browse, done=None):

@@ -111,13 +111,10 @@ def test_gpu_column_and_page(world):
         win.tick_gpu()                                # the first reading
         with open(os.path.join(world, "300", "fdinfo", "5"), "w") as f:
             f.write(fdinfo(render=10 ** 15))          # far more than the interval: 100 %
+        # in one go: a tick of the window's own in between (a busy computer) counts in the mean
+        win.gpu_acc.clear()
+        win.gpu_acc_t = 0.0
         win.tick_gpu()
-        settle()
-        assert r["value"].get_text().startswith("100%")
-        assert r["engine"]["3D"][1].get_text() == "100%" and r["engine"]["Video"][1].get_text() == "0%"
-        assert win.res[key]["stats"]["Processes using it"].get_text() == "1"
-        assert win.res[key]["stats"]["Shared GPU memory"].get_text() == "150 MB"
-        assert r["note"].get_visible() == (os.geteuid() != 0)      # own apps only, unless administrator
         win.refresh_processes()
         rows = {}
 
@@ -127,6 +124,11 @@ def test_gpu_column_and_page(world):
                 walk(win.store.iter_children(it))
                 it = win.store.iter_next(it)
         walk(win.store.get_iter_first())
+        assert r["value"].get_text().startswith("100%")
+        assert r["engine"]["3D"][1].get_text() == "100%" and r["engine"]["Video"][1].get_text() == "0%"
+        assert win.res[key]["stats"]["Processes using it"].get_text() == "1"
+        assert win.res[key]["stats"]["Shared GPU memory"].get_text() == "150 MB"
+        assert r["note"].get_visible() == (os.geteuid() != 0)      # own apps only, unless administrator
         assert rows["glxgears"] == ("100.0%", "3D"), rows
         assert rows["kite-shell"] == ("0.0%", "")
         assert rows["systemd"][0] == "—"              # another user's process: not known

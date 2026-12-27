@@ -4,6 +4,7 @@ import json
 import os
 import struct
 import zlib
+import unittest
 
 from kitemachines import virt, vmxml
 
@@ -13,8 +14,7 @@ def _libvirt():
         import libvirt  # noqa: F401
         return True
     except ImportError:
-        print("     skipped: python3-libvirt is not installed here")
-        return False
+        raise unittest.SkipTest("no python3-libvirt")
 
 
 def test_default_uri_refused_in_tests():

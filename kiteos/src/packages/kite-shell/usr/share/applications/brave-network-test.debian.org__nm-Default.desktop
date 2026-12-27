@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Wi-Fi sign-in
+Comment=The sign-in page of the network this computer is on
+Exec=/usr/lib/kite/shell/kite-wifi-signin
+Icon=nm-device-wireless
+NoDisplay=true
+StartupWMClass=brave-network-test.debian.org__nm-Default
+Terminal=false

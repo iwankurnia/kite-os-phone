@@ -3,6 +3,7 @@ copies and is killed at each step in turn; what is offered again must end with
 every file whole and nothing of the person's touched."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -30,7 +31,7 @@ def counted(real):
     return call
 for name in ("write", "link", "unlink", "mkdir", "utime", "open"):
     setattr(engine.os, name, counted(getattr(os, name)))
-r = journal.written(op, sources, dest, engine.Job(op, sources, dest).run)
+r = journal.written(op, sources, dest, engine.Job(op, sources, dest))
 assert r.ok, (r.failed, r.trouble)
 """ % APPS
 
@@ -217,7 +218,7 @@ def test_no_note_does_not_stop_the_copy(place, monkeypatch):
 def test_undo_keeps_more_than_one_step():
     with open(os.path.join(APPS, "kitefiles", "window.py")) as f:
         text = f.read()
-    assert "last_undo" not in text and "self.app.undos.remove(record)" in text and undo.STEPS > 1
+    assert "last_undo" not in text and "mine.remove(record)" in text and undo.STEPS > 1
 
 
 def test_a_note_cut_short_itself_goes_in_time(place):
@@ -359,3 +360,109 @@ def test_a_note_that_cannot_be_read_just_now_is_not_thrown_away(place, monkeypat
         m.setattr(builtins, "open", no)
         assert journal.interrupted() == []
     assert len(journal.interrupted()) == 1
+
+
+# ------------------------------------------------------------ and undone --
+def cut_off(place, op, steps):
+    """A program that copies the two things of src to dst and is killed after STEPS of its calls; the Entry, or None
+    when it had come to its end."""
+    r = subprocess.run([sys.executable, "-c", COPIER, op, str(steps), str(place / "dst")] + sources(place),
+                       env=dict(os.environ), capture_output=True, text=True)
+    if r.returncode == 0:
+        return None
+    assert r.returncode == -9, r.stderr
+    found = journal.interrupted()
+    return found[0] if found else False
+
+
+def carry_on(place, entry, monkeypatch, ask=lambda c: (engine.KEEP, False)):
+    monkeypatch.setattr(engine, "_same_device", lambda *_a: False)
+    left = journal.left(entry)
+    journal.take(entry)
+    job = engine.Job(entry.op, left, entry.dest, ask_conflict=journal.answer(entry, ask))
+    result = journal.written(entry.op, left, entry.dest, job, entry)
+    monkeypatch.undo()
+    monkeypatch.setenv("XDG_STATE_HOME", str(place / "state"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(place / "data"))
+    return result
+
+
+@pytest.mark.parametrize("op", ["copy", "move"])
+def test_undo_after_continue_takes_back_the_whole_copy(place, monkeypatch, op):
+    """Killed at each step, gone on with, undone: all that was there before is there again, and nothing else."""
+    monkeypatch.setenv("XDG_DATA_HOME", str(place / "data"))
+    write(place / "dst" / "mine.txt", b"mine")
+    before, steps, tried = tree(place / "src"), 0, 0
+    while True:
+        entry = cut_off(place, op, steps)
+        if entry is None:
+            break
+        if entry:
+            result = carry_on(place, entry, monkeypatch)
+            assert result.ok and tree(place / "dst") == dict(before, **{"mine.txt": b"mine"}), steps
+            assert not result.replaced, (steps, result.replaced)
+            record = undo.Record(op, result.pairs, result.emptied)
+            _back, failed = record.reverse()
+            assert not failed, (steps, failed)
+            assert tree(place / "src") == before, steps
+            assert tree(place / "dst") == {"mine.txt": b"mine"}, (steps, result.pairs)
+            assert os.listdir(place / "dst") == ["mine.txt"] and not os.listdir(journal.folder())
+            # and once more
+            again = record.again
+            _back, failed = again.reverse()
+            assert not failed and tree(place / "dst") == dict(before, **{"mine.txt": b"mine"}), (steps, failed)
+            assert tree(place / "src") == ({} if op == "move" else before)
+            _back, failed = again.again.reverse()
+            assert not failed and tree(place / "src") == before and tree(place / "dst") == {"mine.txt": b"mine"}
+            tried += 1
+        else:                               # nothing was written yet, or all of it was there: as at the beginning
+            assert tree(place / "src") == before or op == "move"
+            if tree(place / "src") != before:
+                break
+        steps += 1
+    assert tried > 10
+
+
+def test_undo_after_continue_leaves_what_is_not_the_copy_s(place, monkeypatch):
+    """A file that was there before, one that was changed after the cut, and one somebody put there."""
+    monkeypatch.setenv("XDG_DATA_HOME", str(place / "data"))
+    write(place / "dst" / "folder" / "old.txt", b"old")
+    monkeypatch.setattr(engine, "_same_device", lambda *_a: False)
+    job = engine.Job("copy", sources(place), str(place / "dst"), ask_conflict=lambda _c: (engine.MERGE, False))
+    monkeypatch.setitem(journal._state, "leaving", True)
+    made, noted = [], job._made
+    monkeypatch.setattr(job, "_made", lambda *a, **k: (noted(*a, **k), made.append(a[1]), len(made) == 2 and job.cancel.set())[0])
+    assert journal.written("copy", sources(place), str(place / "dst"), job).cancelled
+    write(place / "dst" / "a.txt", b"written over by hand, longer")
+    real = journal._born
+    monkeypatch.setattr(journal, "_born", lambda _pid: None)    # as after a restart
+    entry, = journal.interrupted()
+    monkeypatch.setattr(journal, "_born", real)
+    result = carry_on(place, entry, monkeypatch, ask=lambda c: (engine.MERGE if engine.MERGE in c.choices else engine.SKIP, False))
+    record = undo.Record("copy", result.pairs, result.emptied)
+    assert not record.reverse()[1]
+    assert tree(place / "dst") == {"a.txt": b"written over by hand, longer", os.path.join("folder", "old.txt"): b"old"}
+
+
+def test_a_list_without_its_note_goes(place):
+    os.makedirs(journal.folder(), exist_ok=True)
+    stray = os.path.join(journal.folder(), "copy-0123.did")
+    write(place / "state" / "kite" / "files" / "copy-0123.did", b"[]")
+    assert journal.interrupted() == [] and not os.path.exists(stray)
+
+
+def test_a_damaged_list_takes_nothing(place, monkeypatch):
+    """Junk in it is passed over; what it names is only undone when it is what was copied."""
+    entry = None
+    for steps in range(3, 40):
+        entry = cut_off(place, "copy", steps)
+        if entry and journal._listed(entry.path):
+            break
+        shutil.rmtree(journal.folder(), ignore_errors=True)
+        shutil.rmtree(place / "dst")
+        (place / "dst").mkdir()
+    write(place / "dst" / "precious.txt", b"p")
+    with open(journal._list_of(entry.path), "a") as f:
+        f.write('nonsense\n[1, 2]\n["/x", "%s", 32768, 99, 5, 448]\n["/x", ' % (place / "dst" / "precious.txt"))
+    result = carry_on(place, entry, monkeypatch)
+    assert all("precious" not in copy for _source, copy in result.pairs)

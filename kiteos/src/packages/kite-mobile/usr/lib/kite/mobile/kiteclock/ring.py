@@ -175,7 +175,7 @@ class Ring:
                 self.loop.quit()
         self.bus.call("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
                       GLib.Variant("(susssasa{sv}i)", ("Clock", self.note, "kite-clock", title or self.plan["title"],
-                                                      text or self.plan["time"], actions, {
+                                                      GLib.markup_escape_text(text or self.plan["time"]), actions, {
                                                           "urgency": GLib.Variant("y", urgency), "desktop-entry": GLib.Variant("s", "kite-clock"),
                                                           "category": GLib.Variant("s", "x-kite.clock")}, 0 if actions else -1)),
                       GLib.VariantType.new("(u)"), Gio.DBusCallFlags.NONE, 5000, None, sent)

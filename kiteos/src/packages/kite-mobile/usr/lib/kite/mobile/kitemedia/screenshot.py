@@ -19,7 +19,7 @@ import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
-from kiteapps import awake  # noqa: E402
+from kiteapps import awake, ticker  # noqa: E402
 from kitefiles import trash  # noqa: E402
 from kitemobile import glass, metrics  # noqa: E402
 
@@ -89,6 +89,7 @@ def window(Base, shots, screenrec):         # noqa: N803 - a class
             self.take_button = km.BigButton("Take a screenshot", self.take, icon="camera-photo-symbolic")
             self.record_button = km.BigButton("Start recording", self.record, icon="media-record-symbolic")
             self.pages = {}
+            self.ticker = Nothing()             # the time counts on the recording's page
             self.phone.push(self._capture_page())
 
         def on_rescued(self, found):
@@ -170,11 +171,10 @@ def window(Base, shots, screenrec):         # noqa: N803 - a class
             return page
 
         # -- a picture
-        def _taken(self, path):
-            super()._taken(path)
-            if path is not None:
-                self.save()
-                self.caption.set_text("Saved in Pictures, Screenshots" if self.saved_path else "It could not be saved")
+        def _taken(self, taken):
+            super()._taken(taken)
+            if taken is not None:
+                self.save(then=lambda _path: self.caption.set_text("Saved in Pictures, Screenshots"))
 
         def _result_page(self):
             page = km.Page("Screenshot taken", scroll=False, foot=ToolBar([
@@ -199,9 +199,7 @@ def window(Base, shots, screenrec):         # noqa: N803 - a class
                     widget.get_parent().remove(widget)
 
         def open_in_images(self):
-            path = self.save()
-            if path:
-                launch.open_files([path], self)
+            self.save(then=lambda path: launch.open_files([path], self))
 
         def throw_away(self, path=None):
             path = path or self.saved_path
@@ -224,6 +222,8 @@ def window(Base, shots, screenrec):         # noqa: N803 - a class
         # -- a video
         def _recording_page(self):
             self.elapsed_label = km.Number("0:00")
+            self.ticker.set_running(False)
+            self.ticker = ticker.Ticker(self.elapsed_label, self._tick, next_delay=lambda: 1 - self.session.elapsed() % 1)
             self.rec_title = km.Label("Recording", use="head", xalign=0.5)
             self.rec_detail = km.Label("", use="second", xalign=0.5, lines=2)
             self.pause_button = km.BigButton("Pause", self.toggle_pause, kind="plain")

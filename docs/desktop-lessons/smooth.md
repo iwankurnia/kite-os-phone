@@ -15,7 +15,7 @@
 - **What:** a program that does not read for a moment loses the rest of a message, and takes every later one for something else. On a laptop: the taskbar's windows, Task view, kite-powerd.
 - **Evidence:** 1,500 questions asked at once, read a second later: the answers break off (`tests/film/listeners.py`); with the patch all are there. `wf.Watch` opens a new connection since 2026.12.18, which hides it.
 - **In kite-os today:** Wayfire 0.9's own `plugins/ipc/ipc.cpp`, not patched.
-- **Change:** `patches/wayfire/25-ipc-waits-for-slow-readers.patch` as it is, with the next revision of kite-wayfire. What waits is bounded (4 MB for a client, then it is cut off).
+- **Change:** `patches/wayfire/39-ipc-waits-for-slow-readers.patch` as it is, with the next revision of kite-wayfire. What waits is bounded (4 MB for a client, then it is cut off).
 
 ## 3. The first movement after a sign-in stutters
 - **What:** the graphics driver makes the chip's code for a drawing program when it is first used. Mesa keeps it in `~/.cache/mesa_shader_cache` for the next sign-in, but not over an update of Mesa.

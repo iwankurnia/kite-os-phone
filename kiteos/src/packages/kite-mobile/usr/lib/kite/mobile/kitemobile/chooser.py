@@ -14,6 +14,7 @@ import os
 import gi
 
 gi.require_version("Gtk", "3.0")
+import kitedate  # noqa: E402
 import kiteui  # noqa: E402
 from gi.repository import Gio, GLib, GObject, Gtk  # noqa: E402
 
@@ -100,7 +101,7 @@ class _Folder(window.Page):
 
     def more(self):
         for folder, name, size, changed in self.entries[self.made:self.made + FIRST]:
-            when = GLib.DateTime.new_from_unix_local(int(changed)).format("%-d %b %Y")
+            when = kitedate.date(int(changed), short=True)
             path = os.path.join(self.path, name)
             tick = None
             if not folder and self.chooser.multiple:

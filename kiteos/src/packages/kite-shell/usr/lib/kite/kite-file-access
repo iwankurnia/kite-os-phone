@@ -11,7 +11,10 @@ Reads a JSON list of changes on its standard input:
   {"op": "inside", "path": P, "levels": [OWNER, GROUP, OTHERS]}
   {"op": "readonly", "path": P, "on": BOOL, "recursive": BOOL}
 PATH must be absolute and exist. Links are never followed into (a link's
-owner is the link's own). Prints what failed on standard error; exits 1 if
+owner is the link's own). A person whose folder it is could change what a
+name leads to while root is at it (a folder above becomes a link to /etc), so
+the names are gone through one by one and held open, and a link on the way
+counts only when it is root's or belongs to whoever asked. Prints what failed on standard error; exits 1 if
 anything did."""
 import grp
 import json
@@ -21,19 +24,129 @@ import stat
 import sys
 
 attrs = None                    # kitefiles.attrs, loaded once running as root
+HOLD = os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC
+
+
+def trusted():
+    """Whose links may be on the way: root's, and those of the person who asked."""
+    asked = os.environ.get("PKEXEC_UID") or os.environ.get("SUDO_UID") or ""
+    return {0, int(asked)} if asked.isdigit() else {0}
+
+
+def hold(path, links=None, follow=False):
+    """A descriptor (O_PATH) of the item PATH; FOLLOW: when it is a link, of what that leads to."""
+    links = trusted() if links is None else links
+    left = [n for n in path.split("/") if n not in ("", ".")][::-1]
+    way, followed = [os.open("/", HOLD)], 0
+    try:
+        while left:
+            name = left.pop()
+            if name == "..":
+                if len(way) > 1:
+                    os.close(way.pop())
+                continue
+            fd = os.open(name, HOLD, dir_fd=way[-1])
+            st = os.fstat(fd)
+            if (left or follow) and stat.S_ISLNK(st.st_mode):
+                to = os.readlink("", dir_fd=fd)
+                os.close(fd)
+                followed += 1
+                if st.st_uid not in links or followed > 40:
+                    raise PermissionError(1, "“%s” on the way is somebody else's link" % name)
+                if to.startswith("/"):
+                    while len(way) > 1:
+                        os.close(way.pop())
+                left += [n for n in to.split("/") if n not in ("", ".")][::-1]
+                continue
+            way.append(fd)
+        return way.pop()
+    finally:
+        for fd in way:
+            os.close(fd)
+
+
+def each(fd, recursive, visit):
+    """VISIT(descriptor, its lstat) for the item and, RECURSIVE, all in it, folders first; what it
+    returns, if anything, is called when all in the folder is done. Links are not gone into.
+    Returns how many failed."""
+    failed, after = 0, None
+    try:
+        st = os.fstat(fd)
+        after = visit(fd, st)
+    except OSError:
+        failed += 1
+        st = os.fstat(fd)
+    if recursive and stat.S_ISDIR(st.st_mode):
+        try:
+            folder = os.open(".", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC, dir_fd=fd)
+        except OSError:
+            return failed + 1
+        try:
+            for name in os.listdir(folder):
+                try:
+                    child = os.open(name, HOLD, dir_fd=folder)
+                except OSError:                     # gone meanwhile, or not for us
+                    continue
+                try:
+                    failed += each(child, True, visit)
+                finally:
+                    os.close(child)
+        finally:
+            os.close(folder)
+    if after is not None:
+        try:
+            after()
+        except OSError:
+            failed += 1
+    return failed
+
+
+def on(change, visit, recursive=None, follow=False):
+    import resource
+    sys.setrecursionlimit(20000)
+    most = resource.getrlimit(resource.RLIMIT_NOFILE)[1]            # (two for each folder it is in)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (most, most))
+    fd = hold(change["path"], follow=follow)
+    try:
+        return each(fd, bool(change.get("recursive")) if recursive is None else recursive, visit)
+    finally:
+        os.close(fd)
 
 
 def owner(change):
     uid = pwd.getpwnam(change["user"]).pw_uid if change.get("user") else -1
     gid = grp.getgrnam(change["group"]).gr_gid if change.get("group") else -1
-    failed = 0
-    items = attrs.walk(change["path"]) if change.get("recursive") else [(change["path"], None)]
-    for p, _st in items:
-        try:
-            os.lchown(p, uid, gid)
-        except OSError:
-            failed += 1
-    return failed
+
+    def visit(fd, _st):
+        libc_chown(fd, uid, gid)
+    return on(change, visit)
+
+
+def libc_chown(fd, uid, gid):
+    """fchownat(fd, "", …, AT_EMPTY_PATH): the very item that is held, a link too (Python has no name for it)."""
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.fchownat(fd, b"", ctypes.c_uint(uid & 0xffffffff), ctypes.c_uint(gid & 0xffffffff), 0x1000) != 0:
+        raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
+
+
+def modes(change, new_mode, recursive=None):
+    """kitefiles.attrs.change_modes on what is held open: a folder is opened up before what it
+    holds is changed and closed down after."""
+    deep = bool(change.get("recursive")) if recursive is None else recursive
+
+    def visit(fd, st):
+        if stat.S_ISLNK(st.st_mode):
+            return None
+        is_dir, old = stat.S_ISDIR(st.st_mode), stat.S_IMODE(st.st_mode)
+        new, here = new_mode(old, is_dir), "/proc/self/fd/%d" % fd
+        if deep and is_dir and (new & 0o500) != 0o500:
+            os.chmod(here, old | 0o500)
+            return lambda: os.chmod(here, new)
+        if new != old:
+            os.chmod(here, new)
+        return None
+    return on(change, visit, deep, follow=not deep)             # (one link: what it leads to, as chmod does)
 
 
 def run(change):
@@ -45,17 +158,15 @@ def run(change):
         return owner(change)
     if op == "mode":
         mode = int(change["mode"]) & 0o7777
-        return attrs.change_modes(path, lambda _old, _d: mode)
+        return modes(change, lambda _old, _d: mode, False)
     if op == "inside":
         levels = [str(x) for x in change["levels"]][:3]
         if len(levels) != 3:
             raise ValueError("three levels needed")
-        return attrs.change_modes(path, lambda old, is_dir: attrs.inside_mode(old, levels, is_dir),
-                                  recursive=True)
+        return modes(change, lambda old, is_dir: attrs.inside_mode(old, levels, is_dir), True)
     if op == "readonly":
-        on = bool(change["on"])
-        return attrs.change_modes(path, lambda old, _d: attrs.set_read_only(old, on),
-                                  recursive=bool(change.get("recursive")))
+        read_only = bool(change["on"])
+        return modes(change, lambda old, _d: attrs.set_read_only(old, read_only))
     raise ValueError("unknown change: %r" % (op,))
 
 

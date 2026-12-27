@@ -459,9 +459,9 @@ def export_dialog(parent, nb, chosen=None):
 def _notify_exported(parent, files, where):
     count = len(files)
     words = "Exported" if where.lower().endswith(".pdf") else "Exported %d page%s" % (count, "" if count == 1 else "s")
-    from gi.repository import Gio
+    from gi.repository import Gio, GLib
     note = Gio.Notification.new(words)
-    note.set_body(os.path.basename(where.rstrip(os.sep)) or where)
+    note.set_body(GLib.markup_escape_text(os.path.basename(where.rstrip(os.sep)) or where))
     app = parent.get_application()
     if app is not None:
         app.send_notification("kite-notes-export", note)

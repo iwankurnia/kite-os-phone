@@ -114,6 +114,10 @@ class Page(BasePage):
         top = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         top.pack_start(kiteui.Reflow(text, actions), False, False, 0)
         top.pack_start(self.bar, False, False, 0)
+        self.notes = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)    # a line for each thing it has to say
+        self.notes.set_no_show_all(True)
+        self.notes_shown = None
+        top.pack_start(self.notes, False, False, 0)
         self.summary = self.anchor("now", kiteui.card_box(top, padding=16))
 
         self.drop = widgets.dropdown([("", "Choose…")], "", self.on_destination)
@@ -228,7 +232,10 @@ class Page(BasePage):
             return
         pid = engine.running_pid()
         info = dict(info, running=bool(pid), progress=engine.read_progress() if pid else None)
-        head, line = engine.summary(info)
+        head, line, notes = engine.report(info)
+        if notes and line == "Everything else is backed up.":
+            line = "Some things are not in it. %s" % line if any(n.lost for n in notes) else "Your files are backed up, but for these:"
+        self.show_notes(notes)
         self.head.set_text(head)
         self.line.set_text(line)
         widgets.show(self.line, bool(line))
@@ -242,6 +249,46 @@ class Page(BasePage):
                 self.bar.set_fraction(max(0.0, min(1.0, (progress.get("percent") or 0) / 100.0)))
             else:
                 self.bar.pulse()
+
+    def show_notes(self, notes):
+        """What the last backup left out, a line each, what is lost first and marked."""
+        looks = [(n.words, n.lost, n.names) for n in notes]
+        if looks == self.notes_shown:
+            return
+        self.notes_shown = looks
+        for child in self.notes.get_children():
+            child.destroy()
+        for note in notes:
+            row = Gtk.Box(spacing=10)
+            mark = kiteui.icon_image("dialog-warning-symbolic" if note.lost else "dialog-information-symbolic", 16)
+            mark.set_valign(Gtk.Align.START)
+            kiteui.add_class(mark, "kite-warning-text" if note.lost else "kite-muted")
+            mark.get_accessible().set_name("Not in the backup" if note.lost else "Note")
+            row.pack_start(mark, False, False, 0)
+            text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            words = kiteui.label(note.words, *(() if note.lost else ("kite-muted",)), wrap=True)
+            text.pack_start(words, False, False, 0)
+            if len(note.names) > (2 if note.lost and note.words.endswith(").") else 3):
+                text.pack_start(self.all_names(note.names), False, False, 0)
+            row.pack_start(text, True, True, 0)
+            self.notes.pack_start(row, False, False, 0)
+            row.show_all()
+        widgets.show(self.notes, bool(notes))
+
+    @staticmethod
+    def all_names(names):
+        """Every one of them, on request (“… and 38 more”)."""
+        listed = kiteui.label("\n".join(names), "kite-muted", "kite-small", wrap=True)
+        listed.set_selectable(True)
+        place = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, max_content_height=220)
+        place.add(listed)
+        # (the scroller does not hear how high a label that wraps wants to be: it was two lines, for forty names)
+        line = listed.create_pango_layout("Ag").get_pixel_size()[1]
+        place.set_min_content_height(min(220, line * len(names) + 2))
+        expander = Gtk.Expander(label="Show all", label_fill=True)
+        expander.connect("notify::expanded", lambda e, _p: e.set_label("Show fewer" if e.get_expanded() else "Show all"))
+        expander.add(place)
+        return expander
 
     def fill_snapshots(self, info):
         self.snapshots.clear()

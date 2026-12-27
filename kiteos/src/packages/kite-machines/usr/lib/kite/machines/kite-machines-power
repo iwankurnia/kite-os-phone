@@ -52,7 +52,7 @@ def notify(summary, body):
         bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         bus.call_sync("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
                       "org.freedesktop.Notifications", "Notify",
-                      GLib.Variant("(susssasa{sv}i)", ("Machines", 0, "kite-machines", summary, body, [],
+                      GLib.Variant("(susssasa{sv}i)", ("Machines", 0, "kite-machines", summary, GLib.markup_escape_text(body), [],
                                                        {"desktop-entry": GLib.Variant("s", "org.kiteos.Machines")},
                                                        -1)),
                       None, Gio.DBusCallFlags.NONE, 5000, None)

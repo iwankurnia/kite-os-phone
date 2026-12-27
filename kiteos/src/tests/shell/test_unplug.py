@@ -86,3 +86,33 @@ def test_it_pauses_once_and_only_for_a_known_output(monkeypatch):
 def test_the_shell_starts_it():
     with open(os.path.join(os.path.dirname(unplug.__file__), "app.py"), encoding="utf-8") as f:
         assert '"unplug"' in f.read().split("MODULES = ", 1)[1].split(")", 1)[0]
+
+
+def test_a_card_that_goes_after_its_output(monkeypatch):
+    """Headphones out of reach: BlueZ takes the sound away first, the device a second later."""
+    paused = []
+    monkeypatch.setattr(unplug, "pause_all", lambda: paused.append(1))
+    watch = unplug.Watch.__new__(unplug.Watch)
+    watch.before, watch.known, watch.leaving = None, False, None
+    everything = CARDS | {"x"}
+    watch.seen(([SPEAKER, BUDS], everything, BUDS["name"]))
+    watch.seen(([SPEAKER], everything, SPEAKER["name"]))
+    assert not paused
+    watch.seen(([SPEAKER], everything, SPEAKER["name"]))
+    watch.seen(([SPEAKER], {"alsa_card.pci"}, SPEAKER["name"]))
+    assert paused == [1]
+    watch.seen(([SPEAKER], {"alsa_card.pci"}, SPEAKER["name"]))
+    assert paused == [1]
+    # it only changed to its call sound, and is switched off much later while the speaker plays
+    watch.seen(([SPEAKER, BUDS], everything, BUDS["name"]))
+    watch.seen(([SPEAKER], everything, SPEAKER["name"]))
+    now = unplug.time.monotonic()
+    monkeypatch.setattr(unplug.time, "monotonic", lambda: now + 60)
+    watch.seen(([SPEAKER], {"alsa_card.pci"}, SPEAKER["name"]))
+    assert paused == [1]
+    # another output was chosen, then the buds were put away: the speaker goes on
+    watch.seen(([SPEAKER, BUDS], everything, BUDS["name"]))
+    watch.seen(([SPEAKER, BUDS], everything, SPEAKER["name"]))
+    watch.seen(([SPEAKER], everything, SPEAKER["name"]))
+    watch.seen(([SPEAKER], {"alsa_card.pci"}, SPEAKER["name"]))
+    assert paused == [1]

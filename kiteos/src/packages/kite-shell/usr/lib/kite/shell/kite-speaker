@@ -348,10 +348,14 @@ def config(prof, target, plugins=True, name="general", level=False):
 
 
 # ---------------------------------------------------------- the speaker --
+# pactl's words and decimal points are parsed: English ones, whatever language the desktop has
+C_ENV = dict(os.environ, LC_ALL="C.UTF-8")
+
+
 def pactl_json(*args):
     try:
         out = subprocess.run(["pactl", "-f", "json"] + list(args), capture_output=True,
-                             text=True, timeout=10).stdout
+                             text=True, timeout=10, env=C_ENV).stdout
         return json.loads(out or "[]")
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return []
@@ -486,7 +490,7 @@ def run():
 def watch(path, target, active):
     """Shared output: run the filter and follow the port switch."""
     filt = subprocess.Popen(["pipewire", "-c", path])
-    events = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE, text=True)
+    events = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE, text=True, env=C_ENV)
     time.sleep(2)
     step_aside(not active)
     try:

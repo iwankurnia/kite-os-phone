@@ -3,6 +3,9 @@
 
     kite-video [FILE]
 
+Subtitles: words (.srt, .ass, .vtt, in the film) and pictures (Blu-ray, DVD,
+television; .sup, .idx with .sub, in the film: kiteapps/picsub.py).
+
 Formats: whatever GStreamer has decoders for (MP4, MKV, WebM, AVI, MOV,
 MPEG-TS, Ogg; H.264, H.265, VP8, VP9, MPEG-2/4, Theora ...), with hardware
 decoding through VA-API where the computer has it (gstreamer1.0-vaapi) and
@@ -20,7 +23,9 @@ window, by the compositor, when an Intel, AMD or NVIDIA driver has a render
 node, cairo otherwise; what does not work falls back to the next one by
 itself). "picture": "gl" in ~/.config/kite/video.json turns the first way off.
 """
+import html
 import os
+import re
 import signal
 import sys
 import warnings
@@ -29,7 +34,7 @@ warnings.filterwarnings("ignore", category=DeprecationWarning)
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 
-from kiteapps import common, subline, videodata  # noqa: E402
+from kiteapps import common, picfile, videodata  # noqa: E402
 from kitefiles import names  # noqa: E402
 
 VIDEO_CSS = os.environ.get("KITE_VIDEO_CSS", "/usr/share/kite/apps/video.css")
@@ -37,9 +42,10 @@ SECOND = 1000000000
 HIDE_AFTER_MS = 2500                 # controls and pointer go when the pointer is still this long
 PICTURE_CHECK_MS = 2000
 LINE_LOOK_MS = 250                   # after a jump: before the line that is on there is looked for
+JUMPING_MS = 700                     # jumps so soon after one another are one search; as long after the last of them
 TICK_MS = 250                        # seek bar while it is on screen and playing (no timer otherwise)
 DECODER_THREADS = max(1, min(4, os.cpu_count() or 1))
-FLAGS = 1 | 2 | 4 | 16 | 512         # playbin: video, audio, text, soft volume, deinterlace (no visualisation)
+FLAGS = 1 | 2 | 16 | 512             # playbin: video, audio, soft volume, deinterlace (subtitles: kiteapps/substream.py)
 
 MPRIS_XML = """<node>
 <interface name="org.mpris.MediaPlayer2">
@@ -101,7 +107,7 @@ def make_app():
     gi.require_version("GstPbutils", "1.0")
     from gi.repository import Gdk, Gio, GLib, Gst, GstPbutils, Gtk, Pango
 
-    from kiteapps import awake, menus, under
+    from kiteapps import awake, menus, picsub, picview, substream, under
 
     Gst.init(None)
     prefer_hardware(Gst)
@@ -153,15 +159,21 @@ def make_app():
             self.duration = 0.0
             self.want_play = False
             self.prerolled = False
-            self.pending = None            # what to do once the file is ready: {"start", "text", "play"}
-            self.ext_sub = None            # the subtitle file loaded beside the video
+            self.pending = None            # what to do once the file is ready: {"start", "play"}
             self.subs = []                 # subtitle files found beside it (and opened)
+            self.sub_tracks = {}           # of those with pictures: ([(language, number)], the first one's number)
+            self.sub_bad = set()           # (file, language) in which nothing can be read
+            self.sub_file = None           # the one that is chosen: picfile.PictureFile or substream.WordsFile
+            self.sub_track = 0             # or this one of the film's own
+            self.shape_of = None           # the pad whose shape is followed
+            self.sub_told = False          # a look at what is on is on its way
             self.subs_on = bool(self.store.get("subtitles", True))
             self.volume = videodata.clamp_volume(self.store.get("volume", 1.0))
             self.missing = []
-            self.tick_id = self.hide_id = self.sub_clear_id = self.chip_id = self.watch_id = 0
+            self.tick_id = self.hide_id = self.sub_id = self.chip_id = self.watch_id = 0
+            self.sub_jumped = -JUMPING_MS  # when the last jump was, ms
             self.sub_look_id = 0           # a look for the line that is on after a jump
-            self.sub_end = 0
+            self.sub_words = None          # the picsub.Words that are on
             self.sub_px = 0
             self.dragging = False
             self.over_controls = False
@@ -191,19 +203,13 @@ def make_app():
             self.overlay.connect("motion-notify-event", self._moved)
             self.overlay.connect("size-allocate", self._sized)
 
-            self.sub_label = Gtk.Label()
-            kiteui.add_class(self.sub_label, "kite-subtitle")
-            self.sub_label.set_line_wrap(True)
-            self.sub_label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-            self.sub_label.set_justify(Gtk.Justification.CENTER)
-            self.sub_label.set_halign(Gtk.Align.CENTER)
-            self.sub_label.set_valign(Gtk.Align.END)
-            self.sub_label.set_margin_start(48)
-            self.sub_label.set_margin_end(48)
             self.sub_css = Gtk.CssProvider()
-            self.sub_label.get_style_context().add_provider(self.sub_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
-            self.overlay.add_overlay(self.sub_label)
-            self.overlay.set_overlay_pass_through(self.sub_label, True)
+            self.sub_label, self.sign_label = self._words_label(Gtk.Align.END), self._words_label(Gtk.Align.START)
+            self.sign_label.set_margin_top(24)
+            self.tracks = substream.Tracks(self._subtitles_came)    # those in the film
+            self.pic_view = picview.PictureLayer()
+            self.overlay.add_overlay(self.pic_view)
+            self.overlay.set_overlay_pass_through(self.pic_view, True)
 
             self.revealer = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.CROSSFADE,
                                          transition_duration=120)
@@ -222,10 +228,14 @@ def make_app():
             self.chip.set_halign(Gtk.Align.CENTER)
             self.chip.set_valign(Gtk.Align.START)
             self.chip_label = kiteui.label("")
+            self.chip_label.set_line_wrap(True)
+            self.chip_label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            self.chip_label.set_max_width_chars(48)
             self.chip.pack_start(self.chip_label, False, False, 0)
             again = kiteui.pill_button("Start over", flat=True, compact=True)
             again.connect("clicked", lambda *_: (self.seek_to(0, accurate=True), self._hide_chip()))
             self.chip.pack_start(again, False, False, 0)
+            self.chip_again = again
             self.chip.show_all()
             self.chip.set_no_show_all(True)
             self.chip.hide()
@@ -379,6 +389,17 @@ def make_app():
             b.set_popover(pop)
             return b
 
+        def _words_label(self, where):
+            """For what is said, at the foot; for signs and what asks for it, at the top."""
+            label = Gtk.Label(wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, justify=Gtk.Justification.CENTER,
+                              halign=Gtk.Align.CENTER, valign=where, margin_start=48, margin_end=48)
+            kiteui.add_class(label, "kite-subtitle")
+            label.get_style_context().add_provider(self.sub_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+            label.set_no_show_all(True)
+            self.overlay.add_overlay(label)
+            self.overlay.set_overlay_pass_through(label, True)
+            return label
+
         def _build_pipeline(self, kind):
             self.allowed = set()            # lists of addresses somebody said yes to
             self.playbin = Gst.ElementFactory.make("playbin", None)
@@ -393,25 +414,20 @@ def make_app():
                 self.area.remove(child)
             self.area.add(widget)
             widget.show()
-            text = Gst.ElementFactory.make("appsink", None)
-            # Any caps: picture subtitles (DVD, Blu-ray) reach this sink too
-            # and are skipped there, rather than failing to link and stopping
-            # the video.
-            text.set_property("emit-signals", True)
-            text.set_property("sync", True)
-            text.connect("new-sample", self._text_sample)
-            self.playbin.set_property("text-sink", text)
             self.apply_volume()
             bus = self.playbin.get_bus()
             bus.add_signal_watch()
             self.bus_handler = bus.connect("message", self._message)
 
-        @staticmethod
-        def _element_added(_bin, _sub, element):
+        def _element_added(self, _bin, _sub, element):
             """Software decoders: at most DECODER_THREADS threads. One per
             core (the default) holds a frame set per thread, hundreds of MB
             at 1080p on a many-core computer, for no gain at video speed."""
             factory = element.get_factory()
+            self.tracks.watch(element)
+            if self.path:
+                substream.announce(element, self.path)          # a .vob
+                substream.name_tracks(element, self.path)       # a .mkv, .webm
             if factory is not None and factory.get_name().startswith("avdec_") and                     element.find_property("max-threads") is not None:
                 element.set_property("max-threads", DECODER_THREADS)
 
@@ -476,25 +492,30 @@ def make_app():
             self.allowed.add(path)
             return False
 
-        def open_path(self, path, start=None, sub=None, text=None, play=True, rescan=True):
+        def open_path(self, path, start=None, play=True, again=False):
+            """AGAIN: the same film, in another pipeline; its subtitles stay chosen."""
             if self.fetches(path):
                 return
             if self.path and self.path != path:
                 self.remember()
-            self._drop_texts()
+            self._drop_subtitles()
             self.playbin.set_state(Gst.State.NULL)
             self._release()
-            if rescan or self.path != path:
-                self.subs = videodata.find_subtitles(path)
-                sub = sub if sub is not None else (self.subs[0] if self.subs else None)
-            self.path = path
-            self.ext_sub = sub
+            self.path = self.tracks.path = path
+            self.pic_view.set_film(None)
+            self.pic_view.hide()                        # until there is one
+            if not again:
+                self._hide_chip()                       # what it says is of another film
+                self.sub_bad = set()
+                self.subs, self.sub_tracks, self.sub_track = videodata.find_subtitles(path), {}, 0
+                self._read_tracks(self.subs)
+                self._use_file(self.subs[0] if self.subs else None)
             self.duration = 0.0
             self.prerolled = False
             self.missing = []
-            self.pending = {"start": start, "text": text, "external": bool(sub) and text is None, "play": play}
+            self.pending = {"start": start, "play": play}
+            self.want_play = play                       # what the button and Space change meanwhile
             self.playbin.set_property("uri", Gio.File.new_for_path(path).get_uri())
-            self.playbin.set_property("suburi", Gio.File.new_for_path(sub).get_uri() if sub else None)
             self.set_title(names.base(path))
             self.header.set_title(names.base(path))
             self.stack.set_visible_child_name("video")
@@ -516,20 +537,18 @@ def make_app():
                     self.hole.check_colours(self._other_way)
             pending, self.pending = self.pending, None
             self.prerolled = True
+            self._follow_shape()
             self._read_duration()
             start = pending.get("start")
             resumed = False
             if start is None:
                 start = self.store.position(self.path, self.duration)
                 resumed = start > 0
+            self._sync_wanted()
             if start:
                 self.seek_to(start, accurate=True)
-            if pending.get("text") is not None:
-                self.playbin.set_property("current-text", pending["text"])
-            elif pending.get("external"):
-                idx = [i for i, ext, _ in self.text_streams() if ext]
-                if idx:
-                    self.playbin.set_property("current-text", idx[0])
+            elif self.sub_file is not None and self.subs_on:
+                self.sub_file.jump(0)
             if resumed:
                 self._show_chip("Resumed at %s" % videodata.format_time(start))
             self.update_controls()
@@ -541,37 +560,39 @@ def make_app():
             else:
                 self.pause()
 
-        def use_subtitle_file(self, sub):
+        def _follow_shape(self):
+            """The film's shape for the picture subtitles: a recording may change it in the middle (4:3, then 16:9)."""
+            pad = self.playbin.emit("get-video-pad", 0) if self.has_video() else None
+            self.pic_view.set_film(picview.film_of(pad.get_current_caps()) if pad is not None else None)
+            if pad is not None and pad is not self.shape_of:
+                self.shape_of = pad                     # (heard on the film's thread)
+                pad.connect("notify::caps", lambda *_: GLib.idle_add(lambda: (self.prerolled and self._follow_shape(), False)[1]))
+
+        def use_subtitle_file(self, sub, number=None):
             if not self.path:
                 return
+            if os.path.splitext(sub)[1].lower() == ".sub" and picfile.is_picture(sub):
+                sub = picfile.beside(sub, ".idx") or sub            # (with the languages and colours)
             if sub not in self.subs:
                 self.subs.append(sub)
+            self._read_tracks([sub])
+            self._drop_subtitles()
             self.subs_on = True
-            if sub == self.ext_sub:
-                idx = [i for i, ext, _ in self.text_streams() if ext]
-                if idx:
-                    self._choose_text(idx[0])
-                return
-            # A new external file needs the pipeline rebuilt at this place.
-            self.open_path(self.path, start=self.position(), sub=sub, play=self.want_play, rescan=False)
+            self.store.set("subtitles", True)
+            self._use_file(sub, number)
+            if self.prerolled:
+                self.sub_file.jump(self.position(ns=True))
 
         # ---------------------------------------------------------- tracks --
         def text_streams(self):
-            """[(playbin index, external?, tags)] for every subtitle stream."""
-            main = None
-            for signal_name in ("get-video-pad", "get-audio-pad"):
-                pad = self.playbin.emit(signal_name, 0)
-                peer = pad.get_peer() if pad else None
-                if peer is not None:
-                    main = peer.get_parent()
-                    break
-            out = []
-            for i in range(self.playbin.get_property("n-text")):
-                pad = self.playbin.emit("get-text-pad", i)
-                peer = pad.get_peer() if pad else None
-                ext = bool(self.ext_sub) and peer is not None and main is not None and peer.get_parent() != main
-                out.append((i, ext, self._tags(self.playbin.emit("get-text-tags", i))))
-            return out
+            """[(playbin index, tags)] for every subtitle track in the film."""
+            return [(i, self._tags(self.playbin.emit("get-text-tags", i))) for i in range(self.playbin.get_property("n-text"))]
+
+        def _stream(self, idx=None):
+            """The substream.Stream of a subtitle track in the film (the one that is chosen), or None."""
+            idx = self.sub_track if idx is None else idx
+            pad = self.playbin.emit("get-text-pad", idx) if 0 <= idx < self.playbin.get_property("n-text") else None
+            return self.tracks.of(pad) if pad is not None else None
 
         @staticmethod
         def _tags(taglist):
@@ -584,13 +605,15 @@ def make_app():
                     tags[key] = value
             return tags
 
-        def _radio(self, box, text, active, handler):
+        def _radio(self, box, text, active, handler, pictures=False):
             b = Gtk.ModelButton()
             b.set_property("role", Gtk.ButtonRole.RADIO)
             b.set_property("text", text)
             b.set_property("active", active)
             b.connect("clicked", lambda w: (w.get_ancestor(Gtk.Popover).popdown(), handler()))
             menus.shorten(b)
+            if pictures:                                # for those who would have them read out
+                b.get_accessible().set_description("These subtitles are pictures and cannot be read out")
             box.pack_start(b, False, False, 0)
 
         def _menu_box(self, pop):
@@ -610,20 +633,23 @@ def make_app():
         def _fill_subs(self, pop):
             box = self._menu_box(pop)
             streams = self.text_streams() if self.prerolled else []
-            current = self.playbin.get_property("current-text")
-            self._radio(box, "Off", not self.subs_on or not streams, lambda: self.set_subtitles(None))
-            n = 0
-            for idx, ext, tags in streams:
-                if ext:
-                    continue
-                n += 1
-                self._radio(box, videodata.track_label("subtitle", n, tags), self.subs_on and idx == current,
-                            lambda i=idx: self.set_subtitles(i))
-            ext_idx = [idx for idx, ext, _ in streams if ext]
+            self._radio(box, "Off", not self.subs_on or not (streams or self.sub_file), lambda: self.set_subtitles(None))
+            for idx, tags in streams:
+                stream = self._stream(idx)
+                self._radio(box, videodata.track_label("subtitle", idx + 1, tags),
+                            self.subs_on and self.sub_file is None and idx == self.sub_track,
+                            lambda i=idx: self.set_subtitles(i), stream is not None and stream.pictures)
             for sub in self.subs:
-                on = self.subs_on and sub == self.ext_sub and bool(ext_idx) and ext_idx[0] == current
-                self._radio(box, videodata.subtitle_label(self.path, sub), on,
-                            lambda s=sub: self.use_subtitle_file(s))
+                mine = self.sub_file if self.subs_on and self.sub_file is not None and self.sub_file.path == sub else None
+                if not picfile.is_picture(sub):
+                    self._radio(box, videodata.subtitle_label(self.path, sub), mine is not None,
+                                lambda s=sub: self.use_subtitle_file(s))
+                    continue
+                found, _first = self.sub_tracks.get(sub) or ([("", None)], None)
+                for language, number in self._languages(sub, found):
+                    self._radio(box, videodata.picture_label(self.path, sub, language, len(found) > 1),
+                                mine is not None and number in (mine.number, None),
+                                lambda s=sub, n=number: self.use_subtitle_file(s, n), True)
             box.pack_start(Gtk.Separator(margin_top=4, margin_bottom=4), False, False, 0)
             more = Gtk.ModelButton(text="Open a subtitle file…")
             more.connect("clicked", lambda *_: (pop.popdown(), GLib.idle_add(
@@ -644,110 +670,163 @@ def make_app():
             box.show_all()
 
         def set_subtitles(self, idx):
-            if idx is None:
-                self.subs_on = False
-                self._drop_texts()
-            else:
-                self.subs_on = True
-                self._choose_text(idx)
+            """The film's own track IDX, or none."""
+            change = idx is not None and not (self.subs_on and self.sub_file is None and idx == self.sub_track)
+            self.subs_on = idx is not None
             self.store.set("subtitles", self.subs_on)
-
-        def _choose_text(self, idx):
-            """Another subtitle track: a seek to where we are, so its line
-            for this moment shows now rather than at its next line."""
-            self._drop_texts()
-            if idx != self.playbin.get_property("current-text"):
-                self.playbin.set_property("current-text", idx)
-                self.seek_to(self.position(), accurate=True, quiet=True)
+            if change or idx is None:
+                self._drop_subtitles()
+            if change:
+                self.sub_track = idx
+                self._use_file(None)
+                self.seek_to(self.position(), accurate=True, quiet=True)    # sent again from here, for this track now
+            self._sync_wanted()
 
         # ------------------------------------------------------- subtitles --
-        def _text_sample(self, sink):
-            """Streaming thread: hand the text over to the main loop."""
-            sample = sink.emit("pull-sample")
-            if sample is None:
-                return Gst.FlowReturn.OK
-            caps = sample.get_caps()
-            if caps is None or not caps.get_structure(0).get_name().startswith("text/"):
-                return Gst.FlowReturn.OK
-            buf = sample.get_buffer()
-            ok, info = buf.map(Gst.MapFlags.READ)
-            if not ok:
-                return Gst.FlowReturn.OK
+        def _read_tracks(self, subs):
+            """Which languages are in the files with pictures: known by the time the menu is opened."""
+            for sub in subs:
+                if not self.sub_tracks.get(sub) and picfile.is_picture(sub):
+                    kiteui.run_async(lambda sub=sub, film=self.path: picfile.tracks(sub, lambda: self.path != film),
+                                     lambda found, sub=sub: self.sub_tracks.update({sub: found}) if found[0] else None)
+
+        def _use_file(self, sub, number=None):
+            """This file (None: no longer) instead of the film's own subtitles."""
+            if self.sub_file is not None:
+                self.sub_file.close()
+            self.sub_file = None if sub is None else picfile.PictureFile(sub, number, self._subtitles_came) if picfile.is_picture(sub) \
+                else substream.WordsFile(sub, self._subtitles_came)
+            self._sync_wanted()
+
+        def _languages(self, sub, found):
+            """Those of a file's languages (FOUND) that nobody saw to be unreadable."""
+            return [(language, number) for language, number in found if (sub, number) not in self.sub_bad]
+
+        def _file_failed(self):
+            """Nothing can be read in the file that was chosen (or lay beside the film): it is said, and the film's own come back."""
+            sub, number, reader = self.sub_file.path, self.sub_file.number, getattr(self.sub_file, "reader", None)
+            name = names.base(sub)
+            self.sub_bad.add((sub, number))
+            others = self._languages(sub, reader.tracks()[0]) if reader is not None else []
+            if sub.lower().endswith(".idx") and picfile.beside(sub, ".sub") is None:
+                text = "%s cannot be shown without its .sub file, which is not there" % name
+            elif others:                                # one language of several: the others stay in the menu
+                language = next((videodata.language_name(code) for code, n in reader.tracks()[0] if n == number), "") or "chosen"
+                text = "The %s subtitles in %s cannot be read" % (language, name)
+            else:
+                text = "No subtitles can be read in %s" % name
+            if not others:
+                self.subs = [s for s in self.subs if s != sub]
+            self._use_file(None)
+            if self.chip.get_visible() and self.chip_again.get_visible():
+                self._show_chip(self.chip_label.get_text() + "\n" + text)
+            else:
+                self._show_chip(text, again=False)
+            if self.subs_on and self.playbin.get_property("n-text"):
+                self.seek_to(self.position(), accurate=True, quiet=True)
+
+        def _source(self):
+            """What the subtitles come from, or None."""
+            return None if not self.subs_on else self.sub_file or self._stream()
+
+        def _sync_wanted(self):
+            """Only the track that is shown is read."""
+            if self.prerolled:
+                self.tracks.want(self._source())
+
+        def _subtitles_came(self):
+            """From another thread: there is something new to show, now or soon."""
+            if not self.sub_told:
+                self.sub_told = True
+                GLib.idle_add(self._subtitles_due)
+
+        def _subtitles_due(self):
+            self.sub_told = False
+            if self.sub_file is not None and self.sub_file.failed:
+                self._file_failed()
+            self._subtitles()
+            return False
+
+        def _subtitles(self):
+            """What is on now is shown, and one timer waits for the next change (none while there is nothing)."""
+            if self.sub_id:
+                GLib.source_remove(self.sub_id)
+                self.sub_id = 0
+            source = self._source() if self.prerolled else None
+            if source is None:
+                self._show_subtitle(None)
+                return
+            if not source.timeline.steps:
+                return
+            ok, now = self.playbin.query_position(Gst.Format.TIME)
+            if not ok or now < 0:
+                return                                  # a jump: "async-done" comes here again
+            source.tidy(now)
+            with source.lock:
+                step, _after, change = source.timeline.at(now)
+            self._show_subtitle(step.picture if step is not None else None)
+            source.more(now)
+            if self.want_play and change is not None:
+                self.sub_id = GLib.timeout_add(max(1, min(600000, (change - now) // 1000000 + 1)), self._subtitle_timer)
+
+        def _subtitle_timer(self):
+            self.sub_id = 0
+            self._subtitles()
+            return False
+
+        def _show_subtitle(self, shown):
+            """SHOWN: picsub.Words, picsub.Picture or None."""
+            words = shown if isinstance(shown, picsub.Words) else None
+            self.pic_view.show_picture(shown if words is None else None)
+            if words == self.sub_words:
+                return
+            self.sub_words = words
+            for label, lines in ((self.sub_label, words.low if words else ()), (self.sign_label, words.high if words else ())):
+                label.set_markup("\n".join(self._markup(line) for line in lines))
+                label.set_visible(bool(lines))
+
+        @staticmethod
+        def _markup(line):
+            """One LINE as Pango can read it: a bare "&" is one, and tags that do not fit together are left out."""
+            line = re.sub(r"&(?!(?:amp|lt|gt|quot|apos|#\d{1,6}|#x[0-9a-fA-F]{1,5});)", "&amp;", line)
             try:
-                text = bytes(info.data).decode("utf-8", "replace").strip("\x00").strip()
-            finally:
-                buf.unmap(info)
-            segment = sample.get_segment()
-            start = segment.to_stream_time(Gst.Format.TIME, buf.pts) if buf.pts != Gst.CLOCK_TIME_NONE else -1
-            dur = buf.duration if 0 < buf.duration < 600 * SECOND else 4 * SECOND
-            # A line outside the segment (after a seek) has no stream time:
-            # it is shown from now.
-            GLib.idle_add(self._show_text, text, start + dur if 0 <= start < 2 ** 62 else -dur)
-            return Gst.FlowReturn.OK
+                Pango.parse_markup(line, -1, "\0")
+                return line
+            except GLib.Error:
+                return GLib.markup_escape_text(html.unescape(re.sub(r"</?[A-Za-z][^<>]*>", "", line)))
+
+        def _drop_subtitles(self):
+            """A jump, another track or film: nothing is on until something comes."""
+            if self.sub_id:
+                GLib.source_remove(self.sub_id)
+                self.sub_id = 0
+            self._show_subtitle(None)
 
         def _line_here_later(self):
-            """After a jump: the line that is on there, when the video does not send it (kiteapps/subline.py).
-            Once the jumping has stopped for a moment."""
+            """After a jump: the subtitle that is on there, when the film does not send it (substream.before).
+            Once the jumping has stopped for a moment, longer after several: only the last one reads."""
             if self.sub_look_id:
                 GLib.source_remove(self.sub_look_id)
-            self.sub_look_id = GLib.timeout_add(LINE_LOOK_MS, self._line_here)
+            now = GLib.get_monotonic_time() // 1000
+            again, self.sub_jumped = now - self.sub_jumped < JUMPING_MS, now
+            self.sub_look_id = GLib.timeout_add(JUMPING_MS if again else LINE_LOOK_MS, self._line_here)
 
         def _line_here(self):
             self.sub_look_id = 0
-            if not self.get_realized() or not self.path or not self.prerolled or not self.subs_on \
-                    or self.sub_label.get_visible():
-                return False
-            if not self.path.lower().endswith((".mkv", ".webm")):
-                return False                            # the others send it themselves
-            current, inside = self.playbin.get_property("current-text"), [i for i, ext, _t in self.text_streams() if not ext]
-            if current not in inside:
-                return False                            # none, or a file beside the video
-            path, at = self.path, self.position()
+            stream = self._stream() if self.get_realized() and self.path and self.prerolled else None
+            if stream is None or not stream.wanted or not (stream.pictures or substream.ending(self.path) in substream.MATROSKA):
+                return False                            # (of words, the others send it themselves)
+            path, at, turn = self.path, self.position(), stream.turn
+            with stream.lock:                           # (a line may lie around another one that the film does send)
+                known = stream.pictures and stream.timeline.knows(int(at * SECOND))
 
-            def found(line):
-                if line and self.get_realized() and path == self.path and not self.sub_look_id and self.position(ns=True) < line[1] \
-                        and self.position() >= at - 1 and not self.sub_label.get_visible() \
-                        and current == self.playbin.get_property("current-text"):
-                    self._show_text(*line)
-            kiteui.run_async(lambda: subline.line_at(path, inside.index(current), at), found)
+            def look():
+                found = substream.before(path, stream.id, at, lambda: stream.turn != turn)
+                if found is not None:
+                    stream.learn(found[0], found[1], turn)
+            if not known:
+                kiteui.run_async(look)
             return False
-
-        def _show_text(self, text, end):
-            if not self.subs_on or not text:
-                return False
-            try:
-                Pango.parse_markup(text, -1, "\0")
-                self.sub_label.set_markup(text)
-            except GLib.Error:
-                self.sub_label.set_text(text)
-            self.sub_label.show()
-            self.sub_end = end if end >= 0 else self.position(ns=True) - end
-            self._arm_text_clear()
-            return False
-
-        def _arm_text_clear(self):
-            if self.sub_clear_id:
-                GLib.source_remove(self.sub_clear_id)
-                self.sub_clear_id = 0
-            if not self.sub_label.get_visible() or not self.want_play:
-                return
-            left = min((self.sub_end - self.position(ns=True)) / 1e6, 600000)
-            if left <= 0:
-                self._drop_texts()
-            else:
-                self.sub_clear_id = GLib.timeout_add(int(left) + 1, self._text_due)
-
-        def _text_due(self):
-            self.sub_clear_id = 0
-            self._drop_texts()
-            return False
-
-        def _drop_texts(self):
-            if self.sub_clear_id:
-                GLib.source_remove(self.sub_clear_id)
-                self.sub_clear_id = 0
-            self.sub_label.hide()
-            self.sub_label.set_text("")
 
         def _sized(self, _w, alloc):
             px = max(16, min(52, alloc.height // 17))
@@ -760,7 +839,9 @@ def make_app():
                 GLib.idle_add(lambda: (self.revealer.set_size_request(self.controls_w, -1),
                                        self.set_controls_narrow(videodata.controls_narrow(self.controls_w)),
                                        False)[2])
-            self._place_texts()
+            # not in here: GTK forgets a new size that is asked for while it shares out the old one, for good, and the
+            # words stayed under the controls
+            GLib.idle_add(lambda: (self._place_texts(), False)[1], priority=GLib.PRIORITY_HIGH_IDLE)
 
         def _place_texts(self):
             lift = 24
@@ -768,6 +849,7 @@ def make_app():
                 lift += self.revealer.get_allocated_height()
             if self.sub_label.get_margin_bottom() != lift:
                 self.sub_label.set_margin_bottom(lift)
+            self.pic_view.set_controls(lift - 24)
 
         # --------------------------------------------------------- playing --
         def position(self, ns=False):
@@ -789,21 +871,27 @@ def make_app():
             if not self.path:
                 return
             self.want_play = True
+            if self.pending is not None:
+                self.pending["play"] = True             # it is not there yet: as soon as it is
+                self._update_play()
+                return
             self.playbin.set_state(Gst.State.PLAYING)
             if self.has_video():
                 self.awake.hold(self.get_window())
             self._update_play()
             self._poke()
-            self._arm_text_clear()
+            self._subtitles()
 
         def pause(self):
             self.want_play = False
-            if self.path:
+            if self.pending is not None:
+                self.pending["play"] = False
+            elif self.path:
                 self.playbin.set_state(Gst.State.PAUSED)
             self._release()
             self._update_play()
             self._show_controls()
-            self._arm_text_clear()
+            self._subtitles()
             self.remember(save=True)
 
         def toggle_play(self):
@@ -822,7 +910,10 @@ def make_app():
                 return
             flags = Gst.SeekFlags.FLUSH | (Gst.SeekFlags.ACCURATE if accurate else
                                            Gst.SeekFlags.KEY_UNIT | Gst.SeekFlags.SNAP_NEAREST)
-            self._drop_texts()
+            self._drop_subtitles()
+            source = self._source()
+            if source is not None:
+                source.jump(int(max(0, seconds) * SECOND))
             self.playbin.seek_simple(Gst.Format.TIME, flags, int(max(0, seconds) * SECOND))
             self._update_time(seconds)
             if accurate:
@@ -871,13 +962,17 @@ def make_app():
             self.store.save()
             self._release()
             self._stop_tick()
+            self._drop_subtitles()
+            self._use_file(None)
             self.playbin.set_state(Gst.State.NULL)
 
         # -------------------------------------------------------- messages --
         def _message(self, _bus, msg):
             t = msg.type
-            if t == Gst.MessageType.ASYNC_DONE and self.pending is not None:
-                self._ready()
+            if t == Gst.MessageType.ASYNC_DONE:
+                if self.pending is not None:
+                    self._ready()
+                self._subtitles()
             elif t == Gst.MessageType.DURATION_CHANGED:
                 self._read_duration()
             elif t == Gst.MessageType.EOS:
@@ -925,7 +1020,7 @@ def make_app():
             self._drop_pipeline()
             self._build_pipeline(kind)
             if path:
-                self.open_path(path, start=at, sub=self.ext_sub, play=play, rescan=False)
+                self.open_path(path, start=at, play=play, again=True)
             return True
 
         def _check_picture(self):
@@ -1058,8 +1153,12 @@ def make_app():
             if win is not None:
                 win.set_cursor(None if visible else Gdk.Cursor.new_from_name(win.get_display(), "none"))
 
-        def _show_chip(self, text):
+        def _show_chip(self, text, again=True):
             self.chip_label.set_text(text)
+            self.chip_again.set_visible(again)
+            for side, room in (("end", 12), ("top", 5), ("bottom", 5)):     # what the button has around it
+                getattr(self.chip_label, "set_margin_" + side)(0 if again else room)
+            self.sign_label.set_margin_top(64)                              # below it
             self.chip.show()
             if self.chip_id:
                 GLib.source_remove(self.chip_id)
@@ -1070,6 +1169,7 @@ def make_app():
                 GLib.source_remove(self.chip_id)
             self.chip_id = 0
             self.chip.hide()
+            self.sign_label.set_margin_top(24)
             return False
 
         def _area_pressed(self, _w, event):

@@ -28,7 +28,7 @@ mkdir -p "$CACHE"
 tarball=$CACHE/$GCM_ASSET
 if ! { [ -f "$tarball" ] && echo "$GCM_SHA256  $tarball" | sha256sum -c --status; }; then
     rm -f "$tarball.part"
-    curl -fsSL --max-filesize "$MAX_BYTES" -o "$tarball.part" "$URL" || fail "could not download $URL"
+    curl -fsSL --retry 8 --retry-delay 20 --retry-all-errors --max-filesize "$MAX_BYTES" -o "$tarball.part" "$URL" || fail "could not download $URL"
     if ! echo "$GCM_SHA256  $tarball.part" | sha256sum -c --status; then
         rm -f "$tarball.part"
         fail "$GCM_ASSET does not match the checksum in git-credential-manager.conf; nothing was changed"

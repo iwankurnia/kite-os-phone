@@ -425,6 +425,11 @@ def screen(notify_fd, ping_fd=None):
     gi.require_version("Gtk", "3.0")
     gi.require_version("Gdk", "3.0")
     from gi.repository import Gdk, Gio, GLib, Gtk
+    Gtk.Widget.set_default_direction(Gtk.TextDirection.LTR)     # English words: see kiteui.py
+    # PAM runs in this process and would answer in the desktop's language ("Fingerabdruck nicht
+    # erkannt"); what it says is read here (signin.is_failure), in English.
+    import locale
+    locale.setlocale(locale.LC_MESSAGES, "C")
     try:
         gi.require_version("GtkSessionLock", "0.1")
         from gi.repository import GtkSessionLock

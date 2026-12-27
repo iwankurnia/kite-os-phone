@@ -42,12 +42,14 @@ try:
     from gi.repository import NM
     from .. import nmconn
     from kiteshell import hotspot as shared_hotspot
+    from kiteshell import netcheck
 except (ValueError, ImportError):                   # libnm's bindings are not installed
     NM = None
     nmconn = None
-    shared_hotspot = None
+    shared_hotspot = netcheck = None
 
 SCAN_EVERY = 20             # seconds, only while the page is on screen
+FIREWALL = "/usr/share/applications/org.kiteos.Firewall.desktop"     # kite-firewall, an extra
 EDITOR = "nm-connection-editor"     # NetworkManager's own editor: "Advanced network settings"
 
 
@@ -102,10 +104,13 @@ class Page(BasePage):
             ("details", "Connection details", "ip address router gateway dns hardware mac"),
             ("ip-settings", "IP settings", "fixed static ip address dns manual dhcp metered ipv6"),
             ("proxy", "Proxy", "proxy server pac script http"),
+            ("check", "Check for internet and sign-in pages", "captive portal hotel airport login page connectivity "
+             "no internet privacy debian"),
             ("hotspot", "Mobile hotspot", "share internet tethering access point phone"),
             ("hotspot-edit", "Hotspot name and password", "ssid password band 5 ghz"),
             ("hotspot-password", "Hotspot password", "show copy key"),
             ("hotspot-devices", "Devices on the hotspot", "connected phones clients"),
+            ("firewall", "Firewall", "firewall security block allow ports incoming connections protect"),
             ("advanced", "Advanced network settings",
              "advanced network configuration connection editor nm-connection-editor bridge bond vlan "
              "static ip mtu mac address vpn")) + wifipanel.ROWS
@@ -169,6 +174,16 @@ class Page(BasePage):
         self.proxy_section.pack_start(self.proxy_words, False, False, 0)
         widgets.show(self.proxy_section, proxy_schema() is not None)
 
+        self.check_switch = widgets.switch(False, self.on_check)
+        check_card = kiteui.Card()
+        check_card.add_row(self.row("check", "Hotels and airports often want a sign-in first. KiteOS then says so and "
+                                    "opens the page. To find out, it fetches a small page from Debian "
+                                    "(network-test.debian.org) at each connection and once an hour. Nothing about you "
+                                    "goes with it; Debian can see your internet address.",
+                                    self.check_switch, icon="globe-symbolic"))
+        self.check_section = widgets.section("Internet check", check_card)
+        widgets.show(self.check_section, False)
+
         self.hotspot_busy = False
         self.hs = None                      # kiteshell.hotspot.Controller while on screen
         self.hotspot_secret = None
@@ -205,6 +220,17 @@ class Page(BasePage):
         self.anchor("hotspot-edit", self.hotspot_section)
         widgets.show(self.hotspot_section, False)
 
+        # the firewall is an app of its own, an extra of App Centre's
+        there = Gio.File.new_for_path(FIREWALL).query_exists(None)
+        firewall = kiteui.pill_button("Open" if there else "Get", compact=True)
+        firewall.get_accessible().set_name("Open Firewall" if there else "Get Firewall from App Centre")
+        firewall.connect("clicked", self.on_firewall)
+        firewall_card = kiteui.Card()
+        firewall_card.add_row(self.row("firewall", "Choose what may connect to this computer" if there else
+                                       "Choose what may connect to this computer. It is an extra in App Centre.",
+                                       firewall, icon="security-high-symbolic"))
+        self.firewall_section = widgets.section("Security", firewall_card)
+
         # NetworkManager's own editor, for what this page does not cover
         advanced = kiteui.pill_button("Open", compact=True)
         advanced.connect("clicked", self.on_advanced)
@@ -223,8 +249,8 @@ class Page(BasePage):
         widgets.show(self.empty, False)
         return widgets.column(self.message, self.flight_card, self.empty, self.wifi_section,
                               self.networks_section, self.wired_section, self.details_section,
-                              self.channels.widget, self.hotspot_section, self.proxy_section,
-                              self.advanced_section)
+                              self.channels.widget, self.hotspot_section, self.check_section, self.proxy_section,
+                              self.firewall_section, self.advanced_section)
 
     # ------------------------------------------------------------ life cycle --
     def shown(self):
@@ -255,7 +281,8 @@ class Page(BasePage):
             self.hs.password(self.got_hotspot_secret)
         for signal in ("device-added", "device-removed", "connection-added", "connection-removed",
                        "notify::wireless-enabled", "notify::wireless-hardware-enabled",
-                       "notify::nm-running", "notify::primary-connection", "notify::active-connections"):
+                       "notify::nm-running", "notify::primary-connection", "notify::active-connections",
+                       "notify::connectivity", "notify::connectivity-check-enabled"):
             self.watch(client, signal, self.queue_refresh)
         self.watch_devices()
         self.refresh()
@@ -372,6 +399,9 @@ class Page(BasePage):
                             "This computer has no Wi-Fi or wired network adapter that KiteOS can use.")
             return False
         widgets.show(self.empty, False)
+        self.beyond = netcheck.internet(self.client)
+        widgets.show(self.check_section, self.client.connectivity_check_get_available())
+        self.check_switch.set_quietly(self.client.connectivity_check_get_enabled())
         self.show_wifi(wifi)
         self.show_wired(wired)
         self.show_details(wifi, wired)
@@ -395,7 +425,9 @@ class Page(BasePage):
         elif self.active_hotspot(wifi) is not None:
             self.wifi_row.set_subtitle("In use for the mobile hotspot")
         elif active_name is not None:
-            self.wifi_row.set_subtitle("Connected to %s" % (active_name or "a hidden network"))
+            missing = netcheck.words(self.beyond_of(wifi))
+            self.wifi_row.set_subtitle("Connected to %s%s" % (active_name or "a hidden network",
+                                                              ": %s" % missing.lower() if missing else ""))
         elif self.busy_ssid:
             self.wifi_row.set_subtitle("Connecting to %s…" % self.busy_ssid)
         else:
@@ -425,7 +457,14 @@ class Page(BasePage):
         """What POINT's row shows: made again only when this changes, not at
         each change of the signal's strength (a click in that moment was lost)."""
         return (point["active"], point["saved"], point["secure"], net.strength_words(point["strength"]),
-                self.busy_ssid == point["ssid"])
+                self.busy_ssid == point["ssid"], point["active"] and self.beyond)
+
+    def beyond_of(self, device):
+        """What lies behind DEVICE's network (netcheck.py), where it is the
+        one the computer goes out through."""
+        primary, active = self.client.get_primary_connection(), device.get_active_connection()
+        return self.beyond if primary is not None and active is not None and \
+            primary.get_path() == active.get_path() else None
 
     @staticmethod
     def active_network(wifi):
@@ -455,7 +494,12 @@ class Page(BasePage):
             lock.set_tooltip_text("Needs a password")
             controls.pack_start(lock, False, False, 0)
         if point["active"]:
-            state = "Connected"
+            beyond = self.beyond_of(wifi)
+            state = netcheck.words(beyond) or "Connected"
+            if beyond == netcheck.PORTAL:
+                sign_in = kiteui.pill_button("Sign in", suggested=True, compact=True)
+                sign_in.connect("clicked", lambda *_: self.sign_in())
+                controls.pack_start(sign_in, False, False, 0)
             button = kiteui.pill_button("Disconnect", compact=True)
             button.connect("clicked", lambda *_: self.disconnect(wifi))
         elif self.busy_ssid == ssid:
@@ -477,13 +521,23 @@ class Page(BasePage):
             kiteui.add_class(row.get_child().get_children()[0], "kite-accent-icon")
         return row
 
+    def wired_row(self, title, words, beyond):
+        button = None
+        if beyond == netcheck.PORTAL:
+            button = kiteui.pill_button("Sign in", suggested=True, compact=True)
+            button.connect("clicked", lambda *_: self.sign_in())
+        return kiteui.Row(title, words, icon="network-wired-symbolic", control=button)
+
     def show_wired(self, devices):
         rows = []
         for dev in devices:
-            state = dev.get_state()
+            state, beyond = dev.get_state(), None
             if state == NM.DeviceState.ACTIVATED:
                 speed = dev.get_speed()
                 words = "Connected" + (", %d Mb/s" % speed if speed else "")
+                beyond = self.beyond_of(dev)
+                if netcheck.words(beyond):
+                    words = "Connected, %s" % netcheck.words(beyond).lower()
             elif not dev.get_carrier():
                 words = "Cable unplugged"
             elif state in (NM.DeviceState.PREPARE, NM.DeviceState.CONFIG, NM.DeviceState.IP_CONFIG,
@@ -494,8 +548,8 @@ class Page(BasePage):
             else:
                 words = "Not connected"
             title = "Wired" if len(devices) == 1 else "Wired (%s)" % dev.get_iface()
-            rows.append((dev.get_iface(), (title, words), lambda t=title, w=words: kiteui.Row(
-                t, w, icon="network-wired-symbolic")))
+            rows.append((dev.get_iface(), (title, words, beyond),
+                         lambda t=title, w=words, b=beyond: self.wired_row(t, w, b)))
         widgets.sync_rows(self.wired, rows)
         widgets.show(self.wired_section, bool(devices))
 
@@ -546,6 +600,27 @@ class Page(BasePage):
         widgets.show(self.details_section)
 
     # ----------------------------------------------------------------- actions --
+    def sign_in(self):
+        """The network's own page, through the shell, which then watches for
+        the internet; by itself where the shell is not running."""
+        kiteui.run_async(lambda: util.run([hotspot.action_program(), "network-sign-in"], timeout=10)[0],
+                         lambda rc: rc == 0 or netcheck.sign_in() is not None
+                         or self.say("The sign-in page could not be opened.", "error"))
+
+    def on_check(self, on):
+        if self.client is None:
+            return
+        self.client.dbus_set_property(NM.DBUS_PATH, NM.DBUS_INTERFACE, "ConnectivityCheckEnabled",
+                                      GLib.Variant("b", bool(on)), -1, None, self.on_check_set, None)
+
+    def on_check_set(self, client, result, _data):
+        try:
+            client.dbus_set_property_finish(result)
+        except GLib.Error as e:
+            if self.on_screen:
+                self.say("The check could not be switched: %s" % e.message, "error")
+        self.queue_refresh()
+
     def on_wifi_switch(self, on):
         if self.client is None:
             return
@@ -560,6 +635,10 @@ class Page(BasePage):
                 self.say("Wi-Fi could not be switched: %s" % e.message, "error")
         self.queue_refresh()
 
+    def joining(self, ssid):
+        self.busy_ssid = ssid
+        netcheck.joining(ssid)              # by hand: a sign-in page may open by itself
+
     def connect_to(self, wifi, ap, ssid):
         if self.client is None:
             return
@@ -567,7 +646,7 @@ class Page(BasePage):
         known = self.saved_connections(ssid)
         if known:
             self.pending = (ssid, known[0], False)
-            self.busy_ssid = ssid
+            self.joining(ssid)
             self.client.activate_connection_async(known[0], wifi, ap.get_path(), None, self.on_activated, ssid)
             self.queue_refresh()
             return
@@ -578,7 +657,7 @@ class Page(BasePage):
                 return
             connection = nmconn.wifi_connection(ssid, "wpa-eap", enterprise=enterprise)
             self.pending = (ssid, None, True)
-            self.busy_ssid = ssid
+            self.joining(ssid)
             self.client.add_and_activate_connection_async(connection, wifi, ap.get_path(), None,
                                                           self.on_added, ssid)
             self.queue_refresh()
@@ -595,7 +674,7 @@ class Page(BasePage):
             security.set_property("wep-key0" if management == "none" else "psk", password)
             connection.add_setting(security)
         self.pending = (ssid, None, True)
-        self.busy_ssid = ssid
+        self.joining(ssid)
         self.client.add_and_activate_connection_async(connection, wifi, ap.get_path(), None,
                                                       self.on_added, ssid)
         self.queue_refresh()
@@ -696,7 +775,7 @@ class Page(BasePage):
         self.say("")
         connection = nmconn.wifi_connection(ssid, security, password, hidden=True, enterprise=enterprise)
         self.pending = (ssid, None, True)
-        self.busy_ssid = ssid
+        self.joining(ssid)
         self.client.add_and_activate_connection_async(connection, wifi, None, None, self.on_added, ssid)
         self.queue_refresh()
 
@@ -931,6 +1010,15 @@ class Page(BasePage):
         self.queue_refresh()
 
     # --------------------------------------------------------------- advanced --
+    def on_firewall(self, _button):
+        try:
+            if os.path.exists(FIREWALL):
+                Gio.DesktopAppInfo.new_from_filename(FIREWALL).launch([], kiteui.launch_context())
+            else:
+                Gio.DesktopAppInfo.new("kite-apps.desktop").launch([], kiteui.launch_context())
+        except (TypeError, GLib.Error) as e:
+            self.say("It could not be opened: %s" % (getattr(e, "message", "") or "it is not installed"), "error")
+
     def on_advanced(self, _button):
         error = open_editor()
         if error:

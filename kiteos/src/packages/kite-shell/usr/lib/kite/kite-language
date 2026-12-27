@@ -1,0 +1,519 @@
+#!/usr/bin/python3 -I
+"""kite-language: make a language ready on this computer. Settings > Region
+and language runs it, as root through pkexec (polkit org.kiteos.language: an
+administrator's password, remembered for a few minutes).
+
+  kite-language add [--letters] [--watch] LANG [FORMATS]       (root)
+        make the language LANG (de_DE.UTF-8), and FORMATS if it is another
+        one, unless they are there: a line in /etc/locale.gen and localedef
+        for just that one (locale-gen would throw all others away first and
+        make them again). --letters: also fetch what `missing` names.
+        --watch: a line "stop" on its input ends it as SIGTERM does (whoever
+        runs it through pkexec may not signal it).
+  kite-language computer [--letters] LANG [FORMATS]  (root)
+        the same, then the whole computer's language: /etc/locale.conf,
+        which the login screen, new accounts and the system's services read;
+        /etc/default/locale is a link to it, as Debian has it, and is made
+        one again where something had put a file of its own there.
+  kite-language missing LANG [FORMATS]
+        (anybody) what this computer lacks to show LANG, as JSON: a font for
+        its letters (and for the names of days and months in FORMATS) and the translations that apps installed here have in a
+        package of their own. Debian's other packages carry all their
+        translations, and KiteOS filters none away (only documentation).
+
+LANG and FORMATS must be among the UTF-8 ones of /usr/share/i18n/SUPPORTED,
+nothing else is taken. When something fails or is stopped, /etc/locale.gen,
+/etc/locale.conf and the languages are as they were. Letters and translations
+are extra: without them (no internet) the language is there all the same, and
+Settings offers them again. (Stopped while they are fetched, `add` puts the
+language back too; what is being unpacked by then is finished.)
+
+It says on its output, a line each: "step WORDS", "percent N", "note WORDS"
+(went on without), "error WORDS" (nothing changed), "done".
+
+Tests: KITE_LANGUAGE_ROOT=DIR works on a folder instead of the system and
+KITE_LANGUAGE_BIN=DIR takes every program from there; both only when not root.
+"""
+import errno
+import fcntl
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import threading
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "setup"))
+from kitesetup import world  # noqa: E402
+
+TESTING = os.geteuid() != 0
+ROOT = os.environ.get("KITE_LANGUAGE_ROOT", "/") if TESTING else "/"
+BIN = os.environ.get("KITE_LANGUAGE_BIN", "") if TESTING else ""
+PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
+GEN = "etc/locale.gen"
+CONF = "etc/locale.conf"
+LEGACY = "etc/default/locale"
+LOCK = "run/kite-language.lock"
+FORMAT_KEYS = ("LC_TIME", "LC_NUMERIC", "LC_MONETARY", "LC_MEASUREMENT", "LC_PAPER")
+
+# Letters KiteOS's own fonts do not have. Two packages hold them all: the one
+# cut for user interfaces (1.4 MB), and the whole family (12 MB) for the few
+# scripts the first leaves out. Each script: its name, the package, a letter
+# that shows whether some font has it already, and the languages.
+LETTERS = (
+    ("Devanagari", "fonts-noto-ui-core", 0x0915,
+     "anp bhb bho brx doi gbm hi hif hne kok mag mai mr ne raj sa the ks@devanagari sd@devanagari"),
+    ("Bengali", "fonts-noto-ui-core", 0x0995, "as bn mni"),
+    ("Gurmukhi", "fonts-noto-ui-core", 0x0A15, "pa"),
+    ("Gujarati", "fonts-noto-ui-core", 0x0A95, "gu"),
+    ("Odia", "fonts-noto-ui-core", 0x0B15, "or"),
+    ("Tamil", "fonts-noto-ui-core", 0x0B95, "ta"),
+    ("Telugu", "fonts-noto-ui-core", 0x0C15, "te"),
+    ("Kannada", "fonts-noto-ui-core", 0x0C95, "kn tcy"),
+    ("Malayalam", "fonts-noto-ui-core", 0x0D15, "ml"),
+    ("Sinhala", "fonts-noto-ui-core", 0x0D9A, "si"),
+    ("Thai", "fonts-noto-ui-core", 0x0E01, "th"),
+    ("Burmese", "fonts-noto-ui-core", 0x1000, "my mnw shn"),
+    ("Khmer", "fonts-noto-ui-core", 0x1780, "km"),
+    # DejaVu has the Arabic letters but not all that these languages add
+    ("Arabic", "fonts-noto-ui-core", 0x06CD, "ur ks ps pa_PK"),
+    ("Ol Chiki", "fonts-noto-core", 0x1C5A, "sat"),
+    ("Tibetan", "fonts-noto-core", 0x0F40, "bo dz"),
+    ("Ethiopic", "fonts-noto-core", 0x1200, "am byn gez ti tig wal"),
+    ("Thaana", "fonts-noto-core", 0x0780, "dv"),
+    ("Syriac", "fonts-noto-core", 0x0710, "syr"),
+    ("Cherokee", "fonts-noto-core", 0x13A0, "chr"),
+    ("Tifinagh", "fonts-noto-core", 0x2D30, "zgh ber_MA"),
+    # WenQuanYi has every character, but draws many of them the Chinese way
+    ("Japanese", "fonts-ipaexfont-gothic", None, "ja"),
+)
+# Fonts by whose files one can see that the language has letters of its own
+# already (without the package above)
+OWN_FONTS = {"Japanese": ("Noto Sans CJK JP", "Noto Sans JP", "IPAexGothic", "IPAGothic", "VL Gothic", "TakaoGothic")}
+PACKAGE_BYTES = {"fonts-noto-ui-core": 1420000, "fonts-noto-core": 12190000, "fonts-ipaexfont-gothic": 3340000}
+
+# Apps whose translations are packages of their own: (the app's package, its
+# name, the translations' names). {x} is the language ("de"), {y} the language
+# and country ("pt-br").
+TRANSLATIONS = (
+    ("firefox-esr", "Firefox", "firefox-esr-l10n-{y} firefox-esr-l10n-{x}"),
+    ("thunderbird", "Thunderbird", "thunderbird-l10n-{y} thunderbird-l10n-{x}"),
+    ("libreoffice-common", "LibreOffice", "libreoffice-l10n-{y} libreoffice-l10n-{x}"),
+    ("chromium", "Chromium", "chromium-l10n"),
+)
+STOPS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+KEEP = ["-o", "DPkg::Lock::Timeout=300", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"]
+
+
+class Refused(Exception):
+    """Asked for something that is not allowed; nothing was changed."""
+
+
+class Stopped(Exception):
+    """Told to end (SIGTERM and the like)."""
+
+
+def path(rel):
+    return os.path.join(ROOT, rel)
+
+
+def say(kind, words=""):
+    try:
+        print(("%s %s" % (kind, words)).strip(), flush=True)
+    except OSError:                     # Settings was closed: the work goes on
+        try:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
+        except OSError:
+            pass
+
+
+def program(name):
+    if BIN:
+        return os.path.join(BIN, name)
+    if ROOT != "/":
+        raise OSError("test run: no stand-in for %s" % name)
+    return name
+
+
+def env(language=None):
+    """The programs run in English and in UTF-8; apt also hears LANGUAGE, whose
+    descriptions of apps it keeps (LC_ALL would make it throw them away)."""
+    out = {"PATH": PATH, "HOME": "/root", "DEBIAN_FRONTEND": "noninteractive"}
+    if language:
+        out["LANG"] = language
+    else:
+        out["LC_ALL"] = "C.UTF-8"
+    if BIN:
+        out.update({k: v for k, v in os.environ.items() if k.startswith("STANDIN_")}, KITE_LANGUAGE_ROOT=ROOT)
+    return out
+
+
+def run(argv, timeout=600, language=None):
+    """(exit status, what it printed)."""
+    try:
+        r = subprocess.run([program(argv[0])] + argv[1:], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, env=env(language), timeout=timeout, cwd="/")
+        return r.returncode, r.stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.SubprocessError) as e:
+        return 127, str(e)
+
+
+# ---------------------------------------------------------------- files --
+def read(rel):
+    try:
+        with open(path(rel), encoding="utf-8", errors="surrogateescape") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+def write(rel, text, mode=0o644):
+    """REL whole or not at all, and on the disk when this returns."""
+    target = path(rel)
+    tmp = target + ".kite-new"
+    try:
+        os.remove(tmp)
+    except FileNotFoundError:
+        pass
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape") as f:
+            f.write(text)
+            os.fchmod(f.fileno(), mode)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, target)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
+# ------------------------------------------------------------- languages --
+def check(values):
+    """The locale.gen line of each of VALUES, or Refused."""
+    known = world.supported(ROOT)
+    for value in values:
+        if value not in known or value == "C.UTF-8":
+            raise Refused("%s is not a language this computer knows" % value)
+    return [known[value] for value in values]
+
+
+def plain(name):
+    return name.strip().lower().replace("utf-8", "utf8")
+
+
+def ready():
+    """The languages that are made, as plain() writes them."""
+    rc, out = run(["locale", "-a"], timeout=60)
+    return {plain(line) for line in out.splitlines()} if rc == 0 else set()
+
+
+def full():
+    """No room for a language where they are kept (one takes 3 MB, the archive is written anew when it grows)."""
+    for folder in ("usr/lib/locale", "usr", ""):
+        try:
+            st = os.statvfs(path(folder))
+        except OSError:
+            continue
+        return st.f_bavail * st.f_frsize < 12 << 20
+    return False
+
+
+def archived():
+    """The names in the archive of made languages (one language may have two)."""
+    rc, out = run(["localedef", "--list-archive"], timeout=60)
+    return set(out.split()) if rc == 0 else set()
+
+
+def switched_on(text, wanted):
+    """TEXT (/etc/locale.gen) with the lines WANTED switched on."""
+    lines = (text or "").splitlines()
+    for want in wanted:
+        if any(line.strip() == want for line in lines):
+            continue
+        off = [i for i, line in enumerate(lines) if re.fullmatch(r"#\s*" + re.escape(want), line.strip())]
+        if off:
+            lines[off[0]] = want
+        else:
+            lines.append(want)
+    return "\n".join(lines) + "\n"
+
+
+def make(values):
+    """Make those of VALUES that are not there. Returns what undoes it."""
+    lines = check(values)
+    before = ready()
+    todo = [(value, line) for value, line in zip(values, lines) if plain(value) not in before]
+    old, archive = read(GEN), archived()
+
+    def undo():
+        for sig in STOPS:
+            signal.signal(sig, signal.SIG_IGN)
+        for name in archived() - archive:
+            run(["localedef", "--delete-from-archive", name], timeout=120)
+        if old is not None and read(GEN) != old:
+            write(GEN, old)
+
+    try:
+        for value, line in todo:
+            say("step", "Making %s" % world.language_label(world.describe(value, ROOT)))
+            name = line.split()[0]
+            rc, out = run(["localedef", "-i", world.source_name(value), "-c", "-f", "UTF-8", "-A", "/usr/share/locale/locale.alias", name])
+            if plain(value) not in ready():             # (warnings alone also end it with 1)
+                if full():              # (localedef has other words for it: "No such file or directory")
+                    raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+                words = out.strip().splitlines()
+                raise RuntimeError("The language could not be made: %s" % (words[-1] if words else "error %d" % rc))
+        # From now on Debian makes them again itself, with each new C library.
+        # A locale.gen that is a link to the list of all of them stays.
+        if not os.path.islink(path(GEN)):
+            new = switched_on(old, lines)
+            if new != old:
+                write(GEN, new)
+    except BaseException:
+        undo()
+        raise
+    return undo
+
+
+def set_computer(language, formats):
+    body = ["# The language of this computer (Settings > Region and language)", "LANG=%s" % language]
+    if formats != language:
+        body += ["%s=%s" % (key, formats) for key in FORMAT_KEYS]
+    write(CONF, "\n".join(body) + "\n")
+    link(path(LEGACY))
+
+
+def link(legacy):
+    """/etc/default/locale is a link to /etc/locale.conf again, in one step."""
+    if os.path.islink(legacy) and os.path.realpath(legacy) == os.path.realpath(path(CONF)):
+        return
+    os.makedirs(os.path.dirname(legacy), exist_ok=True)
+    tmp = legacy + ".kite-new"
+    if os.path.lexists(tmp):
+        os.remove(tmp)
+    os.symlink("../locale.conf", tmp)
+    os.replace(tmp, legacy)
+
+
+# ------------------------------------------------- letters, translations --
+def codes(language):
+    """Every way the tables may name LANGUAGE: "pa_PK", "pa", "ks@devanagari"."""
+    base = world.source_name(language)
+    name, _at, modifier = base.partition("@")
+    code = name.split("_")[0]
+    return {name, code, "%s@%s" % (code, modifier)} if modifier else {name, code}
+
+
+def script_of(language):
+    found = [(script, package, letter) for script, package, letter, languages in LETTERS
+             if codes(language) & set(languages.split())]
+    exact = [f for f in found for s, _p, _l, languages in LETTERS if s == f[0]
+             and ({c for c in codes(language) if "_" in c or "@" in c} & set(languages.split()))]
+    return (exact or found or [None])[0]
+
+
+def installed(package):
+    rc, out = run(["dpkg-query", "-W", "-f=${db:Status-Status}", package], timeout=30)
+    return rc == 0 and out.strip() == "installed"
+
+
+def available(package):
+    """(there is one to install, its size in bytes or None)."""
+    rc, out = run(["apt-cache", "show", "--no-all-versions", package], timeout=60)
+    if rc != 0:
+        return False, None
+    size = re.search(r"^Size: (\d+)$", out, re.M)
+    return True, int(size.group(1)) if size else None
+
+
+def has_letters(script, letter):
+    """Some font here has them (of any program: also one a person put there)."""
+    if letter is not None:
+        rc, out = run(["fc-list", ":charset=%x" % letter, "family"], timeout=60)
+        return rc == 0 and bool(out.strip())
+    rc, out = run(["fc-list", ":lang=ja", "family"], timeout=60)
+    families = {name.strip() for line in out.splitlines() for name in line.split(",")}
+    return bool(families & set(OWN_FONTS[script]))
+
+
+def missing(language, formats=None):
+    """[{"kind": "letters" | "translation", "package", "name", "bytes"}]"""
+    out = []
+    for script in dict.fromkeys((script_of(language), script_of(formats or language))):
+        if not script or script[1] in [item["package"] for item in out] or \
+                has_letters(script[0], script[2]) or installed(script[1]):
+            continue
+        there, size = available(script[1])
+        out.append({"kind": "letters", "package": script[1], "name": script[0],
+                    "bytes": size if there and size else PACKAGE_BYTES[script[1]]})
+    code = world.source_name(language).split("@")[0]
+    x = code.split("_")[0]
+    if x != "en":
+        for app, name, packages in TRANSLATIONS:
+            if not installed(app):
+                continue
+            for package in packages.format(x=x, y=code.lower().replace("_", "-")).split():
+                if installed(package):
+                    break
+                there, size = available(package)
+                if there:
+                    out.append({"kind": "translation", "package": package, "name": name, "bytes": size or 0})
+                    break
+    return out
+
+
+def apt(args, language):
+    """apt-get with its progress as "percent N"; (exit status, its last error)."""
+    reader, writer = os.pipe()
+    try:
+        proc = subprocess.Popen([program("apt-get")] + KEEP + ["-o", "APT::Status-Fd=%d" % writer] + args,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                env=env(language), pass_fds=(writer,), cwd="/")
+    except OSError as e:
+        os.close(reader)
+        os.close(writer)
+        return 127, str(e)
+    os.close(writer)
+    shown, unpacking = -1, False
+    try:
+        with os.fdopen(reader, encoding="utf-8", errors="replace") as status:
+            for line in status:
+                parts = line.split(":")
+                if len(parts) < 3 or parts[0] not in ("dlstatus", "pmstatus"):
+                    continue
+                try:                    # fetching is most of it, unpacking the rest
+                    part = float(parts[2])
+                except ValueError:
+                    continue
+                unpacking = unpacking or parts[0] == "pmstatus"
+                percent = int(part * 0.7) if parts[0] == "dlstatus" else int(70 + part * 0.3)
+                if percent > shown:
+                    shown = percent
+                    say("percent", str(min(99, percent)))
+        errors = proc.stderr.read().decode("utf-8", "replace")
+        rc = proc.wait()
+    except BaseException:
+        for sig in STOPS:
+            signal.signal(sig, signal.SIG_IGN)
+        if not unpacking:               # never in the middle of dpkg: that is a matter of seconds
+            proc.terminate()
+        proc.communicate()
+        raise
+    words = [line[3:] for line in errors.splitlines() if line.startswith("E: ")]
+    return rc, words[-1] if words else ""
+
+
+def fetch_letters(language, formats):
+    """The packages `missing` names, and the translations of Flathub's apps.
+    Without the internet: a note, no failure."""
+    wanted = missing(language, formats)
+    if wanted:
+        packages = [item["package"] for item in wanted]
+        letters = [item["name"] for item in wanted if item["kind"] == "letters"]
+        say("step", "Getting the letters for %s" % letters[0] if letters else "Getting the translations")
+        install = ["-y", "-q", "--no-install-recommends", "install"] + packages
+        rc, words = apt(install, language)
+        if rc != 0:                     # no lists yet, or old ones: fetched, and once more
+            apt(["-q", "update"], language)
+            rc, words = apt(install, language)
+        if rc != 0:
+            print("kite-language: apt-get: %s" % words, file=sys.stderr)
+            say("note", "The letters could not be fetched" if letters else "Some translations could not be fetched")
+    try:
+        flatpak = program("flatpak")
+    except OSError:
+        return
+    if not (BIN and os.path.exists(flatpak) or not BIN and os.path.exists("/usr/bin/flatpak")):
+        return
+    # An app of Flathub has its languages beside it, fetched for the languages
+    # the system says it uses; asked for them again, only what is new comes.
+    rc, out = run(["flatpak", "list", "--system", "--all", "--columns=ref"], timeout=60)
+    refs = [ref for ref in out.split() if re.fullmatch(r"(runtime/)?[A-Za-z0-9._-]+\.Locale/[^/\s]+/[^/\s]+", ref)]
+    if rc == 0 and refs:
+        say("step", "Getting the translations of apps from Flathub")
+        rc, _out = run(["flatpak", "update", "--system", "--noninteractive", "-y"] + refs, timeout=1800)
+        if rc != 0:
+            say("note", "Apps from Flathub get their translations with their next update")
+
+
+# ------------------------------------------------------------------ main --
+def stop(*_):
+    raise Stopped()
+
+
+def listen():
+    """Settings' Cancel comes as a line; its window closing does not end the work."""
+    for line in sys.stdin:
+        if line.strip() == "stop":
+            os.kill(os.getpid(), signal.SIGTERM)
+
+
+def main(argv):
+    command = argv[1] if len(argv) > 1 else ""
+    rest = argv[2:]
+    letters, watch = "--letters" in rest, "--watch" in rest
+    rest = [a for a in rest if a not in ("--letters", "--watch")]
+    if command == "missing" and len(rest) in (1, 2):
+        check(rest)
+        print(json.dumps(missing(rest[0], rest[-1])))
+        return 0
+    if command not in ("add", "computer") or not 1 <= len(rest) <= 2:
+        print("usage: kite-language add|computer [--letters] LANG [FORMATS]\n"
+              "       kite-language missing LANG [FORMATS]", file=sys.stderr)
+        return 2
+    if ROOT == "/" and os.geteuid() != 0:
+        print("kite-language: run it as root (pkexec)", file=sys.stderr)
+        return 1
+    language, formats = rest[0], rest[-1]
+    check([language, formats])
+    for sig in STOPS:
+        signal.signal(sig, stop)
+    if watch:
+        threading.Thread(target=listen, daemon=True).start()
+    os.makedirs(path("run"), exist_ok=True)
+    with open(path(LOCK), "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise RuntimeError("Another language is being made ready. Try again when it is done.")
+        undo = make(list(dict.fromkeys((language, formats))))
+        if command == "computer":
+            try:
+                set_computer(language, formats)
+            except BaseException:
+                undo()
+                raise
+        if letters:
+            try:
+                fetch_letters(language, formats)
+            except Stopped:
+                if command == "add":    # nothing was to change then; the computer's language has been set
+                    undo()
+                    raise
+    say("done")
+    return 0
+
+
+if __name__ == "__main__":
+    os.umask(0o022)
+    try:
+        sys.exit(main(sys.argv))
+    except Refused as e:
+        say("error", str(e))
+        sys.exit(3)
+    except Stopped:
+        say("error", "Stopped, nothing was changed")
+        sys.exit(1)
+    except OSError as e:
+        print("kite-language: %s" % e, file=sys.stderr)
+        say("error", "The disk is full" if e.errno == errno.ENOSPC else
+            "The computer's settings could not be written: %s" % (e.strerror or e))
+        sys.exit(1)
+    except RuntimeError as e:
+        say("error", str(e))
+        sys.exit(1)

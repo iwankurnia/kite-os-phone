@@ -1,0 +1,61 @@
+Description: A dialog that asks to fill another screen does not end the session
+ A dialog is always on its window's screen, and that was an assertion, which
+ in Wayfire ends the session. A program can ask for it (full screen, on that
+ screen), and so can one that moves windows over IPC. Now a dialog fills the
+ screen its window is on, and asked to move, its window goes and takes it
+ along. A window without a screen can be moved to one as well.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-27
+
+--- a/src/core/core.cpp
++++ b/src/core/core.cpp
+@@ -27,6 +27,7 @@
+ #include <wayfire/output.hpp>
+ #include <wayfire/util/log.hpp>
+ #include <wayfire/output-layout.hpp>
++#include <wayfire/view-helpers.hpp>
+ #include <wayfire/workspace-set.hpp>
+ #include <wayfire/signal-definitions.hpp>
+ #include <wayfire/nonstd/wlroots-full.hpp>
+@@ -564,9 +565,19 @@ void wf::start_move_view_to_wset(wayfire_toplevel_view v, std::shared_ptr<wf::wo
+ 
+ void wf::move_view_to_output(wayfire_toplevel_view v, wf::output_t *new_output, bool reconfigure)
+ {
+-    wf::dassert(!v->parent, "Cannot move a dialog to a different output than its parent!");
++    // A dialog is where its window is: with it, or not at all. (This was an assertion, and those end the session: a
++    // program that asked for a dialog to fill another screen did that.)
++    if (v->parent)
++    {
++        v = wf::find_topmost_parent(v);
++        if (v->get_output() == new_output)
++        {
++            return;
++        }
++    }
+ 
+     auto old_output = v->get_output();
++    reconfigure = reconfigure && old_output;
+     auto old_wset   = v->get_wset();
+ 
+     uint32_t edges;
+--- a/src/core/window-manager.cpp
++++ b/src/core/window-manager.cpp
+@@ -244,13 +244,15 @@ void window_manager_t::tile_request(wayfire_toplevel_view view,
+ void window_manager_t::fullscreen_request(wayfire_toplevel_view view,
+     wf::output_t *output, bool state, std::optional<wf::point_t> ws)
+ {
+-    wf::output_t *wo = output ?: (view->get_output() ?: wf::get_core().seat->get_active_output());
++    // (a dialog fills the screen its window is on)
++    wf::output_t *wo = (view->parent && view->get_output()) ? view->get_output() :
++        output ?: (view->get_output() ?: wf::get_core().seat->get_active_output());
+     const wf::point_t workspace = ws.value_or(wo->wset()->get_current_workspace());
+     wf::dassert(wo != nullptr, "Fullscreening should not happen with null output!");
+ 
+     /* TODO: what happens if the view is moved to the other output, but not
+      * fullscreened? We should make sure that it stays visible there */
+-    if (view->get_output() != wo)
++    if ((view->get_output() != wo) && !view->parent)
+     {
+         // TODO: move_view_to_output seems like a good candidate for inclusion in window-manager
+         wf::move_view_to_output(view, wo, false);

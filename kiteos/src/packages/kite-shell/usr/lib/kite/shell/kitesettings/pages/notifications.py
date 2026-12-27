@@ -33,8 +33,17 @@ DND = "do-not-disturb"
 
 def icon_for(app):
     """A themed icon name for the app's row: its own when the theme has it,
-    else a generic one."""
+    else a generic one; a web app's (kite-webapps) is a file."""
     theme = Gtk.IconTheme.get_default()
+    if (app.get("icon") or "").startswith("kite-webapp-"):
+        try:
+            from kiteshell import webapps
+            store = webapps.engine()[2]
+            web = store.load(app["icon"][len("kite-webapp-"):])
+            if web:
+                return store.icon_of(web)
+        except ImportError:
+            pass
     for name in (app.get("icon"), app["name"].lower().replace(" ", "-")):
         if name and "/" not in name and theme is not None and theme.has_icon(name):
             return name
@@ -110,7 +119,11 @@ class Page(BasePage):
 
     def app_row(self, app):
         switch = widgets.switch(app["on"], lambda on: self.set_app(app["name"], on))
-        return kiteui.Row(app["name"], None, icon=icon_for(app), control=switch)
+        icon = icon_for(app)
+        if icon.startswith("/"):
+            icon = Gtk.Image.new_from_gicon(Gio.FileIcon.new(Gio.File.new_for_path(icon)), Gtk.IconSize.BUTTON)
+            icon.set_pixel_size(20)
+        return kiteui.Row(app["name"], None, icon=icon, control=switch)
 
     def set_app(self, name, on):
         try:

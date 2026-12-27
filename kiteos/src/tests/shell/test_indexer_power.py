@@ -276,6 +276,7 @@ def test_a_reply_from_an_indexer_that_has_gone_is_ignored(world):
     assert spin(lambda: f.owner is not None)
     with open(str(world["log"]) + ".mode", "w") as fh:
         fh.write("slow")
+    assert spin(lambda: calls(world, "owned"))                # it writes that down a moment after it has the name
     first = calls(world, "owned")[0]["pid"]
     set_power(world, "saving")
     assert spin(lambda: calls(world, "unowned"))              # the old one let go, answer pending

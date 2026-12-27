@@ -385,6 +385,7 @@ class Job:
         self._moved = []            # (source, its lstat, its copy): to be deleted once the copies are written out
         self._moved_bytes = 0
         self._drives = []           # [mount point, device number, name] of every drive this job works on
+        self.noted = None           # told of each pair as it is made (kitefiles/journal.py)
         self._inside = 0            # > 0 while filling a folder this job made: Undo takes the folder
 
     # ---- public ----
@@ -673,6 +674,8 @@ class Job:
             self.result.replaced.append(target)
         elif not self._inside:
             self.result.pairs.append((src, target))
+            if self.noted is not None:
+                self.noted(src, target)
         return target
 
     def _folder(self, src, target, st, merge):

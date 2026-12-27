@@ -182,9 +182,10 @@ def pkexec(*argv, timeout=3600):
 
 def run_all(argv, timeout=60, stdin=None):
     """(exit status, what it said on either stream): these tools put their
-    plain words on stderr as often as on stdout."""
+    plain words on stderr as often as on stdout, and are read in English."""
     try:
         r = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout,
+                           env=dict(os.environ, LC_ALL="C.UTF-8"),
                            input=stdin, stdin=None if stdin is not None else subprocess.DEVNULL)
         return r.returncode, r.stdout.decode("utf-8", "replace")
     except (OSError, subprocess.SubprocessError) as e:

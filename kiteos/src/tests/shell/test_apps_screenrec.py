@@ -872,7 +872,7 @@ def test_app_keeps_recording_when_closed_and_stops_cleanly():
     code = read_app()
     delete = code[code.index("def on_delete"):code.index("def on_destroy")]
     assert "self.session.active" in delete and "self.hide()" in delete and "return True" in delete
-    destroy = code[code.index("def on_destroy"):code.index("def on_window_state")]
+    destroy = code[code.index("def on_destroy"):code.index("# ---- taking the picture ----")]
     assert "self.session.abandon()" in destroy
     assert "screenrec.guarded(screenrec.piped(argv))" in code                # the parent-death signal
     assert "self.hide_tray()" in destroy                     # the taskbar buttons go with it
@@ -883,10 +883,10 @@ def test_app_keeps_recording_when_closed_and_stops_cleanly():
 def test_app_counts_time_only_while_seen():
     code = read_app()
     tick = code[code.index("def update_tick"):code.index("def _tick")]
-    assert "get_mapped()" in tick and '"recording"' in tick and "not self.iconified" in tick
+    assert "get_mapped()" in tick and '"recording"' in tick
     assert "screenrec.RECORDING" in tick                     # paused: no ticking
-    assert "GLib.source_remove(self.tick)" in tick
-    assert code.count("timeout_add_seconds(1,") == 1
+    assert "self.ticker = ticker.Ticker(" in code            # nobody tells a Wayland window that it is minimised:
+    assert "ICONIFIED" not in code and "timeout_add_seconds(1," not in code      # the ticker rests without frames
 
 
 def test_app_notification_has_stop():

@@ -251,6 +251,8 @@ class Results(Gtk.Box):
         s = self.start
         path = GLib.find_program_in_path(app["exec"]) if app["exec"] else None
         what = "App on %s" % (app["phone_name"] or "your phone") if app.get("phone") else "Application"
+        if app["id"].startswith("kite-webapp-"):        # its site says more than the program all of them share
+            what, path = "Web app", (app["info"].get_description() or "").partition(": ")[2]
         top = Item(s, ("app", app["id"]), "result", "%s, %s, best match" % (app["name"], what), "best-top")
         line = Gtk.Box(spacing=12)
         line.pack_start(s.badged(s.icon(app["id"], BEST_ICON), [app["id"]]), False, False, 0)

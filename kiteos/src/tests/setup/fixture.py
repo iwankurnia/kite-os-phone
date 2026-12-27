@@ -16,7 +16,7 @@ HELPER = os.path.join(SETUP, "kite-setup-apply")
 STANDIN = os.path.join(HERE, "standin.py")
 PROGRAMS = ("useradd", "usermod", "userdel", "chpasswd", "localedef", "locale-gen", "nmcli", "kite-update",
             "kite-session-switch", "systemctl", "systemd-run", "visudo", "hostname", "timedatectl",
-            "kite-face", "kite-signin", "fprintd-enroll")
+            "kite-face", "kite-signin", "fprintd-enroll", "kite-language")
 
 SUPPORTED = """en_GB.UTF-8 UTF-8
 en_GB ISO-8859-1

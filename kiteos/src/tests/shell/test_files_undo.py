@@ -225,3 +225,135 @@ def test_an_undo_that_is_stopped_can_be_gone_on_with(home):
         engine.rename_item = real
     assert record.reverse() == ([p[0] for p in pairs[1:]], []) and not record.stopped
     assert sorted(n for n in os.listdir(home) if len(n) < 3) == ["a", "b", "c"]
+
+
+# ------------------------------------------------------------------ redo --
+def both_ways(record, before, after):
+    """Undo, redo, undo, redo: BEFORE() and AFTER() are true in turn; the last Record."""
+    after()
+    for _ in range(2):
+        _back, failed = record.reverse()
+        assert not failed, failed
+        before()
+        again = record.again
+        assert again and again.label() == "Redo" + record.label()[4:]
+        _back, failed = again.reverse()
+        assert not failed, failed
+        after()
+        record = again.again
+    return record
+
+
+def test_redo_of_everything(home):
+    def lies(folder):
+        return {os.path.relpath(os.path.join(w, n), folder): read(os.path.join(w, n)) for w, _d, ns in os.walk(folder) for n in ns}
+
+    old, new = write(str(home / "r" / "a.txt")), str(home / "r" / "b.txt")
+    engine.rename_noreplace(old, new)
+    both_ways(undo.Record("rename", [(old, new)]), lambda: (os.stat(old), None), lambda: (os.stat(new), None))
+    path = write(str(home / "t" / "x.txt"), b"hello")
+    item = trash.trash(path)
+
+    def gone():
+        assert not os.path.exists(path)
+    both_ways(undo.Record("trash", [item]), lambda: os.stat(path), gone)
+
+    folder = str(home / "n" / "New folder")
+    os.makedirs(folder)
+    both_ways(undo.Record("new", [(None, folder)]), lambda: os.listdir(str(home / "n")) == [] or 1 / 0, lambda: os.stat(folder))
+    note = write(str(home / "n" / "note.txt"), b"")
+    both_ways(undo.Record("new", [(None, note)]), lambda: os.path.exists(note) and 1 / 0, lambda: os.stat(note))
+
+    for op in ("copy", "move"):
+        base = home / op
+        base.mkdir()
+        src, there, result = merge(base, op)
+        full, was = lies(str(base)), None
+        record = undo.Record(op, result.pairs, result.emptied)
+        record.reverse()
+        was = lies(str(base))
+        assert was != full
+        record.again.reverse()
+        assert lies(str(base)) == full and os.path.exists(src) == (op == "copy")
+        both_ways(record.again.again, lambda: lies(str(base)) == was or 1 / 0, lambda: lies(str(base)) == full or 1 / 0)
+
+
+def test_redo_writes_over_nothing_and_throws_away_nothing_new(home):
+    path = write(str(home / "x.txt"), b"one")
+    record = undo.Record("trash", [trash.trash(path)])
+    record.reverse()
+    write(path, b"one, and an hour of work")
+    _back, failed = record.again.reverse()                      # deleted again: not what is new in it
+    assert failed and "changed" in failed[0][1] and read(path).endswith(b"work")
+
+    old, new = write(str(home / "a.txt"), b"a"), str(home / "b.txt")
+    engine.rename_noreplace(old, new)
+    record = undo.Record("rename", [(old, new)])
+    record.reverse()
+    write(new, b"somebody's")                                   # the name is taken by now
+    _back, failed = record.again.reverse()
+    assert failed and read(old) == b"a" and read(new) == b"somebody's"
+    os.unlink(new)
+    os.rename(old, str(home / "elsewhere"))
+    write(old, b"another a")                                    # another file has the old one's name
+    _back, failed = record.again.reverse()
+    assert failed and read(old) == b"another a" and not os.path.exists(new)
+
+    src, to = write(str(home / "m" / "f.txt"), b"f"), str(home / "to")
+    os.makedirs(to)
+    record = undo.Record("move", engine.Job("move", [src], to).run().pairs)
+    record.reverse()
+    write(os.path.join(to, "f.txt"), b"new here")
+    back, failed = record.again.reverse()
+    assert not failed and back == [os.path.join(to, "f (2).txt")] and read(os.path.join(to, "f.txt")) == b"new here"
+
+    record = undo.Record("copy", engine.Job("copy", [write(str(home / "c.txt"))], to).run().pairs)
+    record.reverse()
+    trash.empty()
+    _back, failed = record.again.reverse()
+    assert failed and os.path.exists(str(home / "c.txt"))
+
+
+def test_another_file_with_its_name_in_the_trash(home):
+    """The Trash is emptied, and somebody else's a.txt deleted: it gets the same name there."""
+    source, to = write(str(home / "a.txt"), b"mine"), str(home / "to")
+    os.makedirs(to)
+    record = undo.Record("copy", engine.Job("copy", [source], to).run().pairs)
+    record.reverse()
+    trash.empty()
+    item = trash.trash(write(str(home / "desk" / "a.txt"), b"theirs"))
+    _back, failed = record.again.reverse()
+    assert failed and os.listdir(to) == [] and read(item.path) == b"theirs"
+    record = undo.Record("trash", [trash.trash(write(str(home / "b.txt"), b"mine"))])       # and Undo itself
+    trash.empty()
+    item = trash.trash(write(str(home / "desk" / "b.txt"), b"theirs"))
+    _back, failed = record.reverse()
+    assert failed and read(item.path) == b"theirs" and not os.path.exists(str(home / "b.txt"))
+
+
+def test_a_redo_that_is_stopped(home):
+    pairs = []
+    for n in range(4):
+        old, new = write(str(home / ("a%d" % n))), str(home / ("b%d" % n))
+        engine.rename_noreplace(old, new)
+        pairs.append((old, new))
+    record = undo.Record("rename", pairs)
+    record.reverse()
+    stop = threading.Event()
+    stop.set()
+    again = record.again
+    again.reverse(stop)
+    assert again.stopped and len(again.steps) == 4 and not again.again
+    again.reverse()
+    assert not again.stopped and sorted(os.listdir(str(home))) == ["b0", "b1", "b2", "b3"]
+
+
+def test_the_window_has_redo_and_its_words_stay():
+    apps = os.path.join(os.path.dirname(undo.__file__))
+    with open(os.path.join(apps, "window.py"), encoding="utf-8") as f:
+        code = f.read()
+    for key in ("(K.KEY_y, ctrl): self.redo", "(K.KEY_Z, ctrl | shift): self.redo"):
+        assert key in code
+    assert "self.app.redos.clear()" in code[code.index("def remember("):code.index("def undo(")]      # something new was done
+    counted = code[code.index("def _selection_changed("):code.index("def _selection_changed(") + 1500]
+    assert "self._show_count(text)" in counted and "self.status.set_text" not in counted

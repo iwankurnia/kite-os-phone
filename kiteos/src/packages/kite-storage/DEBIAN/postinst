@@ -1,7 +1,8 @@
 #!/bin/sh
 set -e
 if [ "$1" = configure ]; then
-    mkdir -p /var/lib/kite/storage
+    # (notes: folders that a move kept twice. There before the desktop starts, which watches it)
+    mkdir -p /var/lib/kite/storage/notes
     # Runs only when a move of a folder was broken off (its condition).
     systemctl enable kite-storage-heal.service >/dev/null 2>&1 || true
     # Launchers of apps moved to the external disk are wrapped here. The

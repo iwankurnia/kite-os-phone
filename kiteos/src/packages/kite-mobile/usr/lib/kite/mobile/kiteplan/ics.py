@@ -17,6 +17,9 @@ import re
 import uuid
 import zoneinfo
 
+import kitemobile  # noqa: F401  (says where the next one is)
+import kitedate
+
 UTC = dt.timezone.utc
 DAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 MOST = 4000                     # repeats looked at for one event
@@ -362,7 +365,7 @@ class Rule:
         if self.count:
             out += ", %d times" % self.count
         elif self.until:
-            out += ", until %d %s" % (self.until[0].day, self.until[0].strftime("%B %Y"))
+            out += ", until " + kitedate.date(self.until[0])
         return out
 
 

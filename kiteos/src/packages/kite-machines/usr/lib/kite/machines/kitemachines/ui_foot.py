@@ -10,6 +10,38 @@ import kiteui  # noqa: E402
 from . import engine, live, util  # noqa: E402
 
 
+class Work(Gtk.Button):
+    """A copy, an import or a download of a machine that goes on, above the engine on every page: a click
+    shows it. Not there when nothing is under way."""
+
+    def __init__(self, ctx):
+        super().__init__()
+        self.ctx = ctx
+        kiteui.add_class(self, "flat", "kite-machines-foot")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.title = kiteui.label("", "kite-small", ellipsize=True)
+        self.title.set_max_width_chars(12)      # (a long name must not widen the side bar, but have all of it)
+        self.title.set_halign(Gtk.Align.FILL)
+        self.bar = Gtk.ProgressBar()
+        box.pack_start(self.title, False, False, 0)
+        box.pack_start(self.bar, False, False, 0)
+        self.add(box)
+        box.show_all()
+        self.set_no_show_all(True)
+        self.connect("clicked", lambda _b: ctx.show_page("vms", action="task"))
+        ctx.work_listeners.append(self.show_work)
+        self.show_work(ctx.work)
+
+    def show_work(self, tasks):
+        if tasks:
+            words = tasks[0].title if len(tasks) == 1 else "%d jobs: %s" % (len(tasks), tasks[0].title)
+            if words != self.title.get_text():
+                self.title.set_text(words)
+                self.set_tooltip_text(words)
+            self.bar.set_fraction(tasks[0].bar.get_fraction())
+        self.set_visible(bool(tasks))
+
+
 class Foot(Gtk.Button):
     def __init__(self, ctx):
         super().__init__()

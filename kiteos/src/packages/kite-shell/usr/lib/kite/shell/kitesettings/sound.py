@@ -94,7 +94,7 @@ def parse_info(text):
 
 
 def read_state():
-    rc, info = util.run(["pactl", "-f", "json", "info"], timeout=5)
+    rc, info = util.run(["pactl", "-f", "json", "info"], timeout=5, env=pactl.env())
     if rc != 0:
         return {"available": False, "sinks": [], "sources": [], "default_sink": "", "default_source": ""}
     sink, source = parse_info(info)

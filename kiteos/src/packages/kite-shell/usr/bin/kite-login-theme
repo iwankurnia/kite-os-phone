@@ -26,6 +26,19 @@ need_root() {
     fi
 }
 
+# The picture is somebody's: it is read as whoever asked, once, into a file of root's own,
+# and looked into without root's rights. (Asked for by name and read by root, it could be
+# another file a moment later, one only root may read, and end where everybody can.)
+theirs() {       # a program as the person who asked
+    if [ "$(id -u)" = 0 ] && [ "${PKEXEC_UID:-0}" != 0 ]; then
+        setpriv --reuid "$PKEXEC_UID" --regid "$(id -g "$PKEXEC_UID")" --init-groups --no-new-privs -- "$@"
+    else "$@"; fi
+}
+nobodys() {      # a program without any rights
+    if [ "$(id -u)" = 0 ]; then setpriv --reuid 65534 --regid 65534 --clear-groups --no-new-privs -- env HOME=/nonexistent "$@"
+    else "$@"; fi
+}
+
 chosen() {       # the background someone chose ("" for the default)
     bg=$(sed -n 's/^[[:space:]]*background[[:space:]]*=[[:space:]]*//p' "$conf" 2>/dev/null | tail -n1 || true)
     if [ -z "$bg" ] && [ ! -e "$conf" ]; then
@@ -43,7 +56,7 @@ write_accent() { # write_accent PICTURE
     mkdir -p "$store"
     chmod 755 "$store"
     tmp="$store/login-accent.css.kite-tmp"
-    if ! "${KITE_ACCENT:-/usr/lib/kite/desktop/kite-accent}" --css "$1" > "$tmp" 2>/dev/null || [ ! -s "$tmp" ]; then
+    if ! nobodys "${KITE_ACCENT:-/usr/lib/kite/desktop/kite-accent}" --css "$1" > "$tmp" 2>/dev/null || [ ! -s "$tmp" ]; then
         printf '/* Written by kite-login-theme (Fluent blue: no colour found) */\n@define-color theme_selected_bg_color #1A73E8;\n' > "$tmp"
     fi
     chmod 644 "$tmp"
@@ -85,18 +98,20 @@ case "${1:-}" in
         ;;
     */*|*.jpg|*.jpeg|*.png|*.JPG|*.JPEG|*.PNG)
         need_root "$1"
-        [ -f "$1" ] && [ -r "$1" ] || { echo "kite-login-theme: cannot read '$1'" >&2; exit 1; }
+        mkdir -p "$store"
+        chmod 755 "$store"
+        new=$(mktemp "$store/.login-background.XXXXXX")
+        trap 'rm -f "$new"' EXIT
+        theirs test -f "$1" && theirs cat -- "$1" > "$new" 2>/dev/null || { echo "kite-login-theme: cannot read '$1'" >&2; exit 1; }
         # A picture, by its first bytes, not by its name
-        case "$(head -c 4 -- "$1" | od -An -tx1 | tr -d ' \n')" in
+        case "$(head -c 4 -- "$new" | od -An -tx1 | tr -d ' \n')" in
             ffd8ff*) ext=jpg ;;
             89504e47) ext=png ;;
             *) echo "kite-login-theme: '$1' is not a JPEG or PNG picture" >&2; exit 1 ;;
         esac
-        mkdir -p "$store"
-        chmod 755 "$store"
+        chmod 644 "$new"
         rm -f "$store"/login-background.*
-        cp -- "$1" "$store/login-background.$ext"
-        chmod 644 "$store/login-background.$ext"
+        mv "$new" "$store/login-background.$ext"
         write_conf "$store/login-background.$ext"
         echo "The login screen now uses your picture (from the next time it appears)."
         ;;

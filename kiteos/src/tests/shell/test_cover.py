@@ -559,9 +559,26 @@ def test_the_console_may_be_kept_from_drawing_by_the_group_video_only():
     assert int(re.search(r"#define QUIET (\d+)u", splash).group(1)) <= 10000
     keeper = splash[splash.index("This one only waits"):splash.index("signal(SIGBUS, quit);")]
     assert "waitpid(child" in keeper and "console_quiet(state_open(device), 0)" in keeper
-    assert "= KEEPER;" in splash and "alarm(keeper_for);" in keeper and "kill(child, SIGKILL);" in keeper         # one that stands still, too
+    assert "= KEEPER;" in splash and "alarm(until_off ? (unsigned)limit + KEEPER : keeper_for);" in keeper and \
+        "kill(child, SIGKILL);" in keeper         # one that stands still, too
     assert int(re.search(r"#define KEEPER (\d+)u", splash).group(1)) * 1000 > \
         int(re.search(r"#define QUIET (\d+)u", splash).group(1))
+
+
+def test_the_console_is_not_given_back_while_the_computer_goes_off():
+    """--until-off: not when the program is ended with all others, and not while the shutdown screen has the screen."""
+    splash = read(SRC, "src", "kite-splash.c")
+    assert "if (taken && *quiet && !until_off)" in splash and "if (hush && !until_off && (now - begun >= quiet_for))" in splash
+    assert "if (*quiet && !until_off)" in splash[splash.index("This one only waits"):]
+    draw = read(SRC, "tests", "kite-splash-draw.c")                     # what it does is tried there
+    assert "until_the_end();" in draw[draw.index("int main("):]
+
+
+def test_the_picture_is_drawn_again_when_the_console_gets_the_screen():
+    """What was written while a compositor had it is in memory only (stripes, then a ring without its kite)."""
+    splash = read(SRC, "src", "kite-splash.c")
+    got = splash[splash.index("the console has the screen, %s"):]
+    assert got.index("whole = 1;") < got.index("settled = starting ? SETTLES : 0;") < got.index("taken = 0;")
 
 
 def test_a_newer_splash_answers_for_the_quiet_console_before_it_gets_it():

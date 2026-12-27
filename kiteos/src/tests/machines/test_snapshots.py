@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import unittest
 
 from kitemachines import snapshots, virt, vmxml
 
@@ -12,11 +13,9 @@ def _ready():
     try:
         import libvirt  # noqa: F401
     except ImportError:
-        print("     skipped: python3-libvirt is not installed here")
-        return False
+        raise unittest.SkipTest("no python3-libvirt")
     if not shutil.which("qemu-img"):
-        print("     skipped: qemu-img is not installed here")
-        return False
+        raise unittest.SkipTest("no qemu-img")
     return True
 
 

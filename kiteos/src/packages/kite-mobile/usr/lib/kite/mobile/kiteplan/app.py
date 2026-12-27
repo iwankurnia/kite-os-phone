@@ -9,6 +9,7 @@ import tempfile
 import urllib.parse
 
 import kitemobile as km
+import kitedate  # noqa: I001  (kitemobile says where it is)
 
 km.PhoneWindow
 import kiteui  # noqa: E402
@@ -36,12 +37,12 @@ def said_day(day, today=None, year=None):
     """Today, Tomorrow, Monday 4 January."""
     today = today or dt.date.today()
     away = (day - today).days
-    name = "%s %d %s" % (day.strftime("%A"), day.day, day.strftime("%B" if day.year == (year or today.year) else "%B %Y"))
+    name = kitedate.with_weekday(day) if day.year == (year or today.year) else "%s, %s" % (kitedate.weekday(day), kitedate.date(day))
     return {0: "Today, ", 1: "Tomorrow, ", -1: "Yesterday, "}.get(away, "") + name
 
 
 def short_day(day):
-    return "%s %d %s" % (day.strftime("%a"), day.day, day.strftime("%b" if day.year == dt.date.today().year else "%b %Y"))
+    return "%s %s" % (day.strftime("%a"), kitedate.date(day, short=True, year=day.year != dt.date.today().year))
 
 
 def hours(m, day=None):
@@ -246,7 +247,7 @@ class MonthPage(km.Page):
         self.chosen(self.today)
 
     def named(self, first):
-        self.set_title(first.strftime("%B" if first.year == self.today.year else "%B %Y"))
+        self.set_title(first.strftime("%OB").capitalize() if first.year == self.today.year else kitedate.month(first.year, first.month))
 
     def marks(self, first, last):
         return {day: [kind_of(m) for m in found] for day, found in self.of.store.days(first, last).items()}
@@ -517,8 +518,8 @@ class EditPage(km.Page):
 
     def pick_day(self, title, day, chosen):
         sheet = km.Sheet(self.of, title)
-        named = km.Label(day.strftime("%B %Y"), use="body", xalign=0.5)
-        month = Month(day, on_month=lambda first: named.set_text(first.strftime("%B %Y")), on_tap=lambda new: (sheet.close(), chosen(new)))
+        named = km.Label(kitedate.month(day.year, day.month), use="body", xalign=0.5)
+        month = Month(day, on_month=lambda first: named.set_text(kitedate.month(first.year, first.month)), on_tap=lambda new: (sheet.close(), chosen(new)))
         sheet.add(named, month)
         sheet.open()
 

@@ -3,7 +3,8 @@
 
     clock(when)                 "14:05" or "2:05 pm"; WHEN: Unix time, a struct_time or a datetime
     clock(when, seconds=True)   "14:05:09" or "2:05:09 pm"
-    at("%-d %b %Y, ", when)     the date by strftime with the clock after it
+    at("%-d %b %Y, ", when)     the date by strftime with the clock after it; day, month and year in the
+                                form of the region (kitedate.py)
     follow(function)            call it after the choice was changed (for what stands on the screen)
 
 The choice is read once and followed from then on: no program asks the settings for every row of a list.
@@ -11,6 +12,8 @@ Names of files and lines of a log keep their 24 hours: they are sorted by them.
 """
 import threading
 import time
+
+import kitedate  # (beside this file)
 
 SCHEMA, KEY = "org.gnome.desktop.interface", "clock-format"
 
@@ -83,4 +86,7 @@ def clock(when, seconds=False):
 
 def at(date_format, when, seconds=False):
     t = _parts(when)
+    for form, words in (("%-d %B %Y", {}), ("%-d %b %Y", {"short": True}), ("%-d %b", {"short": True, "year": False})):
+        if form in date_format:                 # a date in words: in the region's own form
+            date_format = date_format.replace(form, kitedate.date(t, **words).replace("%", "%%"))
     return time.strftime(date_format, t) + clock(t, seconds)

@@ -253,6 +253,7 @@ class FakeRun(unittest.TestCase):
         self.assertIn("Windows on /dev/kitetestn1p3", self.read("etc/default/grub.d/zz-kite-dual-boot.cfg"))
         self.assertIn("UUID=4A1B-2C3D", self.read("etc/fstab"))
         self.assertEqual(self.read("etc/default/locale"), "LANG=id_ID.UTF-8\n")
+        self.assertEqual(self.read("etc/locale.conf"), "LANG=id_ID.UTF-8\n")     # one file and Debian's link to it
         self.assertFalse(self.read("etc/crypttab").replace("#", "").strip().startswith("luks"))
 
     def test_a_failing_step_stops_and_says_which(self):

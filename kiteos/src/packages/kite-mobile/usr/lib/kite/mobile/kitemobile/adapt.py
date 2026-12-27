@@ -636,7 +636,7 @@ def popup_menu(widget, _event, items):
     return sheet.ActionSheet(widget, sheet.menu_title(widget) or "Actions", actions).open()
 
 
-def confirm(parent, title, text=None, ok="OK", cancel="Cancel", destructive=False):
+def confirm(parent, title, text=None, ok="OK", cancel="Cancel", destructive=False, careful=False):
     return sheet.confirm(parent, title, text, ok=ok, cancel=cancel, danger=destructive)
 
 
