@@ -58,7 +58,9 @@ def main():
 def inside():
     sys.path.insert(0, MINE)
     log = open("/tmp/sound.log", "w", encoding="utf-8")
-    os.environ.update(GST_DEBUG="webkitpipewire*:5,webkit*capture*:4", GST_DEBUG_FILE="/tmp/gst.log", GST_DEBUG_NO_COLOR="1")
+    if os.path.exists("/tmp/sound.first"):
+        os.environ.update(GST_DEBUG="webkitpipewire*:5,webkit*capture*:4", GST_DEBUG_FILE="/tmp/gst.log", GST_DEBUG_NO_COLOR="1")
+    open("/tmp/sound.first", "a", encoding="ascii").close()
     for program in ("pipewire", "wireplumber", "pipewire-pulse"):
         subprocess.Popen([program], stdout=log, stderr=log)
         time.sleep(1)
@@ -181,6 +183,18 @@ def inside():
     check("and the browser has kept its", GLib.get_prgname() == "org.kiteos.Browser" and Gio.Application.get_default() is app, GLib.get_prgname())
     events.clear()
     films = new("https://shop.test/")
+
+    def bus_of(tab):
+        pid = memory.processes().get(tab.process)
+        with open("/proc/%s/environ" % pid, "rb") as f:
+            env = dict(line.partition("=")[::2] for line in f.read().decode(errors="replace").split("\0"))
+        address = env.get("DBUS_SESSION_BUS_ADDRESS", "")
+        path = address.partition("path=")[2].partition(",")[0]
+        there = os.path.exists("/proc/%s/root%s" % (pid, path))
+        print("     its bus:", address, there, "proxies", subprocess.run("ps -eo pid,stat,args | grep -c [x]dg-dbus-proxy", shell=True, capture_output=True, text=True, check=False).stdout.strip(),
+              os.listdir(os.environ["XDG_RUNTIME_DIR"]), {k: v for k, v in env.items() if k.startswith(("GST", "XDG_R"))}, flush=True)
+    bus_of(page)
+    bus_of(films)
     js(films, WANTS.replace("audio:true", "video:true").replace("getAudioTracks", "getVideoTracks").replace("hears", "sees"))
     until(lambda: [v for v in events if v[0] == "permission"], 10)
     asked = [v for v in events if v[0] == "permission"]
@@ -215,6 +229,7 @@ def inside():
             heard.clear()
             tab = new("https://news.test" + path, private=private)
             js(tab, "v.play();''")
+            bus_of(tab)
             until(lambda: listen.current() is not None, 8)
             until(lambda: False, 1)
             now = listen.current()
