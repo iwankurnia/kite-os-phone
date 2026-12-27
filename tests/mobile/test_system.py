@@ -452,7 +452,7 @@ def test_a_card_slot_leaves_the_laptops_own_names_alone():
     """KiteOS 2026.12.21 has a method of the same name, called by the bus with three words: an exception at each start of the shell."""
     pytest.importorskip("gi")
     slot = importlib.import_module("phoneshell.cardslot")
-    assert set(vars(slot.CardSlot)) & set(vars(slot.drives.Drives)) - {"__doc__", "__module__", "__init__"} == {"consider"}
+    assert {n for n in vars(slot.CardSlot) if n in vars(slot.drives.Drives) and not n.startswith("__")} == {"consider"}
 
 
 def test_printers_that_only_say_that_they_are_there():
