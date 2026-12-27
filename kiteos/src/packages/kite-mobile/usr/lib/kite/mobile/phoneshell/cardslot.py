@@ -20,10 +20,14 @@ class CardSlot(drives.Drives):
         super().__init__(app)
         self.monitor.connect("drive-connected", lambda _m, drive: self.came.update({drive: time.monotonic()}))
         self.monitor.connect("drive-disconnected", lambda _m, drive: self.came.pop(drive, None))
+        # opened, and let go of again: by somebody who takes it out
+        self.monitor.connect("mount-removed", lambda _m, mount: self.came.pop(mount.get_drive(), None))
 
     def just_come(self, volume):
+        if super().just_come(volume):
+            return True
         when = self.came.get(volume.get_drive())
-        return super().just_come(volume) or when is not None and time.monotonic() - when < READ
+        return when is not None and time.monotonic() - when < READ
 
     def consider(self, volume, quiet=False):
         if ownstorage.built_in(volume):
