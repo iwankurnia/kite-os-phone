@@ -221,7 +221,7 @@ def test_the_page_stays_after_a_key():
 
 def test_settings_has_the_switch():
     page = read("kitesettings", "pages", "keyboard.py")
-    assert '"osk_split": util.wf_bool("kite-shell", "osk_split", False)' in page
+    assert '"osk_split": util.truthy(values["kite-shell", "osk_split"])' in page
     assert 'title="Floating keyboard"' in page and 'util.wf_set("kite-shell", "osk_split"' in page
     assert '("osk-split", "Floating keyboard",' in page
 

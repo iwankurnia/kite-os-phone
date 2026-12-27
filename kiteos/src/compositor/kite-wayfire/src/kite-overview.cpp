@@ -79,6 +79,9 @@
 #include <wayfire/workarea.hpp>
 #include <wayfire/workspace-set.hpp>
 
+#define KITE_HAVE_IPC
+#include "kite-beat.hpp"
+
 #include <linux/input-event-codes.h>
 #include <sys/stat.h>
 
@@ -103,20 +106,30 @@ constexpr double PIXEL_BUDGET = 24e6;        // pixels kept for the windows' pic
 constexpr uint32_t FLASH_MS   = 350;         // the flash of something a finger has grabbed
 constexpr int SAVING_MS       = 200;         // Battery saver: a window's new contents at most this often
 constexpr int MAX_PICTURE     = 1024;
+constexpr int WARM_UP_MS      = 4000;
 const std::string PILL_ID     = "kite-taskview-search"; // the search field's layer-shell namespace
 const std::string PILL_TR     = "kite-overview";
 
-/** The time everything moves by, in ms. For looking at a movement frame by
- *  frame, KITE_OVERVIEW_SLOW=20 in the compositor's environment makes it all
- *  20 times slower (tests/rig; never set in a real session). */
-int64_t clock_now()
+const beat_time_t *the_time = nullptr; // while the plug-in is there
+
+/** For looking at a movement frame by frame, KITE_OVERVIEW_SLOW=20 in the
+ *  compositor's environment makes it all 20 times slower (tests/rig; never set
+ *  in a real session). */
+double slowly(double ms)
 {
     static const int slow = [] ()
     {
         const char *text = getenv("KITE_OVERVIEW_SLOW");
         return std::clamp(text ? std::atoi(text) : 1, 1, 100);
     } ();
-    return (int64_t)wf::get_current_time() / slow;
+    return ms / slow;
+}
+
+/** The time everything moves by, in ms. What is drawn goes by the time of its
+ *  frame instead (screen_t::now), or the steps would be uneven. */
+ms_t clock_now()
+{
+    return slowly(the_time ? the_time->now() : wf::get_current_time());
 }
 
 rect_t to_rect(const wf::geometry_t& g)
@@ -149,6 +162,7 @@ struct screen_t : public wf::pointer_interaction_t
     wf::plugin_activation_data_t active;
     std::shared_ptr<picture_node_t> node; // while Task view is up
     wf::effect_hook_t hook;
+    ms_t now = 0;                         // what the frame that is painted stands for (kite-beat.hpp)
     std::vector<item_ptr> items;          // bottom first
     std::unique_ptr<wallpaper_picture_t> wallpaper;
     wf::framebuffer_t icons;              // the wallpaper as it was, with the desktop's icons
@@ -229,6 +243,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
     void init() override
     {
         look = look_t::read();
+        the_time = &beats.time;
         init_output_tracking();
         auto& core = wf::get_core();
         core.connect(&on_swipe_begin);
@@ -247,17 +262,33 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
         core.connect(&on_other_wset);
         core.connect(&on_mapped);
         core.connect(&on_unmapped);
+        core.connect(&on_pre_unmap);
         core.connect(&on_plugin);
         core.connect(&on_config);
         register_ipc();
         idle_tidy.run_once([this] () { tidy_now(); });
+        warm_up.set_timeout(WARM_UP_MS, [this] () { warm(); });
+    }
+
+    /** Once, when the desktop has come up: what the first Task view would wait
+     *  for in the middle of its movement (counted with "frames": 8 refreshes of
+     *  15 missed on an Iris Xe that had never seen the shaders, 3 later on). */
+    void warm()
+    {
+        if (phase == SHUT)
+        {
+            painter.warm();
+            text_width(look.font, "Desktop 8");       // the fonts
+            preview::app_name("org.kiteos.Files");    // the index of the apps
+        }
     }
 
     void fini() override
     {
+        warm_up.disconnect();
         finish();
         for (auto m : {"open", "room", "close", "state", "filter", "select", "activate", "close-selected", "go", "step",
-                       "add", "desktops", "desktop-picture", "watch"})
+                       "add", "desktops", "desktop-picture", "watch", "frames"})
         {
             ipc->unregister_method(std::string("kite-overview/") + m);
         }
@@ -273,6 +304,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
                        (wf::signal::connection_base_t*)&on_pen_proximity,
                        (wf::signal::connection_base_t*)&on_other_wset,
                        (wf::signal::connection_base_t*)&on_mapped, (wf::signal::connection_base_t*)&on_unmapped,
+                       (wf::signal::connection_base_t*)&on_pre_unmap,
                        (wf::signal::connection_base_t*)&on_plugin, (wf::signal::connection_base_t*)&on_config})
         {
             c->disconnect();
@@ -301,6 +333,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
         desks.clear();
         sheets.clear();
         painter.release();
+        the_time = nullptr;
     }
 
     void handle_new_output(wf::output_t *output) override
@@ -521,6 +554,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
         }
 
         screens.erase(output);
+        beats.forget(output);
         if (home == output)
         {
             home = nullptr;
@@ -756,6 +790,8 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
     wf::output_t *home = nullptr; // the screen with the search field and the thumbnails
     std::map<wf::output_t*, std::unique_ptr<screen_t>> screens;
     std::vector<desk_ptr> desks;  // left to right, those that are leaving too
+    beats_t beats; // every screen's frames
+    wf::wl_timer<false> warm_up;
     look_t look;
     painter_t painter;
     /** The small drawings for one scale (two screens may have two). */
@@ -787,14 +823,14 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
     std::string text; // the search
     std::weak_ptr<item_t> hovered, selected;
     bool by_keys = false;     // the keyboard was last: its choice has the ring
-    int64_t pointer_moved = 0;
+    ms_t pointer_moved = 0;
     screen_t *pointer_on = nullptr;
     wf::pointf_t pointer_at{0, 0};
     hit_t pressed;
     wf::pointf_t pressed_at{0, 0};
     uint32_t pressed_button = 0;
     close_look_t close_look = CLOSE_REST;
-    int64_t wheel_at = 0;
+    ms_t wheel_at = 0;
     wf::wl_timer<false> linger, later, row_rest;
     wf::wl_idle_call idle_tidy, idle_scan, idle_look, idle_finish; // (one each: a second call replaces the first)
 
@@ -810,7 +846,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
         double w = 0, h = 0, gx = 0, gy = 0; // its size when it was picked up, and where it is held (0 to 1)
         wf::pointf_t at{0, 0};               // the pointer or finger, in the layout
         glide_t size;
-        int64_t flash = 0;
+        ms_t flash = 0;
         bool finger   = false;
         bool carried  = false;               // it was in the air already when Task view opened
         // what it is over: a desktop on a screen, or between two thumbnails
@@ -826,17 +862,17 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
 
     // -------------------------------------------------------------- state --
 
-    double open_at(int64_t now) const
+    double open_at(ms_t now) const
     {
         return updown.active() ? updown.at() : (look.still ? ((phase == SHUT) ? 0.0 : 1.0) : progress.at(now));
     }
 
-    double scroll_at(int64_t now) const
+    double scroll_at(ms_t now) const
     {
         return sideways.active() ? sideways.at() : scroll.at(now);
     }
 
-    void open_to(double to, int64_t now, int ms, curve_t curve)
+    void open_to(double to, ms_t now, int ms, curve_t curve)
     {
         if (look.still)
         {
@@ -848,13 +884,13 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
         }
     }
 
-    bool settled(int64_t now) const
+    bool settled(ms_t now) const
     {
         return (phase == OPEN) && !scroll.running(now) && !sideways.active() && !updown.active();
     }
 
     /** Where place INDEX of the row is, in desktops, while some come or go. */
-    double place_x(double index, int64_t now) const
+    double place_x(double index, ms_t now) const
     {
         double x = 0;
         const int whole = (int)std::floor(index);
@@ -867,7 +903,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
         return x + part * ((whole < (int)desks.size()) && (whole >= 0) ? desks[whole]->share.at(now) : 1.0);
     }
 
-    double offset(int place, int64_t now) const
+    double offset(int place, ms_t now) const
     {
         return place_x(place, now) - place_x(scroll_at(now), now);
     }
@@ -1431,6 +1467,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
         s.node->paint = [this, raw] (const wf::render_target_t& t, const wf::region_t& d) { paint(*raw, t, d); };
         s.wallpaper = wallpaper_of(s);
         s.whole  = true;
+        s.now    = clock_now();
         s.frozen = false;
         s.items.clear();
         s.cut.jump(0);
@@ -1520,6 +1557,12 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
     {
         auto o = s.output;
         o->render->rem_effect(&s.hook);
+        if (s.was_moving)
+        {
+            s.was_moving = false;
+            beats.of(o).end();
+        }
+
         wf::scene::damage_node(s.node, s.node->get_bounding_box());
         wf::scene::remove_child(s.node);
         s.node = nullptr;
@@ -1898,7 +1941,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
     /** The thumbnails by place, "New desktop" after them. Closed up: where a
      *  dragged window would go is asked of the row without its opening, which
      *  would move away from under the pointer. */
-    std::vector<rect_t> thumbs_now(const screen_t& s, int64_t now, const frame_t& f, bool closed_up = false) const
+    std::vector<rect_t> thumbs_now(const screen_t& s, ms_t now, const frame_t& f, bool closed_up = false) const
     {
         std::vector<double> share;
         for (auto& d : desks)
@@ -1914,7 +1957,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
 
     /** Where ITEM's picture is on the card in the middle (as if its desktop
      *  were the one on screen), Task view P open. */
-    rect_t on_middle(const screen_t& s, const item_t& item, int64_t now, double p, const frame_t& f) const
+    rect_t on_middle(const screen_t& s, const item_t& item, ms_t now, double p, const frame_t& f) const
     {
         rect_t r = item.tile(now);
         if (s.laid_on != f.card)
@@ -1935,7 +1978,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
         return (pop < 1) ? r.scaled(std::max(0.01, pop), r.cx(), r.cy()) : r;
     }
 
-    rect_t pose(const screen_t& s, const item_t& item, int64_t now, double p, const frame_t& f) const
+    rect_t pose(const screen_t& s, const item_t& item, ms_t now, double p, const frame_t& f) const
     {
         const auto r     = on_middle(s, item, now, p, f);
         const int place  = place_of(item.desk);
@@ -1951,7 +1994,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
     }
 
     /** The dragged window, on screen S. */
-    rect_t drag_rect(const screen_t& s, int64_t now) const
+    rect_t drag_rect(const screen_t& s, ms_t now) const
     {
         const double k = drag.size.at(now);
         const auto c   = s.corner();
@@ -1960,7 +2003,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
 
     // --------------------------------------------------------- every frame --
 
-    bool moving(int64_t now) const
+    bool moving(ms_t now) const
     {
         if (progress.running(now) || scroll.running(now) || add_share.running(now) || row_shift.running(now) ||
             fade.running(now))
@@ -1973,14 +2016,14 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
 
     /** Something in the row lights up or goes out (or just did: one frame
      *  more, at rest). */
-    bool row_glows(int64_t now) const
+    bool row_glows(ms_t now) const
     {
         auto on = [now] (const glide_t& g) { return (g.ms > 0) && (now - g.start < g.ms + 100); };
         return on(add_hover) || std::any_of(desks.begin(), desks.end(),
             [on] (auto& d) { return on(d->hover) || on(d->name_hover); });
     }
 
-    bool moving(const screen_t& s, int64_t now) const
+    bool moving(const screen_t& s, ms_t now) const
     {
         return s.cut.running(now) || std::any_of(s.items.begin(), s.items.end(),
             [now] (auto& i) { return i->moving(now); });
@@ -1988,7 +2031,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
 
     void on_frame(screen_t& s)
     {
-        const auto now = clock_now();
+        const auto now = s.now = slowly(beats.of(s.output).frame());
         advance(now);
         if (!s.node)
         {
@@ -2019,6 +2062,14 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
             }
         }
 
+        if (move && !s.was_moving)
+        {
+            beats.of(s.output).begin((phase == OPENING) ? "open" : (phase == CLOSING) ? "close" : "move");
+        } else if (!move && s.was_moving)
+        {
+            beats.of(s.output).end();
+        }
+
         s.whole = false;
         if (move || s.was_moving)
         {
@@ -2029,7 +2080,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
     }
 
     /** What ends by itself. */
-    void advance(int64_t now)
+    void advance(ms_t now)
     {
         pill_alpha(look.still ? fade.at(now) : std::clamp((open_at(now) - 0.4) / 0.5, 0.0, 1.0));
         const bool on_way = progress.running(now) || fade.running(now) || updown.active();
@@ -2098,7 +2149,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
     }
 
     /** Whether ITEM shows its title and close button now, and how much. */
-    double furniture(const item_t& i, int64_t now) const
+    double furniture(const item_t& i, ms_t now) const
     {
         return i.gone ? 0 : i.hover.at(now);
     }
@@ -2108,7 +2159,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
      *  2026-12-13 and again 2026-12-22: "make sure close button always show on
      *  touch"). It comes with the picture and goes with a desktop that leaves
      *  the middle. */
-    double for_finger(const item_t& i, int64_t now) const
+    double for_finger(const item_t& i, ms_t now) const
     {
         if (!kite::touch::shield_up() || i.gone || i.hidden)
         {
@@ -2135,7 +2186,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
 
     /** How much of the X on a thumbnail shows: under the pointer, and always
      *  while a finger is in use, as the windows'. Never on the only desktop. */
-    double thumb_close_shown(const desk_t& d, int64_t now) const
+    double thumb_close_shown(const desk_t& d, ms_t now) const
     {
         if (d.leaving || (count() < 2))
         {
@@ -2146,7 +2197,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
     }
 
     /** Whatever cairo has to draw, before the painting begins. */
-    void prepare(screen_t& s, float scale, int64_t now)
+    void prepare(screen_t& s, float scale, ms_t now)
     {
         for (auto& i : s.items)
         {
@@ -2270,7 +2321,8 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
             const auto& b = p.picture->box;
             const double kx = window.w / std::max(1.0, p.at.w), ky = window.h / std::max(1.0, p.at.h);
             const rect_t dst{window.x + b.x * kx, window.y + b.y * ky, b.w * kx, b.h * ky};
-            painter.picture(p.picture->tex(), p.picture->width(), p.picture->height(), true, dst, {0, 0, 1, 1}, alpha);
+            painter.picture(p.picture->tex(), p.picture->width(), p.picture->height(), p.picture->flipped(), dst, p.picture->part,
+                alpha);
         }
     }
 
@@ -2316,7 +2368,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
 
     void paint(screen_t& s, const wf::render_target_t& target, const wf::region_t& region)
     {
-        const auto now = clock_now();
+        const auto now = s.now;
         const double p = open_at(now);
         // The wallpaper: not while Task view closes, when the icons come back
         // on the real one (the picture has them already, fading in).
@@ -2363,7 +2415,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
         painter.end();
     }
 
-    void paint_all(screen_t& s, const wf::render_target_t& target, const wf::region_t& region, int64_t now, double p)
+    void paint_all(screen_t& s, const wf::render_target_t& target, const wf::region_t& region, ms_t now, double p)
     {
         const auto area = s.area(), work = s.work();
         const auto f    = frame_of(s);
@@ -2469,7 +2521,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
         draw_stamp(it->second, {r.cx() - all / 2, cy - all / 2, all, all}, alpha, px, rest && (k == 1));
     }
 
-    void paint_furniture(const screen_t& s, const item_t& i, int64_t now, double p, const frame_t& f, double px)
+    void paint_furniture(const screen_t& s, const item_t& i, ms_t now, double p, const frame_t& f, double px)
     {
         const bool chosen = by_keys && !selected.expired() && (selected.lock().get() == &i);
         const double show = furniture(i, now) * std::clamp((p - 0.8) / 0.2, 0.0, 1.0);
@@ -2506,7 +2558,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
     }
 
     /** The row of thumbnails. */
-    void paint_strip(const screen_t& s, const frame_t& f, int64_t now, double px)
+    void paint_strip(const screen_t& s, const frame_t& f, ms_t now, double px)
     {
         const auto t    = thumbs_now(s, now, f);
         const auto work = s.work();
@@ -2632,7 +2684,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
         draw_stamp(n, at, alpha, px, rest);
     }
 
-    void paint_dragged(const screen_t& s, int64_t now, double px)
+    void paint_dragged(const screen_t& s, ms_t now, double px)
     {
         const auto r = drag_rect(s, now);
         if (!r.grown(60).meets(s.area()))
@@ -2693,7 +2745,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
     // -------------------------------------------- pointer, hover, clicks --
 
     /** What is at AT on screen S. */
-    hit_t hit(const screen_t& s, wf::pointf_t at, int64_t now) const
+    hit_t hit(const screen_t& s, wf::pointf_t at, ms_t now) const
     {
         hit_t h;
         const auto f = frame_of(s);
@@ -3123,7 +3175,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
         }
     }
 
-    int64_t closing_from_here = -100000;
+    ms_t closing_from_here = -100000;
 
     void ask_name(const screen_t& s, int place)
     {
@@ -3729,7 +3781,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
     }
 
     /** Dropped on nothing: it goes back. */
-    void fly_home(screen_t& s, item_t& item, int64_t now, const drag_t& d)
+    void fly_home(screen_t& s, item_t& item, ms_t now, const drag_t& d)
     {
         drag = d;
         const auto r = drag_rect(s, now);
@@ -4092,7 +4144,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
     }
 
     /** Up from the desktop, or up and down with Task view there. */
-    bool begin_updown(swipe_kind_t kind, double distance, bool up, int64_t now)
+    bool begin_updown(swipe_kind_t kind, double distance, bool up, ms_t now)
     {
         if (drag.item || touch_busy() || ((phase == SHUT) && !up))
         {
@@ -4122,7 +4174,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
         return true;
     }
 
-    void end_updown(int64_t now, bool cancelled)
+    void end_updown(ms_t now, bool cancelled)
     {
         const auto end = cancelled ? updown.cancel(now) : updown.end(now);
         progress.jump(updown.at());
@@ -4140,7 +4192,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
         kick(true);
     }
 
-    void begin_sideways(swipe_kind_t kind, double distance, int64_t now)
+    void begin_sideways(swipe_kind_t kind, double distance, ms_t now)
     {
         if (look.still || drag.item)
         {
@@ -4162,7 +4214,7 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
         }
     }
 
-    void end_sideways(int64_t now, bool cancelled)
+    void end_sideways(ms_t now, bool cancelled)
     {
         if (!sideways.active())
         {
@@ -4633,6 +4685,24 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
         }
     };
 
+    /** A window is about to go: its picture fades, so there has to be one of our own. */
+    wf::signal::connection_t<wf::view_pre_unmap_signal> on_pre_unmap = [this] (wf::view_pre_unmap_signal *ev)
+    {
+        for (auto& [o, s] : screens)
+        {
+            for (auto& i : s->items)
+            {
+                for (auto& p : i->parts)
+                {
+                    if (p.picture->view.get() == ev->view.get())
+                    {
+                        p.picture->keep();
+                    }
+                }
+            }
+        }
+    };
+
     wf::signal::connection_t<wf::view_unmapped_signal> on_unmapped = [this] (wf::view_unmapped_signal *ev)
     {
         auto view = wf::toplevel_cast(ev->view);
@@ -4955,6 +5025,8 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
                 const auto r = pose(*s, *i, now, open_at(now), f);
                 nlohmann::json w;
                 w["id"]      = i->view->get_id();
+                w["copied"]  = std::any_of(i->parts.begin(), i->parts.end(),
+                    [] (auto& p) { return p.picture->ready() && !p.picture->borrowed(); });
                 w["desktop"] = number_of(std::max(0, place_of(i->desk)));
                 w["output"]  = o->get_id();
                 w["hidden"]  = i->hidden;
@@ -5107,6 +5179,10 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
             return j;
         });
         method("desktops", [this] (const nlohmann::json& data) { return set_desktops(data); });
+        method("frames", [this] (const nlohmann::json& data)
+        {
+            return beats.report(data.is_object() && data.value("clear", false));
+        });
         method("desktop-picture", [this] (const nlohmann::json& data) { return desktop_picture(data); });
         ipc->register_method("kite-overview/watch", wf::ipc::method_callback_full(
             [this] (nlohmann::json, wf::ipc::client_interface_t *client)
@@ -5248,8 +5324,8 @@ class overview_t : public wf::plugin_interface_t, public wf::per_output_tracker_
                     auto& p = *pictures[i];
                     const auto r   = mapped(places.slots[i], card, {0, 0, (double)w, (double)h});
                     const double k = r.w / std::max(1.0, real[i].w);
-                    painter.picture(p.tex(), p.width(), p.height(), true,
-                        {r.x + p.box.x * k, r.y + p.box.y * k, p.box.w * k, p.box.h * k}, {0, 0, 1, 1},
+                    painter.picture(p.tex(), p.width(), p.height(), p.flipped(),
+                        {r.x + p.box.x * k, r.y + p.box.y * k, p.box.w * k, p.box.h * k}, p.part,
                         views[i]->minimized ? MINIMISED : 1.0f);
                 }
             }

@@ -6,6 +6,8 @@ import subprocess
 from . import config
 
 NMCLI = os.environ.get("KITE_NMCLI", "nmcli") if config._TESTING else "nmcli"
+# NetworkManager makes this folder when it starts and leaves it there.
+NM_RUN = os.environ.get("KITE_NM_RUN", "/run/NetworkManager") if config._TESTING else "/run/NetworkManager"
 # Connection types that are networks a person chooses to join; the rest
 # (loopback, bridges, tun of containers) are not listed on the Networks page.
 NETWORK_TYPES = {
@@ -39,7 +41,8 @@ def split_terse(line):
 
 def _nmcli(*args, timeout=10):
     try:
-        res = subprocess.run([NMCLI, "-t", *args], capture_output=True, text=True, timeout=timeout)
+        res = subprocess.run([NMCLI, "-t", *args], capture_output=True, text=True, timeout=timeout,
+                             env=dict(os.environ, LC_ALL="C.UTF-8"))        # "yes" is translated elsewhere
     except (OSError, subprocess.SubprocessError):
         return None
     if res.returncode != 0:
@@ -48,8 +51,9 @@ def _nmcli(*args, timeout=10):
 
 
 def _names(*which):
-    """{uuid: name}. Asked for apart from everything the rules are made of: a name is a network's own
-    word for itself, and a line end in one would else read as one more connection, of a trusted network."""
+    """{uuid: name}, asked for apart from everything the rules are made of: a name is an
+    access point's own word for itself, and a line end in one would read as one more
+    connection, of a trusted network."""
     out = {}
     for row in _nmcli("-f", "UUID,NAME", "connection", "show", *which) or ():
         if len(row) >= 2 and config.valid_uuid(row[0]):
@@ -88,7 +92,11 @@ def is_shared(uuid):
 
 
 def active():
-    """[{uuid, name, kind, device}] of the connections in use, or None."""
+    """[{uuid, name, kind, device}] of the connections in use, or None. At start-up
+    the rules load before NetworkManager runs, and the login waits for them: there
+    is nobody to ask then (its dispatcher runs the helper again with each network)."""
+    if not os.path.isdir(NM_RUN):
+        return []
     rows = _nmcli("-f", "UUID,TYPE,DEVICE", "connection", "show", "--active")
     if rows is None:
         return None
@@ -102,6 +110,36 @@ def active():
             continue
         out.append({"uuid": uuid, "name": names.get(uuid) or device, "kind": kind, "device": device})
     return out
+
+
+def metered(shared=()):
+    """The devices whose connection costs money, by NetworkManager's word (set in Settings >
+    Network, or guessed: modems, an Android phone's hotspot). A VPN goes over one of the
+    others: it counts when there is no network that costs nothing. SHARED: devices that
+    share this computer's network out (its own hotspot), which are no way to the internet.
+    On a phone the modem counts whatever its settings say: an app that is kept off mobile
+    data stays off it with an unlimited plan too."""
+    if not os.path.isdir(NM_RUN):
+        return []
+    # one line a field: GENERAL.DEVICE begins the next device
+    devices, paid, free, tunnels = [], [], [], []
+    for row in _nmcli("-f", "GENERAL.DEVICE,GENERAL.TYPE,GENERAL.IP-IFACE,GENERAL.METERED,GENERAL.STATE",
+                      "device", "show") or ():
+        if row[0] == "GENERAL.DEVICE":
+            devices.append({})
+        if devices and len(row) > 1:
+            devices[-1][row[0]] = ":".join(row[1:])
+    for d in devices:
+        kind, name = d.get("GENERAL.TYPE", ""), d.get("GENERAL.IP-IFACE") or d.get("GENERAL.DEVICE", "")
+        if not d.get("GENERAL.STATE", "").startswith("100") or not name or name in shared:
+            continue
+        if kind in ("tun", "wireguard", "vpn", "ppp"):
+            tunnels.append((name, d.get("GENERAL.METERED", "").startswith("yes")))
+        elif kind in ("wifi", "ethernet", "gsm", "cdma", "wwan", "bluetooth", "bt"):
+            modem = config.phone() and kind in ("gsm", "cdma", "wwan")
+            (paid if modem or d.get("GENERAL.METERED", "").startswith("yes") else free).append(name)
+    paid += [name for name, itself in tunnels if itself or (paid and not free)]
+    return sorted(set(paid))
 
 
 def with_profiles(conf, connections):

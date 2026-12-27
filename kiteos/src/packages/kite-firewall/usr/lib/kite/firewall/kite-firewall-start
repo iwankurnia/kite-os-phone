@@ -1,0 +1,37 @@
+#!/bin/sh
+# KiteOS Firewall at start-up (kite-firewall.service): the login waits for it, so it
+# loads the rules as kite-firewall-helper wrote them down at the last change, for a
+# computer that is on no network yet, instead of starting Python to work them out. The
+# helper runs again when a network comes (90-kite-firewall). The first line of the
+# file is the checksum of the settings it was made from: with other settings, no
+# file, or rules that do not load, the helper does it all, as it does in a system
+# that is up already (an update, NetworkManager runs).
+lib=/usr/lib/kite/firewall
+saved=/var/lib/kite/firewall
+conf=/etc/kite/firewall.json
+run=/run/kite/firewall
+nft=/usr/sbin/nft
+nm=/run/NetworkManager
+systemd=/run/systemd/system
+# (tests; systemd starts it with a clean environment)
+if [ -n "${KITE_FIREWALL_TEST:-}" ] && [ "$(id -u)" != 0 ]; then
+    lib=$KITE_FIREWALL_LIB saved=$KITE_FIREWALL_SAVED conf=$KITE_FIREWALL_CONF
+    run=$KITE_FIREWALL_RUN nft=$KITE_NFT nm=$KITE_NM_RUN systemd=/nonexistent
+fi
+
+quick() {
+    [ ! -d "$nm" ] && [ -r "$saved/start.nft" ] && [ -r "$saved/state.json" ] || return 1
+    made=none
+    if [ -e "$conf" ]; then made=$(sha256sum "$conf") || return 1; made=${made%% *}; fi
+    read -r first < "$saved/start.nft" || return 1
+    [ "$first" = "# made from $made" ] || return 1
+    "$nft" -f "$saved/start.nft" || return 1
+    mkdir -p "$run" && cp "$saved/state.json" "$run/state.json.start" && mv "$run/state.json.start" "$run/state.json"
+}
+
+quick 2>/dev/null || exec "$lib/kite-firewall-helper" apply
+# what the helper starts while there is something to watch
+if grep -q '"watch": true' "$run/state.json" && [ -d "$systemd" ]; then
+    systemctl --no-block start kite-firewall-watch.service
+fi
+exit 0

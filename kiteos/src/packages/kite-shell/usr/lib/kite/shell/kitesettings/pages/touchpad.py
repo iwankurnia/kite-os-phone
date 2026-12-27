@@ -49,20 +49,23 @@ def method_shown(option, value):
     return value if value in choices else METHOD_DEFAULTS[option]
 
 
-def gather():
-    values = {name: util.wf_bool("input", name, default) for name, default in BOOLS.items()}
-    for name in SPEEDS:
-        try:
-            values[name] = float(util.wf_get("input", name, "0") or 0)
-        except ValueError:
-            values[name] = 0.0
+def number(text, default):
     try:
-        values[SCROLL_SPEED] = float(util.wf_get("input", SCROLL_SPEED, "") or SCROLL_RANGE[3])
+        return float(text or default)
     except ValueError:
-        values[SCROLL_SPEED] = SCROLL_RANGE[3]
+        return default
+
+
+def gather():
+    names = (*BOOLS, *SPEEDS, SCROLL_SPEED, *METHOD_DEFAULTS, "mouse_accel_profile")
+    have = {name: value for (_section, name), value in util.wf_read(*[("input", name) for name in names]).items()}
+    values = {name: util.truthy(have[name], default) for name, default in BOOLS.items()}
+    for name in SPEEDS:
+        values[name] = number(have[name], 0.0)
+    values[SCROLL_SPEED] = number(have[SCROLL_SPEED], SCROLL_RANGE[3])
     for name in METHOD_DEFAULTS:
-        values[name] = method_shown(name, util.wf_get("input", name, "default"))
-    values["precision"] = (util.wf_get("input", "mouse_accel_profile", "default") or "default") != "flat"
+        values[name] = method_shown(name, have[name])
+    values["precision"] = (have["mouse_accel_profile"] or "default") != "flat"
     values["follow_focus"] = None
     if plugin_installed(FOLLOW_FOCUS):
         rc, out = util.run([util.shell_config(), "plugin", "list"])
@@ -115,7 +118,8 @@ class Page(BasePage):
         touch.add_row(self.slider_row("touch-speed", "touchpad_cursor_speed", "How far the pointer moves",
                                       "Pointer speed"))
         low, high, step, usual = SCROLL_RANGE
-        self.scroll_slider = widgets.slider(low, high, step, usual, self.set_scroll_speed, settle_ms=250, width=200)
+        self.scroll_slider = widgets.slider(low, high, step, usual, self.set_scroll_speed, settle_ms=250, width=200,
+                                            on_move=lambda v: self.scroll_label.set_text(scroll_words(v)))
         self.scroll_label = widgets.value_label(scroll_words(usual))
         self.scroll_label.set_size_request(48, -1)
         touch.add_row(self.row("touch-scroll-speed", "How far two fingers move a page",
@@ -158,9 +162,9 @@ class Page(BasePage):
         return self.row(key, subtitle, switch, title=title)
 
     def slider_row(self, key, option, subtitle, title=None):
-        slider = widgets.slider(-1.0, 1.0, 0.1, 0.0, lambda v: self.set_speed(option, v), settle_ms=250,
-                                width=200)
         label = widgets.value_label(speed_words(0.0))
+        slider = widgets.slider(-1.0, 1.0, 0.1, 0.0, lambda v: self.set_speed(option, v), settle_ms=250,
+                                width=200, on_move=lambda v: label.set_text(speed_words(v)))
         label.set_size_request(48, -1)
         self.sliders[option] = slider
         self.value_labels[option] = label
@@ -173,6 +177,9 @@ class Page(BasePage):
         return self.row(key, subtitle, drop)
 
     def shown(self):
+        self.reread()
+
+    def reread(self):
         self.later(gather, self.fill)
 
     def fill(self, values):
@@ -197,20 +204,16 @@ class Page(BasePage):
         widgets.show(self.follow_row, values["follow_focus"] is not None)
 
     def set_option(self, option, value):
-        kiteui.run_async(lambda: util.wf_set("input", option, value))
+        self.save(lambda: util.wf_set("input", option, value))
 
     def on_precision(self, on):
-        kiteui.run_async(lambda: util.wf_set("input", "mouse_accel_profile", "adaptive" if on else "flat"))
+        self.save(lambda: util.wf_set("input", "mouse_accel_profile", "adaptive" if on else "flat"))
 
     def on_follow_focus(self, on):
-        kiteui.run_async(lambda: util.run([util.shell_config(), "plugin", "on" if on else "off", FOLLOW_FOCUS]))
+        self.save(lambda: util.run([util.shell_config(), "plugin", "on" if on else "off", FOLLOW_FOCUS])[0] == 0)
 
     def set_scroll_speed(self, value):
-        value = round(value, 2)
-        self.scroll_label.set_text(scroll_words(value))
-        kiteui.run_async(lambda: util.wf_set("input", SCROLL_SPEED, value))
+        self.save(lambda: util.wf_set("input", SCROLL_SPEED, round(value, 2)))
 
     def set_speed(self, option, value):
-        value = round(value, 2)
-        self.value_labels[option].set_text(speed_words(value))
-        kiteui.run_async(lambda: util.wf_set("input", option, value))
+        self.save(lambda: util.wf_set("input", option, round(value, 2)))

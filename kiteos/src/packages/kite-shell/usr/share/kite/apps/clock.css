@@ -34,7 +34,7 @@ spinbutton.kite-clock-wheel { font-feature-settings: "tnum"; }
 /* the days an alarm repeats on: the chosen ones in the accent */
 .kite-clock-day { min-width: 22px; min-height: 22px; border-radius: 999px; font-size: 8.5pt; font-weight: 600;
                   color: @kite_muted; }
-.kite-clock-day.on { background-color: @kite_accent_soft; color: @kite_accent; }
+.kite-clock-day.on { background-color: @kite_accent_soft; color: @kite_accent_text; }
 .kite-clock-alarm.off .kite-clock-day.on { background-color: @kite_fill; color: @kite_muted; }
 button.kite-clock-daybutton { min-width: 34px; min-height: 34px; padding: 0; border-radius: 999px; }
 button.kite-clock-daybutton:checked, button.kite-clock-daybutton:checked:hover {

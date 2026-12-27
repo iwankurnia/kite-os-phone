@@ -8,10 +8,19 @@ X11 still run (through XWayland). A taskbar at the bottom has **Start**, Task
 view and your apps in the middle; the tray, the quick settings (network,
 volume, battery) and the clock on the right. Fluent theme, the KiteOS icons.
 
-- **Start:** tap the **Search** key (Super + Space) or click Start. Type to
-  search apps and settings (Enter opens the first), Esc closes it. Your name,
-  the Settings button and the power button (lock, sleep, restart, shut down,
-  sign out) are at the bottom.
+- **Start:** tap the **Search** key (Super + Space) or click Start. On top are your **Pinned** apps, under them the four
+  you used last and **All Apps** by the alphabet (the letters beside it jump). Drag an app up to pin it, along
+  the cards to arrange them, onto another app to make a folder of the two; a click on a folder opens it over Start:
+  click its name to change it, click beside it to close it, **Launch All** opens everything in it. A right click has the rest (pin to Start or the
+  taskbar, move into or out of a folder). Red numbers count an app's notifications. At the bottom: you (Your account),
+  processor and memory (Task Manager), Settings and Power (lock, sleep, restart, shut down, sign out); a right click
+  there chooses what is shown.
+- **Search in Start:** just type. Enter opens the best match; under it are its own actions (New Window, files opened with
+  it last), other apps, pages of Settings, your files and the web. While the app runs, `>kill …` ends it (asked once
+  more). The arrow keys walk through everything, Tab from part to part, Esc closes a folder, then Start.
+- **Commands in Start:** type `>` and a command: Enter runs it in Terminal, exactly as typed, Ctrl+Enter without a
+  window; Tab writes out a program's name. The last 20 are kept on this computer (Clear the last commands empties the
+  list); one that begins with a space is not kept.
 - **Change an app's launcher:** right-click the app in Start, **Edit
   launcher…**: its name, icon, description, command, the folder it starts in,
   search words, and whether it runs in a terminal. **Text** shows the whole
@@ -43,7 +52,7 @@ volume, battery) and the clock on the right. Fluent theme, the KiteOS icons.
   a new window.
 - **Quick settings** (click the network, volume and battery icons): Wi-Fi,
   Bluetooth, volume, brightness and the power mode, plus Settings, Lock and
-  the power menu. **Notifications** pop up at the bottom right; the calendar
+  the power menu. **Notifications** pop up at the bottom right (messages of apps that offer it have a Reply button, there and later in the list); the calendar
   (click the clock) keeps the ones you have not read.
 - **Keys:** Super+L locks the screen, Super+E opens Files, Super+I Settings,
   Ctrl+Shift+Esc Task Manager, Print Screen takes a screenshot (Shift+Print
@@ -103,7 +112,9 @@ desktop itself has no right-click menu).
 **Task Manager** (Ctrl + Shift + Esc, or Task Manager in the menu): one list
 of everything running, each app with everything it started on one row, with
 CPU, memory, disk and network shaded by load; click a column to sort the whole
-list by it; **End task** quits one. (Network per
+list by it; **End task** quits one. Containers and virtual machines are one row,
+**Machines** (also found by searching docker or podman): open it for a row per container
+and virtual machine, which can be ended one by one. (Network per
 app counts TCP traffic: QUIC, which Brave uses for YouTube and Google, cannot
 be counted per app on Linux; Performance > Wi-Fi shows all of it.)
 **Performance** has live graphs for CPU, memory (with a swap graph and zswap's
@@ -161,7 +172,8 @@ in `/etc/keyd/`.
   a press of any length. Not every button can: some send down and up at once,
   and some let only one press through every second or two.
   When the screen is dark a press only switches it on again, locked or not
-  (any key or the touchpad does too); on the lock screen a press switches
+  (any key or the touchpad does too, and that key does nothing else, but for
+  volume, brightness and play); on the lock screen a press switches
   the screen off. While
   the screen is dark, however it went dark, the touchscreen and pen are off:
   a touch does nothing. Holding it down for several seconds still forces it
@@ -171,6 +183,11 @@ in `/etc/keyd/`.
 - Change the delay: `sudo KITE_HIBERNATE_DELAY=30min kite-hibernate-setup`
 - Status/diagnosis: `sudo kite-hibernate-setup --check`
 - Hibernating and resuming takes roughly 10–30 s on eMMC.
+- **At the login page** the screen goes dark after a minute without use, and a
+  laptop on battery sleeps after five.
+- A laptop that is warm in the bag has been woken by something: Settings > Battery (and `kite-power sleep`)
+  says what ended the last sleep, where the computer tells (the lid, a button, a timer, a USB device by its name,
+  the network). After deep sleep (S3) many do not.
 
 ## Battery
 
@@ -295,6 +312,15 @@ just works).
   from the last ten years, by USB or network) appear in **Settings → Print
   Settings** and in **Document Scanner**. Nothing for them runs until you
   print or scan.
+- **Printing:** **Ctrl+P**, or **Print…** in the menu, in Preview (pictures
+  and PDFs), Text Editor, Notes, Paint and Brave. Pages keep their real size
+  and are made smaller only where they do not fit the paper; the last tab of
+  the dialog has the other sizes. **Preview** shows the pages first, and
+  **Print to File** makes a PDF of them. To print a PDF, open it in Preview.
+  A document that takes long to print says so in a notification with
+  **Cancel**, and you can work on meanwhile.
+- **Printers on your network** are listed in **Settings → Printers** without
+  being added; they are looked for while that page is open.
 - **Older printers** (HP, Epson, Canon, Samsung, Brother, Kyocera and others):
   the drivers Debian has are included. Add the printer in **Print Settings**
   and choose its model there.
@@ -309,6 +335,15 @@ just works).
   `boltctl enroll`.
 - **Fingerprint reader and face sign-in:** see "Signing in with a finger or
   your face" below.
+- **Mobile broadband** (a card in the laptop, or a USB modem): it is started when a modem is there. Set the
+  connection up with **Advanced Network Configuration** in Start (your provider is on its list). Modems that are only a
+  serial port need `sudo systemctl enable --now ModemManager`; some built-in ones are locked by their maker
+  until ModemManager is allowed to unlock them (its documentation: "FCC unlock").
+- **Connections that cost money** (a phone's hotspot, mobile data): with the KiteOS Firewall installed, **Firewall →
+  Metered networks** keeps the apps you choose off them; they go on with the next network. Settings → Network →
+  IP settings says whether a connection is metered.
+- **Speakers with a protecting amplifier** (many newer laptops): when its firmware is missing, Settings → Drivers says so and
+  KiteOS plays them without its extra loudness.
 - **Firmware updates from the maker** (BIOS, SSD, dock): **Settings →
   Firmware Updates** lists the devices, checks when you press the button and
   installs what the maker offers. KiteOS does not check in the background.
@@ -362,6 +397,15 @@ stay on the open driver (Debian 13 has no driver for them).
   choose *Enroll MOK*, *Continue*, *Yes*, and type that password. Until that
   is done, neither NVIDIA's driver nor the open one drives the chip.
 - Every kernel update builds the driver again (about a minute).
+
+## Wrong passwords
+
+Four wrong passwords in a row cost nothing. After the fifth the next try waits
+30 seconds, and longer after each further one, 15 minutes at most; the screen
+says how long, also after a restart. The right password ends it, and a day
+later it is forgotten. The lock screen, the login screen, `sudo` and remote
+sign-in count for themselves, so nobody who types nonsense at one of them
+shuts you out of another. A finger or your face still works meanwhile.
 
 ## Signing in with a finger or your face
 
@@ -545,6 +589,25 @@ sudo kite-storage remove gimp
 kite-storage status
 ```
 
+A move that was cut off (a power cut, a pulled cable) is finished or undone when
+the computer starts next, or by hand with `sudo kite-storage heal`; for some of
+it the disk has to be connected. Where it cannot be sure that a copy is not
+needed any more, it stays beside the folder as `NAME.kept-DATE`. A folder that
+a program is using is not moved: close the program first.
+
+**Backup** (Settings) copies folders that you moved to the external disk too.
+While that disk is not connected, the backup keeps the copy from before and
+says from which day; it also says when only a part of a folder was copied, and
+names links to other drives, which it does not follow.
+
+## Behind a proxy
+
+**Settings → Network → Proxy**, only where the network's owner asks for one.
+With **Manual**, apps, Terminal, updates and App Centre use it; for the last
+two an administrator's password is asked for, as they run as the system
+(`/etc/kite/proxy` and `/etc/apt/apt.conf.d/62kite-proxy`). A **setup script**
+works for apps only. A Terminal that was open before has to be opened again.
+
 ## Drives in Files: format, check and partitions
 
 Every drive shows in Files' side bar under **Devices** and in **Computer**,
@@ -583,6 +646,35 @@ What Files allows:
 | The disk KiteOS runs from (/, /boot, /boot/efi, /home or swap on it) | Never; only Properties |
 | Anything in a RAID or LVM set, a disc drive, an empty card reader | Never |
 
+## Machines: containers and virtual machines
+
+**Machines** is an extra (App Centre > KiteOS extras). It does what Docker Desktop and VMware do. Nothing of it runs
+while nothing is used.
+
+- **Overview** shows what runs, what it takes now, what needs a look (a container that stopped with an error, or that
+  crashes and starts again and again), what takes the disk, and what happened lately. **Run something ready-made**
+  opens the Run dialog already filled in: nginx, PostgreSQL, Redis, MariaDB, Adminer, Python.
+- **Search** in the side bar, or **Ctrl+K**, finds any container, image, volume, network, machine or setting.
+- **Containers** is a table; click a column's title to sort, and the button with two columns to choose what it shows. Tick
+  several to start, stop, restart, pause or delete them together (Ctrl+A ticks all, Space the one you are on, Delete
+  deletes, the menu key opens its menu). A compose project is one line that opens to its containers; its page has the
+  logs of all of them as one. The menu of a container has more: **Copy docker run**, **Limits and restarts**, **Save as an
+  image**, **Export its files**.
+- A container's page has **Logs** (search, timestamps, save the whole log; web addresses open), **Inspect** (in words, or
+  as JSON), **Mounts**, **Terminal**, **Files** and **Stats**. In **Files** you go through its folders, change a text file,
+  save files here, drop files into it, and see what the container added, changed and deleted.
+- **Images**: pull, build, push, tag, save to a file and bring in from one, what each layer is, which containers use it.
+- **Volumes**: look at the files in one, clone it, empty it, export it to a .tar.gz and import one again. Containers that
+  use it are stopped meanwhile and started again.
+- **Networks**: put containers that work together on one of yours; they then reach each other by their names.
+- **Builds**: choose a folder with a Dockerfile. Every build made here is kept with its log (the last 50).
+- **The engine's state is at the foot of the side bar**; a click there pauses, resumes or stops every container, restarts
+  the engine or frees up space.
+- **Settings** has what a new container may take at most, signing in to registries (in a terminal: Machines never sees
+  the password), a mirror for Docker Hub, starting containers at sign-in, and what Battery saver does.
+
+`docker`, `docker compose` and VS Code use the same engine.
+
 ## Updating
 
 App Centre → Updates → **Update all**, or `sudo kite-storage update`
@@ -611,9 +703,20 @@ attached to the newest KiteOS release of this computer's line on GitHub
 2.x is only a new installation from the 2.0 ISO), after checking them against the
 release's checksum list, together with any new Debian packages they need. Your
 own changes to files under `/etc` are kept. Log out and in again afterwards.
+It looks first whether there is room on the disk, and only one runs at a time.
+If the power goes during an update, the next start finishes it before the
+sign-in, also without the internet. Switch nothing off meanwhile. An update that
+cannot be finished at two starts is left to **Repair updates** (Settings >
+Troubleshoot); **Go back to the previous version**, beside it, works then too.
 
 ## Light-weight defaults you may want to change
 
+- `/etc/default/grub.d/kite-idle.cfg`: two words on the kernel's boot line that let it wake fewer processors while little
+  goes on. The file says how to start once without them and how to leave them out for good.
+- `sudo kite-small-start on`: start from an image with only this computer's drivers (about a third of the size), made beside
+  the usual one after the next start on mains power. After a start that failed, and in another computer, the usual one
+  is taken by itself. Off at first; `sudo kite-small-start off` takes it away again. Not with an encrypted disk.
+- On 4 GB of memory or less Brave lets tabs you do not look at go sooner (Memory Saver at its most eager).
 - `/etc/apt/apt.conf.d/60kite-no-recommends`: Recommends are not installed.
 - `/etc/brave/policies/managed/kite.json`: Brave Rewards, Wallet, VPN and Tor are off.
 - `/etc/kite/brave-flags.conf`: Brave's command-line flags (hardware video decoding is on).

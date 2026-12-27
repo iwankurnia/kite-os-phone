@@ -112,6 +112,7 @@ class Client:
 Step = collections.namedtuple("Step", "kind text secret notes")
 
 WRONG = "That password is not right. Try again."
+WRONG_ANSWER = "That is not right. Try again."       # a code, or whatever else PAM asked for
 
 
 class Login:
@@ -127,6 +128,7 @@ class Login:
         self.on_note = on_note
         self.open = False      # a session is being set up at greetd
         self.asked = False     # PAM asked for something in this attempt
+        self.question = ""     # ... and this was the last of it
 
     def begin(self, username):
         """A fresh attempt for this person (any earlier one is cancelled)."""
@@ -178,10 +180,12 @@ class Login:
                     reply = self.client.call("post_auth_message_response")
                     continue
                 self.asked = True
+                self.question = text
                 return Step("ask", text, what != "visible", notes)
             # "error", or something this program does not know: the attempt is over.
             wrong = reply.get("error_type") == "auth_error"
-            text = WRONG if wrong and self.asked else _describe(reply, "Logging in did not work.")
+            text = (WRONG if prompt_label(self.question).lower().startswith("password") else WRONG_ANSWER) \
+                if wrong and self.asked else _describe(reply, "Logging in did not work.")
             self.cancel()
             return Step("failed", text, False, notes)
 

@@ -47,6 +47,21 @@ def test_frost_blurs_and_keeps_colour():
     assert r >= 200 and b <= 40, (b, g, r)               # ... a touch more colourful
 
 
+def test_the_frost_is_even_up_to_the_edges():
+    """1366 x 768 held upright: rounding left a part of the last row free, and the blur drew a dark foot."""
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "grey.png")
+        grey = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 320, 180)
+        grey.fill(0xc0c0c0ff)
+        grey.savev(path, "png", [], [])
+        for width, height in ((768, 1366), (360, 740), (1366, 768)):
+            data = bytes(mica.make(path, "fill", width, height).get_data())
+            assert min(data[0::4]) >= 190, (width, height, min(data[0::4]))
+
+
 def test_picture_key_follows_the_file_and_fit():
     with tempfile.NamedTemporaryFile(suffix=".jpg") as f:
         a = mica.picture_key(f.name, "fill")

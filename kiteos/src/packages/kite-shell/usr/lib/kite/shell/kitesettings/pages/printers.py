@@ -17,7 +17,7 @@ from gi.repository import GLib, Gtk  # noqa: E402
 
 import kiteui  # noqa: E402
 
-from .. import printers, widgets  # noqa: E402
+from .. import printers, util, widgets  # noqa: E402
 from ..page import BasePage  # noqa: E402
 
 
@@ -34,6 +34,7 @@ class Page(BasePage):
 
     def build(self):
         self.window_proc = None
+        self.nearby = None                      # what the network said; None: not asked yet
         self.list = kiteui.Card()
         self.list_section = self.anchor("printers", widgets.section("Printers", self.list))
         add = kiteui.pill_button("Add…", compact=True)
@@ -49,19 +50,36 @@ class Page(BasePage):
         return widgets.column(self.list_section, self.status, widgets.section("Add", add_card))
 
     def shown(self):
+        self.reread()
+
+    def reread(self):
         self.later(printers.read, self.fill)
 
     def fill(self, found):
         found_printers, default, running = found
+        widgets.keep_focus(self.list, lambda: self.fill_list(found_printers, default, running))
+        if running:
+            names = [p["name"] for p in found_printers]
+
+            def heard(nearby):
+                self.nearby = nearby
+                if self.on_screen:
+                    widgets.keep_focus(self.list, lambda: self.fill_list(found_printers, default, running))
+            kiteui.run_async(lambda: printers.on_network(names), heard)
+
+    def fill_list(self, found_printers, default, running):
         self.list.clear()
         if not running:
             self.list.add_row(kiteui.Row("The printing service is not running",
                                          "CUPS has to run to print; it starts by itself when the computer "
                                          "starts.", icon="printer-symbolic"))
-        elif not found_printers:
-            self.list.add_row(kiteui.Row("No printers yet",
-                                         "Switch the printer on and connect it to the same network, or plug "
-                                         "it in; then use Add.", icon="printer-symbolic"))
+        elif not found_printers and self.nearby is None:
+            self.list.add_row(kiteui.Row("Looking for printers…", icon="printer-symbolic"))
+        elif not found_printers and not self.nearby:
+            words = "Switch the printer on and connect it to the same network, or plug it in; then use Add."
+            if util.which("kite-firewall"):
+                words += " Printers on a network that the Firewall has as public are not seen."
+            self.list.add_row(kiteui.Row("No printers yet", words, icon="printer-symbolic"))
         for printer in found_printers:
             is_default = printer["name"] == default
             controls = Gtk.Box(spacing=8)
@@ -79,10 +97,20 @@ class Page(BasePage):
             words = printer["words"] + (" · %s" % printer["location"] if printer["location"] else "")
             row = kiteui.Row(title, words, icon="printer-symbolic", control=controls)
             self.list.add_row(row)
+        for printer in self.nearby or () if running else ():
+            self.list.add_row(kiteui.Row(printer["title"], "On the network · Ready, choose it when you print", icon="printer-symbolic"))
         self.list.show_all()
 
     def make_default(self, name):
-        kiteui.run_async(lambda: printers.set_default(name), lambda _ok: self.shown())
+        def work():
+            if not printers.set_default(name):
+                raise OSError("CUPS (lpoptions) did not take it.")
+
+        def done(_ok):
+            self.say("")
+            if self.on_screen:
+                self.reread()
+        kiteui.run_async(work, done, lambda e: self.say("The default printer could not be changed: %s" % e))
 
     def say(self, text):
         self.status.set_text(text)
@@ -99,4 +127,4 @@ class Page(BasePage):
             self.say("The printer set-up program could not be started: %s" % e)
             return
         # read the list again once that window is closed (one child watch, no timer)
-        GLib.child_watch_add(GLib.PRIORITY_DEFAULT, proc.pid, lambda *_: self.on_screen and self.shown())
+        GLib.child_watch_add(GLib.PRIORITY_DEFAULT, proc.pid, lambda *_: self.on_screen and self.reread())

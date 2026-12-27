@@ -51,12 +51,22 @@ def readable(accent, grounds, floor=FLOOR):
     return tuple(int(round(c)) for c in colour)
 
 
+def own_contrast():
+    """High contrast is white on black in dark mode here (CONTRAST): the shared module leaves it light on laptops."""
+    try:
+        import kitetheme
+        kitetheme.CONTRAST_HAS_DARK = True
+    except ImportError:
+        pass
+
+
 def load():
     """Put mobile.css on the screen (once) and follow the theme."""
     screen = Gdk.Screen.get_default()
     if _state["done"] or screen is None:
         return
     _state["done"] = True
+    own_contrast()
     from . import SHARE
     provider = Gtk.CssProvider()
     try:

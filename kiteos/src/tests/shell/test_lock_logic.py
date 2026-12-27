@@ -443,3 +443,21 @@ def test_the_card_keeps_its_size_whatever_it_says():
     assert size() == empty
     card.set_person("A Very Long Name That Does Not Fit On The Card", None)
     assert size() == empty
+
+
+def test_a_refused_sleep_is_said(monkeypatch):
+    """logind's answer reaches the screen, without D-Bus's own prefix."""
+    pytest.importorskip("gi")
+    from gi.repository import GLib
+    from kitelock import system
+
+    class Bus:
+        def call(self, *args):
+            args[-1](self, None)
+
+        def call_finish(self, _result):
+            raise GLib.Error("GDBus.Error:org.freedesktop.login1.OperationInProgress: Another is under way")
+    monkeypatch.setattr(system, "system_bus", Bus)
+    said = []
+    system.do("sleep", said.append)
+    assert said == ["Another is under way"]

@@ -778,6 +778,7 @@ def drawing_desktop(timers=None, clock=None, reduced=False):
     class Stub(dmod.Desktop):
         def __init__(self):
             self.app = type("App", (), {"parts": {}})()
+            self.text_scale = 1.0
             self.settings = {"show": True, "size": "medium"}
             self.cell = data.cell_size("medium")
             self.px = data.icon_px("medium")

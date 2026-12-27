@@ -30,9 +30,9 @@ class Page(BasePage):
 
     def build(self):
         self.busy = False
-        self.head = kiteui.label("", "kite-mode-title")
+        self.head = kiteui.label("", "kite-mode-title", wrap=True)
         self.line = kiteui.label("", "kite-muted", wrap=True)
-        self.spinner = Gtk.Spinner()
+        self.spinner = widgets.spinner()
         self.check_button = kiteui.pill_button("Check for updates")
         self.check_button.connect("clicked", lambda _b: self.on_check())
         self.install_button = kiteui.pill_button("Install updates", suggested=True)
@@ -116,7 +116,13 @@ class Page(BasePage):
         if self.busy:
             return
         self.set_busy(True, "Asking the makers' service…")
-        kiteui.run_async(firmware.check, self.checked)
+        kiteui.run_async(firmware.check, self.checked, self.broke)
+
+    def broke(self, error):
+        """The firmware tool could not be run at all: no spinner for ever."""
+        self.set_busy(False)
+        self.head.set_text("That did not work")
+        self.line.set_text(str(error))
 
     def checked(self, result):
         title, found, text = result
@@ -137,7 +143,7 @@ class Page(BasePage):
         if self.busy:
             return
         self.set_busy(True, "Installing. Do not switch the computer off…")
-        kiteui.run_async(firmware.install, self.installed)
+        kiteui.run_async(firmware.install, self.installed, self.broke)
 
     def installed(self, result):
         title, text = result

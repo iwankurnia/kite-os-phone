@@ -6,8 +6,8 @@ import threading
 
 import pytest
 
-from kitefiles import engine
-from kitemedia.files import data, journal
+from kitefiles import engine, journal
+from kitemedia.files import data
 
 
 def put(path, text="x", when=1000000000):
@@ -26,9 +26,9 @@ def test_a_copy_at_work_is_not_offered_again(tmp_path):
 
 
 def test_a_copy_whose_process_died_is_offered(tmp_path):
-    code = "from kitemedia.files import journal; print(journal.begin('move', ['/a/b', '/a/c'], '/dest'))"
+    code = "from kitefiles import journal; print(journal.begin('move', ['/a/b', '/a/c'], '/dest'))"
     subprocess.run([sys.executable, "-c", code], check=True, env=dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path)))
-    entry, = journal.interrupted()
+    entry, = journal.interrupted(away=True)
     assert (entry.op, entry.sources, entry.dest) == ("move", ["/a/b", "/a/c"], "/dest")
 
 
@@ -37,7 +37,7 @@ def test_a_number_used_again_after_a_restart_does_not_hide_it(tmp_path):
     data_ = json.load(open(ticket))
     for change in ({"boot": "another"}, {"born": 5}):
         json.dump(dict(data_, **change), open(ticket, "w"))
-        assert len(journal.interrupted()) == 1
+        assert len(journal.interrupted(away=True)) == 1
 
 
 def test_a_damaged_note_is_thrown_away():
@@ -117,18 +117,12 @@ def test_clean_takes_only_half_written_files_of_this_copy(tmp_path):
 
 
 # -------------------------------------------------------------- engine --
-def test_ready_sees_everything_counted_and_can_refuse(tmp_path):
+def test_what_has_to_stay_free_stays_free(tmp_path):
     a = put(tmp_path / "a" / "x.txt", "12345")
     (tmp_path / "b").mkdir()
     job = engine.Job("copy", [a], str(tmp_path / "b"))
-
-    def ready(progress):
-        assert progress.total_bytes == 5
-        raise RuntimeError("no room")
-    job.ready = ready
-    with pytest.raises(RuntimeError):
-        job.run()
-    assert os.listdir(tmp_path / "b") == []
+    job.leave = 1 << 60
+    assert "not enough room" in job.run().trouble and os.listdir(tmp_path / "b") == []
 
 
 # ---------------------------------------------------------------- data --

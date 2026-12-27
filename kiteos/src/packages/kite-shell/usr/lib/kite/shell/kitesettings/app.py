@@ -30,15 +30,17 @@ from .page import BasePage  # noqa: E402
 
 APP_ID = "org.kiteos.Settings"
 CSS = os.environ.get("KITE_SETTINGS_CSS", "/usr/share/kite/shell/settings.css")
-USAGE = """kite-settings [PAGE]
+USAGE = """kite-settings [PAGE [ROW]]
 
-Open KiteOS Settings, on PAGE when one is named. A window that is already
+Open KiteOS Settings, on PAGE when one is named, at its ROW (Start's search). A window that is already
 open is raised and shown on that page.
 
 Pages: %s
 
   -h, --help    this text
   --list        the page ids, one per line"""
+
+JUMP_MS = 350
 
 
 def log(text):
@@ -117,8 +119,9 @@ class SettingsWindow(kiteui.Window):
         side.set_size_request(self.side_width(), -1)
         self.side = side
         # a new text size (Appearance) widens or narrows the side bar with it
-        Gtk.Settings.get_default().connect("notify::gtk-xft-dpi",
-                                           lambda *_: GLib.idle_add(self.on_text_size))
+        settings = Gtk.Settings.get_default()
+        text_size = settings.connect("notify::gtk-xft-dpi", lambda *_: GLib.idle_add(self.on_text_size))
+        self.connect("destroy", lambda *_: settings.disconnect(text_size))      # (it would keep a closed window)
         self.search = kiteui.search_entry("Search settings")
         self.search.set_margin_top(12)
         self.search.set_margin_start(12)
@@ -141,7 +144,7 @@ class SettingsWindow(kiteui.Window):
         self.sidebar.connect("key-press-event", self.on_sidebar_key)
         self.sidebar.connect("button-press-event", lambda *_: self.mark(None))
         self.side_scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
-        self.side_scroller.add(self.sidebar)
+        kiteui.let_go(self.side_scroller).add(self.sidebar)
         # keyboard focus moving down the list scrolls it along
         self.sidebar.set_focus_vadjustment(self.side_scroller.get_vadjustment())
         side.pack_start(self.side_scroller, True, True, 0)
@@ -153,6 +156,8 @@ class SettingsWindow(kiteui.Window):
         self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
         self.stack.set_transition_duration(120)
         self.stack.set_hexpand(True)
+        self.stack.set_hhomogeneous(False)  # only the page on show says how narrow the window may be
+        self.stack.set_vhomogeneous(False)
         body = kiteui.SideLayout(self, side, self.stack, tooltip="Pages")
         body.connect_narrow(self.on_narrow)
         self.layout = body
@@ -335,10 +340,40 @@ class SettingsWindow(kiteui.Window):
     def call(self, page, name):
         """Run a page's shown() or hidden(); its errors stay its own."""
         page.on_screen = name == "shown"
+        if page.on_screen:
+            page.visit += 1
+            self.clear_trouble(page)
         try:
             getattr(page, name)()
-        except Exception:
+        except Exception as e:
             log("%s.%s():\n%s" % (page.id, name, traceback.format_exc()))
+            if page.on_screen:
+                self.show_trouble(page, e)
+
+    def show_trouble(self, page, error):
+        """The page's work failed: a card that says so and "Try again", in
+        place of a page that would wait for ever."""
+        scroller = self.built.get(page.id)
+        if scroller is None or scroller.trouble is not None:
+            return
+        again = kiteui.pill_button("Try again")
+        again.connect("clicked", lambda _b: self.try_again(page))
+        scroller.trouble = widgets.error_card("This page could not read what it shows.", str(error), again)
+        scroller.column.pack_start(scroller.trouble, False, False, 0)
+        scroller.trouble.show_all()
+        scroller.body.hide()
+
+    def clear_trouble(self, page):
+        scroller = self.built.get(page.id)
+        if scroller is not None and scroller.trouble is not None:
+            scroller.trouble.destroy()
+            scroller.trouble = None
+            scroller.body.show()
+
+    def try_again(self, page):
+        self.call(page, "hidden")
+        self.call(page, "shown")
+        self.focus_page()
 
     def build_page(self, page):
         try:
@@ -354,13 +389,16 @@ class SettingsWindow(kiteui.Window):
         column.set_margin_top(22)
         column.set_margin_bottom(28)
         self.page_margins(column, bool(self.layout.narrow))
-        column.pack_start(kiteui.page_title(page.title), False, False, 0)
+        title = kiteui.page_title(page.title)
+        page.heading = title.get_children()[0]      # a sub-page has a title of its own (page.set_heading)
+        column.pack_start(title, False, False, 0)
         column.pack_start(body, False, False, 0)
         clamp = widgets.Clamp(720)
         clamp.add(column)
         scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         scroller.add(clamp)
-        scroller.column = column
+        kiteui.let_go(scroller)
+        scroller.column, scroller.body, scroller.trouble = column, body, None
         scroller.show_all()
         self.stack.add_named(scroller, page.id)
         self.built[page.id] = scroller
@@ -466,20 +504,30 @@ class Settings(kiteui.Application):
             command_line.printerr_literal("kite-settings: there is no page called %s (pages: %s)\n"
                                           % (page, ", ".join(PAGES)))
             page = None
-        self.open(page)
+        self.open(page, args[1] if page and len(args) > 1 else None)
         return 0
 
-    def open(self, page):
+    def open(self, page, row=None):
         if self.window is None:
             self.window = SettingsWindow(self)
             self.window.connect("destroy", self.on_destroyed)
         if page:
             self.window.show_page(page)
+            if row:
+                # a window just made is laid out, and the page filled in, a moment later
+                GLib.timeout_add(JUMP_MS, self.jump, page, row)
         self.window.show_first()
         self.window.present()
-        if self.window.get_focus() is self.window.search:
+        focus = self.window.get_focus()
+        if focus is self.window.search or focus is not None and focus.get_parent() is self.window.sidebar:
+            # (the row of the page before kept the keyboard's ring when another program asked for a page)
             selected = self.window.sidebar.get_selected_row()
             (selected or self.window.sidebar).grab_focus()
+
+    def jump(self, page, row):
+        if self.window is not None and self.window.current == page:
+            self.window.jump_to(self.window.pages[page], row)
+        return False
 
     def on_destroyed(self, *_):
         self.window = None

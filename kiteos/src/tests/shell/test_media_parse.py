@@ -210,3 +210,29 @@ def test_brightness_logind_refused_falls_back_and_logs(tmp_path, monkeypatch, ca
     out = capsys.readouterr().out
     assert "could not set 500" in out and "no session" in out
     assert light.percent == 45
+
+
+BOTH = "Volume: front-left: 39322 /  60% / -13.31 dB,   front-right: 19661 /  30% / -31.37 dB\n        balance -0.50\n\x1eMute: yes\n\x1eMute: no\n"
+
+
+def test_the_balance_stays_and_louder_is_heard(monkeypatch):
+    if media.GLib is None:
+        return
+    ran, volume = [], media.Volume.__new__(media.Volume)
+    media._Level.__init__(volume)
+    volume._sub, volume._fresh, volume._channels, volume._balance = object(), True, [], 0.0
+    monkeypatch.setattr(volume, "_run", lambda *args: ran.append(args) or True)
+    volume._take(BOTH)
+    assert (volume.percent, volume.muted) == (60, True)
+    volume._set(50)
+    assert ran == [("set-sink-volume", "@DEFAULT_SINK@", "50%", "25%")]             # quieter: stays silent
+    volume._set(80)
+    assert ran[1:] == [("set-sink-volume", "@DEFAULT_SINK@", "80%", "40%"), ("set-sink-mute", "@DEFAULT_SINK@", "0")] and not volume.muted
+    volume._take(BOTH.replace("60%", " 0%").replace("30%", " 0%"))                 # silent: both sides say 0
+    del ran[:]
+    volume._set(10)
+    assert ran[0][2:] == ("10%", "5%")
+    volume._take("Volume: mono: 1 / 40% / 0 dB\n\x1eMute: no\n\x1eMute: no")
+    volume._balance = 0.0
+    volume._set(45)
+    assert ran[-1][2:] == ("45%",)

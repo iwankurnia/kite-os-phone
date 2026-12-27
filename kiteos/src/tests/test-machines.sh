@@ -111,13 +111,13 @@ check "opt-in: an extra in kite-update, App Centre and first-start setup, never 
 check "its app icon is in kite-shell's KiteOS theme (shown before it is installed)" bash -c \
     "grep -q 'app(\"kite-machines\"' '$REPO/artwork/icons/kite-icons.py' && \
      [ -f '$REPO/packages/kite-shell/usr/share/icons/KiteOS/scalable/apps/kite-machines.svg' ]"
-# 2026-12-21: 13 timers, all one-shot (toasts, a refresh after a burst of events,
-# one retry when the engine goes away, a dialog's delay, removing a closed view)
-# except the VM thumbnails: every 5 s, only while a machine runs and the page is
-# shown, never in Battery saver. A new one must be one-shot or justified here.
-check "no polling: one-shot timers only, besides the VM thumbnails" bash -c "
+# 2026-12-25: 16 timers, all one-shot (toasts, a refresh after a burst of events, one retry when the
+# engine goes away, a dialog's delay, removing a closed view) except two: the VM thumbnails, every 5 s
+# only while a machine runs and the page is shown, never in Battery saver; and the Builds page, every
+# half second only while a build runs and the page is shown. A new one must be one-shot or justified here.
+check "no polling: one-shot timers only, besides the VM thumbnails and a running build" bash -c "
     n=\$(grep -ho 'timeout_add[_a-z]*(' '$LIB/kite-machines' '$LIB'/kitemachines/*.py | wc -l)
-    [ \"\$n\" -le 14 ] || { echo \"\$n timers\"; grep -n 'timeout_add' '$LIB/kite-machines' '$LIB'/kitemachines/*.py; exit 1; }"
+    [ \"\$n\" -le 16 ] || { echo \"\$n timers\"; grep -n 'timeout_add' '$LIB/kite-machines' '$LIB'/kitemachines/*.py; exit 1; }"
 
 echo
 echo "machines tests: $pass passed, $fail failed"

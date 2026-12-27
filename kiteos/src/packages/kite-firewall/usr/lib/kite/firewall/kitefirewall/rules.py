@@ -2,8 +2,8 @@
 
 KiteOS's own table, inet kite_firewall, with one base chain on the input
 hook: it only looks at connections coming IN to this computer. Nothing
-going out is touched (but what apps the person keeps off mobile data send
-over it: mobile.py, only when there are such apps), and nothing passing through (the forward hook: the
+going out is touched (but what apps the person keeps off metered networks send
+over one: metered.py, only when there are such apps), and nothing passing through (the forward hook: the
 mobile hotspot's shared connection, Docker, virtual machines) either.
 
 What is always let in, on every network:
@@ -32,7 +32,7 @@ it leaves the rules that were there before.
 """
 import re
 
-from . import config, mobile
+from . import config, metered
 
 TABLE = "kite_firewall"
 LOG_PREFIX = "kite-firewall: "
@@ -58,17 +58,6 @@ def valid_ifname(name):
     return bool(_IFNAME.fullmatch(str(name)))
 
 
-def tunnels(interfaces):
-    """The VPN devices whose traffic leaves over the modem: all of them while mobile data is the only way
-    out. An app kept off mobile data would else go through the tunnel, and the tunnel over the modem."""
-    kinds = {i.get("kind") for i in interfaces if i.get("profile") != "shared"}
-    if "mobile" not in kinds or kinds & {"wifi", "ethernet", "bluetooth"}:
-        return []
-    ways = {i.get("device") for i in interfaces if i.get("kind") == "mobile"}
-    return sorted({i["device"] for i in interfaces if i.get("kind") == "vpn" and i.get("device")
-                   and valid_ifname(i["device"]) and i["device"] not in ways})
-
-
 def _ports(item):
     low, high = config.parse_ports(item["ports"])
     return str(low) if low == high else "%d-%d" % (low, high)
@@ -87,11 +76,11 @@ def disable_script():
     return "table inet %s\ndelete table inet %s\n" % (TABLE, TABLE)
 
 
-def build(conf, interfaces):
+def build(conf, interfaces, paid=()):
     """The nft script for CONF and INTERFACES ([{"device", "profile"}],
-    profile one of private, public, shared)."""
-    if not conf["enabled"]:
-        own = mobile.lines(conf, tunnels(interfaces))    # who may use mobile data has nothing to do with who may come in
+    profile one of private, public, shared); PAID: devices with a metered connection."""
+    own = metered.lines(conf, [d for d in paid if valid_ifname(d)])
+    if not conf["enabled"]:                     # who may use a metered network has nothing to do with who may come in
         return disable_script() + ("table inet %s {\n%s\n}\n" % (TABLE, "\n".join(own)) if own else "")
     private, shared = [], [HOTSPOT_IFACE]
     for iface in interfaces:
@@ -138,6 +127,6 @@ def build(conf, interfaces):
     out.append("\tchain everywhere {")
     out += _allowed(conf, "all")
     out.append("\t}")
-    out += mobile.lines(conf, tunnels(interfaces))
+    out += own
     out.append("}")
     return "\n".join(out) + "\n"

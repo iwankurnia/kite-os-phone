@@ -452,6 +452,7 @@ class Secrets:
             form.pack_start(caption, False, False, 0)
             entry = Gtk.Entry(text=f["value"], activates_default=True)
             entry.get_style_context().add_class("kite-dialog-entry")
+            entry.get_accessible().set_name(f["label"])
             if f["secret"]:
                 entry.set_visibility(False)
                 entry.set_input_purpose(Gtk.InputPurpose.PASSWORD)
@@ -519,13 +520,15 @@ class Secrets:
         entry.set_visibility(show)
         entry.set_icon_from_icon_name(Gtk.EntryIconPosition.SECONDARY,
                                       "view-conceal-symbolic" if show else "view-reveal-symbolic")
+        entry.set_icon_tooltip_text(Gtk.EntryIconPosition.SECONDARY, "Hide password" if show else "Show password")
 
     def store(self, req, fields, got, remember):
         """Keep the secret with the connection, or mark it "ask every time".
         A user name typed here is kept either way."""
         NM = _nm()
         try:
-            client = NM.Client.new(None)
+            from . import quick
+            client = quick.status().client or NM.Client.new(None)       # (making one holds the shell up)
             remote = client.get_connection_by_path(req.path)
         except Exception as e:
             log("cannot keep the answer (%s)" % e)

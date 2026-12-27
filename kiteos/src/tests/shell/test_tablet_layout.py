@@ -414,7 +414,7 @@ def test_no_shadow_under_a_maximised_window():
     check = source[source.index("    def check_fill"):source.index("    def show_shadow")]
     assert "autohide.focused(" in check and "autohide.fills(view, output)" in check
     assert "self.shadow.set_visible(not self.filled and not self.revealed())" in source
-    assert "wf.Watch(lambda _e: self.fill_soon(), panel_module.COVER_EVENTS)" in source
+    assert "wf.Watch(lambda _e: self.fill_soon(), panel_module.COVER_EVENTS, again=self.fill_soon)" in source
     assert "self.fill_watch.close()" in source                         # stops with the bar
 
 
@@ -502,14 +502,14 @@ def test_dock_in_the_tablet_layout():
     source = read("panel.py")
     dock = source[source.index("    def set_dock(self, on):"):source.index("    # ---- the floating keyboard button")]
     for needle in ("autohide.HEIGHT = self.height", "Gtk.Align.CENTER if on else Gtk.Align.FILL",
-                   "set_margin_bottom(DOCK_GAP if on else 0)", "set_icon_size(icon)", '"dock"'):
+                   "set_margin_bottom(DOCK_GAP if on else 0)", "set_icon_size(icon", '"dock"'):
         assert needle in dock, needle
     assert "self.set_dock(True)" in source and "self.set_dock(False)" in source
     assert panel.DOCK_HEIGHT > panel.HEIGHT and panel.DOCK_ICON > panel.APP_ICON
     # the taskbar's own glass, not Mica (owner: "why dont use one like the taskbar ... instead of mica.py")
     assert "on_dock_draw" not in source and "mica." not in source
     assert 'getattr(panel, "height", panel_module.HEIGHT)' in read("desktop.py")
-    assert "def set_icon_size(self, px):" in read("taskbar.py")
+    assert "def set_icon_size(self, px, evened=False):" in read("taskbar.py")
 
 
 def test_keyboard_button_floats_on_the_left():

@@ -504,8 +504,8 @@ class Canvas(Gtk.Overlay):
         if not self.nb:
             return False
         clip = cr.clip_extents()
-        # On the screen's own pixels: the page's picture is then copied. Between two of them each pixel was mixed from
-        # four, which took 30 ms for a phone's screen, in each frame of a scroll (2026-12-26).
+        # On the screen's own pixels: the page's picture is then copied. Between two of them each pixel is mixed from
+        # four, in each frame of a scroll (measured for the phone, 2026-12-26: more than half of the work).
         fine = area.get_scale_factor()
         for pid, y, w, h in self.layout:
             x, top = round(self.page_x(w) * fine) / fine, round((y - self.sy) * fine) / fine
@@ -515,7 +515,7 @@ class Canvas(Gtk.Overlay):
             # a soft edge round the paper
             cr.set_source_rgba(0, 0, 0, 0.08)
             cr.rectangle(x - 1, top - 1, w + 2, h + 3)
-            cr.rectangle(x, top, w, h)          # (not under the paper too: a page of pixels in each frame for nothing)
+            cr.rectangle(x, top, w, h)          # (not under the paper too)
             cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
             cr.fill()
             cr.set_fill_rule(cairo.FILL_RULE_WINDING)

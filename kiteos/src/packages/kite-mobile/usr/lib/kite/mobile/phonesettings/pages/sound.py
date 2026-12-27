@@ -2,9 +2,8 @@
 is, where it plays, the microphone. The sound server's side is the laptop's page;
 how the phone rings is asked of the calls service.
 
-On the laptop the microphone's meter runs as long as the page is open. Here it
-runs when asked for: recording keeps the sound chip awake and shows the sign for
-the microphone."""
+The microphone's meter runs when asked for, as there: recording keeps the sound
+chip awake and shows the sign for the microphone. Its button is a row here."""
 import kitemobile as km
 from gi.repository import GLib
 
@@ -100,7 +99,6 @@ class Page(desk.Page):
             self.larger(side)
         self.output.section.get_children()[0].set_text("What plays")
         self.input.section.get_children()[0].set_text("Microphone")
-        self.testing = False
         self.meter_card = km.Row("Test the microphone", "Speak: the bar should move", icon="audio-input-microphone-symbolic",
                                  on_activate=self.toggle_test, chevron=False)
         self.ringing = Ringing(self)
@@ -121,32 +119,30 @@ class Page(desk.Page):
             side.icon.set_pixel_size(km.ICON)
         side.show_level = show_level
 
-    # -- the microphone's meter, only when asked for
-    def start_meter(self, force=False):
-        if self.testing:
-            super().start_meter(force=True)
-        widgets.show(self.input.test, False)
-        widgets.show(self.input.meter_row, self.testing)
-
+    # -- the microphone's meter
     def toggle_test(self):
-        self.testing = not self.testing
-        self.meter_card.set_subtitle("Listening. Tap to stop" if self.testing else "Speak: the bar should move")
-        if self.testing:
-            self.start_meter()
-        else:
-            self.stop_meter()
-            widgets.show(self.input.meter_row, False)
+        self.toggle_meter()
+        self.show_test()
+
+    def stop_meter(self):
+        super().stop_meter()
+        self.show_test()
+
+    def show_test(self):
+        listening = self.recorder is not None
+        self.meter_card.set_subtitle("Listening. Tap to stop" if listening else "Speak: the bar should move")
+        widgets.show(self.input.test, False)                # the laptop's button for it
+        widgets.show(self.input.meter_row, listening)
 
     def hidden(self):
         self.ringing.hear("")                   # one that was tried goes on no longer than the page
-        if self.testing:
-            self.toggle_test()
         super().hidden()
 
     def fill(self, state):
         if self.meter_card.get_parent() is None:
             self.input.card.add_row(self.meter_card)
         super().fill(state)
+        self.show_test()
         for side in (self.output, self.input):
             widgets.show(side.device_row, len(side.devices.get_model()) > 1)
         if one_speaker(self.output.device, self.output.devices):

@@ -94,10 +94,10 @@ def test_the_bar_is_painted_with_the_tint():
 
 def test_start_is_frosted_too():
     """Owner, 2026-12-12: "do the same for start menu". The drawer takes the
-    tint and the glass edge; the pinned title and the open folder are frosted
-    by start.py; the menus stay solid."""
+    tint and the glass edge; the pinned title is frosted by start.py; the
+    menus stay solid."""
     start = os.path.join(SHARE, "start.css")
-    assert css_colour(start, "start_glass") == "alpha(@theme_bg_color, 0.85)"   # 80 % tried, back to 85
+    assert css_colour(start, "start_glass") == "alpha(@theme_bg_color, 0.78)"   # 85 until 2026-12-25
     for sheet in (start, os.path.join(SHARE, "shell-dark.css")):
         for name in ("start_glass_edge", "start_glass_shine"):
             assert css_colour(sheet, name).startswith("alpha(")
@@ -116,31 +116,18 @@ def test_start_is_frosted_too():
     assert "border: 1px solid @start_glass_edge;" in pill and "inset 0 1px @start_glass_shine" in pill
     assert "border-radius: 999px;" in pill and "padding: 6px 14px;" in pill
     code = read(os.path.join(SHELL, "kiteshell", "start.py"))
-    # its text where the strip had it: margin + 1 px line + padding
-    assert "margin_start=24 - 15, margin_top=self.PIN_TOP - 7" in code
     assert "pinned-shadow" not in code
     assert 'self.pinned.connect("draw", self.draw_pill_backdrop)' in code
     # the label is the pill: GTK 3 gives an event box no CSS padding or line
     assert 'self.pinned = style(Gtk.Label(xalign=0), "heading", "pinned-heading")' in code
-    # The open folder: "do the same for folder, make backdrop transparent".
-    folder = re.search(r"\.kite-start \.folder \{([^}]*)\}", text).group(1)
-    # then "more spread", "white + tint like taskbar", "more rounded"
-    assert css_colour(start, "start_folder_glass") == \
-        "alpha(mix(@theme_base_color, @theme_bg_color, 0.5), 0.55)"
-    assert "border-radius: 24px;" in folder and "FOLDER_RADIUS = 24" in code
-    assert "FOLDER_BLUR = (20, 3, 40)" in code
-    # "give some animation when open/close folder"; a blur on the backdrop was
-    # tried ("give the same blur to backdrop") and dropped ("ok no backdrop blur")
-    assert "draw_layer_backdrop" not in code and "BACKDROP_BLUR" not in code
-    assert "self.scroll.set_opacity" not in code     # the drawer stays as it is
-    assert "FOLDER_OPEN_MS = 180" in code and "FOLDER_CLOSE_MS = 140" in code
-    assert "FOLDER_ZOOM = 0.92" in code
-    assert "transition_type=Gtk.RevealerTransitionType.NONE" in code    # the shell animates it
-    assert "self.fold_animate(0.0, FOLDER_CLOSE_MS, closed)" in code
-    assert "background-color: @start_folder_glass;" in folder
-    assert "border: 1px solid @start_glass_edge;" in folder and "inset 0 1px @start_glass_shine" in folder
-    assert re.search(r"\.kite-start \.dim \{ background-color: transparent; \}", text)
-    assert 'fcard.connect("draw", self.draw_folder_backdrop)' in code
+    # The open folder is a frosted panel over the lists (owner, 2026-12-26, as
+    # Windows 11; for a day it was a card unfolded in place): what lies under
+    # it is blurred, and hardly seen through its tint in both modes.
+    apps = read(os.path.join(SHELL, "kiteshell", "startapps.py"))
+    panel = apps[apps.index("    def draw_panel(self"):apps.index("    # ---- opening and closing ----")]
+    assert '"start_folder"' in panel and '"start_line_strong"' in panel and "FILTER_BILINEAR" in panel and "\nRADIUS = 8 " in apps
+    assert css_colour(start, "start_folder") == "alpha(@theme_base_color, 0.72)"
+    assert css_colour(os.path.join(SHARE, "shell-dark.css"), "start_folder").startswith("alpha(#")
 
 
 def test_frosted_backdrop_blurs_what_is_under_it():

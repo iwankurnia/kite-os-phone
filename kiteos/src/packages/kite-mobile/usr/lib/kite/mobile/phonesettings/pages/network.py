@@ -32,11 +32,12 @@ class Page(desk.Page):
         proxy = km.Card(self.proxy_row)
         self.proxy_section = proxy
         widgets.show(proxy, desk.proxy_schema() is not None)
+        host.out(self.proxy_words)              # that updates do not follow it yet, and why
         widgets.show(self.wifi_section, False)  # its switch stood on "off" until the network service had answered
         self.fill_flight(False)                 # as high as it will be: the rest does not move down
         self.known = False
         return host.body(self.message, self.flight_card, self.empty, self.wifi_section, self.networks_section,
-                         self.wired_section, proxy)
+                         self.wired_section, proxy, self.proxy_words)
 
     def edit_proxy(self):
         self.on_proxy(None)
@@ -112,7 +113,7 @@ class Page(desk.Page):
             words = ", ".join(w for w in ("Saved" if point["saved"] else "" if point["secure"] else "Open",
                                           net.strength_words(point["strength"])) if w)
             words = words[:1].upper() + words[1:].lower()
-            act = lambda: self.connect_to(wifi, ap, ssid)              # noqa: E731
+            act = lambda: self.connect_to(wifi, self.points.get(ssid, ap), ssid)       # noqa: E731
         end = None
         if busy:
             end = Gtk.Spinner()

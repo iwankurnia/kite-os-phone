@@ -203,3 +203,25 @@ def test_undo_of_a_rename_of_the_case_only(home, monkeypatch):
     monkeypatch.setattr(engine, "rename_item", lambda old, new: seen.append((old, new)))
     undo.Record("rename", [("/d/photo.jpg", "/d/Photo.jpg")]).reverse()
     assert seen == [("/d/Photo.jpg", "/d/photo.jpg")]
+
+
+def test_an_undo_that_is_stopped_can_be_gone_on_with(home):
+    pairs = []
+    for n in "abc":
+        old, new = write(str(home / n)), str(home / (n + n))
+        os.rename(old, new)
+        pairs.append((old, new))
+    record, cancel = undo.Record("rename", pairs), threading.Event()
+    real, calls = engine.rename_item, []
+
+    def once(*args):
+        calls.append(args)
+        cancel.set()
+        return real(*args)
+    engine.rename_item = once
+    try:
+        assert record.reverse(cancel) == ([pairs[0][0]], []) and record.stopped and len(calls) == 1
+    finally:
+        engine.rename_item = real
+    assert record.reverse() == ([p[0] for p in pairs[1:]], []) and not record.stopped
+    assert sorted(n for n in os.listdir(home) if len(n) < 3) == ["a", "b", "c"]

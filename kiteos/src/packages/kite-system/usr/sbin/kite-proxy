@@ -1,0 +1,98 @@
+#!/usr/bin/python3
+"""The proxy for everything that runs as root: apt (also the security updates in the background), kite-update, App
+Centre's installations, Flathub. Programs of a signed-in person follow GNOME's proxy settings by themselves; root has none.
+
+    kite-proxy set http://HOST:PORT [--not HOST,HOST ...]     what Settings > Network > Proxy runs (pkexec)
+    kite-proxy off
+    kite-proxy show
+
+It writes /etc/kite/proxy (NAME=VALUE lines, read by kite-update, kite-storage and kite-updates-count) and
+/etc/apt/apt.conf.d/62kite-proxy. A proxy that apt was told by hand (another file) is left alone and wins or loses
+by apt's own rules. A set-up script (PAC) cannot be used here: apt does not know them.
+"""
+import argparse
+import os
+import re
+import sys
+
+ETC = os.environ.get("KITE_ETC", "/etc")
+KEPT, APT = os.path.join(ETC, "kite", "proxy"), os.path.join(ETC, "apt", "apt.conf.d", "62kite-proxy")
+_URL = re.compile(r"^http://(?P<host>[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?|\[[0-9A-Fa-f:.]{2,45}\]):(?P<port>[0-9]{1,5})$")
+_NOT = re.compile(r"^\*?\.?[A-Za-z0-9:\[](?:[A-Za-z0-9.:\]/-]{0,253})$")
+
+
+def good_url(text):
+    m = _URL.fullmatch(text)
+    return bool(m) and 0 < int(m.group("port")) < 65536
+
+
+def exceptions(words):
+    """What can be written down of WORDS (a host, .domain, *.domain or network), each once."""
+    out = []
+    for word in ",".join(words).split(","):
+        word = word.strip()
+        if word and _NOT.fullmatch(word) and word not in out:
+            out.append(word)
+    return out[:100]
+
+
+def files(url, but):
+    """{path: text} for the proxy URL and the exceptions BUT."""
+    plain = [w[1:] if w.startswith("*.") else w for w in but]
+    env = ["# Written by Settings > Network > Proxy (kite-proxy); changes here are lost.",
+           "http_proxy=" + url, "https_proxy=" + url, "no_proxy=" + ",".join(plain or ["localhost", "127.0.0.1", "::1"])]
+    apt = ["// Written by Settings > Network > Proxy (kite-proxy); changes here are lost.",
+           'Acquire::http::Proxy "%s";' % url, 'Acquire::https::Proxy "%s";' % url]
+    for host in plain:
+        if re.match(r"^[A-Za-z0-9][A-Za-z0-9.-]*$", host):          # apt knows whole host names only
+            apt += ['Acquire::%s::Proxy::%s "DIRECT";' % (kind, host) for kind in ("http", "https")]
+    return {KEPT: "\n".join(env) + "\n", APT: "\n".join(apt) + "\n"}
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)
+    new = path + ".kite-new"                    # (apt reads no file with such an ending)
+    with open(new, "w", encoding="ascii") as f:
+        f.write(text)
+        os.fchmod(f.fileno(), 0o644)
+        os.fsync(f.fileno())
+    os.replace(new, path)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="kite-proxy", description=__doc__.split("\n\n")[0])
+    p.add_argument("what", choices=("set", "off", "show"))
+    p.add_argument("url", nargs="?")
+    p.add_argument("--not", dest="but", action="append", default=[])
+    o = p.parse_args(argv)
+    if o.what == "show":
+        try:
+            with open(KEPT, encoding="ascii", errors="replace") as f:
+                print("".join(row for row in f if not row.startswith("#")), end="")
+        except OSError:
+            print("none")
+        return 0
+    if os.geteuid() != 0 and ETC == "/etc":
+        print("kite-proxy: this needs root", file=sys.stderr)
+        return 1
+    try:
+        if o.what == "off":
+            for path in (APT, KEPT):
+                try:
+                    os.unlink(path)
+                except FileNotFoundError:
+                    pass
+            return 0
+        if not o.url or not good_url(o.url):
+            print("kite-proxy: not a proxy's address: http://HOST:PORT", file=sys.stderr)
+            return 2
+        for path, text in files(o.url, exceptions(o.but)).items():
+            write(path, text)
+        return 0
+    except OSError as e:
+        print("kite-proxy: %s" % e, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

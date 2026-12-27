@@ -6,6 +6,8 @@ without logind, without UPower or without a battery simply gets "no" or
 nothing, and the screens hide the matching button or label. NetworkManager
 works the same way (Network: its state, pushed).
 """
+import re
+
 from gi.repository import Gio, GLib
 
 LOGIND = ("org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager")
@@ -62,8 +64,8 @@ def do(action, callback=None):
         try:
             conn.call_finish(result)
         except GLib.Error as e:
-            Gio.DBusError.strip_remote_error(e)
-            error = e.message
+            # (Gio.DBusError.strip_remote_error() changes a copy of a Python error, not it)
+            error = re.sub(r"^GDBus\.Error:[\w.]+: ", "", e.message)
         if callback:
             callback(error)
 

@@ -1,0 +1,11 @@
+{
+ "about": "Known safe ways to start an app, offered by Start under Commands & Actions. programs: the names its command may have; args: what is added; words: what it does; alone: works only while the app is not running (a running one is handed the call and leaves the option out). An entry stands here only when the option is documented by the app's makers and changes nothing the person keeps.",
+ "actions": [
+  {"programs": ["code", "code-insiders", "codium"], "args": ["--disable-extensions"], "words": "Start without extensions"},
+  {"programs": ["brave-browser-stable", "brave-browser", "chromium", "google-chrome-stable"], "args": ["--disable-extensions"], "words": "Start without extensions", "alone": true},
+  {"programs": ["firefox", "firefox-esr"], "args": ["--safe-mode"], "words": "Start in Troubleshoot Mode", "alone": true},
+  {"programs": ["thunderbird"], "args": ["--safe-mode"], "words": "Start in Troubleshoot Mode", "alone": true},
+  {"programs": ["libreoffice", "soffice"], "args": ["--safe-mode"], "words": "Start in Safe Mode", "alone": true},
+  {"programs": ["gimp"], "args": ["--no-splash"], "words": "Start without the splash screen", "alone": true}
+ ]
+}

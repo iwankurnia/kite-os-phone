@@ -27,7 +27,7 @@ Read in kite-os's source as of 2026.12.16 (our copy, `kiteos/src`). Nothing here
 ## 4. Apps that may not use a connection that costs money
 - **What:** the Firewall can keep single apps off one kind of connection, by their systemd scope, with one nftables rule and no program of its own. On a laptop with a mobile modem,
   or on a phone's hotspot, a sync client would wait for the next real network.
-- **Evidence:** `kitefirewall/mobile.py`; tested with a real kernel, real scopes and real connections by the workflow "Mobile data by app". KiteOS already starts every app in its own scope.
+- **Evidence:** `kitefirewall/metered.py`; tested with a real kernel, real scopes and real connections by the workflow "Mobile data by app". KiteOS already starts every app in its own scope.
 - **In kite-os today:** only what comes in is looked at.
 - **Change:** `kite-firewall`, medium: the interfaces would come from NetworkManager's "metered" instead of the modem's names, and be written again when the network changes.
 - **What could go wrong:** apps in one process (KiteOS's small ones, web apps) cannot be told apart, so they must not be offered.

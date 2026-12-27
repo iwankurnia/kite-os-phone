@@ -61,14 +61,17 @@ def notify(summary, body):
 
 
 def stop_containers():
-    """Stop every running container; return their ids."""
+    """Stop every running container; return their ids. Not one that was run to be deleted when it
+    stops (it would not come back with what it wrote), and not one somebody paused (it takes nothing)."""
     from kitemachines import engine
     prefs = load_prefs()
     client = engine.connect(prefs.get("engine", "podman"))
-    ids = [c["Id"] for c in client.containers(all=False)]
+    ids = [c["Id"] for c in client.containers(all=False) if (c.get("State") or "").lower() == "running"]
     done = []
     for ident in ids:
         try:
+            if (client.container(ident).get("HostConfig") or {}).get("AutoRemove"):
+                continue
             client.stop(ident)
             done.append(ident)
         except Exception as e:

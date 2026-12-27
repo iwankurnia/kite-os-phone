@@ -1,0 +1,11 @@
+# KiteOS: have the amplifiers of the built-in speakers found the firmware that
+# protects them? Started by 90-kite-amplifiers.rules, only on computers that have
+# such amplifiers. It waits for the kernel's word (30 s at most, asleep), notes the
+# answer in /run/kite/amplifiers for Settings > Drivers and kite-speaker, and ends.
+[Unit]
+Description=KiteOS: speaker amplifiers and their firmware
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/kite-drivers amplifiers
+Nice=10

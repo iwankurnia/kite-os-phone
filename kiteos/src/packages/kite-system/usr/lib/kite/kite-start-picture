@@ -1,0 +1,37 @@
+#!/bin/sh
+# Makes the start-up image anew because the start-up picture has changed
+# (kite-start-picture.service). Tried once: what cannot be made leaves the old
+# image as it is, and the next kernel brings the new picture. Only with room for
+# a second image beside the first.
+ask=${KITE_NEW_PICTURE:-/var/lib/kite/new-start-picture}
+boot=${KITE_BOOT_DIR:-/boot}
+[ -e "$ask" ] || exit 0
+
+# Not while packages are being installed: that may make the image too. (dpkg's locks are fcntl's.)
+n=0
+while [ "$n" -lt "${KITE_PICTURE_WAIT:-300}" ] && ! python3 -c '
+import fcntl, sys
+for path in sys.argv[1:]:
+    try:
+        with open(path, "a") as f:
+            fcntl.lockf(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        sys.exit(1)' /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock; do
+    sleep 2
+    n=$((n + 2))
+done
+if [ "$n" -ge "${KITE_PICTURE_WAIT:-300}" ]; then
+    echo "packages are still being installed; at the next start"
+    exit 0
+fi
+
+largest=$(du -k "$boot"/initrd.img-* 2>/dev/null | sort -n | tail -n 1 | cut -f 1)
+free=$(df -kP "$boot" 2>/dev/null | awk 'NR == 2 { print $4 }')
+if [ -z "$largest" ] || [ -z "$free" ] || [ "$free" -le $((largest * 2 + 20480)) ]; then
+    echo "no room for it in $boot: the next kernel brings the new picture"
+elif ! update-initramfs -u; then
+    echo "the start-up image could not be made; the old one stays" >&2
+fi
+rm -f "$ask"

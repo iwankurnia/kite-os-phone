@@ -72,11 +72,8 @@ class Edges:
         on = bool(on)
         if not self.has_top or self.watch is None or on == self.top_sent:
             return
-        try:
-            wf.call(TOP_METHOD, {"on": on})
+        if wf.order(TOP_METHOD, {"on": on}):
             self.top_sent = on
-        except wf.Error as e:
-            print("kiteshell.gestures: top edge: %s" % e)
 
     def calendar(self):
         try:
@@ -105,7 +102,7 @@ class Edges:
             if autohide.reveal_by_touch():
                 return                  # a hidden taskbar came up: this swipe is used up
             if not self.gestures.task_view(True, follow=True) and not self.gestures.scale_on:
-                wf.call("scale/toggle")
+                wf.order("scale/toggle")
         elif edge == "right":
             cal = self.calendar()
             if cal is None:

@@ -1,0 +1,7 @@
+#!/bin/sh
+# KiteOS (kite-system): the large start-up image of kernel $1 has been made anew, so what
+# the small one beside it has is out of date (a new cryptsetup, another crypttab):
+# removed, and made again after the next start (kite-small-start). GRUB looks whether
+# it is there.
+rm -f "/boot/kite-small-$1.img"
+exit 0

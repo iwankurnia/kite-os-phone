@@ -1,0 +1,15 @@
+# KiteOS: the start-up image with this computer's drivers only, made once a start has
+# succeeded. Only where somebody has chosen it (sudo kite-small-start on).
+[Unit]
+Description=KiteOS: small start-up image
+ConditionPathExists=/etc/kite/small-start
+After=multi-user.target grub-common.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/kite-small-start after-start
+Nice=19
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=graphical.target
