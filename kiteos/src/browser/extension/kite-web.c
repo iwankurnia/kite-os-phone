@@ -171,25 +171,24 @@ static void document_loaded(WebKitWebPage *page, gpointer data)
     say_where(page);
 }
 
-/* Somebody has said yes to a camera, and WebKit is about to ask GStreamer's part for PipeWire with the way the portal gives.
- * WebKit's search for microphones and cameras has started that part before, without a way: it found none out of the sandbox,
- * said that all is well (gstpipewiredeviceprovider.c, "failed: return TRUE"), and counts as started since. A part that is
- * started is not started again, so no camera was ever found in a process that had looked for anything before. It is stopped
- * here. (GStreamer is in the process with WebKit; by name, so that this file needs nothing of it when it is built.) */
+/* The page is about to have WebKit look for microphones or cameras. That search takes in GStreamer's part for PipeWire, which
+ * finds no way out of the sandbox, says that all is well (gstpipewiredeviceprovider.c, "failed: return TRUE") and counts as
+ * started since. When somebody has then said yes to a camera, WebKit starts the same part with the way the portal gives; what is
+ * started is not started again, and no camera was found in a process that had looked for anything before. Without a rank the
+ * search passes it over, and the portal's way asks for it by its name. (GST_PLUGIN_FEATURE_RANK is for elements only.
+ * GStreamer is in the process with WebKit; taken by name, so that this file needs nothing of it when it is built.) */
 static void ready_for_camera(void)
 {
-    gboolean (*is_there)(void) = (gboolean (*)(void)) dlsym(RTLD_DEFAULT, "gst_is_initialized");
-    gpointer (*by_name)(const char *) = (gpointer (*)(const char *)) dlsym(RTLD_DEFAULT, "gst_device_provider_factory_get_by_name");
-    gboolean (*is_started)(gpointer) = (gboolean (*)(gpointer)) dlsym(RTLD_DEFAULT, "gst_device_provider_is_started");
-    void (*stop)(gpointer) = (void (*)(gpointer)) dlsym(RTLD_DEFAULT, "gst_device_provider_stop");
-    if (!is_there || !by_name || !is_started || !stop || !is_there())
+    gboolean (*start)(int *, char ***, GError **) = (gboolean (*)(int *, char ***, GError **)) dlsym(RTLD_DEFAULT, "gst_init_check");
+    gpointer (*by_name)(const char *) = (gpointer (*)(const char *)) dlsym(RTLD_DEFAULT, "gst_device_provider_factory_find");
+    void (*rank)(gpointer, guint) = (void (*)(gpointer, guint)) dlsym(RTLD_DEFAULT, "gst_plugin_feature_set_rank");
+    if (!start || !by_name || !rank || !start(NULL, NULL, NULL))
         return;
-    gpointer provider = by_name("pipewiredeviceprovider");
-    if (!provider)
-        return;
-    for (int n = 0; n < 16 && is_started(provider); n++)
-        stop(provider);
-    g_object_unref(provider);
+    gpointer factory = by_name("pipewiredeviceprovider");
+    if (factory) {
+        rank(factory, 0);
+        g_object_unref(factory);
+    }
 }
 
 static gboolean told(WebKitWebPage *page, WebKitUserMessage *message, gpointer data)

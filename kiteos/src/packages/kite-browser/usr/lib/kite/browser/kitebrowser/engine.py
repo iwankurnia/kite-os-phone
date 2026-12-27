@@ -335,7 +335,7 @@ class Engine:
         def answered(yes):
             self.store.set("camera answered", True)
             if yes:                             # (PipeWire's own guard goes by the same note, for as long as the camera runs)
-                return shut.portal_keeps("yes", lambda _good: tab.ready_for_camera(lambda: answer(True)))
+                return shut.portal_keeps("yes", lambda _good: answer(True))
             answer(False)
             GLib.timeout_add(1000, lambda: self.camera_asks() and False)       # (it writes a first no down)
             return None
@@ -1322,7 +1322,7 @@ class Tab:
         return answer
 
     def ready_for_camera(self, then):
-        """The part inside the page's process puts right what would hide the camera (kite-web.c); THEN, or a second later at most."""
+        """The part inside the page's process puts right what would hide a camera (kite-web.c); THEN, or after a second."""
         waiting = [then]
 
         def ready(*_):
@@ -1383,8 +1383,11 @@ class Tab:
         known = self.answer_for(what) if what else None
         if known is None and self.private and what == "notifications":
             known = False
-        query.finish({True: WebKit2.PermissionState.GRANTED, False: WebKit2.PermissionState.DENIED}.get(
-            known, WebKit2.PermissionState.PROMPT))
+        state = {True: WebKit2.PermissionState.GRANTED, False: WebKit2.PermissionState.DENIED}.get(known, WebKit2.PermissionState.PROMPT)
+        if what in ("camera", "microphone"):    # (WebKit asks this before it looks for either)
+            self.ready_for_camera(lambda: query.finish(state))
+        else:
+            query.finish(state)
         return True
 
     def _dialog(self, _view, dialog):
