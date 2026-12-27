@@ -83,7 +83,7 @@ A paused program answers nothing. Each case found, and what is done:
 | a server it started for others (adb, tmux) | hang | moved to a scope of its own |
 | `SIGTERM` at sign-out | wait 90 s | the service lets all go on as it stops |
 | anything not foreseen | hang | when an app stops answering, all paused ones go on for 10 s |
-| **kitelife itself**, cut off from the compositor's news (it was too slow to read, the compositor waits for nobody) | pause the app in front | all go on, nothing is paused until it hears again **and has been told how things stand**: a compositor that cuts one off is a busy one |
+| **kitelife itself**, cut off from the compositor's news (more than 4 MB unread: `patches/wayfire/25`) | pause the app in front | all go on, nothing is paused until it hears again **and has been told how things stand**: a compositor that cuts one off is a busy one |
 
 Not covered: the middle button of a mouse (the "primary" selection) with the app it was marked in paused; a program outside D-Bus and the list above that talks to a paused app over a
 socket of its own while nothing on the screen hangs. HTTP/3 uploads are not counted as a transfer (UDP has no counters);
@@ -279,7 +279,8 @@ shades and a lock screen. Everything in the table of "With the phone's gestures"
 | | The app goes on | Its first new frame | Finger up |
 |---|---|---|---|
 | Icon tapped (from the request) | 1 to 2 | 8 to 9 | |
-| Finger sideways along the bottom | 18 in most runs, 104 in one | 21, 110 | 253 to 258 |
+| Finger sideways along the bottom | 8 (it was 17 to 104: the app was called at the finger's second word, which waited behind the first frame) | 21 | 253 to 260 |
+| The same as the very first movement after a start | 232 (it was 494 to 526). This machine has no sign-in picture, under which the rest is used beforehand: MOTION.md, "The first movement" | | |
 | Card tapped | 0 to 1 | 2 to 3 | 80 |
 | Back out of Task view | 17 | 23 to 57 | 164 to 167 |
 | Unlocked (from the unlock) | 1 | 3 to 6 | |

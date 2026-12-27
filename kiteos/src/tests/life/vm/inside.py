@@ -1123,6 +1123,9 @@ def phone_home():
 
 
 def phone_launch():
+    # As on the phone, where it is done under the sign-in's picture before anybody can touch anything
+    told = lambda: wf("kite-mobile/frames").get("rehearsal") or {}
+    check("the compositor has used its drawing programs once", wait(lambda: told().get("done"), 20), "%s" % told())
     thaw = Thaw("life-a")
     t = time.monotonic()
     answer = wf("kite-mobile/launch", app_id="life-a", icon={"x": 24, "y": 420, "width": 60, "height": 60})

@@ -204,5 +204,5 @@ After `MODEM.md` up to step 8, `AUDIO.md` up to step 5 and `SENSORS.md` step 4. 
 ## Open
 - Everything above that only the phone can show, above all: whether hold, waiting calls, the PUK and a call for help without a SIM card work as read from other people's work; how long the call's screen needs to start on
   the slow cores (the lock program has it ready; the unlocked phone starts a program, during which it already rings).
-- `kite-power-key/screen-on` does not exist yet: the service falls back to `wlr-randr`, tested. The method would be a few lines beside `screen-off`.
+- The screen is lit by `kite-power-key/screen-on`; `wlr-randr` only where the plug-in is older than the service.
 - The feedback daemon's theme decides the vibration's pattern; whether this phone's motor can do more than buzz is not known.

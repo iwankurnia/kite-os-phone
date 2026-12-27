@@ -1196,6 +1196,80 @@ def start_typing(s):
     s.settle()
 
 
+def start_typing_calm(s):
+    """The same with reduced motion: the keyboard is there at once, and the field above it, before Start has drawn it there."""
+    def start(low):
+        p = P.app(W, H, START)
+        return P.box(p, 16, 595 if not low else 416, 328, 48, SHEET)
+
+    s.ipc.ask("wayfire/set-config-options", **{"kite-mobile-motion/reduce_motion": True})
+    try:
+        s.start.draw(start(False))
+        s.start.motion.set_field(16, 609, 328, 20)
+        s.start.motion.show()
+        s.c.sync()
+        s.settle()
+        f = s.film("start-typing-calm")
+        f.step()
+        for up, at in ((True, 430), (False, 609)):
+            (s.keys.motion.show if up else s.keys.motion.hide)()
+            s.c.sync()
+            f.step(5)
+            f.mark("laid out")
+            s.start.motion.set_field(16, at, 328, 20)
+            s.start.draw(start(up))
+            f.until_still()
+        seen = [bounds(p, SHEET, 3, 0.02) for p in f.frames]
+        s.ok("the field is always there, all of it", all(b and b[3] - b[1] >= 46 for b in seen), str(seen))
+        s.ok("and ends where it began", seen[-1] == seen[0], f"{seen[0]} {seen[-1]}")
+        s.whole(f)
+        f.sheet()
+        s.start.motion.hide()
+        s.start.motion.set_field(0, 0, 0, 0)
+        s.start.draw(P.app(W, H, START))
+        s.c.sync()
+        s.settle()
+    finally:
+        s.ipc.ask("wayfire/set-config-options", **{"kite-mobile-motion/reduce_motion": False})
+
+
+def arrives(s):
+    """An app that comes by itself (a call, a link) rises from the foot, as wide as the screen: nothing of the app before is
+    seen beside or below it, and that gets darker behind it."""
+    s.app("red", RED)
+    f = s.film("arrives")
+    f.step(2)
+    b = P.Window(s.c, "app.green", role="app")
+    b.motion.set_page_colour(GREEN[0] << 16 | GREEN[1] << 8 | GREEN[2])
+    b.draw(P.app(*b.size, GREEN))
+    s.apps["green"] = b
+    f.mark("comes")
+    s.c.sync()
+    n = f.until_still()
+    s.ok("there within 0.6 s", 12 <= n <= 36, f"{n} frames")
+    tops = []
+    for i, p in enumerate(f.frames[f.marks["comes"]:]):
+        g = bounds(p, GREEN, 6, 0.3)
+        if g is None:
+            continue
+        tops.append(g[1])
+        s.ok("as wide as the screen, down to its foot", g[0] == 0 and g[2] == W and g[3] >= H - 4, f"{i} {g}")
+        s.ok("nothing of the app before below its upper edge", share(p[int((g[1] + 30) * 3):], RED, 60) < 0.001, f"{i}")
+    s.ok("upwards all the way, evenly", len(tops) > 10 and all(a >= b for a, b in zip(tops, tops[1:])) and
+         max(a - b for a, b in zip(tops, tops[1:])) < 90, str(tops))
+    s.ok("it fills the screen", bounds(f.frames[-1], GREEN) == (0, 60, 360, 740))
+    half = next(p for p in f.frames if (bounds(p, GREEN, 6, 0.3) or (0, 999))[1] < 400)
+    s.ok("the app before is darker by then", near_red(half) < 0.95, str(near_red(half)))
+    s.whole(f)
+    f.sheet()
+
+
+def near_red(p):
+    """How bright the red app is at its middle, high up."""
+    x, y = W * 3 // 2, 100 * 3
+    return float(p[y, x, 0]) / RED[0]
+
+
 def head_stays(s):
     """A conversation makes room for the keyboard: its title row stays, what is below goes up with the field."""
     def page(h, field, first):
@@ -2120,6 +2194,14 @@ def lock_dies(s):
     s.ok("and has the keyboard", s.c.focus == "app.red", str(s.c.focus))
 
 
+def slow_listener(s):
+    """A program that stands still for a second loses no word of the compositor's; one that never reads is cut off (25)."""
+    if not OWN:
+        return
+    import listeners
+    listeners.look(s.path, s.pid, lambda name, true, more: s.ok(name, true, more))
+
+
 def dark_stays(s):
     """A setting that is written lights no dark screen (21)."""
     def dark():
@@ -2456,7 +2538,8 @@ def x_program(s):
 
 
 SCENES = [home_and_back, flick_and_reverse, interrupted, task_view, many_tasks, switching, back, pages, panels, launching, typing,
-          kept, typing_low, typing_in_shell, sheets, menus, too_wide, cards, shell_sheet, note_in_hand, pages_in_a_shade, start_typing, head_stays, full_screen, words, less_motion, nothing_moves, locked, lock_dies, dark_stays, turned,
+          kept, typing_low, typing_in_shell, sheets, menus, too_wide, cards, shell_sheet, note_in_hand, pages_in_a_shade, start_typing,
+          start_typing_calm, arrives, head_stays, full_screen, words, less_motion, nothing_moves, locked, lock_dies, slow_listener, dark_stays, turned,
           things_go, sandboxed, strangers, menu_and_shade, under, down_again, stays, orphans, taken_back, huge, crowded, often, named_as_a_file, rests, x_program,
           x_menu, x_sharp, kiteos, plain, hostile, unplugged]
 

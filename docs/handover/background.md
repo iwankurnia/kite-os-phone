@@ -27,7 +27,7 @@ All on 2a5be8c1 or, for the compositor, the same source: Background apps 5173872
 merge of main that changes nothing in kitelife, the compositor or kite-powerd, and documents.
 
 ## Open
-- A finger along the bottom let the app beside go on after 104 ms in one run instead of 18; still long before the finger was up. The test machine draws in software; look at it on the phone.
+- A finger along the bottom that let the app beside go on after 104 ms instead of 18: mended on `wip/smooth`, 8 ms now.
 - Not covered, with the reason in `BACKGROUND.md`: the primary selection; uploads over HTTP/3; an app that plays silence for ever counts as playing.
 - Never seen together: NetworkManager, a real ModemManager, a hotspot, the real Brave, X11 programs.
 

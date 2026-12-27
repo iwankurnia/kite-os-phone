@@ -474,11 +474,18 @@ def test_a_card_opens_by_itself_unless_the_phone_is_locked(monkeypatch):
     here.consider(chip)
     assert not opened
     here.app.locked = False
-    here.unlocked()
+    here.phone_unlocked()
     assert opened == [card]                     # and never the phone's own partitions
     here.consider(chip)
-    here.unlocked()                             # ejected meanwhile, or not: nothing is opened a second time
+    here.phone_unlocked()                             # ejected meanwhile, or not: nothing is opened a second time
     assert opened == [card]
+
+
+def test_a_card_slot_leaves_the_laptops_own_names_alone():
+    """KiteOS 2026.12.21 has a method of the same name, called by the bus with three words: an exception at each start of the shell."""
+    pytest.importorskip("gi")
+    slot = importlib.import_module("phoneshell.cardslot")
+    assert {n for n in vars(slot.CardSlot) if n in vars(slot.drives.Drives) and not n.startswith("__")} == {"consider"}
 
 
 def test_printers_that_only_say_that_they_are_there():

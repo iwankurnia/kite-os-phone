@@ -26,6 +26,7 @@ the screen's is drawn smaller to fit; two fingers zoom and move it.
 | `kite-motion-stage.hpp`, `-pops.hpp` | the stage; small cards that grow and fade in place |
 | `kite-motion-protocol.hpp` | the compositor's side of `kite_motion_v1` |
 | `kite-motion-trace.hpp` | counts late frames |
+| `kite-motion-rehearsal.hpp` | uses every drawing program once, unseen, before anybody can touch anything |
 | `kite-motion-phone.hpp` | what is in front, on its way, in hand |
 | `kite-mobile-motion.cpp` | the plug-in around it |
 
@@ -79,7 +80,7 @@ gone while an app is full screen), `keyboard`, `bubble_color`, `bubble_ink`. Bat
 | `kite-mobile/open`, `close` `{"task"}` or `{"app_id"}` | |
 | `kite-mobile/zoom` `{"mode": "fit" or "actual"}` | a window made smaller |
 | `kite-mobile/state` | as the event below |
-| `kite-mobile/frames` `{"clear": true}` | how evenly the last 64 movements ran: frames, late ones, the slowest, the compositor's own milliseconds |
+| `kite-mobile/frames` `{"clear": true}` | how evenly the last 64 movements ran: frames, late ones, the slowest, the compositor's own milliseconds; `rehearsal`: what the first use of the drawing programs took, and whether it was under the sign-in's picture |
 
 **Heard by who called `kite-mobile/watch`**, each `{"event": "mobile", "what": ...}`:
 
@@ -94,6 +95,13 @@ gone while an app is full screen), `keyboard`, `bubble_color`, `bubble_ink`. Bat
 **Task view's measures** (360 x 740): sides 16, columns 158 + 12 + 158, cards of 24 radius under a name row of 32, from 92 to 120 above the
 bottom; one app alone in the middle and larger. The app in front is at the right, the one before it at its left, older ones below.
 Up closes a card; with more than four apps up and down scrolls, and sideways closes. A touch beside the cards is Home.
+
+**An app that nobody touched an icon for** (a call, a link in another app, a notification) comes up from the foot as Start does, as wide as the screen; what is there gets darker behind it.
+
+**The first movement.** A graphics driver makes the chip's code for a drawing program when it is first drawn with, once for each way it is used. That was half a second in the virtual machine, in which the
+compositor heard no finger. `rehearsal_t` uses each once: under kite-cover's picture of the sign-in, in a corner of the real screen, one a frame, and into a picture of its own; the first name over a card (fonts, icons) as
+well. 13 ms in all on an Intel chip, 1.9 s with software drawing. Mesa keeps the code in `~/.cache/mesa_shader_cache` (Panfrost too: `pan_disk_cache.c` of 25.0.7, read), so after a restart it is 0.5 s there; the sign-in's
+own compositor keeps it in greetd's home. It is made again only after an update of Mesa.
 
 **Lock and rotation** are KiteOS's own plug-ins, as on the laptop: `kite-cover/hold` before locking and unlocking and `kite-cover/release {"fade":
 200}` after; `kite-rotate/prepare` 60 ms before turning (`[kite-rotate] duration = 250`). When the screen turns everything that moves is at its end,
@@ -135,6 +143,9 @@ are there at once, every gesture works, and Task view is Home. Before, no gestur
 `hostile` plays fingers, windows, dialogs, pages and requests in random order and expects a phone that works at the end; a second job runs it with
 the address sanitiser, where a use of freed memory stops the test, a third plays the main scenes on KiteOS's own Wayfire (`patches/wayfire`), which
 the phone runs. The contact sheets (`films`) are to be **looked at**.
+
+`tests/mobile/together/first.py` (`--first`) holds the first movements against the same ones a moment later, `turns.py` (`--turns`) follows two bands through a turn, `deaf.py` (`--deaf`) is a listener that does not read,
+`lock_busy.py` (`--lock-busy`) stops the compositor while the phone is to lock: `tools/local run OUT ...`, and all four in the workflow **Shell and motion**.
 
 **On a chip, with the real programs:** `tools/local run OUT --fluid [GROUP...] [dark 1.3 1.6 saver reduced]` films the shell, the kit, KiteOS's apps, the lock,
 calls, hurried hands and ten apps on the laptop (`tests/mobile/fluid`): a contact sheet for each movement and, for each frame, the compositor's work, what was

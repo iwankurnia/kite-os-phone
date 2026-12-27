@@ -908,7 +908,7 @@ class Shell(Gtk.Application):
             self.minute()
             self.ring_card()
             if hasattr(self, "cardslot"):
-                self.cardslot.unlocked()
+                self.cardslot.phone_unlocked()
             waiting, self.to_ask = self.to_ask, []
             for app_id, policy in waiting[:3]:
                 self.ask_background(app_id, policy)
