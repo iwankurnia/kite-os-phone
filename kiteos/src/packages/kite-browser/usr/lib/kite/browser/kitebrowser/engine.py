@@ -220,6 +220,7 @@ class Engine:
         self.tabs = []
         self.on_download = None
         self.hidden = False
+        self.camera_turn = 0
         self.named = False                      # the first process for pages has begun, see shut.named_for_pages
         self.passed = set()                     # hosts whose wrong certificate somebody has let pass
         self.private_sites = {}                 # what private tabs have set, gone with the last of them
@@ -333,16 +334,21 @@ class Engine:
         tab = next((t for t in self.tabs if t.visible and running.get(t.process) and shut.speaks_for(door, running[t.process])), None)
 
         def answered(yes):
-            answer(yes)
+            self.camera_turn += 1
+            turn = self.camera_turn
             self.store.set("camera answered", True)
-            GLib.timeout_add(1000, lambda: self.camera_asks() and False)       # (once the portal has written it down)
+
+            def written(_good):
+                answer(yes)                     # (the portal opens the camera within milliseconds, or writes a first no down)
+                GLib.timeout_add(1500, lambda: turn == self.camera_turn and self.camera_asks() and False)
+            shut.portal_keeps("yes", written) if yes else written(True)
         if tab is None:
             return answered(False)
         return tab.may_film(answered)
 
     def camera_asks(self):
         if self.store.get("camera answered", True):                 # (the very first start, too)
-            shut.ask_again(lambda: self.store.set("camera answered", False))
+            shut.portal_keeps("ask", lambda good: good and self.store.set("camera answered", False))
 
     # --- memory ---------------------------------------------------------------------
     def facts(self):

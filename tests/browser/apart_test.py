@@ -221,6 +221,7 @@ def inside():
     check("the first may still", got == ([], "sees live"), got)
     films.go("https://shop.test/later")
     until(lambda: films.there.endswith("/later") and not films.loading)
+    until(lambda: False, 2)
     got = wishes(films, False)
     check("not when it has gone on", got[0] == [] and got[1].startswith("no"), got)
     films.close()

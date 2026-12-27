@@ -210,22 +210,23 @@ def speaks_for(door, page):
     return any(name.startswith("bus-proxy-") for name in files & there)
 
 
-def ask_again(done=None):
-    """The portal keeps the first answer it gets for PAGES as theirs for good. It has to ask each time."""
+def portal_keeps(word, done):
+    """What the portal has written down for PAGES and the camera: "ask", so that it asks each time (the first answer it gets it
+    keeps for good); "yes" for the moment after a yes, because it looks there once more before it opens the camera.
+    DONE(whether it is written)."""
     def answered(bus, result):
         try:
             bus.call_finish(result)
         except GLib.Error:
-            return
-        if done:
-            done()
+            return done(False)
+        return done(True)
     try:
         bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         bus.call("org.freedesktop.impl.portal.PermissionStore", "/org/freedesktop/impl/portal/PermissionStore",
                  "org.freedesktop.impl.portal.PermissionStore", "SetPermission",
-                 GLib.Variant("(sbssas)", ("devices", True, "camera", PAGES, ["ask"])), None, Gio.DBusCallFlags.NONE, 3000, None, answered)
+                 GLib.Variant("(sbssas)", ("devices", True, "camera", PAGES, [word])), None, Gio.DBusCallFlags.NONE, 3000, None, answered)
     except GLib.Error:
-        pass
+        done(False)
 
 
-__all__ = ["Sound", "ask_again", "decoders", "listen", "speaks_for"]
+__all__ = ["Sound", "decoders", "listen", "portal_keeps", "speaks_for"]
