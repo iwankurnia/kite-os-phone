@@ -41,6 +41,10 @@ Yes, a small one, over what this one changed: `sync.py` (`_after_a_cut` deletes 
 - What a cut left is only touched when `.git/kite-notes-work` says that Notes was at work, and no git runs there. Somebody's own merge and lock stay.
 - The day the calendar means when a time stands in a row of whole days: the date in the zone it is written in, or here for UTC.
 
+## Left
+- **From the image for the first start to the usual one** without erasing the phone is written nowhere: the kernel's messages, the rescue shell that opens by itself and `kite-device-phone-dev` stay until then. The likely way is `flash.sh kernel` with the usual image of the same
+  commit and `sudo apt purge kite-device-phone-dev`; whether `kite-kernel` then knows what BOOT holds has to be tried in the image's test first (`tests/vm`, not this track's).
+
 ## Only the phone can tell
 1. FIRST-DAY.md, step 6: that the cable's other end gets in. The adapter in the test is a made-up one that calls itself a gadget; the phone's USB port has never been a device.
 2. "End call" at once, with the phone's own modem.
