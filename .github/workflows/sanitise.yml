@@ -87,7 +87,7 @@ jobs:
         run: |
           bad=0
           if [ "${{ matrix.what }}" = tests ]; then
-            for t in together "starts 18" "starts 18 again" short deaf turns "lock-busy quick" touch typing rest lock; do
+            for t in "moments unsaid" together "starts 18" "starts 18 again" short deaf turns "lock-busy quick" touch typing rest lock; do
               set -- $t; name=$1${3:-}; shift
               timeout 1200 tests/mobile/run.sh "out/$name" "--$(echo "$t" | cut -d' ' -f1)" "$@" > "out-$name.log" 2>&1 || echo "$t: red"
               mkdir -p out; mv "out-$name.log" out/; tail -n 3 "out/out-$name.log"

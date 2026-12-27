@@ -86,6 +86,9 @@ def read_screens(names):
     return screens
 
 
+PATIENCE = 12 if os.environ.get("KITE_SAN_UNDER") else 1     # valgrind (tools/local)
+
+
 def write_home(home, theme, wallpaper):
     """What kite-shell-init writes at the first login, as far as looks go."""
     for part in (".config/kite", ".config/gtk-3.0", ".config/glib-2.0/settings", ".local/share"):
@@ -183,7 +186,7 @@ class Session:
                 ipc.close()
                 return None
         self.ipc = self.wait(answers, 10, "Wayfire does not listen")
-        self.ipc.settimeout(15)
+        self.ipc.settimeout(15 * PATIENCE)
         self.call("stipc/move_cursor", x=0.0, y=0.0)
         self.tap(180, 200)                      # after a finger the pointer is hidden, as on the phone
 
@@ -195,7 +198,7 @@ class Session:
 
     @staticmethod
     def wait(ready, seconds, what):
-        end = time.monotonic() + seconds
+        end = time.monotonic() + seconds * PATIENCE
         while time.monotonic() < end:
             found = ready()
             if found:

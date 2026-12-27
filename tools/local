@@ -86,6 +86,8 @@ box() { # ends with this script: a container left behind would hold memory witho
 	return $code
 }
 
+san_image() { echo "$IMAGE-san:$(cat "$REPO/tests/mobile/sanitise/Dockerfile" <(podman image inspect -f '{{.Id}}' "$IMAGE") | sha256sum | cut -c1-16)"; }
+
 what=${1:-}; shift || true
 case $what in
 	setup)
@@ -112,11 +114,11 @@ case $what in
 	sanitised)
 		turn
 		[ -z "$FREE" ] || MEMORY=2100m
-		here=$REPO/tests/mobile/sanitise want=$(cat "$REPO/tests/mobile/sanitise/Dockerfile" <(podman image inspect -f '{{.Id}}' "$IMAGE") | sha256sum | cut -c1-16)
-		podman image exists "$IMAGE-san:$want" || sed "s#^FROM kite-mobile-ci#FROM $IMAGE#" "$here/Dockerfile" |
-			nice -n 19 ionice -c 3 podman build -q --cpu-quota=300000 --memory=2g -t "$IMAGE-san:$want" -
+		with=$(san_image)
+		podman image exists "$with" || sed "s#^FROM kite-mobile-ci#FROM $IMAGE#" "$REPO/tests/mobile/sanitise/Dockerfile" |
+			nice -n 19 ionice -c 3 podman build -q --cpu-quota=300000 --memory=2g -t "$with" -
 		mkdir -p "$SAN_BUILT/work" "$SAN_BUILT/root"
-		box -e JOBS="${JOBS:-3}" -e WITHOUT -v "$REPO:/repo:ro" -v "$SAN_BUILT:/san" "$IMAGE-san:$want" /repo/tests/mobile/sanitise/build.sh /san/root /san/work
+		box -e JOBS="${JOBS:-3}" -e WITHOUT -v "$REPO:/repo:ro" -v "$SAN_BUILT:/san" "$with" /repo/tests/mobile/sanitise/build.sh /san/root /san/work
 		;;
 	screens|run)
 		out=$(mkdir -p "${1:?where to?}" && cd "$1" && pwd); shift
@@ -128,6 +130,7 @@ case $what in
 		done
 		# the checker keeps what was freed for a while, to know it again: more memory
 		[ -z "${SAN:-}" ] || { MEMORY=2100m; more+=(-v "$SAN_BUILT/root:/san:ro" -e KITE_SAN_LOG=/out/asan -e KITE_SAN_KEEP -e KITE_SAN_UNDER --cap-add SYS_PTRACE); }
+		[ -z "${KITE_SAN_UNDER:-}" ] || { IMAGE=$(san_image); MEMORY=2200m; }      # KITE_SAN_UNDER="valgrind ...", with WITHOUT=1: it is in that image
 		[ -z "${SLOWER:-}" ] || more+=(--cpu-period=10000 --cpu-quota=$((SLOWER * 100)))
 		# The person in the container is the owner's own account outside: it may use the graphics chip as the
 		# desktop does, and nothing on the laptop has to be opened for it
