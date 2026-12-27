@@ -96,6 +96,7 @@ class Keys(Gtk.DrawingArea):
         self.pictures, self.group, self.sheet, self.used = {}, "", 0, []
         self.keep_used = None                   # told of a picture that was typed
         self.low = False                        # the screen lies on its side
+        self.column = K.SIDE                    # how wide what stands at the keys' right is then
         self.set_size_request(-1, K.height())
         self.connect("realize", lambda *_: self.turned())
         self.connect("size-allocate", lambda *_: self.turned())
@@ -148,9 +149,8 @@ class Keys(Gtk.DrawingArea):
             self.page = K.first_page(purpose)
             self._changed()
         if self.words is not None:
-            side = self._side()
             self.words.field(purpose, hints, fresh, action == "Search", since)
-            if self.low and side != self._side():       # the column at the keys' right has words now, or none any more
+            if self.low and self.column != self._side():        # the column at the keys' right has words now, or none any more
                 self._changed()
             self._think()
 
@@ -173,8 +173,8 @@ class Keys(Gtk.DrawingArea):
     # -- the words over the keys
     def _side(self):
         """How wide the column at the right is, on a screen that lies on its side. It stays so for the whole field: no key moves
-        because a word is offered."""
-        return K.WORDS_SIDE if self.words is not None and self.words.on else K.SIDE
+        because a word is offered, nor while nobody has said yet what the field is for."""
+        return K.WORDS_SIDE if self.words is not None and (self.words.on or self.words.unsure) else K.SIDE
 
     def _think(self):
         """After the letter is out: what the strip offers."""
@@ -283,7 +283,8 @@ class Keys(Gtk.DrawingArea):
         rows = self._picture_rows() if self.page == K.EMOJI else K.layout(self.page, self.purpose, self.letters)
         if not self.pictures:                       # no pictures here (the lock screen, a first start): the space bar has their place
             rows = K.without_pictures(rows)
-        self.board = K.places(rows, width, self.low, self._side())
+        self.column = self._side()                  # as the keys lie now, for all that is asked about them
+        self.board = K.places(rows, width, self.low, self.column)
         self.picture = None
         if self.words is not None:
             self.words.keys_at({k.text: (x + w / 2.0, y + h / 2.0) for line in self.board for k, x, y, w, h in line
@@ -291,7 +292,7 @@ class Keys(Gtk.DrawingArea):
 
     def _tool_boxes(self):
         """(name, icon, words, box) of all in the strip; a word's name is "offer 0" and so on, and it has no icon."""
-        tools = list(zip(TOOLS, K.tool_places(len(TOOLS), self.wide, self.low, self._side())))
+        tools = list(zip(TOOLS, K.tool_places(len(TOOLS), self.wide, self.low, self.column)))
         if self.page == K.EMOJI and not self.low:
             tools = tools[-1:]
         elif self.offers and self.low:                      # one under the other in the order of the strip
@@ -525,7 +526,7 @@ class Keys(Gtk.DrawingArea):
 
     def _redraw_strip(self):
         if self.low:
-            self.queue_draw_area(max(0, self.wide - self._side()), 0, max(self.wide, 1), K.height(True))
+            self.queue_draw_area(max(0, self.wide - self.column), 0, max(self.wide, 1), K.height(True))
         else:
             self.queue_draw_area(0, 0, max(self.wide, 1), K.STRIP)
 
