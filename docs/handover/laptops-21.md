@@ -85,3 +85,5 @@ Browser 52015864675: everything passed but two pictures of white web pages, by t
 - **Memory and rest after the laptops' 21** (GitHub, 52015853306 against main's 51899961651): each app +0.2 MB (Settings 79.9 MB in place of 79.7), first pictures the same within 4 ms, no page of 33 stays behind, nothing wakes at rest.
   `chip` on the laptop: within the limits.
 - **Browser** once more: 52034809119, green.
+- **Runs of the second part**: KiteOS tests 52038599040, Phone apps 52038605645, Shell screens 52038608766, Calls and texts 52038611752, Shell and motion 52038617783, Phone screens 52038602201, Browser 52038614778.
+  Laptop: unit (279), lint, `kiteos shell`, `chip`, the sheet without and with the mend. The tests of HEIC photos need `tools/local setup` once more on the laptop (its picture of the tools lacks the reader); on GitHub they ran.
