@@ -2,7 +2,8 @@
 27 and 28 December 2026, branch `wip/sanitise` from `wip/audit-final`. The question: why the compositor died twice in the image's test (52092111093, 52137245690; `OPEN.md`).
 
 ## 28 December, 06:00: the cause, and it dies on purpose now
-**wlroots 0.18.2 closes one file twice when Xwayland ends, and the second time it is somebody else's.** `tools/local run OUT --late-x busy`: the compositor dies each time, with the trace of the image's record (52173737487), on Debian's own Wayfire too. Not mended yet.
+**wlroots 0.18.2 closes one file twice when Xwayland ends, and the second time it is somebody else's.** `tools/local run OUT --late-x busy`: the compositor dies each time (five of five), on Debian's own Wayfire and on ours. Not mended yet.
+Under the memory checker, once: read after free in `wl_event_loop_dispatch` (event-loop.c:1104, where the image's record, 52173737487, has it); the source was made by `server_start_lazy` out of `handle_client_destroy` out of `wl_client_destroy`, and freed at the end of a dispatch.
 1. `xwayland/xwayland.c` `xwayland_mark_ready` gives `server->wm_fd[0]` to `xwm_create`, and xcb closes it in `xcb_disconnect` (`xwm_destroy`). `xwayland/server.c` keeps the number and closes it as well, in `server_finish_process`.
 2. Xwayland starts with the first X11 program and ends ten seconds after the last. The compositor then hears that two connections have ended. Usually the window manager's comes first: closed twice, but nothing has taken the number in between. **When Xwayland's own (Wayland) is handled first** - a busy compositor hears of
    both at once, and Xwayland had said something else on the second before - `server_finish_process` closes number N, `server_start_lazy` listens on the X11 sockets again, and libwayland's copy of such a socket gets N. Then `xwm_destroy` comes: xcb **shuts N down and closes it**.
@@ -13,6 +14,8 @@ Mended upstream on 20 October 2025, wlroots 879243e3 "xwm: Fix double-close" ("i
 
 Why in the first minutes: nobody on a phone needs X11, but something asks for it once. The indexer (`localsearch-3`) was started 48 s before the end in the second death and 48 s before it in the recorded one; Xwayland came up 28 s after it in the latter. Its first run has GStreamer look at all its plug-ins, some of which open a display:
 that part is likely, not proven. Why none of the runs below saw it: they had Xwayland switched off.
+
+Where to mend it: in Wayfire (`xwayland.cpp`, as wlroots says that Xwayland is ready: `server->wm_fd[0] = -1`, a field of wlroots' public header), so that wlroots stays Debian's. `--late-x` has three ways, `busy`, `killed` and `idle`; only `busy` dies. It also asks the kernel whether each entry of the compositor's epoll is still the file it was made for.
 
 ## Before that (28 December, 04:30)
 No trace of those two deaths, and no convincing cause. One real fault was found and mended; it can have been neither of the two (below). What was done, what it rules out, and what it does not:

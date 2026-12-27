@@ -47,7 +47,8 @@ cp -ru "$REPO/kiteos/src/compositor/." "$WORK/plugins-src/"
 for name in $(sed -n 's/^plugins = //p' "$REPO/kiteos/src/compositor/kite-wayfire/phone.ini") kite-film kite-reel; do
 	case $name in kite-*) targets+=("lib$name.so") ;; esac
 done
-part plug-ins "$WORK/plugins-src/kite-wayfire" -Dfilm=true
+# (one at a time: a gigabyte each)
+JOBS=1 part plug-ins "$WORK/plugins-src/kite-wayfire" -Dfilm=true
 cp "${targets[@]/#/$WORK/plug-ins/}" $P/lib/wayfire/
 cp "$WORK"/plugins-src/kite-wayfire/metadata/*.xml $P/share/wayfire/metadata/
 [ -n "${WITHOUT:-}" ] || cp -L "$(gcc -print-file-name=libasan.so.8)" "$(gcc -print-file-name=libubsan.so.1)" $P/lib/
