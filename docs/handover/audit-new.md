@@ -76,7 +76,7 @@ a start of the phone and a set clock cost one short Python program each more (th
 ## Runs
 | | |
 |---|---|
-| GitHub, the last code | KiteOS tests 52081301997, Modem link 52081304857 (a network that was left stays left, real NetworkManager), Phone screens 52079103254, Phone apps 52079106245: green. Browser LASTB, Shell and motion LASTM |
+| GitHub, the last code | KiteOS tests 52081301997, Modem link 52081304857 (a network that was left stays left, real NetworkManager), Phone screens 52079103254, Phone apps 52079106245: green. Browser 52083476246, Shell and motion 52083479271: green, too |
 | GitHub, first round | Background apps 52069676582, Calls and texts 52069679225: green, and nothing of theirs changed since |
 | Red on the way | Phone screens 52069669938: "Its reminder has a timer" fails in the last quarter of each hour, since `enhance`: the proposed event's reminder had passed. Mended in the app: an hour whose reminder still comes. `app-chooser-rtl`: the connection to the program was reset; cause not seen, green in the next two runs and on the laptop. Browser 52079094789, 52081299079 and Shell and motion 52069682202: this audit's own tests. Shell and motion 52079109276: a cut-off listener "costs nothing" was 8 MB with a limit below 8; malloc keeps it once in some runs, and the test now asks whether it grows with four more |
 | Laptop | unit 460, KiteOS's shell tests 4,336, notes with the storm (500 strokes once), `life`, typing in six toolkits 66 of 66, `--lock-busy quick`, pictures with "lock" in the name, the browser's `engine` and `phone` |
