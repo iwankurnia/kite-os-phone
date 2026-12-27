@@ -1063,6 +1063,8 @@ def kernel_update(folder, out, r):
     vm.off()
 
     count = os.path.join(folder, "three")
+    with open(count, "w", encoding="ascii") as f:       # (damaged() makes it, too, which only=kernel_update leaves out)
+        f.write("3\n")
     in_the_image(folder, "rm /var/lib/kite/boot/attempts", "write %s /var/lib/kite/boot/attempts" % count)
     vm = VM(folder, out, "kernel-back", initramfs="initramfs-battery")
     ok = heard(vm, "The new kernel did not start KiteOS", 120)
