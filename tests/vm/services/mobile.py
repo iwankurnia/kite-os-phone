@@ -202,6 +202,33 @@ def wifi_without(phone):
     phone.check("when it has one again, it is the way out", phone.until(way % "wlan0", "Wi-Fi first", 60), phone.out("ip route"))
 
 
+def a_hotel(phone):
+    """A Wi-Fi with a page of its own while mobile data is on: the page has to come by that Wi-Fi, so mobile data waits; and it goes
+    on when the page is left or closed, not only when the person leaves the hotel."""
+    page = "org.kiteos.NetworkPage"
+    off, on = "! %s | grep -q ':activated'" % DATA, DATA + " | grep -q ':activated'"
+    phone.on_wifi()
+    phone.check("mobile data is on beside the Wi-Fi", phone.until(on, "data", 90), phone.out(DATA))
+    phone.world("internet door")
+    phone.run("rm -f /run/kite-test/door.log; nmcli networking connectivity check", 60)
+    phone.settings("network")
+    phone.see("Sign in to use it", limit=60)
+    phone.tap("Harbour", 3)
+    phone.tap("Sign in", 3)
+    phone.check("a hotel's page comes, and mobile data waits for it", phone.until("grep -q /welcome /run/kite-test/door.log", "the page", 120) and
+                phone.until(off, "no data", 20), phone.out("cat /run/kite-test/door.log; " + DATA + "; ip route"))
+    phone.shot("hotel-page")
+    phone.go_home()
+    phone.check("left without a word, mobile data goes on", phone.until(on, "data", 60), phone.out(DATA + "; journalctl -b --no-pager -n 12"))
+    phone.open("gtk-launch " + page, page)
+    phone.check("back in it, mobile data waits again", phone.until(off, "no data", 30), phone.out(DATA))
+    phone.tap("Done", 2)
+    phone.check("closed, it goes on", phone.until(on, "data", 60), phone.out(DATA + "; journalctl -b --no-pager -u NetworkManager -n 12"))
+    phone.world("internet on")
+    phone.run("nmcli networking connectivity check", 60)
+    phone.go_home()
+
+
 def through_a_sleep(phone):
     """logind really sends the phone to sleep, the last step is nap.py's stand-in: the person's programs stand still. NetworkManager and
     ModemManager are the real ones, with the policy that keeps the news of it from them, and the hook that lets go of Wi-Fi."""
@@ -292,4 +319,4 @@ def blocked(phone):
     phone.check("and mobile data goes on by itself", phone.until(DATA + " | grep -q ':activated'", "data", 90), phone.out(DATA + "; " + STATE + " | grep state"))
 
 
-TESTS = (locked, the_lock, data, no_network, networks, fallen, all_at_once, wifi_without, through_a_sleep, kept_off, tile, blocked)
+TESTS = (locked, the_lock, data, no_network, networks, fallen, all_at_once, wifi_without, a_hotel, through_a_sleep, kept_off, tile, blocked)

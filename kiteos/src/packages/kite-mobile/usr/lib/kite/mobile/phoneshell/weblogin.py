@@ -30,11 +30,8 @@ class WebLogin:
 
     def asking(self):
         """The name of the network that wants to be signed in to, or ""."""
-        for device in self.client.get_devices():
-            active = device.get_active_connection() if isinstance(device, self.NM.DeviceWifi) else None
-            if active is not None and internet.level(device) == internet.PORTAL:
-                return active.get_id() or "Wi-Fi"
-        return ""
+        device = internet.at_the_door(self.client, self.NM)
+        return device.get_active_connection().get_id() or "Wi-Fi" if device is not None else ""
 
     def changed(self, *_):
         asks = self.asking()
