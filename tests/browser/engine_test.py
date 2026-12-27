@@ -367,6 +367,8 @@ def inside():
     check("what somebody answers it is its own", mine.store.site("news.test", "place") is True and remembered.site("news.test", "place") is None)
     app.close()
     e.end_own("test0a1b")
+    app = mine = None                       # (as behind.py lets go of them: then WebKit ends the jar and its spare process)
+    __import__("gc").collect()
 
     # --- addresses
     show(news)
