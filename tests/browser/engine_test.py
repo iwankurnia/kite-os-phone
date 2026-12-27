@@ -956,6 +956,8 @@ def inside():
     until(lambda: requests("behind.test"))
     check("a page comes by the proxy of Settings", [r["path"] for r in requests("behind.test")][:1] == ["by proxy"], os.environ.get("XDG_CURRENT_DESKTOP"),
           Gio.ProxyResolver.get_default().lookup("https://behind.test/"), first.trouble)
+    proxy.reset("mode")                         # (the next part in this container has the same settings, and got no page at all)
+    Gio.Settings.sync()
     e.close()
     print("\n%s" % ("all good" if not bad else "FAILED: " + "; ".join(bad)), flush=True)
     os._exit(1 if bad else 0)

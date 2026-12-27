@@ -31,7 +31,7 @@ from . import util, virt  # noqa: E402
 
 CSS = os.path.join(os.path.dirname(os.environ.get("KITE_MACHINES_CSS", "/usr/share/kite/machines/machines.css")),
                    "vms.css")
-PAGE_WIDTH = 980
+PAGE_WIDTH = 1180
 THUMB_W, THUMB_H = 224, 140
 DETAIL_W, DETAIL_H = 400, 250
 THUMB_SECONDS = 5
@@ -187,7 +187,7 @@ class Thumb(Gtk.DrawingArea):
             try:
                 info = theme.lookup_icon("kite-machines-vm-symbolic", size, 0)
                 if info is not None:
-                    fg = ctx.get_color(Gtk.StateFlags.NORMAL)
+                    fg = ctx.get_color(widget.get_state_flags())
                     fg.alpha = 0.45
                     icon, _sym = info.load_symbolic(fg, None, None, None)
                     Gdk.cairo_set_source_pixbuf(cr, icon, (w - icon.get_width()) / 2.0,
@@ -221,6 +221,7 @@ class Tile(Gtk.FlowBoxChild):
         line = Gtk.Box(spacing=8)
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self.name = kiteui.label(vm["title"], "kite-machines-tile-name", ellipsize=True)
+        self.name.set_max_width_chars(20)       # one long name would make every tile as wide as the page
         text.pack_start(self.name, False, False, 0)
         state_line = Gtk.Box(spacing=6)
         self.dot = state_dot(vm["state"])
@@ -287,6 +288,7 @@ class VmsPage(Gtk.Box):
         self.busy_names = set()
         self.detail = None
         self.view_stack = []
+        self.tasks = []                       # the TaskViews that still work, on show or not
         self.wanted = None                    # open(...) before the list was read
 
         self.stack = Gtk.Stack()
@@ -411,7 +413,7 @@ class VmsPage(Gtk.Box):
         main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         head = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        titles.pack_start(kiteui.label("Virtual machines", "kite-title"), False, False, 0)
+        titles.pack_start(kiteui.label("Virtual machines", "kite-title", wrap=True), False, False, 0)
         self.subtitle = kiteui.label("", "kite-subtitle", wrap=True)
         titles.pack_start(self.subtitle, False, False, 0)
         head.pack_start(titles, False, False, 0)
@@ -443,16 +445,50 @@ class VmsPage(Gtk.Box):
         self.flow.connect("child-activated", lambda _f, tile: self.show_detail(tile.vm["name"]))
         self.flow.connect("button-press-event", self.on_flow_press)
         self.flow.connect("popup-menu", self.on_flow_menu_key)
+        self.task_card = kiteui.Card()        # copies, imports and downloads under way
+        self.task_card.set_no_show_all(True)
+        self.body.pack_start(self.task_card, False, False, 0)
         self.body.pack_start(self.flow, False, False, 0)
-        self.empty = kiteui.empty_state(
-            "kite-machines-vm-symbolic", "No virtual machines yet",
-            "Make one from an installer (an ISO file), or bring one over from VMware Workstation.")
+        self.empty = self.start_here()
         self.empty.set_no_show_all(True)
         self.body.pack_start(self.empty, False, False, 0)
+        for hidden in (self.kvm_banner, self.empty):    # (show_all() does nothing on them: their words are
+            for child in hidden.get_children():         # shown here, and they come up with them)
+                child.show_all()
         scroller = kiteui.page(self.body, width=PAGE_WIDTH)
         scroller.column.set_margin_top(4)
         main.pack_start(scroller, True, True, 0)
         return main
+
+    def start_here(self):
+        """No machine yet: what one is for, and the three ways to the first."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        state = kiteui.empty_state(
+            "kite-machines-vm-symbolic", "Make your first virtual machine",
+            "A whole computer in a window: try another system, or keep one Windows program at hand, without touching this one.")
+        box.pack_start(state, False, False, 0)
+        ways = Gtk.FlowBox(homogeneous=True, min_children_per_line=1, max_children_per_line=3,
+                           selection_mode=Gtk.SelectionMode.NONE, column_spacing=12, row_spacing=12)
+        kiteui.add_class(ways, "kite-machines-tiles-row")
+        for icon, title, text, callback in (
+                ("kite-machines-pull-symbolic", "Debian or Ubuntu", "Downloaded for you, with its checksum", self.show_new),
+                ("media-optical-symbolic", "An installer you have", "An ISO file, such as Windows 11's", self.show_new),
+                ("document-open-symbolic", "One from VMware", "A copy; the VMware machine stays as it is", self.import_vmware)):
+            button = Gtk.Button()
+            kiteui.add_class(button, "kite-card", "kite-machines-example")
+            line = Gtk.Box(spacing=12)
+            line.pack_start(kiteui.icon_image(icon, 20), False, False, 0)
+            words_ = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+            words_.pack_start(kiteui.label(title, "kite-machines-card-title", ellipsize=True), False, False, 0)
+            words_.pack_start(kiteui.label(text, "kite-muted", "kite-small", ellipsize=True), False, False, 0)
+            line.pack_start(words_, True, True, 0)
+            button.add(line)
+            button.set_size_request(220, -1)
+            button.connect("clicked", lambda _b, c=callback: c())
+            ways.add(button)
+            button.get_parent().set_can_focus(False)
+        box.pack_start(ways, False, False, 0)
+        return box
 
     def on_flow_press(self, _flow, event):
         """A right-click (or a long press's button 3) on a tile: its menu."""
@@ -501,12 +537,10 @@ class VmsPage(Gtk.Box):
             self.kvm_banner.get_children()[0].set_text(
                 "This computer cannot run virtual machines at full speed, so they will be slow. %s"
                 % self.host["kvm_reason"])
-            self.kvm_banner.show_all()
+            self.kvm_banner.show()
         else:
             self.kvm_banner.hide()
         self.empty.set_visible(not vms)
-        if not vms:
-            self.empty.show_all()
         if self.stack.get_visible_child_name() in ("busy", "state"):
             self.stack.set_visible_child_name("list")
         if self.detail is not None:
@@ -546,6 +580,7 @@ class VmsPage(Gtk.Box):
         if not self.on_screen or battery_saver():
             self.thumb_source = 0
             return False
+        self.ctx.sampled()
         if self.thumb_busy or self.manager is None:
             return True
         view = self.stack.get_visible_child()
@@ -610,8 +645,15 @@ class VmsPage(Gtk.Box):
                 self.ctx.open_console(name)
         self.act(name, lambda m: m.start(name), after=after)
 
-    def act(self, name, work, done_words=None, after=None):
-        """WORK(manager) in a thread; a toast with what went wrong."""
+    def act(self, name, work, done_words=None, after=None, refused=None, anyway=False):
+        """WORK(manager) in a thread; a toast with what went wrong (then REFUSED()).
+        One thing at a time for a machine (a second click is no second start),
+        but for what must always go (ANYWAY: Force off)."""
+        if name in self.busy_names and not anyway:
+            self.ctx.toast("%s is still busy with the last request." % name)
+            if refused is not None:
+                refused()
+            return
         manager = self.manager
 
         def run():
@@ -628,6 +670,8 @@ class VmsPage(Gtk.Box):
         def failed(error):
             self.busy_names.discard(name)
             self.ctx.toast(words(error))
+            if refused is not None:
+                refused()
             self.queue_refresh(50)
             return False
         self.busy_names.add(name)
@@ -647,11 +691,11 @@ class VmsPage(Gtk.Box):
              running, "system-hibernate-symbolic"),
             ("Shut down", lambda: self.act(name, lambda m: m.shutdown(name)), state == "running",
              "system-shutdown-symbolic"),
-            ("Force off", lambda: self.force_off(name), running or state == "stopping", None),
+            ("Force off…", lambda: self.force_off(name), running or state == "stopping", None),
             None,
             ("Settings", lambda: self.show_settings(name), True, "emblem-system-symbolic"),
-            ("Make a copy", lambda: self.clone(vm), state == "off", "edit-copy-symbolic"),
-            ("Delete", lambda: self.delete(vm), True, "user-trash-symbolic"),
+            ("Make a copy…", lambda: self.clone(vm), state == "off", "edit-copy-symbolic"),
+            ("Delete…", lambda: self.delete(vm), True, "user-trash-symbolic"),
         ]
         menu_at(widget, items)
 
@@ -659,23 +703,34 @@ class VmsPage(Gtk.Box):
         if kiteui.confirm(self.get_toplevel(), "Force %s off?" % name,
                           "Like pulling the plug: anything not saved inside the machine is lost.",
                           ok="Force off", destructive=True):
-            self.act(name, lambda m: m.force_off(name))
+            self.act(name, lambda m: m.force_off(name), anyway=True)
 
     def delete(self, vm):
         name = vm["name"]
 
         def work():
             m = self.manager or self.ctx.vms()
-            return m.owned_files(name), len(m.snapshots(name).list())
+            files = m.owned_files(name)
+            kept = [d["path"] for d in m.spec(name)["disks"] if d.get("path") and not d.get("readonly") and os.path.isfile(d["path"])
+                    and d["path"] not in files]
+            return files, len(m.snapshots(name).list()), kept, os.path.realpath(m.images_dir)
 
         def ask(result):
-            files, snaps = result
+            files, snaps, kept, own = result
             total = sum(virt.file_allocation(p) for p in files)
             text = "The machine and everything in it are deleted: %s%s%s. This cannot be undone." % (
                 util.plural(len(files), "disk"), " (%s)" % size(total) if total else "",
                 ", %s" % util.plural(snaps, "snapshot") if snaps else "")
+            # disks somewhere else (made by another program, or chosen by the person) are named
+            away = [p for p in files if not os.path.realpath(p).startswith(own + "/")]
+            if away:
+                text += " %s deleted too: %s." % ("This file is" if len(away) == 1 else "These files are", ", ".join(away))
+            if kept:
+                text += " Another machine uses %s, which stays." % ", ".join(os.path.basename(p) for p in kept)
             if vm["state"] in ("running", "paused"):
                 text = "It is running and will be switched off first. " + text
+            elif vm["state"] == "suspended":
+                text = "What it was doing when it was suspended goes too. " + text
             if not kiteui.confirm(self.get_toplevel(), "Delete %s?" % name, text, ok="Delete", destructive=True):
                 return
             try:
@@ -705,10 +760,11 @@ class VmsPage(Gtk.Box):
             return m.clone(name, new, progress=lambda f: task.progress(f), cancel=task.cancel_event)
 
         def done(new_name):
-            task.finish()
+            seen = task.finish()
             self.ctx.toast("%s is ready" % new_name)
             self.queue_refresh(50)
-            self.show_detail(new_name)
+            if seen:
+                self.show_detail(new_name)
 
         def failed(error):
             task.finish()
@@ -758,10 +814,11 @@ class VmsPage(Gtk.Box):
                                            cancel=task.cancel_event)
 
             def done(name):
-                task.finish()
+                seen = task.finish()
                 self.ctx.toast("%s was imported" % name)
                 self.queue_refresh(50)
-                self.show_detail(name)
+                if seen:
+                    self.show_detail(name)
 
             def failed(error):
                 task.finish()
@@ -778,6 +835,25 @@ class VmsPage(Gtk.Box):
         self.ctx.run(check, go, refused)
 
     # ---- views inside the page ----
+    def show_tasks(self):
+        """What is being copied, imported or downloaded, above the machines: a
+        click shows it again."""
+        for row in self.task_card.get_children():
+            row.destroy()
+        for task in self.tasks:
+            task.small = Gtk.ProgressBar(valign=Gtk.Align.CENTER, fraction=task.bar.get_fraction())
+            task.small.set_size_request(120, -1)
+            self.task_card.add_row(kiteui.Row(task.title, None, icon="folder-download-symbolic", control=task.small,
+                                              on_activate=lambda t=task: self.show_task(t)))
+        self.task_card.set_no_show_all(False)
+        self.task_card.show_all()
+        self.task_card.set_no_show_all(True)
+        self.task_card.set_visible(bool(self.tasks))
+
+    def show_task(self, task):
+        if task in self.tasks and task not in self.view_stack:
+            self.push(task)
+
     def push(self, view):
         current = self.stack.get_visible_child()
         if current is not None and hasattr(current, "hidden"):
@@ -804,7 +880,7 @@ class VmsPage(Gtk.Box):
                 self.stack.set_visible_child_name("list")
             if view is self.detail:
                 self.detail = None
-            if view is not target:
+            if view is not target and view not in self.tasks:       # one that works goes on, in the list
                 GLib.timeout_add(200, lambda: (view.destroy(), False)[1])
         else:
             self.stack.set_visible_child_name("list")
@@ -815,7 +891,8 @@ class VmsPage(Gtk.Box):
             view = self.view_stack.pop()
             if hasattr(view, "hidden"):
                 view.hidden()
-            GLib.timeout_add(200, lambda v=view: (v.destroy(), False)[1])
+            if view not in self.tasks:
+                GLib.timeout_add(200, lambda v=view: (v.destroy(), False)[1])
         self.detail = None
         self.stack.set_visible_child_name("list")
 
@@ -982,6 +1059,7 @@ class DetailView(Gtk.Box):
             self.load_snapshots()
 
     def fill_buttons(self, vm):
+        place = kiteui.focus_place(self.buttons)
         for child in self.buttons.get_children():
             self.buttons.remove(child)
             child.destroy()
@@ -1020,6 +1098,7 @@ class DetailView(Gtk.Box):
             if state == "stopping":
                 button("Force off", "system-shutdown-symbolic", lambda: page.force_off(name))
         self.buttons.show_all()
+        kiteui.focus_at(self.buttons, place)
         notes = {
             "suspended": "Saved to disk: it starts where it left off.",
             "paused": "Paused: it uses memory but no processor time.",
@@ -1065,6 +1144,7 @@ class DetailView(Gtk.Box):
         for i, (key, value) in enumerate(rows):
             self.info.attach(kiteui.label(key, "kite-muted"), 0, i, 1, 1)
             v = kiteui.label(value, ellipsize=True)
+            v.set_max_width_chars(36)           # a long file name must not push the facts under the screen
             v.set_hexpand(True)
             self.info.attach(v, 1, i, 1, 1)
         self.info.show_all()
@@ -1132,10 +1212,11 @@ class DetailView(Gtk.Box):
     def revert(self, snap):
         state = self.vm["state"]
         lost = ("What it is doing now, and every change since, is lost." if state in ("running", "paused")
+                else "What it was doing when it was suspended, and every change since, is lost." if state == "suspended"
                 else "Every change since is lost.")
         after = "It carries on from that moment." if snap.get("has_state") else "It is then off."
         if not kiteui.confirm(self.get_toplevel(), "Revert to “%s”?" % snap["name"],
-                              "%s goes back to how it was %s. %s %s" % (self.name, util.ago(snap.get("created")), lost, after),
+                              "%s goes back to how it was %s, its settings too. %s %s" % (self.name, util.ago(snap.get("created")), lost, after),
                               ok="Revert", destructive=True):
             return
         name = self.name
@@ -1160,14 +1241,11 @@ class TaskView(Gtk.Box):
     def __init__(self, page, title, text, cancellable=False):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         import threading
-        self.page = page
+        self.page, self.title, self.small = page, title, None
         self.cancel_event = threading.Event()
         self.done = False
         self.last = 0.0
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        box.set_valign(Gtk.Align.CENTER)
-        box.set_halign(Gtk.Align.CENTER)
-        box.set_size_request(min(420, PAGE_WIDTH), -1)
         box.pack_start(kiteui.label(title, "kite-machines-task-title", wrap=True), False, False, 0)
         self.bar = Gtk.ProgressBar()
         box.pack_start(self.bar, False, False, 0)
@@ -1178,9 +1256,11 @@ class TaskView(Gtk.Box):
             cancel.set_halign(Gtk.Align.END)
             cancel.connect("clicked", lambda _b: self.cancel())
             box.pack_start(cancel, False, False, 0)
-        box.set_margin_start(24)
-        box.set_margin_end(24)
-        self.pack_start(box, True, True, 0)
+        holder = kiteui.page(box, width=420, scroll=False)
+        holder.set_valign(Gtk.Align.CENTER)
+        self.pack_start(holder, True, True, 0)
+        page.tasks.append(self)
+        page.show_tasks()
 
     def progress(self, fraction, text=None):
         """From any thread."""
@@ -1190,7 +1270,9 @@ class TaskView(Gtk.Box):
 
         def show():
             if not self.done:
-                self.bar.set_fraction(max(0.0, min(1.0, fraction)))
+                for bar in (self.bar, self.small):
+                    if bar is not None:
+                        bar.set_fraction(max(0.0, min(1.0, fraction)))
                 if text:
                     self.text.set_text(text)
             return False
@@ -1201,6 +1283,16 @@ class TaskView(Gtk.Box):
         self.text.set_text("Stopping…")
 
     def finish(self):
+        """It is over. True when it was on show (what it made may be shown then;
+        somebody who went elsewhere stays there)."""
         self.done = True
+        if self in self.page.tasks:
+            self.page.tasks.remove(self)
+            self.page.show_tasks()
         if self.page.view_stack and self.page.view_stack[-1] is self:
             self.page.back()
+            return True
+        if self in self.page.view_stack:
+            self.page.view_stack.remove(self)
+        self.destroy()
+        return False

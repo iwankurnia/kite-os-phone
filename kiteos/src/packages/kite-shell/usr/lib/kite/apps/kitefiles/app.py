@@ -6,6 +6,7 @@ import faulthandler
 import os
 import signal
 import sys
+import threading
 
 import gi
 
@@ -63,6 +64,10 @@ class FilesApp(kiteui.Application):
         super().__init__(application_id="org.kiteos.Files",
                          flags=Gio.ApplicationFlags.HANDLES_OPEN)
         self.clipboard = None
+        self.volumes = None
+        self.undos = []                   # what Ctrl+Z takes back, the last one at the end (window.remember)
+        self.undoing = False
+        self.undo_next = []               # (window, record): asked for while another is being reversed
         self.properties_only = False
         self.skip_activate = False        # `--search` on its own: no extra home window
         nw = Gio.SimpleAction.new("new-window", None)
@@ -167,10 +172,33 @@ class FilesApp(kiteui.Application):
             self.activate()
         return 0, ""
 
+    def look_for_interrupted(self):
+        """The copies that were cut short, in every window: as one opens, when
+        a drive comes or goes, after an answer. Off the main loop: a drive may
+        take its time."""
+        if self.volumes is None:
+            self.volumes = Gio.VolumeMonitor.get()
+            for name in ("mount-added", "mount-removed"):
+                self.volumes.connect(name, lambda *_: self.look_for_interrupted())
+
+        def look():
+            from . import journal
+            found = journal.interrupted()
+            GLib.idle_add(show, found)
+
+        def show(found):
+            for w in self.get_windows():
+                if hasattr(w, "show_interrupted"):
+                    w.show_interrupted(found[0] if found else None)
+            return False
+        threading.Thread(target=look, name="files-interrupted", daemon=True).start()
+
     def stop_now(self):
         """SIGTERM: stop running copies (each removes its temporary file),
         close every window and dialog (also one inside a nested run loop),
         then quit; at most about 3 seconds."""
+        from . import journal
+        journal.leaving()                   # what is stopped now is offered again the next time
         windows = [w for w in self.get_windows() if hasattr(w, "jobs")]
         for w in windows:
             w.jobs.cancel_all()
@@ -202,6 +230,7 @@ class FilesApp(kiteui.Application):
             return self.phone.open_window(self, location, select)
         win = FilesWindow(self, location, select)
         win.present()
+        self.look_for_interrupted()
         return win
 
 

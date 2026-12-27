@@ -98,6 +98,11 @@ def event_matters(line):
     return bool(event) and event[1] in ("sink", "source", "server")
 
 
+def parse_channels(text):
+    """[("front-left", 60), ...] of `pactl get-sink-volume`."""
+    return [(name, int(pc)) for name, pc in re.findall(r"([a-z][a-z0-9-]*): +\d+ +/ +(\d+)%", (text or "").split("\x1e")[0])]
+
+
 def parse_state(text):
     """The printout of STATE_SCRIPT: {'percent', 'muted', 'mic_muted'}, or None
     when there is no sink to read (no sound server)."""
@@ -284,6 +289,7 @@ class Volume(_Level):
         self._fresh = False         # read since the listening began: events keep it right
         self._set_at = 0            # when we last set something ourselves (monotonic, µs)
         self._event_hooks = {}      # watch_events() handle -> callback(event, facility)
+        self._channels, self._balance = [], 0.0         # as last read; the balance of a silent one is what it was before
         self.refresh()
 
     # ---- reading ----
@@ -344,6 +350,10 @@ class Volume(_Level):
             return self._apply(available=False)
         if self._sub is not None:
             self._fresh = True
+        from kitesettings import pactl
+        self._channels = parse_channels(text)
+        if any(pc for _name, pc in self._channels):
+            self._balance = pactl.balance(self._channels)
         return self._apply(available=True, **state)
 
     # ---- sharing the events ----
@@ -483,8 +493,16 @@ class Volume(_Level):
         return self.available
 
     def _set(self, n):
-        if self._run("set-sink-volume", "@DEFAULT_SINK@", "%d%%" % clamp(n)):   # never above 100 %
-            self._apply(percent=clamp(n))
+        n = clamp(n)                                    # never above 100 %
+        values = ["%d%%" % n]
+        if abs(self._balance) > 0.005:                  # each side its share: the balance of Settings > Sound stays
+            from kitesettings import pactl
+            values = ["%d%%" % v for v in pactl.balanced_volumes(self._channels, n, self._balance)]
+        louder = n > self.percent
+        if self._run("set-sink-volume", "@DEFAULT_SINK@", *values):
+            self._apply(percent=n)
+            if self.muted and louder and self._run("set-sink-mute", "@DEFAULT_SINK@", "0"):     # who makes it louder wants to hear
+                self._apply(muted=False)
 
     def toggle_mute(self):
         if self._usable() and self._run("set-sink-mute", "@DEFAULT_SINK@", "0" if self.muted else "1"):

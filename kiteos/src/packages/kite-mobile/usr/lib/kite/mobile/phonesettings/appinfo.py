@@ -96,12 +96,12 @@ def set_notifications(name, on):
 
 # ------------------------------------------------------------ mobile data --
 def _firewall():
-    if not os.path.isfile(os.path.join(FIREWALL, "kitefirewall", "mobile.py")):
+    if not os.path.isfile(os.path.join(FIREWALL, "kitefirewall", "metered.py")):
         return None
     if FIREWALL not in sys.path:
         sys.path.append(FIREWALL)
-    from kitefirewall import mobile
-    return mobile
+    from kitefirewall import metered
+    return metered
 
 
 def mobile_data(app):
@@ -109,7 +109,7 @@ def mobile_data(app):
     where nothing enforces it (no firewall, no modem, an app that shares its
     process with others)."""
     firewall = _firewall()
-    if firewall is None or not firewall.offered() or not own_process(app):
+    if firewall is None or not firewall.modem() or not own_process(app):
         return None
     return firewall.allowed(app)
 

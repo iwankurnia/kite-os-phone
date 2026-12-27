@@ -14,6 +14,7 @@ SRC = os.path.join(REPO, "compositor", "kite-wayfire")
 sys.path.insert(0, os.path.join(PKG, "usr", "lib", "kite", "shell"))
 
 import pytest  # noqa: E402
+import wf_fake  # noqa: E402
 
 taskview = pytest.importorskip("kiteshell.taskview")
 from gi.repository import Gdk  # noqa: E402
@@ -98,7 +99,7 @@ def tv(monkeypatch):
         if isinstance(answer, Exception):
             raise answer
         return answer
-    monkeypatch.setattr(taskview.wf, "call", call)
+    wf_fake.answer_with(monkeypatch, taskview.wf, call)
     view.app = type("App", (), {"parts": {}})()
     view.model = FakeModel()
     view.open, view.text = True, ""
@@ -364,7 +365,7 @@ def test_overview_answers_every_call_the_shell_makes():
     asked = set()
     for name in ("taskview.py", "desktops.py"):
         code = read(shell, name)
-        asked |= set(re.findall(r'\bask\("([a-z-]+)"', code)) | set(re.findall(r'PLUGIN \+ "([a-z-]+)"', code))
+        asked |= set(re.findall(r'\b(?:ask|tell)\("([a-z-]+)"', code)) | set(re.findall(r'PLUGIN \+ "([a-z-]+)"', code))
     assert {"open", "close", "filter", "select", "go", "add", "desktops", "watch", "desktop-picture"} <= asked
     assert asked <= names, sorted(asked - names)
     # and gives every one of them back when it is unloaded

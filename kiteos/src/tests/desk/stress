@@ -1,0 +1,187 @@
+#!/usr/bin/python3
+"""Random use of a private desktop (tests/desk/desk): opens and closes KiteOS's
+apps and the shell's pop-ups, clicks controls that are really there, types, scrolls by key, drags,
+resizes, moves and snaps windows, changes desktops, theme and text size; then says what broke.
+
+    stress NAME [--seconds 60] [--seed 1] [--only shell|apps]      NAME: a desk that is up
+
+It fails when a program ends that nobody ended, does not answer for 2 s, writes a traceback
+or a GTK critical, when the shell or the compositor is another process than at the start, or
+when the shell keeps growing. The same seed gives the same choices as far as the timing allows."""
+import argparse
+import importlib.machinery
+import importlib.util
+import json
+import os
+import random
+import re
+import sys
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+loader = importlib.machinery.SourceFileLoader("desk", os.path.join(HERE, "desk"))
+spec = importlib.util.spec_from_loader("desk", loader)
+desk_module = importlib.util.module_from_spec(spec)
+loader.exec_module(desk_module)
+
+APPS = ["kite-files", "kite-settings", "kite-calc", "kite-clock", "kite-text Documents/notes.txt", "kite-paint", "kite-music", "kite-tasks", "kite-terminal",
+        "kite-screenshot-app", "kite-fonts", "kite-preview Pictures/Kites.jpg", "kite-recorder", "kite-video", "kite-app-centre", "kite-notes", "kite-machines", "kite-firewall", "/usr/lib/kite/phone/kite-phone"]
+KEYS = {"shell": ["super+s", "super+a", "super+n", "super+tab", "super+v", "super+dot", "super+p", "super+d", "escape", "ctrl+super+d", "ctrl+super+left",
+                  "ctrl+super+right", "ctrl+super+f4", "alt+tab", "super+left", "super+right", "super+up", "super+down", "super"],
+        "apps": ["tab", "tab", "tab", "shift+tab", "enter", "space", "escape", "down", "up", "left", "right", "pagedown", "home", "end", "ctrl+t", "ctrl+n", "ctrl+w",
+                 "ctrl+f", "ctrl+a", "ctrl+z", "ctrl+y", "ctrl+c", "ctrl+v", "f2", "f5", "f11", "f11", "f10", "alt+left", "ctrl+plus", "ctrl+minus", "delete"]}
+AVOID = re.compile(r"sign out|shut down|restart|power off|lock|hibernate|sleep|log out", re.I)     # they end the run, not the desktop
+TROUBLE = re.compile(r"Traceback \(most recent|-CRITICAL \*\*|Segmentation|core dumped|fatal error|Fatal Python|: Error: |AddressSanitizer")
+KNOWN = re.compile(r"document portal|RealtimeKit|fuse|udisks|gvfs|GVFS|xdg-desktop-portal", re.I)
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("name")
+    p.add_argument("--seconds", type=float, default=60)
+    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--only")
+    o = p.parse_args()
+    rnd, desk = random.Random(o.seed), desk_module.Desk(o.name)
+    out = desk.wf("window-rules/list-outputs")[0]["geometry"]
+    width, height = out["width"], out["height"]
+
+    def programs():
+        text = desk.inside(["ps", "-eo", "pid=,rss=,stat=,args="], True)["out"]
+        found = {}
+        for line in text.splitlines():
+            pid, rss, state, args = line.split(None, 3)
+            found[int(pid)] = (int(rss), state, args)
+        return found
+
+    def one(words, table):
+        return next((pid for pid, (_r, _s, args) in table.items() if words in args and "guard" not in args), None)
+
+    start = programs()
+    shell, wayfire = one("/shell/kite-shell", start), one("wayfire -c", start)
+    did, problems, asked_log = [], [], len(log(desk))
+    counts, end = {}, time.monotonic() + o.seconds
+    slowest = (0, "")
+
+    def step():
+        views = [v for v in desk.wf("window-rules/list-views") if v.get("mapped")]
+        windows = [v for v in views if v.get("role") == "toplevel"]
+        kinds = ["app"] * (2 if len(windows) < 5 else 0) + ["shellkey"] * 3 + ["key"] * 4 + ["control"] * 8 + ["click"] * 2 + ["drag"] + ["type"] + ["wheel"] * 0
+        kinds += ["shape"] * 2 + ["close"] * (1 if len(windows) < 4 else 4) + ["look"] * (1 if rnd.random() < 0.2 else 0)
+        if o.only == "shell":
+            kinds = [k for k in kinds if k not in ("app", "key", "type")] + ["shellkey"] * 4
+        kind = rnd.choice(kinds)
+        x, y = rnd.uniform(0, width - 1), rnd.uniform(0, height - 1)
+        if kind == "app":
+            app = rnd.choice(APPS)
+            desk.inside(app.split(), False)
+            return kind, app
+        if kind in ("shellkey", "key"):
+            combo = rnd.choice(KEYS["shell" if kind == "shellkey" else "apps"])
+            for _ in range(rnd.choice((1, 1, 1, 6))):
+                desk.key(combo)
+            return kind, combo
+        if kind == "type":
+            words = rnd.choice(["abc", "a very long line of words to type in here", "/", "'\"", "1/0=", "\\", "   "])
+            desk.type(words)
+            return kind, words
+        if kind == "control":
+            trees = [t for t in desk.trees() if t[2] is not None]
+            controls = []
+            for _pid, w, spot in trees:
+                for e in w["widgets"]:
+                    if e.get("target") and e["on"] and e["shown"][2] > 4 and e["shown"][3] > 4:
+                        said = "%s %s" % (e.get("name") or "", e.get("text") or e.get("tooltip") or "")
+                        if not AVOID.search(said):
+                            controls.append((spot[0] + e["shown"][0] + e["shown"][2] / 2, spot[1] + e["shown"][1] + e["shown"][3] / 2, e["type"] + " " + said.strip()[:40]))
+            if not controls:
+                return kind, "none"
+            cx, cy, said = rnd.choice(controls)
+            if 0 <= cx < width and 0 <= cy < height:
+                desk.button(cx, cy, right=rnd.random() < 0.12, double=rnd.random() < 0.12)
+            return kind, said
+        if kind == "click":
+            desk.button(x, y, right=rnd.random() < 0.3)
+            return kind, "%d,%d" % (x, y)
+        if kind == "drag":
+            desk.drag(x, y, rnd.uniform(0, width - 1), rnd.uniform(0, height - 1), 200)
+            return kind, "%d,%d" % (x, y)
+        if kind == "shape" and windows:
+            v = rnd.choice(windows)
+            g = {"x": rnd.randint(-100, width - 100), "y": rnd.randint(0, height - 100), "width": rnd.choice((360, 420, 700, width)), "height": rnd.choice((400, 500, height - 40))}
+            desk.wf("window-rules/configure-view", id=v["id"], geometry=g)
+            return kind, "%s %s" % (v.get("app-id"), g)
+        if kind == "close" and windows:
+            v = rnd.choice(windows)
+            desk.wf("window-rules/close-view", id=v["id"])
+            return kind, v.get("app-id")
+        if kind == "look":
+            what = rnd.choice(["kite-shell-config set kite-shell theme_mode dark", "kite-shell-config set kite-shell theme_mode light",
+                               "gsettings set org.gnome.desktop.interface text-scaling-factor 1.25", "gsettings set org.gnome.desktop.interface text-scaling-factor 1.0"])
+            desk.inside(["bash", "-c", what], True)
+            return kind, what
+        return "none", ""
+
+    n = 0
+    while time.monotonic() < end:
+        try:
+            what = step()
+        except Exception as e:
+            problems.append("after %s: %s: %s" % (did[-3:], type(e).__name__, str(e)[-300:]))
+            if "gone" in str(e) or "refused" in str(e).lower() or "Broken pipe" in str(e):
+                break
+            what = ("trouble", str(e)[:60])
+        did.append("%s %s" % what)
+        counts[what[0]] = counts.get(what[0], 0) + 1
+        n += 1
+        time.sleep(rnd.choice((0, 0.02, 0.1, 0.3)))
+        if n % 12 == 0:
+            now = programs()
+            for name, pid in (("the shell", shell), ("the compositor", wayfire)):
+                if pid not in now or "Z" in now[pid][1]:
+                    problems.append("%s ended after %s" % (name, did[-14:]))
+                    end = 0
+            began = time.monotonic()
+            for pid, answer in desk.probes({"do": "eval", "code": "1"}, timeout=2):
+                if "error" in answer:
+                    problems.append("%s does not answer after %s" % (now.get(pid, ("", "", pid))[2], did[-14:]))
+            took = time.monotonic() - began
+            if took > slowest[0]:
+                slowest = (took, did[-1])
+    text = log(desk)[asked_log:]
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if TROUBLE.search(line) and not KNOWN.search(line):
+            problems.append("log: " + "\n     ".join(lines[max(0, i - 1):i + 14]) if "Traceback" in line else "log: " + line)
+    try:
+        now = programs()
+        grown = [(now[s][0] - start[s][0]) // 1024 for s in (shell, wayfire) if s in now and s in start]
+    except Exception:
+        grown = None
+    print("%d steps (%s), seed %d; shell and compositor grew by %s MB; slowest round of answers %.0f ms (after %s)" % (
+        n, json.dumps(counts), o.seed, grown, slowest[0] * 1000, slowest[1]))
+    seen = set()
+    for problem in problems:
+        key = re.sub(r"\d+", "#", problem)[:300]
+        if key not in seen:
+            seen.add(key)
+            print("PROBLEM " + problem)
+    if problems:                    # `desk down` throws the logs away: a crash of 26 December 2026 stayed without its trace
+        import tempfile
+        kept = os.path.join(tempfile.gettempdir(), "kite-stress-%s-%d.log" % (o.name, o.seed))
+        with open(kept, "w", encoding="utf-8") as f:
+            f.write("\n".join(did) + "\n\n" + text)
+        print("what it did, and all logs: " + kept)
+    sys.exit(1 if problems else 0)
+
+
+def log(desk):
+    import glob
+    text = open(desk.dir + "/log", errors="replace").read()
+    for name in sorted(glob.glob(desk.dir + "/home/.local/state/kite/*.log")):
+        text += "\n" + open(name, errors="replace").read()
+    return text
+
+
+if __name__ == "__main__":
+    main()

@@ -146,8 +146,8 @@ button.kl-pill.accent {
     padding: 0 26px;
     font-weight: 600;
 }
-button.kl-pill.accent:hover { background-color: shade(@theme_selected_bg_color, 1.08); }
-button.kl-pill.accent:active { background-color: shade(@theme_selected_bg_color, 0.92); }
+button.kl-pill.accent:hover { background-color: shade(@theme_selected_bg_color, 0.93); }
+button.kl-pill.accent:active { background-color: shade(@theme_selected_bg_color, 0.86); }
 button.kl-pill.accent:disabled { opacity: 0.5; }
 .kl-screen .kl-card button.kl-pill.accent label { color: @theme_selected_fg_color; }
 
@@ -241,7 +241,6 @@ popover.kl-menu button:focus {
 /* ---- the login screen's people, bottom left, as Windows 11 ---- */
 button.kl-person {
     min-height: 40px;
-    min-width: 200px;
     padding: 0 12px 0 6px;
     border-radius: 5px;
     border: 1px solid transparent;
@@ -304,6 +303,7 @@ button.kl-media-button:focus {
 .kl-contrast.glass-dark .kl-card, .kl-contrast.glass-dark .kl-small-clock, .kl-contrast.glass-dark .kl-corner.has-items, .kl-contrast.glass-dark .kl-tray {
     background-color: #000000; border: 2px solid #ffffff;
 }
+.kl-screen.kl-contrast .kl-corner.has-items.kl-stack { background-color: transparent; border: none; }     /* its two trays have theirs */
 .kl-contrast.glass-light entry.kl-entry { border-color: #000000; }
 .kl-contrast.glass-dark entry.kl-entry { border-color: #ffffff; background-color: #000000; }
 .kl-contrast.glass-light label.kl-placeholder { color: #000000; }

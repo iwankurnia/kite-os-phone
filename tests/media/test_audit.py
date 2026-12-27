@@ -8,9 +8,9 @@ import threading
 import pytest
 
 from kiteapps import music, textio
-from kitefiles import archive, engine, thumbs, undo
+from kitefiles import archive, engine, journal, thumbs, undo
 from kitemedia import place
-from kitemedia.files import data, jobs, journal
+from kitemedia.files import data, jobs
 
 
 def put(path, what=b"x", when=1000000000):
@@ -215,4 +215,4 @@ def test_an_archive_with_a_password_says_so(tmp_path):
     subprocess.run(["bsdtar", "--passphrase", "abc", "--options", "zip:encryption=aes256", "-C", str(tmp_path), "-acf", str(locked), "a.txt"], check=True)
     with pytest.raises(OSError, match="locked with a password"):
         archive.extract(str(locked), str(tmp_path))
-    assert archive.why("bsdtar: Error opening archive: Unrecognized archive format\n").endswith("format")
+    assert archive.plain("bsdtar: Error opening archive: Unrecognized archive format").endswith("format")

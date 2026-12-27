@@ -298,9 +298,9 @@ class Desktops:
 
     # ---- the compositor's row of desktops (kite-overview) ----
     def ask(self, method, data=None):
-        """One call to the plug-in; None when it cannot be had."""
+        """One call to the plug-in; None when it cannot be had (yet: what was asked for is done all the same)."""
         try:
-            return wf.call(PLUGIN + method, data or {})
+            return wf.ask(PLUGIN + method, data or {})
         except wf.Error as e:
             print("kiteshell.desktops: %s" % e)
             return None
@@ -395,14 +395,14 @@ class Desktops:
         it is tried again a few times, 40 ms apart."""
         index = max(0, min(index, self.count - 1))
         if self.plugin:
-            return self.ask("go", {"desktop": index}) is not None
+            return wf.order(PLUGIN + "go", {"desktop": index})
         ok = True
         for o in self.outputs() or [{"id": None}]:
             data = {"x": index, "y": 0}
             if o.get("id") is not None:
                 data["output-id"] = o["id"]
             try:
-                wf.call("vswitch/set-workspace", data)
+                wf.ask("vswitch/set-workspace", data)
             except wf.Error:
                 ok = False
         if not ok and attempts > 0:
@@ -411,7 +411,9 @@ class Desktops:
         return ok
 
     def step(self, delta):
-        self.switch(self.current() + delta)
+        here = self.focused_output().get("workspace")
+        if here is not None:                    # (no answer: a busy compositor; the first desktop is not "here")
+            self.switch(here.get("x", 0) + delta)
 
     def add(self, then_switch=False):
         """A new desktop at the end: its number, or None when there are as
@@ -464,12 +466,7 @@ class Desktops:
         if here == index or not width:
             return False
         g["x"] = g.get("x", 0) + (index - here) * width
-        try:
-            wf.call("window-rules/configure-view", {"id": view["id"], "geometry": g})
-            return True
-        except wf.Error as e:
-            print("kiteshell.desktops: %s" % e)
-            return False
+        return wf.order("window-rules/configure-view", {"id": view["id"], "geometry": g})
 
     def close(self, index, done=None):
         """Close desktop INDEX: its windows go to its neighbour, the ones

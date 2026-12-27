@@ -6,6 +6,7 @@ import time
 
 from gi.repository import Gio
 
+from kiteapps.common import kitetime
 from kitefiles import attrs, names, places, thumbs, trash
 
 HOME = os.path.expanduser("~")
@@ -99,7 +100,7 @@ def day(ts, now=None):
     now = time.time() if now is None else now
     t, n, y = time.localtime(ts), time.localtime(now), time.localtime(now - 86400)
     if t[:3] == n[:3]:
-        return names.clock(t)
+        return kitetime.clock(t)
     if t[:3] == y[:3]:
         return "Yesterday"
     words = "%d %s" % (t.tm_mday, time.strftime("%b", t))

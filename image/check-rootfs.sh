@@ -94,6 +94,7 @@ done
 # The modem's first start is done by hand (docs/MODEM.md)
 if [ -d "$(dirname "$0")/../modem" ]; then
 	has kite-modem && has modemmanager || fault "kite-modem or ModemManager is not installed"
+	[ -n "$(find "$R/etc/systemd/system" -path '*.wants/ModemManager.service')" ] || fault "ModemManager is not started: no calls"
 	[ -z "$(find "$R/etc/systemd/system" -name kite-modem.service)" ] || fault "kite-modem.service is enabled"
 fi
 switched=$(grep -rl 'kite-dt-switch\|kite_dt_switch' "$R/etc" "$R/usr/lib/modules-load.d" "$R/usr/lib/modprobe.d" "$R/usr/lib/systemd" "$R/usr/lib/udev" 2>/dev/null)

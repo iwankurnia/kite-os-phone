@@ -176,7 +176,7 @@ class StickyKeys:
             self.state = wf.call(STATE)
         except wf.Error:
             self.state = {}
-        self.watch = wf.Watch(self.on_event, method=WATCH)
+        self.watch = wf.Watch(self.on_event, method=WATCH, again=self.connect)
         if self.watch.sock is None:
             self.watch = None
             wf.when_known(WATCH, lambda yes: yes and self.watch is None and self.connect())

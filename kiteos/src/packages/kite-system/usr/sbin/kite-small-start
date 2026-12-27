@@ -1,0 +1,151 @@
+#!/bin/sh
+# kite-small-start: start from an image with this computer's drivers only.
+#
+#   kite-small-start            does it, and what is in place
+#   sudo kite-small-start on    from the next start but one on (see below)
+#   sudo kite-small-start off   as it was
+#
+# The start-up image (initramfs) carries the drivers of every computer, about 75 MB
+# that the boot loader reads at each start. This makes a second, small one beside it
+# (MODULES=dep) and lets GRUB take that. It is a choice, and off: a disk that is moved
+# to another computer, or a new graphics card, needs the large one.
+#
+# The large image stays as Debian makes it, behind every entry of the menu there was
+# before. The small one has an entry of its own (/etc/grub.d/00_kite_small), which
+# GRUB takes only when
+#   - the file is there: it is made after a start with this very kernel has
+#     succeeded (kite-small-start.service), and removed the moment the large image is made
+#     anew (/etc/initramfs/post-update.d/kite-small-start) until the next start;
+#   - the last start succeeded: after one that did not, GRUB takes the large image
+#     by itself. A small image that failed is removed and not made again for that
+#     kernel on that computer.
+# So it needs a boot loader that can note a failed start (01_kite_failed_boot): "on"
+# refuses where it cannot (an encrypted disk, btrfs, LVM).
+#
+# Costs: some 20 to 25 MB on the disk, and once after a kernel update half a minute of work,
+# on mains power only.
+set -eu
+PROG=kite-small-start
+BOOT=${KITE_BOOT:-/boot}
+CHOICE=${KITE_SMALL_CHOICE:-/etc/kite/small-start}
+STATE=${KITE_SMALL_STATE:-/var/lib/kite/small-start}
+CONF=${KITE_INITRAMFS_CONF:-/etc/initramfs-tools}
+CMDLINE=${KITE_CMDLINE:-/proc/cmdline}
+DMI=${KITE_DMI:-/sys/class/dmi/id}
+KERNEL=${KITE_KERNEL:-$(uname -r)}
+
+say() { echo "$PROG: $*"; }
+die() { echo "$PROG: $*" >&2; exit 1; }
+need_root() { [ "$(id -u)" = 0 ] || die "run it as root (sudo $PROG $1)"; }
+small() { echo "$BOOT/kite-small-$1.img"; }
+
+# This computer, as far as the image depends on it: the board, and the graphics and disk controllers.
+computer() {
+    {
+        cat "$DMI/sys_vendor" "$DMI/product_name" "$DMI/board_name" 2>/dev/null || true
+        for d in /sys/bus/pci/devices/*; do
+            case $(cat "$d/class" 2>/dev/null) in 0x01*|0x03*|0x08*|0x0c03*) cat "$d/vendor" "$d/device" ;; esac
+        done 2>/dev/null | sort
+    } | sha256sum | cut -c1-32
+}
+
+forget() {
+    rm -f "$BOOT"/kite-small-*.img "$BOOT"/kite-small-*.img.new
+}
+
+# Can GRUB note here that a start did not succeed?
+notes_failures() {
+    [ -f "$BOOT/grub/grub.cfg" ] && grep -q 'kite-failed-boot 1: mark' "$BOOT/grub/grub.cfg"
+}
+
+make_image() {
+    out=$(small "$KERNEL")
+    work=$(mktemp -d "${TMPDIR:-/var/tmp}/$PROG.XXXXXX")
+    # shellcheck disable=SC2064
+    trap "rm -rf '$work' '$out.new'" EXIT
+    cp -a "$CONF" "$work/conf"
+    mkdir -p "$work/conf/conf.d"
+    echo 'MODULES=dep' > "$work/conf/conf.d/zz-kite-small"
+    large=$(stat -c %s "$BOOT/initrd.img-$KERNEL")
+    free=$(( $(df --output=avail -k "$BOOT" | tail -n 1) * 1024 ))
+    [ "$free" -gt $((large + 50000000)) ] || die "not enough room in $BOOT"
+    mkinitramfs -d "$work/conf" -o "$out.new" "$KERNEL"
+    size=$(stat -c %s "$out.new")
+    if [ "$size" -ge "$large" ]; then
+        rm -f "$out.new"
+        die "the image is not smaller here ($size bytes, $large as it is)"
+    fi
+    sync "$out.new"
+    mv "$out.new" "$out"
+    computer > "$STATE/computer"
+    sync
+    say "made $(basename "$out"): $((size / 1000000)) MB in place of $((large / 1000000)) MB"
+}
+
+# kite-small-start.service, after a start that succeeded.
+after_start() {
+    [ -e "$CHOICE" ] || exit 0
+    mkdir -p "$STATE"
+    # only the kernel that runs has one: the others get theirs when they have started
+    for f in "$BOOT"/kite-small-*.img; do
+        if [ -e "$f" ] && [ "$f" != "$(small "$KERNEL")" ]; then rm -f "$f"; fi
+    done
+    if [ "$(cat "$STATE/computer" 2>/dev/null)" != "$(computer)" ]; then
+        rm -f "$(small "$KERNEL")" "$STATE/failed"      # another computer, or another card in it
+    fi
+    if [ -e "$(small "$KERNEL")" ]; then
+        if grep -qw kite.small "$CMDLINE"; then exit 0; fi
+        # it was there and GRUB did not take it, although the entry is the first: the
+        # last start with it failed, or somebody chose another
+        if [ -e "$STATE/expected" ]; then
+            say "the last start with the small image did not succeed: not again with $KERNEL"
+            echo "$KERNEL" > "$STATE/failed"
+            rm -f "$(small "$KERNEL")" "$STATE/expected"
+        fi
+        exit 0
+    fi
+    [ "$(cat "$STATE/failed" 2>/dev/null)" != "$KERNEL" ] || exit 0
+    if ! systemd-ac-power 2>/dev/null; then say "on battery: made after a start on mains power"; exit 0; fi
+    make_image
+    : > "$STATE/expected"
+}
+
+status() {
+    if [ ! -e "$CHOICE" ]; then
+        echo "Off: this computer starts from the image with every computer's drivers."
+    elif grep -qw kite.small "$CMDLINE"; then
+        echo "On: this computer has started from the small image."
+    elif [ "$(cat "$STATE/failed" 2>/dev/null)" = "$KERNEL" ]; then
+        echo "On, but a start with the small image did not succeed with $KERNEL: the large one is used."
+    else
+        echo "On: the small image is taken once a start with this kernel has succeeded."
+    fi
+    for f in "$BOOT"/initrd.img-* "$BOOT"/kite-small-*.img; do
+        if [ -e "$f" ]; then printf '  %4d MB  %s\n' "$(($(stat -c %s "$f") / 1000000))" "$f"; fi
+    done
+}
+
+case "${1:-status}" in
+    status) status ;;
+    on)
+        need_root on
+        command -v mkinitramfs >/dev/null || die "there is no mkinitramfs here"
+        notes_failures || die "not on this computer: its boot loader cannot note that a start failed, so it could not go back to the large image by itself"
+        mkdir -p "$(dirname "$CHOICE")" "$STATE"
+        : > "$CHOICE"
+        rm -f "$STATE/failed"
+        update-grub
+        say "on. The small image is made after the next start on mains power, and used from the one after that."
+        ;;
+    off)
+        need_root off
+        rm -f "$CHOICE"
+        forget
+        rm -rf "$STATE"
+        if command -v update-grub >/dev/null; then update-grub; fi
+        say "off"
+        ;;
+    after-start) need_root after-start; after_start ;;
+    -h|--help) sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//' ;;
+    *) sed -n '4,6p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+esac

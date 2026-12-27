@@ -100,8 +100,8 @@ def layout(page, split=False):
     if page == SYMBOLS:
         return [
             _chars("[]{}#%^*+="),
-            _chars("_\\|~<>€£¥•"),
-            [Key(PAGE, label="123", width=1.5, page=NUMBERS)] + _chars(".,?!'", 1.4) + [Key(BACKSPACE, width=1.5)],
+            _chars("_\\|~<>€£¥•"),       # the full stop is in the bottom row: its place here has the backtick
+            [Key(PAGE, label="123", width=1.5, page=NUMBERS)] + _chars("`,?!'", 1.4) + [Key(BACKSPACE, width=1.5)],
             _bottom("ABC", LETTERS, split),
         ]
     return [
@@ -464,14 +464,17 @@ class Grab:
         self.forward_mods(depressed, latched, locked, group)
 
 
-# input-method-v1's content purpose (text-input-v1/v3 content_purpose)
+# What a field is for, in the numbers of the protocol its program speaks: the compositor hands them on as they are.
+# text-input-v3 (GTK, Chromium): 9 a PIN, 10 date, 11 time, 12 both; v1: 9 date, 10 time, 11 both, 12 a terminal.
 PURPOSE_DIGITS, PURPOSE_NUMBER, PURPOSE_PHONE = 2, 3, 4
+PURPOSE_PIN = 9
+WITH_NUMBERS = (PURPOSE_DIGITS, PURPOSE_NUMBER, PURPOSE_PHONE, PURPOSE_PIN, 10, 11)
 
 
 def page_for(purpose):
-    """The page a field starts on: numbers for a digits, number or phone
-    field, letters for anything else (including a password)."""
-    return NUMBERS if purpose in (PURPOSE_DIGITS, PURPOSE_NUMBER, PURPOSE_PHONE) else LETTERS
+    """The page a field starts on: numbers for digits, a number, a telephone
+    number, a PIN, a date or a time, letters for anything else (including a password)."""
+    return NUMBERS if purpose in WITH_NUMBERS else LETTERS
 
 
 # ------------------------------------------------------------- sizes --

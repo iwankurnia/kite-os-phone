@@ -21,7 +21,7 @@ green; the laptop's full round 15 of 15. The owner's images, built, downloaded a
 - `~/kiteos-a8-OLD-do-not-use`: of 24 December, never to be flashed.
 Samsung's firmware and TWRP lie in `~/a8-tools`. **Next, only with the owner:** `PREPARE-PHONE.md` step by step (say each point of no return before it), then `FIRST-DAY.md`, the modem's steps
 (`MODEM.md`) and the steps for sleep (`POWER.md`). What the phone shows goes into the hand-overs under "Only the phone can tell".
-**Back from the laptops: merged at 08:50** (`from-laptops.md`; what waits for the next regular update of our copy stands there, first the hotspot's share of the modem's internet).
+**Back from the laptops: merged at 08:50** (`from-laptops.md`; the update of our copy to 2026.12.21 is `laptops-21.md`; what waits for the next regular update of our copy stands there, first the hotspot's share of the modem's internet).
 **Before the owner's image, all of these:** main's Image run green; the Kernel run on main green with `CONFIG_FS_ENCRYPTION` and that very kernel in the image (Debian's, which the image
 test starts, does not prove ours); the Release workflow once with `kite-crypt` in it (a trial on a branch `wip/updates-…`, nothing published); both final audits passed. The first
 day's steps for the encryption are in `docs/handover/encryption.md`: before anything of value is on the phone.
@@ -104,7 +104,7 @@ steps with the phone. Lessons for laptops: `desktop-lessons/`.
 - Use several sub-agents (Opus or lower) and fix every bug found on the way.
 
 ## How KiteOS comes in
-As a copy in `kiteos/src` (git subtree of release 2026.12.18), changed here for the phone; later releases are merged with
+As a copy in `kiteos/src` (git subtree of release 2026.12.21), changed here for the phone; later releases are merged with
 `git subtree pull`. The image is built from it (`IMAGE.md`); only the first one, for the test of the hardware, came from the pinned release.
 
 ## Facts, read from sources and not tried on the phone

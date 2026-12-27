@@ -74,6 +74,8 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("GtkLayerShell", "0.1")
 from gi.repository import Gdk, GLib, Gtk, GtkLayerShell  # noqa: E402
 
+from . import autohide  # noqa: E402
+
 NAMESPACE = "kite-popup"
 SHADE_NAMESPACE = "kite-shade"
 BACKDROP_LEAD = 1.6     # the shade's backdrop is all there by 1 / this of the slide (redrawn only until then)
@@ -87,7 +89,6 @@ SHADE_OPEN_MS = 260     # a shade's whole way down, slowing as it lands (Android
 SHADE_CLOSE_MS = 220    # ... and back up, speeding up as it leaves; less when it is part way
 DROP_OPEN_MS = 220      # a card from the status bar sliding down its whole height
 DROP_CLOSE_MS = 160     # ... and back up behind the bar
-BAR = 40                # kept free under a card that drops from the status bar
 DRAG_OPEN = 1.0 / 3     # a dragged card opens when this much of it is out ...
 FLICK = 0.3             # ... or the finger was this fast inwards (px/ms)
 DRAG_SLOP = 12          # px a finger moves before a swipe up on a shade lifts it
@@ -102,9 +103,31 @@ def current():
     return _current
 
 
+def fit_open_card():
+    """The on-screen keyboard came or went under an open card."""
+    if _current is not None:
+        _current.fit_room()
+
+
+autohide.taken_changed.append(fit_open_card)
+
+
 def close_all():
     if _current is not None:
         _current.close()
+
+
+def on_keyboard_button(gesture):
+    """The press is on the bar's keyboard button: a card or Start stays open,
+    the on-screen keyboard is wanted for its search box or password."""
+    event = gesture.get_last_event(gesture.get_current_sequence())
+    target = Gtk.get_event_widget(event) if event is not None else None
+    while target is not None:
+        context = target.get_style_context()
+        if context.has_class("hide-keyboard") or context.has_class("key-float"):
+            return True
+        target = target.get_parent()
+    return False
 
 
 def pressed_on_bar():
@@ -276,8 +299,19 @@ def toasts(show):
         print("kiteshell.popup: notification pop-ups: %s" % e)
 
 
+def toasts_aside(room):
+    """The cards stand ROOM px from the right edge: beside a card that is open there, an alarm's lay over its sliders."""
+    try:
+        from . import notify
+        server = notify.server()
+        if server is not None:
+            server.step_aside(room)
+    except Exception as e:
+        print("kiteshell.popup: notification pop-ups: %s" % e)
+
+
 def shade_toasts(open_):
-    """A shade opened (OPEN_) or closed: the notification cards step away
+    """A shade or a card under the status bar opened (OPEN_) or closed: the notification cards step away
     while it is open (kiteshell.notify, shade())."""
     try:
         from . import notify
@@ -292,6 +326,8 @@ def set_tip(button, text):
     """A bar button's tooltip, kept aside while its card is open."""
     from .tips import wrap
     text = wrap(text)
+    if text:
+        button.get_accessible().set_name(text)
     if button.get_style_context().has_class("open"):
         button.kite_tip = text
     else:
@@ -312,10 +348,12 @@ class Popup:
             old.get_style_context().remove_class("open")
             set_tip(old, getattr(old, "kite_tip", None))
         self.anchor = anchor
-        if anchor is not None and not anchor.get_style_context().has_class("open"):
+        if anchor is not None and old is not anchor:
             # No tooltip over its own open card (A1-14): kept aside, back
             # when the card closes.
             anchor.kite_tip = anchor.get_tooltip_text()
+            if anchor.kite_tip:
+                anchor.get_accessible().set_name(anchor.kite_tip)      # the button's only words
             anchor.get_style_context().add_class("open")
             anchor.set_tooltip_text(None)
             anchor.trigger_tooltip_query()
@@ -396,11 +434,6 @@ class Popup:
             return
         if _current is not None and _current is not self:
             _current.close(animate=False)
-        for hook in list(opened_hooks):
-            try:
-                hook(self)
-            except Exception as e:
-                print("kiteshell.popup: %s" % e)
         display = Gdk.Display.get_default()
         monitor = None
         centre = None
@@ -426,6 +459,11 @@ class Popup:
         # the part of a shade the status bar asked for (one opening only)
         self.shade_part = getattr(self, "next_part", None) if self.shade else None
         self.next_part = None
+        for hook in list(opened_hooks):
+            try:
+                hook(self)
+            except Exception as e:
+                print("kiteshell.popup: %s" % e)
         if self.shade:
             self.open_shade(display, monitor, dragging)
             return
@@ -433,22 +471,16 @@ class Popup:
             self.use_drop(True)
             self.open_drop(display, monitor, anchor)
             return
-        from . import autohide
         if monitor is not None:
             GtkLayerShell.set_monitor(self.window, monitor)
-            width = monitor.get_geometry().width
-            # above the bar (GTK on Wayland gives the whole monitor as the work area)
-            self.room = monitor.get_workarea().height
-            if self.room >= monitor.get_geometry().height:
-                self.room -= autohide.HEIGHT
+            area = monitor.get_geometry()
+            width, self.screen_height = area.width, area.height
         else:
-            width = self.window.get_screen().get_width()
-            self.room = self.window.get_screen().get_height() - autohide.HEIGHT
+            width, self.screen_height = self.window.get_screen().get_width(), self.window.get_screen().get_height()
         from . import motion
         self.slide = motion.slide(SLIDE)
         self.below = autohide.room()
-        # what a card may fill: the room above the bar, less the gaps
-        self.room = max(200, self.room - 2 * GAP)
+        self.measure_room()
         try:
             self.arrange(False, False)
         except Exception as e:
@@ -458,6 +490,8 @@ class Popup:
         _current = self
         self.mark_anchor(anchor)
         toasts(False)
+        for soon in (60, 300):                    # (and when it has slid in)
+            GLib.timeout_add(soon, self.move_toasts)
         try:
             self.shown()
         except Exception as e:
@@ -491,8 +525,10 @@ class Popup:
         self.mark_anchor(None)
         if _current is None:
             toasts(True)
-            if self.shade:
+            toasts_aside(0)
+            if self.shade or self.dropping:
                 shade_toasts(False)
+                autohide.hold("field", False)
         try:
             self.hidden()
         except Exception as e:
@@ -547,6 +583,21 @@ class Popup:
         holder.show()
         self.window.add(holder)
 
+    def measure_room(self):
+        """What a card may fill: the screen above the bar, less the gaps."""
+        if self.shade:
+            from . import statusbar                # over the dock, but not over the keyboard
+            self.shade_room = self.screen_height - statusbar.HEIGHT - autohide.KEYBOARD - 2 * GAP
+        else:
+            self.room = max(200, self.screen_height - autohide.taken() - 2 * GAP)
+
+    def fit_room(self):
+        """The room changed while the card is open; a card that has something
+        to fold or scroll sooner does so here."""
+        self.measure_room()
+        if self.shade:
+            self.shade_overlay.queue_resize()
+
     def place_card(self, overlay, widget, rect):
         """Where a sliding card lies (Gtk.Overlay's get-child-position)."""
         if widget is not self.card:
@@ -563,6 +614,17 @@ class Popup:
         rect.x, rect.y, rect.width, rect.height = x, y, w, h
         self.card_rect = (x, y, w, h)
         return True
+
+    def move_toasts(self):
+        """Once the card has its size (a taskbar's, at the right)."""
+        if not self.is_open or self.shade or self.dropping or self.window is None:
+            return False
+        area = self.card.get_allocation()
+        x, _y, w, _h = self.card_rect if self.overlay is not None else (area.x, area.y, area.width, area.height)
+        width = self.window.get_allocated_width()
+        if w > 1 and x + w / 2.0 > width / 2.0:
+            toasts_aside(width - x)
+        return False
 
     def cover_other_monitors(self, display, mine):
         for i in range(display.get_n_monitors()):
@@ -797,6 +859,7 @@ class Popup:
         win.connect("key-press-event", self.on_key)
         win.connect("button-press-event", self.on_press)
         win.connect("delete-event", lambda *_a: True)
+        win.connect("set-focus", self.on_shade_focus)
         overlay = Gtk.Overlay()
         back = Gtk.DrawingArea()
         back.connect("draw", self.draw_backdrop)
@@ -817,8 +880,19 @@ class Popup:
         self.shade_lift = lift
         self.shade_win, self.shade_overlay, self.shade_back = win, overlay, back
 
+    def on_shade_focus(self, _win, widget):
+        """While a text field of the shade is typed in, the floating keyboard
+        button (panel.py) is over the shade."""
+        autohide.hold("field", self.is_open and isinstance(widget, Gtk.Entry))
+
     def open_shade(self, display, monitor, dragging):
         from . import motion
+        if autohide.KEYBOARD:
+            # the keyboard lies over a shade and hid its lower half: it goes, as
+            # on a phone, and comes back with its button for a password
+            from . import osk
+            if osk.hide_keyboard():
+                autohide.set_keyboard(0)
         self.shade_monitor = monitor
         if monitor is not None:
             GtkLayerShell.set_monitor(self.shade_win, monitor)
@@ -836,8 +910,8 @@ class Popup:
         self.slide = motion.slide(SLIDE)
         self.below = 0
         from . import statusbar
-        self.shade_room = (monitor.get_geometry().height if monitor is not None else 800) \
-            - statusbar.HEIGHT - 2 * GAP           # what a card may fill
+        self.screen_height = monitor.get_geometry().height if monitor is not None else 800
+        self.measure_room()
         try:
             self.arrange(True, portrait)
         except Exception as e:
@@ -885,7 +959,7 @@ class Popup:
         if widget is not self.card:
             return False
         width, height = overlay.get_allocated_width(), overlay.get_allocated_height()
-        x, w, h = self.shade_geometry(width, height)
+        x, w, h = self.shade_geometry(width, max(1, height - autohide.KEYBOARD))
         y = shade_y(h, self.level, self.slide > 0)
         rect.x, rect.y, rect.width, rect.height = x, y, w, h
         self.card_rect = (x, y, w, h)
@@ -1059,12 +1133,12 @@ class Popup:
         global _current
         if monitor is not None:
             GtkLayerShell.set_monitor(self.drop_win, monitor)
-            height = monitor.get_geometry().height
+            self.screen_height = monitor.get_geometry().height
         else:
-            height = self.drop_win.get_screen().get_height()
+            self.screen_height = self.drop_win.get_screen().get_height()
         self.slide = motion.slide(SLIDE)
         self.below = 0
-        self.room = max(200, height - statusbar.HEIGHT - BAR - 2 * GAP)
+        self.measure_room()
         try:
             self.arrange(False, False)
         except Exception as e:
@@ -1074,6 +1148,7 @@ class Popup:
         _current = self
         self.mark_anchor(anchor)
         toasts(False)
+        shade_toasts(True)                # they come where the calendar drops, and hid it
         try:
             self.shown()
         except Exception as e:

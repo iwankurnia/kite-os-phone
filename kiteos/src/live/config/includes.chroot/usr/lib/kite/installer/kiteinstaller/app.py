@@ -49,10 +49,10 @@ CSS = b"""
 .kx-side { background-color: alpha(@kite_accent, 0.07); border-radius: 12px 0 0 12px; }
 .kx-windowed .kx-side { border-radius: 0; }
 .kx-big-icon { color: @kite_accent; }
-.kx-title { font-size: 26px; font-weight: 600; }
-.kx-text { font-size: 14px; color: @kite_muted; }
-.kx-lead { font-size: 15px; font-weight: 600; }
-.kx-step { font-size: 12px; color: @kite_muted; font-weight: 600; letter-spacing: 0.04em; }
+.kx-title { font-size: 19.5pt; font-weight: 600; }
+.kx-text { font-size: 10.5pt; color: @kite_muted; }
+.kx-lead { font-size: 11.25pt; font-weight: 600; }
+.kx-step { font-size: 9pt; color: @kite_muted; font-weight: 600; letter-spacing: 0.04em; }
 .kx-dot { min-width: 8px; min-height: 8px; border-radius: 4px; background-color: alpha(@theme_fg_color, 0.18); }
 .kx-dot.on { background-color: @kite_accent; min-width: 22px; }
 .kx-bar { border-top: 1px solid @kite_line; }
@@ -63,17 +63,17 @@ radiobutton.kx-choice:checked { border: 2px solid @kite_accent; background-color
                                 padding: 13px 15px; }
 radiobutton.kx-choice:disabled { opacity: 0.55; }
 radiobutton.kx-choice > radio { margin-right: 14px; }
-.kx-choice-title { font-weight: 600; font-size: 14px; }
-.kx-corner { color: white; font-size: 13px; }
+.kx-choice-title { font-weight: 600; font-size: 10.5pt; }
+.kx-corner { color: white; font-size: 9.75pt; }
 .kx-corner-btn { color: white; background: alpha(black, 0.52); border-radius: 6px; padding: 6px 10px;
                  border: none; box-shadow: none; min-height: 0; }
 button.kx-corner-btn:hover { background: alpha(black, 0.60); }
 .kx-progress progress, .kx-progress trough { min-height: 6px; border-radius: 3px; }
-.kx-steplist { font-size: 13px; }
+.kx-steplist { font-size: 9.75pt; }
 .kx-done { color: @kite_accent; }
 .kx-failed { color: @kite_danger_text; }
-.kx-log { font-family: monospace; font-size: 12px; }
-.kx-wait { font-size: 14px; color: @kite_muted; }
+.kx-log { font-family: monospace; font-size: 9pt; }
+.kx-wait { font-size: 10.5pt; color: @kite_muted; }
 """
 
 ICONS = {
@@ -163,9 +163,9 @@ class ShareBar(Gtk.DrawingArea):
         super().__init__()
         self.os_name, self.total, self.kite = os_name, total, 0
         self.set_size_request(-1, 44)
-        windows = "windows" in (os_name or "").lower()
         self.other = Gdk.RGBA()
-        self.other.parse("#3a7bd5" if windows else "#5d6b7a")
+        # grey, whatever it is: Windows' blue was nearly the accent's own beside it
+        self.other.parse("#5d6b7a")
         self.connect("draw", self.draw)
 
     def set_kite(self, size):
@@ -256,6 +256,7 @@ class Installer:
         self.power_actions = []
         self.power_busy = False
         self.background = None
+        self.low = False                # a low screen: a smaller picture beside the page
 
     # ------------------------------------------------------------ frame --
     def build(self):
@@ -276,10 +277,12 @@ class Installer:
         else:
             card_w = min(CARD[0], width - 64)
             card_h = min(CARD[1], height - 120)
-            self.side_width = 360 if card_w >= 960 else 280
-            self.card.set_size_request(card_w, card_h)
-            self.card.set_halign(Gtk.Align.CENTER)
-            self.card.set_valign(Gtk.Align.CENTER)
+            self.side_width = 360 if card_w >= 960 else 280 if card_w >= 760 else 220
+            self.low = card_h < 470
+            # Its place comes from its margins, so nothing that is on a page can make it larger (over the corner).
+            for edge, room in (("start", width - card_w), ("end", width - card_w), ("top", height - card_h),
+                               ("bottom", height - card_h)):
+                getattr(self.card, "set_margin_" + edge)(room // 2)
             self.root = Gtk.Overlay()
             area = Gtk.DrawingArea()
             area.connect("draw", self.draw_background)
@@ -472,9 +475,9 @@ class Installer:
         inner.set_margin_top(36)
         inner.set_margin_bottom(32)
         inner.pack_start(text(KIND, "kx-step"), False, False, 0)
-        big = ui.add_class(icon(icon_key, 96), "kx-big-icon")
+        big = ui.add_class(icon(icon_key, 48 if self.low else 96), "kx-big-icon")
         big.set_halign(Gtk.Align.START)
-        big.set_margin_top(48 if self.full else 24)
+        big.set_margin_top(0 if self.low else 48 if self.full else 24)
         inner.pack_start(big, False, False, 0)
         heading = text(title, "kx-title", wrap=True, width=15 if self.side_width >= 360 else 12)
         inner.pack_start(heading, False, False, 0)
@@ -485,7 +488,9 @@ class Installer:
         for i in range(STEPS):
             dots.pack_start(ui.add_class(Gtk.Box(), "kx-dot", "on" if i == step else None), False, False, 0)
         inner.pack_end(dots, False, False, 0)
-        side.pack_start(inner, True, True, 0)
+        around = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True)
+        around.add(inner)
+        side.pack_start(around, True, True, 0)
         page.pack_start(side, False, False, 0)
 
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -1088,7 +1093,7 @@ class Installer:
 
     @staticmethod
     def find_side_words(page):
-        side = page.get_children()[0].get_children()[0]
+        side = page.get_children()[0].get_children()[0].get_child().get_child()
         labels = [w for w in side.get_children() if isinstance(w, Gtk.Label)]
         return labels[-1] if labels else None
 

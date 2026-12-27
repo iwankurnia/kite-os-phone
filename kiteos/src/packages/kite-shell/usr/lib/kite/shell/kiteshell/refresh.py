@@ -23,7 +23,7 @@ def state_path():
 
 def read_mode():
     try:
-        with open(state_path()) as f:
+        with open(state_path(), encoding="utf-8", errors="replace") as f:
             return f.read().strip()
     except OSError:
         return ""

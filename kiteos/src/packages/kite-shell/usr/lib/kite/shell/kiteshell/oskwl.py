@@ -278,9 +278,10 @@ class _CtxListener(ctypes.Structure):
 
 class ImeClient:
     def __init__(self, on_activate, on_deactivate, display_name=None):
-        """ON_ACTIVATE(hint, purpose) when a text field is entered (the
-        content type may arrive just after: ON_CONTENT(hint, purpose) is
-        called again then), ON_DEACTIVATE() when it is left."""
+        """ON_ACTIVATE(hint, purpose) when a text field is entered, with 0 and 0;
+        what it is for follows in the same breath with ON_CONTENT(hint, purpose)
+        (kite-wayfire's patch 20; Debian's Wayfire says it with the field's next
+        change only). ON_DEACTIVATE() when it is left."""
         self.on_activate, self.on_deactivate = on_activate, on_deactivate
         self.on_content = None
         self.lib = _load()

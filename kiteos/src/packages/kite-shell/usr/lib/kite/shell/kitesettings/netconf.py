@@ -282,8 +282,9 @@ def check_proxy(form):
         if not re.match(r"^(https?|file)://\S+$", url):
             return "Type the script's address, such as http://proxy.example.com/proxy.pac."
     elif mode == "manual":
-        if not re.match(r"^[A-Za-z0-9.:\[\]-]+$", (form.get("host") or "").strip()):
-            return "Type the proxy server's name or address."
+        host = (form.get("host") or "").strip()
+        if not re.match(r"^[A-Za-z0-9.:\[\]-]+$", host) or (":" in host and not ipv6_address(host.strip("[]"))):
+            return "Type the proxy server's name or address alone, such as proxy.example.com."
         port = (form.get("port") or "").strip()
         if not port.isdigit() or not 0 < int(port) < 65536:
             return "The port is a number from 1 to 65535."

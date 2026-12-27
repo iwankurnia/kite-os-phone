@@ -22,9 +22,19 @@
 @define-color shell_statusbar alpha(@kite_dark_page, 0.85);   /* the status bar's, as in shell.css */
 @define-color shell_bar_edge alpha(white, 0.14);        /* the glass edge, as in shell.css */
 @define-color shell_bar_shine alpha(white, 0.05);
-/* start.css: the drawer's glass edge (its tint follows @theme_bg_color by itself) */
+/* start.css: the drawer's glass edge (and its tint, a little stronger than in light mode) */
 @define-color start_glass_edge alpha(white, 0.14);
 @define-color start_glass_shine alpha(white, 0.05);
+@define-color start_glass alpha(@kite_dark_raised, 0.82);    /* a white window behind it leaves the words their contrast */
+@define-color start_tile alpha(white, 0.06);
+@define-color start_tile_hover alpha(white, 0.11);
+@define-color start_tile_strong alpha(white, 0.07);
+@define-color start_folder alpha(#35373c, 0.86);
+@define-color start_field alpha(white, 0.05);
+@define-color start_quiet alpha(@kite_dark_text, 0.82);
+@define-color start_tile_shine alpha(white, 0.06);
+@define-color start_line alpha(white, 0.10);
+@define-color start_line_strong alpha(white, 0.20);
 /* shell.css and notify.css: the pop-ups' and notifications' glass edge */
 @define-color shell_glass_edge alpha(white, 0.14);
 @define-color shell_glass_shine alpha(white, 0.05);
@@ -53,6 +63,11 @@
 
 /* The calendar's other months' days and the muted footers: the palette's
  * secondary text (alpha(white, 0.32) would read under 4.5:1). */
-.kite-month button.month-day.other-month { color: @kite_dark_text_disabled; }
+.kite-month button.month-day.other-month { color: @shell_quiet; }
 /* the quick-settings footer: the faint line of the other dividers */
 .kite-quick .quick-foot { border-top-color: @kite_dark_stroke; }
+/* The microphone, camera and screen in use: the badge's red is too dark on a dark bar. */
+window.kite-panel .screen-share image,
+window.kite-statusbar .screen-share image,
+window.kite-panel button.privacy-sign image,
+window.kite-statusbar button.privacy-sign image { color: @kite_dark_danger_text; }

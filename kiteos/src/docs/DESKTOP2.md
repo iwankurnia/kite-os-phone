@@ -149,7 +149,7 @@ the Wayland session is the default, the X11-only pieces can leave kite-desktop.
   | ↳ `theme_mode` | `kite-shell-config mode light\|dark\|mixed` (= `set kite-shell theme_mode X`; Settings > Appearance "Choose your mode", the quick-settings tile through `kite-shell-action theme-mode light\|dark\|mixed\|toggle\|cycle`) | kiteshell/thememode.py; `kite-shell-config build` (the compositor's colours); kite-accent (the apps' theme and colour scheme) | `light` (default, also when missing), `dark`, `mixed`. See "Dark and mixed modes" |
   | ↳ `theme_shell` | written with `theme_mode`, never on its own | the shell and Kite apps (agent B's kitetheme.py, through the shell's one watch) | `light` or `dark` (dark in dark and mixed mode): how the shell, Start, quick settings, notifications and title bars are drawn |
   | ↳ `theme_last_dark` | written with a dark choice | the tile's click (`toggle`) | `dark` (default) or `mixed`: the dark choice a click on the tile goes back to |
-  | ↳ `clipboard_history` | Settings > Keyboard > Clipboard history; "Turn on" in the Super+V card | kiteshell/cliphist.py (through the shell's one watch) | `true`: one `wl-paste --watch kite-clipboard-hook` keeps the last 25 texts and PNG pictures in `$XDG_RUNTIME_DIR/kite/clipboard/items`; missing or `false`: off, and turning it off clears them (2026-12-19) |
+  | ↳ `clipboard_history` | Settings > Keyboard > Clipboard history; the switch in the head of the Super+V card | kiteshell/cliphist.py (through the shell's one watch) | `true`: one `wl-paste --watch kite-clipboard-hook` keeps the last 25 texts and PNG pictures in `$XDG_RUNTIME_DIR/kite/clipboard/items`; missing or `false`: off, and turning it off clears them (2026-12-19) |
   | ↳ `search_index` | Settings > Search (on/off) | kiteshell/indexer.py (through the shell's one watch) | missing or `true` (default): the file indexer (LocalSearch, tracker-extract) starts 30 s after sign-in and pauses in Battery saver; `false`: it is stopped and Start shows no Files section (2026-12-20, KiteOS 2.7.0) |
   | `kite-shell-config reset-desktop` | Settings | (a command) | puts back: taskbar pins (`taskbar.json`) and alignment, auto-hide, all desktops' apps, desktop icon places, Start's pins and folders (`start.json`), the wallpaper (desktop.json's, per screen, fit, slideshow) and the accent from it (a chosen accent goes), Fluent-Light and the KiteOS icons, light mode (`theme_mode`, `theme_shell` go; `theme_last_dark` stays), one desktop (windows move to the first); then `kite-shell-action restart`. Files, apps' settings, the main screen, flight mode and reduce motion stay |
   | `wayfire.ini` | `kite-shell-config build` | Wayfire | the built file: never edit |
@@ -456,7 +456,17 @@ desktop:
   into kite-shell; everything XFCE or X11 goes, with the XFCE packages in the
   ISO lists (work package H, done last).
 - **Start is part of the shell process** (`kiteshell/start.py`, action
-  `start` of org.kiteos.Shell; `/usr/bin/kite-start` just calls it). **Alt+Tab
+  `start` of org.kiteos.Shell; `/usr/bin/kite-start` just calls it). Since
+  25 December 2026 it has the look of the owner's pictures (`docs/audit/start.md`:
+  his words, each part, what was decided): a search field with ">" for commands,
+  pinned cards, the four apps used last, All Apps by the alphabet in two columns
+  with an index, folders that unfold in place, a search with the best match and its
+  actions, processor and memory in the foot. The window, keys and drag and drop are
+  in `start.py`; the parts in `startapps.py`, `startresults.py`, `startfoot.py` on
+  `startkit.py`; what needs no screen in `startdata.py`, `startcommands.py`
+  (programs, history, ending an app, `start-commands.json`) and `startpages.py`
+  (Settings' pages, read from their files). `start.json` gained `pinned`, `foot`
+  and `commands`. **Alt+Tab
   and Task view are the compositor's** (`switcher` and `scale`, with live
   pictures of the windows, which no client can get in this Wayfire), opened
   from the keyboard, the taskbar's Task view button and three-finger swipes.
@@ -556,8 +566,8 @@ Start's canvas, and the current KiteOS desktop.
   | Calculator key | 52 px | 6 px |
   | Banner, wallpaper and login-background thumbnail | 40 to 86 px | 6 px |
   | Picture tile round a thumbnail (thumbnail 6 + 4 px padding) | about 95 px | 10 px |
-  | Start app tile (hover and selection fill) | about 90 px | 8 px |
-  | Start folder icon (2 x 2 icons) | 47 px | 6 px |
+  | Start: a pinned card, a row, a search result | 33 to 97 px | 6 px |
+  | Start: search field, an open folder | 36 px, any | 8 px |
   | Card, list frame, menu, pop-over, dialog, notification card, window top, Image Viewer dock | any | 8 px |
   | Tooltip | 26 to 40 px | 5 px |
   | Task Manager graph (drawn) | any | height ÷ 8, 3 to 8 px |
@@ -570,7 +580,7 @@ Start's canvas, and the current KiteOS desktop.
   | Status tag, small label (`kite-chip`, `kite-tag`: "Needed", zoom "100 %", App Centre badges, Drivers states, lock battery) | 24 to 40 px | pill |
   | Counter (`kite-badge`, accent fill) | 18 px | pill |
   | Volume and brightness pop-up | 42 px | pill (a capsule, as Windows 11's) |
-  | Start's search field (`entry.kite-search-bar` for any other standalone search) | 36 px | pill |
+  | A standalone search field (`entry.kite-search-bar`; Start's own has 8 px since 2026-12-25) | 36 px | pill |
   | Search field of a page or a find bar (Settings, Task Manager, Text Editor, App Centre) | 28 to 36 px | 4 to 5 px, a field like any other, as in Windows 11's Settings and Notepad |
 - **Type**: Inter. Page titles large and bold (the family's "expressive"
   headline: 24 to 28 px), section labels small and muted, body 10 pt.

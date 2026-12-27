@@ -10,4 +10,4 @@ StartupNotify=true
 StartupWMClass=kite-preview
 Categories=Graphics;Viewer;Office;
 Keywords=photo;picture;image;gallery;pdf;document;viewer;markup;annotate;crop;resize;convert;
-MimeType=image/jpeg;image/png;image/gif;image/webp;image/bmp;image/tiff;image/svg+xml;image/x-icon;image/avif;image/x-portable-pixmap;application/pdf;
+MimeType=image/jpeg;image/png;image/gif;image/webp;image/bmp;image/tiff;image/svg+xml;image/x-icon;image/avif;image/heif;image/heic;image/x-portable-pixmap;application/pdf;

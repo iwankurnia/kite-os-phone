@@ -412,6 +412,7 @@ class NetworkPage(Page):
         self.looking = False
         self.later = 0
         self.again = False
+        self.looked = False         # the first scan has had its time
         self.list = ui.Card()
         self.list.connect("row-activated", self.on_row)
         self.scroll = ui.add_class(Gtk.ScrolledWindow(), "kx-scroll")
@@ -419,7 +420,7 @@ class NetworkPage(Page):
         self.scroll.set_propagate_natural_height(True)
         self.scroll.set_max_content_height(342)
         self.scroll.add(self.list)
-        self.empty = view.label("Looking for networks…", "kx-text")
+        self.empty = view.label("Looking for networks…", "kx-text", wrap=True)
         # the password (or a hidden network's name and password) under the list
         self.name_entry = Gtk.Entry()
         self.name_entry.set_hexpand(True)
@@ -429,7 +430,7 @@ class NetworkPage(Page):
         self.password.set_hexpand(True)
         self.password.set_icon_from_icon_name(Gtk.EntryIconPosition.SECONDARY, "view-reveal-symbolic")
         self.password.set_icon_tooltip_text(Gtk.EntryIconPosition.SECONDARY, "Show the password")
-        self.password.connect("icon-press", lambda e, *_a: e.set_visibility(not e.get_visibility()))
+        self.password.connect("icon-press", self.reveal)
         self.password.connect("activate", lambda _e: self.connect_selected())
         self.password_field = view.field("Password", self.password)
         self.password_caption = self.password_field.get_children()[0]
@@ -450,8 +451,16 @@ class NetworkPage(Page):
             GLib.source_remove(self.later)
             self.later = 0
 
+    def reveal(self, entry, *_args):
+        shown = not entry.get_visibility()
+        entry.set_visibility(shown)
+        entry.set_icon_from_icon_name(Gtk.EntryIconPosition.SECONDARY,
+                                      "view-conceal-symbolic" if shown else "view-reveal-symbolic")
+        entry.set_icon_tooltip_text(Gtk.EntryIconPosition.SECONDARY, "Hide the password" if shown else "Show the password")
+
     def look_later(self):
         self.later = 0
+        self.looked = True
         self.look()
         return GLib.SOURCE_REMOVE
 
@@ -480,7 +489,10 @@ class NetworkPage(Page):
         return self.connected()
 
     def show_list(self):
+        # Typing goes on while the list is made again: the text box keeps the keyboard, a row gets it back.
         keep = self.selected
+        focus = self.app.window.get_focus()
+        focus = getattr(focus, "key", None) if isinstance(focus, view.PickRow) else None
         self.list.clear()
         if self.devices.get("wired"):
             row = view.PickRow("wired", "Connected by cable", None, ["network-wired-symbolic"])
@@ -505,12 +517,15 @@ class NetworkPage(Page):
             self.list.add(hidden)
         self.list.show_all()
         nothing = not self.found and not self.devices.get("wired")
-        self.empty.set_text("Looking for networks…" if self.devices.get("wifi") else
+        self.empty.set_text("Looking for networks…" if self.devices.get("wifi") and not self.looked else
                             "No network found. Plug in a network cable, or go on without internet.")
         self.empty.set_visible(nothing)
         self.scroll.set_visible(bool(self.list.get_children()))
         if keep:
-            self.pick(keep)
+            self.pick(keep, focus=False)
+        row = self.row_of(focus) if focus else None
+        if row is not None:
+            row.grab_focus()
         self.refresh()
 
     def row_of(self, key):
@@ -521,7 +536,9 @@ class NetworkPage(Page):
             return
         self.pick(row.key)
 
-    def pick(self, key, go=False):
+    def pick(self, key, go=False, focus=True):
+        """The network KEY is the chosen one: its password box shows and, when a person chose it (FOCUS), has the
+        keyboard. GO: connect, where nothing has to be typed first."""
         self.selected = key
         for row in self.list.get_children():
             if row.end is not None and isinstance(row.end, Gtk.Button):
@@ -532,7 +549,8 @@ class NetworkPage(Page):
             self.password_field.show_all()
             self.form.show()
             self.join.show()
-            self.name_entry.grab_focus()
+            if focus:
+                self.name_entry.grab_focus()
             return
         row = self.row_of(key)
         item = getattr(row, "item", None) if row is not None else None
@@ -542,6 +560,8 @@ class NetworkPage(Page):
             return
         if item["security"] not in ("none", "wpa-psk", "sae"):
             self.form.hide()
+            if not focus:
+                return
             self.app.frame.say("%s needs a company sign-in: set it up after setup in Settings > Network."
                                % item["ssid"], error=False)
             return
@@ -556,7 +576,7 @@ class NetworkPage(Page):
         self.form.show()
         if go and self.password.get_text():
             self.connect_selected()
-        else:
+        elif focus:
             self.password.grab_focus()
 
     def connect_selected(self):
@@ -745,7 +765,7 @@ class AccountPage(Page):
     def build(self):
         state = self.app.state
         self.pictures = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=9,
-                                    min_children_per_line=9, homogeneous=True)
+                                    min_children_per_line=3, homogeneous=True)
         ui.add_class(self.pictures, "kite-round-picker")
         self.pictures.connect("child-activated", self.on_picture)
         self.picture = state.get("picture")
@@ -759,7 +779,7 @@ class AccountPage(Page):
             self.pictures.add(child)
 
         def entry(text="", password=False):
-            e = Gtk.Entry(text=text or "")
+            e = Gtk.Entry(text=text or "", width_chars=8)
             e.set_hexpand(True)
             e.connect("activate", lambda _e: self.app.on_primary())     # Enter = Next
             if password:
@@ -978,7 +998,7 @@ class ExtrasPage(Page):
     dot = 6
     icons = ["system-software-install-symbolic"]
     title = "Add KiteOS extras?"
-    text = "Ticked ones suit this computer. All of them can be added or removed later in App Centre."
+    text = "The ones switched on suit this computer. All of them can be added or removed later in App Centre."
     skip = "Skip"
 
     def wanted(self):
@@ -987,7 +1007,7 @@ class ExtrasPage(Page):
     def build(self):
         self.card = ui.Card()
         self.switches = {}
-        self.box = view.vbox(self.card, view.label("They are downloaded while KiteOS gets ready.", "kx-text"),
+        self.box = view.vbox(self.card, view.label("They are downloaded while KiteOS gets ready.", "kx-text", wrap=True),
                              spacing=12)
         self.filled = False
         return self.box
@@ -1059,7 +1079,8 @@ class ReadyPage(Page):
         self.spinner = ui.add_class(Gtk.Spinner(), "kx-spin")
         self.spinner.set_size_request(48, 48)
         self.spinner.set_halign(Gtk.Align.CENTER)
-        self.line = view.label("", "kx-text", xalign=0.5)
+        self.line = view.label("", "kx-text", wrap=True, xalign=0.5)
+        self.line.set_justify(Gtk.Justification.CENTER)
         self.line2 = view.label("", "kx-text", wrap=True, xalign=0.5)
         self.line2.set_justify(Gtk.Justification.CENTER)
         box = view.vbox(self.spinner, self.line, self.line2, spacing=12)

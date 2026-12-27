@@ -124,8 +124,8 @@ def move(pid, app, bus=None, done=None):
         props = [("PIDs", GLib.Variant("au", [pid])),
                  ("Slice", GLib.Variant("s", SLICE)),
                  ("CollectMode", GLib.Variant("s", "inactive-or-failed")),
-                 # Else systemd ends the whole app when the kernel, short of
-                 # memory, ended one of its processes: a browser for one tab.
+                 # systemd would end the whole app when the kernel ends one of
+                 # its processes for want of memory: one tab, not all of Brave
                  ("OOMPolicy", GLib.Variant("s", "continue")),
                  ("Description", GLib.Variant("s", app_id(app)))]
         params = GLib.Variant("(ssa(sv)a(sa(sv)))", (unit, "fail", props, []))

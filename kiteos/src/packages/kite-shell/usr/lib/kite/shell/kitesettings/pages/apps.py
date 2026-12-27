@@ -33,7 +33,15 @@ class Page(BasePage):
     icon = "view-app-grid-symbolic"
     keywords = ("default", "browser", "mail", "email", "files", "editor", "image", "video", "music", "player",
                 "startup", "start-up", "autostart", "login", "drive", "usb", "removable", "automount")
-    rows = tuple(("default-" + key, title, "default open with") for key, title, _k, _ks in looks.DEFAULT_APPS) + (
+    # (written out: Start reads them without running this; looks.DEFAULT_APPS, test_start_pages.py)
+    rows = (
+        ("default-browser", "Web browser", "default open with"),
+        ("default-mail", "Email", "default open with"),
+        ("default-files", "File manager", "default open with"),
+        ("default-text", "Text editor", "default open with"),
+        ("default-images", "Image viewer", "default open with"),
+        ("default-video", "Video player", "default open with"),
+        ("default-music", "Music player", "default open with"),
         ("startup", "Start-up apps", "autostart login boot run"),
         ("automount", "Make drives ready automatically", "usb removable mount card open plugged in"),
         ("automount-open", "Show a drive's files when it is plugged in", "usb removable open window mounted"))
@@ -62,6 +70,9 @@ class Page(BasePage):
                               self.startup_note, widgets.section("Drives", drives))
 
     def shown(self):
+        self.reread()
+
+    def reread(self):
         self.later(gather, self.fill)
 
     # ----------------------------------------------------------------- showing --
@@ -82,14 +93,16 @@ class Page(BasePage):
         self.mount_open.set_sensitive(self.mount.get_active())
 
     def fill_startup(self, entries):
-        self.startup.clear()
-        for entry in entries:
-            switch = widgets.switch(entry["enabled"], lambda on, f=entry["file"]: self.set_startup(f, on))
+        def row(entry):
+            switch = widgets.switch(entry["enabled"], lambda on: self.set_startup(entry["file"], on))
             icon = kiteui.icon_image(entry["icon"], 24)
-            self.startup.add_row(kiteui.Row(entry["name"], entry["comment"], icon=icon, control=switch))
-        if not entries:
-            self.startup.add_row(kiteui.Row("Nothing starts with the desktop except the desktop itself"))
-        self.startup.show_all()
+            return kiteui.Row(entry["name"], entry["comment"], icon=icon, control=switch)
+
+        widgets.sync_rows(self.startup, [(e["file"], (e["name"], e["comment"], e["icon"]), lambda e=e: row(e))
+                                         for e in entries] or
+                          [("", None, lambda: kiteui.Row("Nothing starts with the desktop except the desktop itself"))])
+        for shown, entry in zip(self.startup.get_children(), entries):
+            shown.control.set_quietly(entry["enabled"])
         self.startup_note.set_text("Changes apply the next time you sign in." if entries else "")
 
     # ----------------------------------------------------------------- changes --
@@ -101,9 +114,13 @@ class Page(BasePage):
             if failed:
                 kiteui.message(self.window, "Not every kind of file could be set",
                                "These could not be changed: %s" % ", ".join(failed), error=True)
+                self.reread()
 
-        kiteui.run_async(lambda: looks.set_default_app(app_id, self.kinds[key]), done,
-                         lambda e: kiteui.message(self.window, "The default app could not be set", str(e), error=True))
+        def broke(error):
+            kiteui.message(self.window, "The default app could not be set", str(error), error=True)
+            self.reread()
+
+        kiteui.run_async(lambda: looks.set_default_app(app_id, self.kinds[key]), done, broke)
 
     def set_startup(self, file, enabled):
         try:
@@ -117,6 +134,7 @@ class Page(BasePage):
             util.write_desktop(**{key: bool(on)})
         except OSError as e:
             kiteui.message(self.window, "The change could not be saved", str(e), error=True)
+            self.reread()
             return
         if key == "automount":
             self.mount_open.set_sensitive(bool(on))

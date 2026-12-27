@@ -85,6 +85,13 @@ def run(state):
             f.data, f.count = b"".join(sorted(map(fraud.key, ("harbour.test",)))), 1
             b.go("https://harbour.test/")
         later(known)
+    elif state == "unsaved":                # a strong password, and a phone that is full
+        def full(b):
+            def no(_data):
+                raise vault.Problem("The phone's storage is full.")
+            b.app.keeper.vault._write = no
+            b.app.keeper.made(b, signin.Attempt("example.org", "new", "ben@example.org", "x", ""))
+        later(full)
     elif state == "list":
         later(lambda b: b.app.show_passwords())
     elif state == "brought":

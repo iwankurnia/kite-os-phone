@@ -38,11 +38,11 @@ list.kite-polkit-people row:focus { outline: 2px solid alpha(@theme_selected_bg_
     border: 1px solid @borders;
     border-radius: 8px;
 }
-.kite-polkit-you { font-size: 9pt; color: alpha(@theme_fg_color, 0.62); }
+.kite-polkit-you { font-size: 9pt; color: alpha(@theme_fg_color, 0.70); }
 .kite-polkit-avatar {
     border-radius: 999px;
     background-color: alpha(@theme_fg_color, 0.08);
-    color: alpha(@theme_fg_color, 0.62);
+    color: alpha(@theme_fg_color, 0.70);
 }
 
 /* A wrong password: the field's ring and its bottom edge in red. */
@@ -59,7 +59,7 @@ entry.kite-dialog-entry.error:focus {
 .kite-polkit-error { color: @polkit_danger; font-weight: 600; }
 
 .kite-polkit-method { color: alpha(@theme_fg_color, 0.72); }
-.kite-polkit-detail { font-size: 9pt; color: alpha(@theme_fg_color, 0.62); }
+.kite-polkit-detail { font-size: 9pt; color: alpha(@theme_fg_color, 0.70); }
 
 /* A finger or a face first (Windows Hello): the method's picture in the
  * accent colour, what to do under it; red when it did not let you in. */

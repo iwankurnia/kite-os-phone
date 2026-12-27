@@ -12,6 +12,7 @@
 
 #include "kite-easing.hpp"
 #include "kite-web-icon.hpp"
+#include "kite-window-title.hpp"
 
 #include <wayfire/core.hpp>
 #include <wayfire/geometry.hpp>
@@ -421,7 +422,7 @@ inline std::string find_icon_file(const std::string& name, int size)
 
 inline GDesktopAppInfo *find_app_info(const std::string& app_id)
 {
-    if (app_id.empty())
+    if (!is_icon_name(app_id))
     {
         return nullptr;
     }
@@ -543,10 +544,12 @@ inline cairo_surface_t *app_icon(const std::string& app_id, int size)
         g_object_unref(info);
     }
 
-    names.push_back(app_id);
-    std::string lower = app_id;
-    std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
-    names.push_back(lower);
+    if (is_icon_name(app_id))
+    {
+        names.push_back(app_id);
+        names.push_back(lower_ascii(app_id));
+    }
+
     // Every window gets an icon, so the titles in a column line up: the
     // theme's generic application icon when the app has none of its own.
     names.push_back("application-default-icon");
@@ -580,10 +583,36 @@ inline cairo_surface_t *app_icon(const std::string& app_id, int size)
     return result;
 }
 
+// What the app is called in its desktop file (empty: nobody knows); kept.
+inline const std::string& app_name(const std::string& app_id)
+{
+    static std::map<std::string, std::string> names;
+    auto it = names.find(app_id);
+    if (it == names.end())
+    {
+        std::string name;
+        if (auto info = find_app_info(app_id))
+        {
+            const char *said = g_app_info_get_name(G_APP_INFO(info));
+            name = said ? said : "";
+            g_object_unref(info);
+        }
+
+        it = names.emplace(app_id, name).first;
+    }
+
+    return it->second;
+}
+
 #else
 inline cairo_surface_t *app_icon(const std::string&, int)
 {
     return nullptr;
+}
+
+inline const std::string& app_name(const std::string& app_id)
+{
+    return app_id;
 }
 
 #endif

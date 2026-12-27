@@ -1,7 +1,6 @@
 """Image Viewer: folder listing, ordering, zoom maths and wallpaper (no GTK)."""
 import os
 import re
-import time
 
 from . import common
 
@@ -97,8 +96,7 @@ def describe_size(n):
 
 
 def describe_date(ts):
-    from kitefiles import names
-    return "%s, %s" % (time.strftime("%-d %B %Y", time.localtime(ts)), names.clock(time.localtime(ts)))
+    return common.kitetime.at("%-d %B %Y, ", ts)
 
 
 def wallpaper_config_path():

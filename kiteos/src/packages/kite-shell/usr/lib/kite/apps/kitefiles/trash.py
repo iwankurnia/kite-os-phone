@@ -271,6 +271,16 @@ def trash(path, data_home=None):
     return t.put(path)
 
 
+def why_not(error):
+    """Why nothing can go to the Trash (a sentence), when ERROR means that; only deleting for ever is left then. None: another
+    fault. A full drive has no room for the note of where a thing came from, and deleting is how it gets some."""
+    if error.errno in (errno.ENOSPC, errno.EDQUOT):
+        return "The drive is full, so nothing can go to its Trash."
+    if error.errno == errno.EROFS or "no trash" in str(error).lower():
+        return "This drive has no Trash."
+    return None
+
+
 def restore(item, conflict=None):
     """Put ITEM back where it came from. If that name is taken, CONFLICT
     (item, taken_path) -> new full path, or None to leave it in the trash.

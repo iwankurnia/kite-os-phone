@@ -1,9 +1,10 @@
 #!/bin/sh
 # KiteOS Firewall: a network came or went, so its rules are made again for
 # the networks in use (a private network's own rules, a hotspot's DHCP).
+# (reapply: its settings changed while it is up, "metered" among them.)
 # Only for these events: DHCP renewals and the like change nothing here.
 case "$2" in
-    up|down|vpn-up|vpn-down) ;;
+    up|down|vpn-up|vpn-down|reapply) ;;
     *) exit 0 ;;
 esac
 helper=/usr/lib/kite/firewall/kite-firewall-helper

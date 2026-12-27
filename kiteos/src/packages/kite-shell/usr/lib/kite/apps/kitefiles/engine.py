@@ -16,6 +16,10 @@ file manager must never do:
 - A move across drives deletes a source file only after its copy is complete
   and, name and all, on the drive itself (write_out); a file that changed
   while it was moved stays. A folder is removed only when it is empty.
+- "Copied" is said of a drive that can be pulled out when the drive has it
+  all, not while the last of it is still in memory.
+- A copy that cannot fit is not begun, and a drive that was pulled out ends
+  the job with one sentence instead of a question for each file.
 - Symbolic links are copied as links and never followed (a loop is fine).
 - A folder is never copied or moved into itself.
 """
@@ -28,7 +32,7 @@ import stat
 import threading
 import time
 
-from . import names
+from . import names, places
 
 CHUNK = 1024 * 1024
 KERNEL_CHUNK = 8 * 1024 * 1024
@@ -36,6 +40,11 @@ KERNEL_COPY = True          # tests switch it off to reach the read/write path
 ITEM_WEIGHT = 64 * 1024
 SETTLE_FILES, SETTLE_BYTES = 64, 64 * 1024 * 1024     # a move: so much at most waits to be written out
 PART = ".kite-part-"
+FAT_TYPES = ("vfat", "msdos")
+FAT_LIMIT = 4 * 1024 ** 3 - 1                         # the largest file FAT32 holds
+SHARING_TYPES = ("btrfs", "xfs", "bcachefs", "zfs")   # a copy on the same drive shares its blocks: takes no room
+TOO_LARGE = ("The drive is formatted as FAT32, which holds files of up to 4 GB only. "
+             "Format it as exFAT to put larger files on it (that erases what is on it).")
 
 # Answers to a clash.
 REPLACE, MERGE, KEEP, SKIP, CANCEL = "replace", "merge", "keep", "skip", "cancel"
@@ -51,10 +60,17 @@ class Refused(Exception):
     """An operation that must not happen (a folder into itself)."""
 
 
+class _Ended(Exception):
+    """The job cannot go on at all; the words say why."""
+
+
 class Conflict:
     """What the clash question shows. `choices` is what may be answered:
     Replace for a file over a file, Merge for a folder over a folder, Keep
-    both and Skip always."""
+    both and Skip always. A folder that comes to where a link to a folder is
+    goes into that folder (a folder from a backup, back to its place in the
+    home, where App Centre left a link to the external disk); a link that
+    leads nowhere (that disk is gone) may be replaced by it."""
 
     def __init__(self, src, dst, src_st, dst_st, op):
         self.src, self.dst, self.op = src, dst, op
@@ -64,9 +80,15 @@ class Conflict:
         self.src_mtime, self.dst_mtime = src_st.st_mtime, dst_st.st_mtime
         self.name = os.path.basename(dst)
         self.folder = os.path.dirname(dst)
+        self.dead_link = False
+        self.linked = self.src_is_dir and stat.S_ISLNK(dst_st.st_mode)
+        if self.linked:
+            self.dead_link = not os.path.exists(dst)
+            # (never into itself, through the link)
+            self.dst_is_dir = os.path.isdir(dst) and not names.is_inside(os.path.realpath(dst), src)
         same_kind = self.src_is_dir == self.dst_is_dir
         self.choices = []
-        if same_kind and not self.src_is_dir:
+        if same_kind and not self.src_is_dir or self.dead_link:
             self.choices.append(REPLACE)
         if same_kind and self.src_is_dir:
             self.choices.append(MERGE)
@@ -87,7 +109,7 @@ class Progress:
     attributes: a stale read is harmless)."""
 
     def __init__(self):
-        self.phase = "counting"     # counting, working, done
+        self.phase = "counting"     # counting, working, writing (the drive takes the last of it), done
         self.total_bytes = 0
         self.total_items = 0
         self.done_bytes = 0
@@ -119,10 +141,12 @@ class Result:
         self.skipped = []        # sources skipped by choice
         self.failed = []         # (source, message)
         self.cancelled = False
+        self.trouble = ""        # why the whole job ended early, one sentence
+        self.unplugged = False   # that was: a drive went
 
     @property
     def ok(self):
-        return not self.failed and not self.cancelled
+        return not self.failed and not self.cancelled and not self.trouble
 
 
 # ------------------------------------------------------- low-level helpers --
@@ -349,7 +373,7 @@ class Job:
         self.ask_conflict = ask_conflict or (lambda c: (SKIP, False))
         self.ask_error = ask_error or (lambda p, m: SKIP)
         self.cancel = cancel or threading.Event()
-        self.ready = None        # ready(progress), when everything is counted and nothing written: may raise
+        self.leave = 0           # bytes that stay free on the drive (a phone's own storage: its apps need some)
         self.progress = Progress()
         self.result = Result()
         self._all = {}           # kind -> answer chosen "for all"
@@ -357,6 +381,7 @@ class Job:
         self._clashes = 0
         self._moved = []            # (source, its lstat, its copy): to be deleted once the copies are written out
         self._moved_bytes = 0
+        self._drives = []           # [mount point, device number, name] of every drive this job works on
         self._inside = 0            # > 0 while filling a folder this job made: Undo takes the folder
 
     # ---- public ----
@@ -367,8 +392,11 @@ class Job:
             self.result.cancelled = True
             try:
                 self._settle()          # what was moved so far is moved
-            except Cancelled:
+            except (Cancelled, _Ended):
                 pass
+        except _Ended as e:
+            self.result.trouble = str(e)
+            self._keep_sources()
         self.progress.phase = "done"
         return self.result
 
@@ -380,6 +408,7 @@ class Job:
     def _run(self):
         p = self.progress
         plan = []
+        self._note_drives()
         for src in self.sources:
             self._check()
             src = os.path.abspath(src)
@@ -405,8 +434,7 @@ class Job:
             p.total_bytes += size
             p.total_items += items
             plan.append((src, dest, fast, size, items))
-        if self.ready is not None:
-            self.ready(p)
+        self._room(plan)
         p.phase = "working"
         for src, dest, fast, size, items in plan:
             self._check()
@@ -428,6 +456,80 @@ class Job:
             p.done_bytes = max(p.done_bytes, before[0] + size)
             p.done_items = max(p.done_items, before[1] + items)
         self._settle()
+        self._hand_over({dest for _src, dest, _fast, _size, _items in plan})
+
+    def _note_drives(self):
+        """The drives this job works on, to notice when one is pulled out."""
+        folders = [self.dest] if self.dest is not None else []
+        folders += [os.path.dirname(os.path.abspath(s)) for s in self.sources]
+        for folder in dict.fromkeys(folders):
+            point = places.mount_of(folder)[0]
+            try:
+                drive = [point, os.stat(point).st_dev, os.path.basename(point)]
+            except OSError:
+                continue
+            if point != "/" and drive not in self._drives:
+                self._drives.append(drive)
+
+    def _still_there(self):
+        for point, device, name in self._drives:
+            try:
+                there = os.stat(point).st_dev == device
+            except OSError as e:
+                there = e.errno not in (errno.ENOENT, errno.EIO, errno.ENODEV, errno.ENXIO, errno.ENOTCONN)
+            if there and os.major(device):      # pulled out, and not yet unmounted
+                known = places.SYS + "/dev/block"
+                there = os.path.exists("%s/%d:%d" % (known, os.major(device), os.minor(device))) or \
+                    not os.path.isdir(known)
+            if not there:
+                self.result.unplugged = True
+                raise _Ended("“%s” is no longer connected, so this stopped before the end. What was not %s yet is "
+                             "still where it was." % (name, "moved" if self.op == "move" else "copied"))
+
+    def _room(self, plan):
+        """End here when what is to be copied does not fit. Not when something
+        there may be replaced or skipped: then nobody knows yet."""
+        need = {}
+        for src, dest, fast, size, _items in plan:
+            if fast:
+                continue
+            if self.dest is not None and os.path.lexists(os.path.join(dest, os.path.basename(src))) \
+                    and os.path.dirname(src) != os.path.abspath(dest):
+                return
+            point, fstype, _source = places.mount_of(dest)
+            if fstype in SHARING_TYPES and _same_device(src, dest):
+                continue
+            need.setdefault(point, [dest, 0])[1] += size
+        for dest, size in need.values():
+            try:
+                st = os.statvfs(dest)
+            except OSError:
+                continue
+            free = max(0, st.f_bavail * st.f_frsize - self.leave)
+            if st.f_blocks and size > free:     # a network folder may not say (0 blocks)
+                raise _Ended("There is not enough room: this needs %s and %s is free. Nothing was %s." % (
+                    names.format_size(size), names.format_size(free), "moved" if self.op == "move" else "copied"))
+
+    def _hand_over(self, folders):
+        """A stick or card gets the last of it before "Copied" is said: it
+        may be pulled out the next moment."""
+        for folder in folders:
+            if not places.can_be_pulled_out(folder):
+                continue
+            self.progress.phase = "writing"
+            try:
+                write_out(folder)
+            except OSError as e:
+                self._still_there()
+                raise _Ended("The last of it could not be written to the drive, so do not rely on this copy. %s"
+                             % _message(e)) from None
+
+    def _keep_sources(self):
+        """What was copied for a move and is not known to be on the drive
+        stays where it was: nothing for Undo to put back."""
+        left = {src for src, _st, _target in self._moved}
+        self._moved = []
+        self.result.pairs = [p for p in self.result.pairs if p[0] not in left]
 
     def _item(self, src, target, top=False, fast=False, auto_keep=False):
         """Copy or move one thing; returns the path it now has, or None."""
@@ -439,6 +541,7 @@ class Job:
                 raise
             except _Skip:
                 self.result.skipped.append(src)
+                self._pass_over(src)
                 return None
             except OSError as e:
                 answer = self._error(src, e)
@@ -447,7 +550,18 @@ class Job:
                 self.result.failed.append((src, _message(e)))
                 return None
 
+    def _pass_over(self, src):
+        """A file that is skipped counts as done; of a folder nobody knows."""
+        try:
+            st = os.lstat(src)
+        except OSError:
+            return
+        if not stat.S_ISDIR(st.st_mode):
+            self.progress.done_items += 1
+            self.progress.done_bytes += st.st_size if stat.S_ISREG(st.st_mode) else 0
+
     def _error(self, path, e):
+        self._still_there()
         if self._skip_errors:
             return SKIP
         answer = self.ask_error(path, _message(e))
@@ -506,6 +620,8 @@ class Job:
 
         if self.op == "move" and fast and answer != MERGE:
             if answer == REPLACE:
+                if stat.S_ISDIR(st.st_mode):     # over a link that leads nowhere
+                    os.unlink(target)
                 os.replace(src, target)          # a file over a file, chosen
             else:
                 try:
@@ -525,6 +641,9 @@ class Job:
             return target
 
         if stat.S_ISDIR(st.st_mode):
+            if answer == REPLACE:                   # a link that leads nowhere
+                os.unlink(target)
+                self.result.replaced.append(target)
             return self._folder(src, target, st, answer == MERGE)
 
         if stat.S_ISREG(st.st_mode):
@@ -604,6 +723,8 @@ class Job:
     def _copy_file(self, src, target, st, replace):
         folder = os.path.dirname(target)
         tmp = temp_name(folder, os.path.basename(target))
+        if st.st_size > FAT_LIMIT and places.mount_of(folder)[1] in FAT_TYPES:
+            raise OSError(errno.EFBIG, os.strerror(errno.EFBIG), src)       # known before 4 GB were written
         fd_in = os.open(src, os.O_RDONLY | os.O_NOFOLLOW)
         try:
             fd_out = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
@@ -750,12 +871,12 @@ def _message(e):
             errno.EPERM: e.strerror if e.strerror and "Special" in e.strerror else "The operation is not allowed.",
             errno.ENOSPC: "There is no space left on the drive.",
             errno.EROFS: "The drive is read-only.",
+            errno.EFBIG: TOO_LARGE,
+            errno.EINVAL: "This drive does not take such a name (a card or stick takes none of \" * : < > ? \\ |).",
             errno.ENAMETOOLONG: "The name is too long for this drive.",
             errno.ENOENT: "It is no longer there.",
             errno.EDQUOT: "Your disk quota is full.",
             errno.EIO: "The drive could not be read or written (input/output error).",
-            errno.EINVAL: "This drive does not take such a name (a card or stick takes none of \" * : < > ? \\ |).",
-            errno.EFBIG: "The file is too large for this drive (one formatted as FAT takes files up to 4 GB).",
         }.get(e.errno)
         if text:
             return text

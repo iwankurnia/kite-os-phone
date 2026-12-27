@@ -2,15 +2,14 @@
 whole screen, the open files as chips when there are several, and at the foot,
 over the keyboard, what one does all the time: undo, redo, indent, find.
 
-Documents, encodings, colours and saving are kite-text's own. What is new is
-that nothing typed is ever lost: two seconds after the last letter, and at
-once when another app comes in front, every text that is not saved is kept as a
-draft, and it is there again when the editor opens. So closing asks nothing.
+Documents, encodings, colours, saving and the drafts (kiteapps/drafts.py: what is
+not saved is kept while it is typed) are kite-text's own. On a phone they are
+written at once, too, when another app comes in front, for this one may be ended
+there; and what was open without a change is open again.
 
 A file that makes the editor hang must not do so at each start: what was open is
 written down as "opening" first, and what is still there next time stays closed.
 """
-import json
 import os
 
 import gi
@@ -20,7 +19,7 @@ import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
 from gi.repository import GLib, Gtk  # noqa: E402
 
-from kiteapps import common, textio  # noqa: E402
+from kiteapps import common, drafts, textio  # noqa: E402
 from kitefiles import names  # noqa: E402
 from kitemobile import glass, metrics  # noqa: E402
 
@@ -28,13 +27,8 @@ from . import called, kept, share, space  # noqa: E402
 from .form import Form, Nothing, focus_soon  # noqa: E402
 from .parts import FootPage  # noqa: E402
 
-DRAFT_MS = 2000
 LARGEST = 20 * 1024 * 1024      # bytes of a file: GTK needs ten times that for its text
 LONGEST = 200_000               # letters in one line, which GTK lays out as a whole again and again
-
-
-def drafts_folder():
-    return os.path.join(kept.folder(), "text")
 
 
 def too_much(path):
@@ -52,13 +46,13 @@ def too_much(path):
     return None
 
 
-def rescue(drafts, folder=None):
-    """DRAFTS that could not be shown go into Documents as files, for another
+def rescue(left, folder=None):
+    """LEFT (drafts.left()): what could not be shown go into Documents as files, for another
     app to open. Returns their paths."""
     from kitefiles import sidebar
     folder = folder or next((p for k, _l, p in sidebar.user_dirs() if k == "DOCUMENTS"), os.path.expanduser("~"))
     out = []
-    for name, what in drafts:
+    for draft, what in left:
         stem = os.path.splitext(textio.display_name(what.get("path")))[0]
 
         def free():
@@ -68,39 +62,8 @@ def rescue(drafts, folder=None):
             out.append(common.write_new(free, lambda tmp, t=what["text"]: textio.write_text(tmp, t)))
         except OSError:
             continue                            # it stays a draft
-        drop_draft(name)
+        draft.drop()
     return out
-
-
-def write_draft(name, **what):
-    folder = drafts_folder()
-    os.makedirs(folder, mode=0o700, exist_ok=True)
-    textio.write_text(os.path.join(folder, name + ".json"), json.dumps(what, ensure_ascii=False))
-
-
-def read_drafts():
-    """[(name, what)] in the order they were begun."""
-    out = []
-    try:
-        there = sorted(n for n in os.listdir(drafts_folder()) if n.endswith(".json"))
-    except OSError:
-        return out
-    for name in there:
-        try:
-            with open(os.path.join(drafts_folder(), name), encoding="utf-8") as f:
-                what = json.load(f)
-            if isinstance(what.get("text"), str):
-                out.append((name[:-5], what))
-        except (OSError, ValueError, AttributeError):
-            continue                            # damaged: left where it is, a person may still read it
-    return out
-
-
-def drop_draft(name):
-    try:
-        os.unlink(os.path.join(drafts_folder(), name + ".json"))
-    except OSError:
-        pass
 
 
 class EditorPage(FootPage):
@@ -138,7 +101,6 @@ def window(Base, Doc, prefs, save_prefs, apply_zoom):       # noqa: N803 - class
     class PhoneEditor(Base):
         def _build(self):
             self.phone = Form(self)
-            self.timer = 0
             self.restored = self.settled = False
             for name in ("strip", "goto_bar", "goto_entry", "goto_hint", "zoom_label", "save_button"):
                 setattr(self, name, Nothing())
@@ -317,8 +279,6 @@ def window(Base, Doc, prefs, save_prefs, apply_zoom):       # noqa: N803 - class
         def add_doc(self, doc):
             for name in ("can-undo", "can-redo"):
                 doc.buffer.connect("notify::" + name, lambda *_: doc is self.current() and self.refresh_title(doc))
-            doc.buffer.connect("changed", lambda *_: self._typed(doc))
-            doc.buffer.connect("modified-changed", lambda *_: doc.modified() or self._no_draft(doc))
             for side in ("left", "right"):
                 getattr(doc.view, "set_%s_margin" % side)(space.MARGIN if side == "right" else space.HEAD_GAP)
             kiteui.add_class(doc.scroller, "kk-editor")
@@ -348,52 +308,20 @@ def window(Base, Doc, prefs, save_prefs, apply_zoom):       # noqa: N803 - class
                         return False
                     doc.buffer.set_modified(False)
                 self.new_doc()
-            gone = super().close_doc(doc)
-            if gone and doc is not None:
-                self._no_draft(doc)
-            return gone
+            return super().close_doc(doc)
 
         # --------------------------------------------------- the drafts --
-        def _typed(self, doc):
-            if doc.loading:
-                return
-            if self.timer:
-                GLib.source_remove(self.timer)
-            self.timer = GLib.timeout_add(DRAFT_MS, self._due)
-
-        def _due(self):
-            self.timer = 0
-            self.keep_all()
-            return False
-
-        def _no_draft(self, doc):
-            if getattr(doc, "draft", None):
-                drop_draft(doc.draft)
-                doc.draft = None
-
         def keep_all(self):
-            """Every text that is not saved goes to its draft."""
-            if self.timer:
-                GLib.source_remove(self.timer)
-                self.timer = 0
-            for doc in self.docs():
-                if doc.loading:
-                    continue
-                if not doc.modified():
-                    self._no_draft(doc)
-                    continue
-                if not getattr(doc, "draft", None):
-                    doc.draft = "%016x" % GLib.get_real_time()
-                text = doc.buffer.get_text(*doc.buffer.get_bounds(), True)
-                try:
-                    write_draft(doc.draft, path=doc.path, text=text, encoding=doc.encoding, newline=doc.newline,
-                                cursor=doc.buffer.get_property("cursor-position"), stamp=doc.seen)
-                    self._told = False
-                except OSError as e:
-                    if not getattr(self, "_told", False):       # said once, not after each letter
-                        self._told = True
-                        self.phone.snack("This text could not be kept: %s" % (e.strerror or e))
+            """Every text that is not saved goes to its draft now: another app comes in front."""
+            for n, doc in enumerate(self.docs()):
+                if doc.modified() and (doc.draft_timer or doc.draft_busy) and (doc.path or doc.buffer.get_char_count()):
+                    self.draft_kept(doc.keep_now((n, doc is self.current())))
             self._remember()
+
+        def draft_kept(self, well):
+            if not well and not getattr(self, "_told", False):          # said once, not after each letter
+                self.phone.snack("This text could not be kept. Is the storage full?")
+            self._told = not well
 
         def _remember(self):
             if not self.settled:
@@ -427,39 +355,27 @@ def window(Base, Doc, prefs, save_prefs, apply_zoom):       # noqa: N803 - class
                 return
             self.restored = True
             state = common.load_json(os.path.join(kept.folder(), "text.json"))
-            drafts = read_drafts()
-            if state.get("opening") and drafts:         # the last start got no further
-                saved = rescue(drafts)
-                drafts = read_drafts() if len(saved) < len(drafts) else []
+            left = drafts.left()
+            if state.get("opening") and left:           # the last start got no further
+                saved = rescue(left)
+                left = drafts.left() if len(saved) < len(left) else []
                 if saved:
                     GLib.idle_add(lambda: self.phone.snack("Text that could not be shown is in Documents: %s" %
                                                            ", ".join(called(p) for p in saved)) and False)
             self._write_state({"opening": True})
             GLib.timeout_add(1500, self._settle)
-            for name, what in drafts:
-                doc = Doc(self, what.get("path") or None)
-                doc.draft, doc.seen = name, what.get("stamp")
-                doc.encoding, doc.newline = what.get("encoding") or "utf-8", what.get("newline") or "\n"
-                buf = doc.buffer
-                doc.loading = True
-                buf.begin_not_undoable_action()
-                buf.set_text(what["text"])
-                buf.end_not_undoable_action()
-                doc.loading = False
-                buf.set_modified(True)
-                buf.place_cursor(buf.get_iter_at_offset(min(int(what.get("cursor") or 0), buf.get_char_count())))
-                doc.set_language()
-                self.add_doc(doc)
-                if doc.path:
-                    doc.watch()
-                    if doc.seen is not None and textio.stamp(doc.path) != doc.seen:
-                        doc.banner_text.set_text("“%s” was changed by another program." % doc.name())
-                        doc.banner.show()
+            front = None
+            for draft, what in left:
+                doc = self.add_doc(Doc(self))
+                doc.take_up(draft, what)
+                if not what["changed"]:                 # here it is always there again: nothing to be told
+                    doc.banner.hide()
+                front = doc if what["front"] else front
             paths = state.get("open") if isinstance(state.get("open"), list) else []
             for path in paths:
                 if isinstance(path, str) and os.path.isfile(path) and not too_much(path):
                     Base.open_path(self, path)
-            active = next((d for d in self.docs() if d.path and d.path == state.get("active")), None)
+            active = next((d for d in self.docs() if d.path and d.path == state.get("active")), None) or front
             if active is not None:
                 self.select_doc(active)
 
@@ -478,20 +394,11 @@ def window(Base, Doc, prefs, save_prefs, apply_zoom):       # noqa: N803 - class
                 return None
             return super().open_path(path)
 
-        def save(self):
-            """Two apps on one file: what the other one wrote is not written over without a word."""
-            doc = self.current()
-            if doc.path and doc.seen is not None and textio.stamp(doc.path) not in (None, doc.seen) and not km.confirm(
-                    self, "“%s” has changed" % called(doc.path), "Another app wrote it since it was opened here. Saving puts "
-                    "this text in place of that one. “Save as” in the menu keeps both.", ok="Save anyway", danger=True):
-                return False
-            return super().save()
-
-        def close_all(self):
-            """The window goes: what is not saved waits as a draft."""
+        def close_window(self):
+            """What is not saved waits as a draft."""
             self.settled = True                 # an editor that hangs is not closed like this
-            self.keep_all()
-            return True
+            self._remember()
+            return super().close_window()
 
         def ask_save(self, doc):
             sheet, answer = km.Sheet(self, "Save “%s”?" % doc.name()), {"what": "cancel"}

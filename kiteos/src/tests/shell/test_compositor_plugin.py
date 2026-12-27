@@ -36,7 +36,8 @@ def test_metadata_parses_and_names_the_plugin():
 
 def test_every_option_the_code_reads_is_declared():
     _, options = declared_options()
-    read_by_code = set(re.findall(r'"kite-animate/([a-z_]+)"', read(CPP)))
+    code = re.sub(r'(?:un)?register_method\([^)]*\)|//[^\n]*', "", read(CPP))       # what it answers to is no option
+    read_by_code = set(re.findall(r'"kite-animate/([a-z_]+)"', code))
     assert read_by_code, "the code reads no options"
     assert read_by_code <= set(options), sorted(read_by_code - set(options))
     # and nothing is declared that the code ignores

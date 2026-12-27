@@ -36,21 +36,21 @@ marked in "What was tried".
 
 One window, `kiteui.Window` with a side bar (`kiteui.SideLayout`):
 
-- **Overview**: what runs now (containers, VMs), disk use by images, containers,
-  volumes and VM disks, the engines' state, quick actions (New VM, Run a
-  container, Open a compose file, Clean up).
-- **Containers**: grouped by compose project (`com.docker.compose.project`,
-  else `io.podman.compose.project`); a row per container with its state, image,
-  ports as links (open in the browser) and Start/Stop/Restart/Delete; a project
-  row starts, stops or takes down the whole project. A container opens a
-  detail page: **Logs** (follow, search, timestamps), **Terminal** (VTE running
-  `podman exec -it` / `docker exec -it` with bash or sh), **Stats** (CPU,
-  memory, network, disk; only while shown), **Inspect** (the JSON), **Files**
-  (the container's mounts, opened in Files).
-- **Images**: list, Pull (with progress), Run… (name, ports, environment,
-  volumes, restart policy), Delete, Remove unused, Search Docker Hub.
-- **Volumes**: list with size and the containers using them, Create, Delete,
-  Remove unused, Open in Files.
+- **Search** (Ctrl+K, `ui_find.py`) over everything there is; the pages; at the foot **Settings** and the engine
+  (`ui_foot.py`: its state, what runs, and pause/resume/stop all, restart, free up space). The foot asks nobody: pages
+  tell what they hear (`Context.tell`).
+- **Overview** (`overview.py`): tiles (containers, machines, processor, memory, disk), what needs a look
+  (`details.attention`), what runs with its use now, the disk by kind, the last day's events, ready-made examples.
+- **Containers** (`ui_containers.py`, `ui_table.py`): a table with columns to choose and sort by, ticks and bulk actions,
+  processor and memory of each and together; compose projects (`com.docker.compose.project`, else
+  `io.podman.compose.project`) as a line that opens. A container's page (`ui_container_detail.py`): **Logs**, **Inspect**
+  (groups or JSON), **Mounts**, **Terminal** (VTE running `podman --url SOCKET exec -it`), **Files** (`files.py`,
+  `ui_files.py`), **Stats**. A project's page (`ui_project.py`): the logs of all its containers as one, its file.
+- **Images** (`ui_images.py`): Pull, Docker Hub search, Run, Push, tags, to and from a file, bulk delete; a page with
+  layers, what it runs, and the containers made from it.
+- **Volumes** (`ui_volumes.py`): sizes, the files in one, clone, empty, export, import, bulk delete.
+- **Networks** (`ui_networks.py`): create, delete, connect and disconnect.
+- **Builds** (`builds.py`, `ui_builds.py`): builds from a folder with a Dockerfile, and their history.
 - **Virtual machines**: a tile per VM (its last screen as a thumbnail, its
   state), New virtual machine, Import from VMware. A VM opens a detail page:
   Start/Open screen, Pause, Suspend, Shut down, Snapshots, Settings (name,
@@ -64,6 +64,29 @@ Hyper-V's VMConnect and Boxes do, so it has its own taskbar entry, Alt+Tab and
 full screen; its title bar holds Pause, Restart/Shut down, Snapshot, USB
 devices, Send keys (Ctrl+Alt+Del …), Full screen.
 
+### Decisions of 25 December 2026 (Docker Desktop's options; the whole comparison: docs/audit/machines.md)
+
+- **Files of a running container** are listed by `find` and `stat` in it. One that is stopped, or has no shell, is read
+  as the tar the engine makes of it, once. Files go in and out by the engine's archive calls, which name root as the
+  owner of everything: after a file is saved in a running container its owner is put back (`chown`).
+- **Files of a volume** are reached through a small container of the app's own (`files.Helper`: label
+  `org.kiteos.machines.helper`, no network, removed with the page, ends by itself after 30 minutes, never listed; with Podman not `AutoRemove`, which would take a
+  volume without a name along, so `clear_helpers` removes what is left over at the next start). It is
+  made from a busybox or alpine image that is here, else busybox (4 MB) is pulled. A rootless volume may belong to
+  accounts only the engine can act as.
+- **Long work** gets an `engine.Stopper` from its dialog (`ui_dialog.job`): `check()` between steps, streams put in it are closed by
+  Cancel, `hold()` before a step that must not be left half done.
+- **Nothing is deleted by force** but a running container the person chose; what else goes with it is said first.
+- **Limits** go through the engine's update call. With Podman 5.4.2 and crun 1.21 "no processor limit" (-1), also when only
+  the memory is changed, came out as **1 % of one processor**; Machines therefore always says every processor there is.
+  Podman shows the new limits of a stopped container only once it runs, so they can be changed while it runs only.
+- **Use of every container** is Podman's own `/libpod/containers/stats` stream (its Docker-like one comes every 5 s, for one
+  container); Docker is asked for each container in rounds.
+- **Builds**: the engine has no history, so Machines keeps its own in `~/.local/state/kite/machines/builds` (50 of them). A
+  build is a process of its own that writes its log and its end, so it goes on when the window is closed.
+- **Pushing** uses what `docker login` keeps in `~/.docker/config.json`; Machines itself takes no passwords.
+- **A mirror for Docker Hub** is a file of Machines' own in `~/.config/containers/registries.conf.d`.
+
 ## Battery (CLAUDE.md "Battery first")
 
 - Nothing runs while nothing is used: `podman.socket` and
@@ -71,7 +94,15 @@ devices, Send keys (Ctrl+Alt+Del …), Full screen.
   after 5 s, libvirtd after 120 s with no VM.
 - The window listens to the engines only while it is open (one `/events`
   stream for containers, libvirt lifecycle events for VMs); stats and VM
-  thumbnails only for the page on screen. No timers.
+  thumbnails only for the page on screen. The numbers of the Containers list
+  and the Overview come every 2 s, every 5 s in Battery saver. Measured on
+  the Fujitsu with 4 containers: 7 ms of processor time a second for Podman's
+  service and 7 for the app; 1 to 3 ms each on a page without numbers. While a
+  build runs and Builds is on screen its log is read every half second.
+  A window that is minimised or on another desktop is not told so on Wayland;
+  it only gets no more frames. After 10 s of numbers without one the page
+  closes its streams, and the first frame opens them again
+  (`MachinesWindow.sampled`).
 - Settings > Battery saver: "Pause virtual machines" and "Stop containers"
   when Battery saver turns on (both off by default), started again when it
   turns off. Done by a user path unit on `/run/kite/power` (systemd's inotify:
@@ -132,6 +163,10 @@ in trixie still uses spice-gtk. virtio-win (Windows drivers) is not in Debian:
 the app downloads it from fedorapeople.org only when asked.
 
 ## What was tried
+
+**On 25 December 2026, with a real rootless Podman 5.4.2** of the audit's own (storage, run folder, locks and settings apart
+from the owner's), the app in a private desktop (tests/desk): see docs/audit/machines.md for what was pressed. Below:
+the first trials.
 
 On 2026-12-21, from the Windows laptop. This laptop has **no KVM anywhere**:
 Hyper-V (Docker Desktop, WSL) stops VMware from passing VT-x through. So every

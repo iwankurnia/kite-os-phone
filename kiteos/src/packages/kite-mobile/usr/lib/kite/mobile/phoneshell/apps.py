@@ -14,7 +14,7 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
 from kitemobile import LEFT_OUT  # noqa: E402
 from kiteshell import appicon, appscope  # noqa: E402
-from kiteshell import start as laptop  # noqa: E402  (its data half: classify, search, note_counts)
+from kiteshell import startdata as laptop  # noqa: E402  (its data half: classify, search, note_counts)
 
 from . import log  # noqa: E402
 

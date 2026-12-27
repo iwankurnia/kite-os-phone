@@ -987,7 +987,8 @@ class Tab:
             self._apply_filters(uri)
             if self.left:                       # to its place while it still loads, not after
                 left, self.left = self.left, None
-                view.evaluate_javascript("kite.restore(%s)" % json.dumps(json.dumps(left)), -1, WORLD, None, None, None)
+                if address.goes_on(left.get("o"), uri):         # (it may have sent us on to somebody else's)
+                    view.evaluate_javascript("kite.restore(%s)" % json.dumps(json.dumps(left)), -1, WORLD, None, None, None)
             if not self.private and self.engine.store and uri.startswith(("http://", "https://")):
                 self.engine.store.visited(address.without_login(self.kept_url), "")
             self.signin.committed()

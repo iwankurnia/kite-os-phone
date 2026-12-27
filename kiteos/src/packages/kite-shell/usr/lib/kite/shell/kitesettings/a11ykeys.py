@@ -65,9 +65,10 @@ def read_state():
         return state
     rc, out = util.run([util.shell_config(), "plugin", "list"])
     state["on"] = rc == 0 and PLUGIN in out.split()
+    values = util.wf_read(*[(PLUGIN, key) for key in SWITCHES + ("slow_delay",)])
     for key in SWITCHES:
-        state[key] = _bool(util.wf_get(PLUGIN, key), DEFAULTS[key])
-    state["slow_delay"] = clamp_delay(util.wf_get(PLUGIN, "slow_delay", DELAY_DEFAULT))
+        state[key] = _bool(values[PLUGIN, key], DEFAULTS[key])
+    state["slow_delay"] = clamp_delay(values[PLUGIN, "slow_delay"])
     if not state["on"]:
         for key in LOADERS:
             state[key] = False

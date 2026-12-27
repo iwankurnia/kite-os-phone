@@ -11,6 +11,7 @@
     try { webkit.messageHandlers.kite.postMessage(JSON.stringify([kind, value, me])); } catch (e) { /* going away */ }
   };
   const editable = (e) => e instanceof Element && (e.isContentEditable || e.matches("textarea, input:not([type=button],[type=submit],[type=reset],[type=image],[type=hidden],[type=file],[type=range],[type=color],[type=checkbox],[type=radio])"));
+  const every = (what) => Document.prototype.querySelectorAll.call(document, what);       // (a page may have a form of that name)
   const words = (e) => (e.isContentEditable ? e.textContent : e.value) || "";
 
   // --- a field that was ever one for a password stays one, whatever "show the password" makes of it ---
@@ -19,7 +20,7 @@
   const dotted = (e) => { const how = getComputedStyle(e).webkitTextSecurity; return !!how && how !== "none"; };
   const secret = (e) => { if (e.type === "password" || !hidden.has(e) && dotted(e)) hidden.add(e); return hidden.has(e); };
   const remember = (event) => {
-    for (const e of document.querySelectorAll("input[type=password]")) hidden.add(e);
+    for (const e of every("input[type=password]")) hidden.add(e);
     const at = event.composedPath()[0];                 // (in a shadow tree the line above does not reach)
     if (at instanceof HTMLInputElement) secret(at);
     if (at instanceof Element && at.getRootNode() instanceof ShadowRoot) for (const e of at.getRootNode().querySelectorAll("input[type=password]")) hidden.add(e);
@@ -189,12 +190,12 @@
   // --- how the tab was left, for when it loads again ---
   const private_ = (e) => secret(e) || /password|cc-|one-time-code/.test(e.autocomplete || "")
     || /passw|pwd|\bpin\b|\botp\b|cvc|cvv|card.?n|cardno|iban|secret|one.?time/i.test(`${e.name || ""} ${e.id || ""}`);
-  const fields = () => [...document.querySelectorAll("input:not([type=hidden],[type=file],[type=password]), textarea, select")].slice(0, 500);
+  const fields = () => [...every("input:not([type=hidden],[type=file],[type=password]), textarea, select")].slice(0, 500);
   globalThis.kite = Object.freeze({
     ...choose, secret, dotted,
     state() {
       return JSON.stringify({
-        x: scrollX, y: scrollY, h: document.documentElement.scrollHeight,
+        o: location.protocol + "//" + location.host, x: scrollX, y: scrollY, h: document.documentElement.scrollHeight,
         f: fields().map((e, n) => [n, e.name || e.id || "", e.type, private_(e) ? null
           : e.type === "checkbox" || e.type === "radio" ? e.checked : e.value])
           .filter(([n, , type, v]) => v !== null && v !== "" && v !== false).slice(0, 200)

@@ -35,6 +35,18 @@ class painter_t
     painter_t(const painter_t&) = delete;
     painter_t& operator =(const painter_t&) = delete;
 
+    /** Makes the program before it is needed: a graphics driver may take a tenth of a second for it. */
+    void warm()
+    {
+        if (!program && !refused)
+        {
+            OpenGL::render_begin();
+            make();
+            GL_CALL(glUseProgram(0));
+            OpenGL::render_end();
+        }
+    }
+
     /** The program is made on first use; false when the driver refuses it. */
     bool begin(const wf::render_target_t& target, const wf::region_t& region)
     {

@@ -5510,3 +5510,95 @@ different here:
   its peak); Screenshot with a recording that was cut off; Music's scan; two photos in one second from Camera's test picture. Each new test fails on the code before.
 - **Battery:** nothing new runs. Music saves its library every 15 s while a long scan lasts.
 - **Not tried:** a real old card, a real camera, a recording cut off by a real crash, the desktop itself with such a name.
+
+## An audit of the whole desktop (2026-12-25, for KiteOS 2026.12.19: kite-shell 2.1.88, kite-system 1.5.23, kite-storage 1.3.19, kite-notes 1.1.5, kite-machines 1.1.0, kite-phone 1.3.26, kite-firewall 1.0.2)
+
+Owner: "do UI/UX audit, functional audit on all part of kite os desktop including the kite apps ... make sure everything functional, run fluidly. also do stress test on UI ... long text makes the
+container grow bigger, please do wrap. some toggle appear as state button, use toggle where it fits"; "fix everything you found, commit in every step"; then "why task manager not shows the docker process?",
+"make the process under machine process", "check closely the machine app functional and ui and all button. also the ui not close enough to docker desktop (i mean the option it offer) and feel empty",
+"for testing use 1st choice in docker this laptop, then github", "do until everything done". What was found and mended, part by part, with what is left: **docs/audit/*.md**; the rules it was
+judged by and how it went: **docs/AUDIT-2026-12-25.md**. Only what the next session needs is here.
+
+- **The rig, `tests/desk`** (read the docstring of `desk`): the whole desktop of a checkout, on a computer that runs KiteOS, in six seconds, with the graphics chip, without installing anything or reaching the
+  desktop in use: bwrap with the packages laid over /usr, buses, home, sound and D-Bus stand-ins of its own, no network. It clicks and types by the words on the screen, says what is cut, pale, nameless or
+  too wide (`check`), what grows with a long text (`long`), late frames and hold-ups (`frames`), runs Python in any program (`eval`). `stress` uses the desktop at random and says what broke.
+  Two or three desks at a time on 8 GB; `KITE_DESK_SLOTS`. A second monitor, real devices and PAM are not in it.
+- **`tests/local/run.sh`** runs the tests as GitHub does, in Docker or Podman here, on what is in the checkout. First here, then GitHub (owner).
+- **The new Start** (owner's pictures and words, all quoted in docs/audit/start.md; "include that in this release"): `start.py` keeps the drawer, `startpages.py` and `startkit.py` the cards, rows and folders, `startapps.py` the apps, `startresults.py`
+  the search, `startcommands.py` the ">" lines and `>kill`, `startfoot.py` the foot, `startdata.py` all that needs no GTK. All Apps is by the alphabet now; the person's own order lives on in Pinned. An older
+  shell can still read `start.json`. Audited by two agents who had not built it: docs/audit/start-audit.md.
+- **Machines** (docs/audit/machines.md): Docker Desktop's options for a local engine, page by page. A reviewer proved 25 faults in it against a real Podman before it was released, six of which lost data; all are mended.
+  With another engine than Podman 5.4 try volumes, `--rm` containers and images in use first.
+- **Shared toolkit** (`kiteui.py`): `label(lines=)`, `wrap_words()` (no hyphens in names), `short_words()` for buttons and menus, `let_go()` for what a scroller holds (GTK 3 never freed it), `SideList`,
+  `focus_place()`/`focus_at()`, `wheel_scrolls_page()` in every `Row`; `kitespoken.py` names a button by its tooltip for a screen reader, in the shell too. CSS `kite_accent_text`; muted words are 70 %.
+  High contrast makes an app light (`Follower.high_contrast`), as dark mode's names on that theme were black on black.
+- **Settings' pages:** `BasePage.later()` shows an error card with "Try again", `save()` puts a refused change back and says why, `widgets.sync_rows()` leaves rows alone that look the same.
+- **Task Manager's Machines row:** by cgroup and conmon's or the shim's own words (only 64 hex digits are believed). `endable_pids()`: never a process of a machine that cannot be ended here. On this computer
+  `docker` is Podman; the row was "conmon" nine times.
+- **Every drag starts with `kitetouch.safe_drag(widget)`** before `drag_source_set()`/`enable_model_drag_source()` (or asks `pointer_nowhere(event)`): GTK 3 takes a drag's surface from the window under the pointer, and when
+  a window comes or goes at that instant there is none, "Error 22 dispatching to Wayland display" ends the whole program. The shell went so when a desktop icon was dragged as Start opened. `test_safe_drag.py` names one without it.
+- **How it was released:** all tests in Docker, then the whole build with its VM test on main by hand (`gh workflow run build-iso.yml --ref main`), and only then the tag: a tag offers the packages to installed computers some
+  15 minutes later, long before its VM test is done. The last release was also installed in a Debian container and updated to the new packages there: no error, `dpkg --verify` clean, Start's folders kept, and back again.
+  **Not tried:** real hardware, a finger on glass, two screens, a hanging network drive.
+- **Apps in scopes** have `OOMPolicy=continue`; an account has 512 inotify instances (kite-system's sysctl): six test desktops used up Debian's 128, and an ordinary desktop has 70.
+- **GitHub keeps** a run's ISO and packages for 2 days, the VM's pictures and the plug-ins for 14.
+- **Independent review** of the finished difference: 15 faults in the audit's own work, all mended with tests. Do that again for anything of this size.
+- **Changed on purpose, may be noticed:** see "Changed" in docs/release-notes/2026.12.19.md.
+- **Battery:** nothing new runs. Less than before: no microphone level before Test, Music's and Task Manager's timers rest while unseen, closed windows no longer listen to the compositor, no program for each
+  setting read, a question from Files does not hold the computer awake.
+- **Known:** four tests fail on this laptop before the audit too and pass on GitHub (`test_report_name_and_folder`, `test_driver_window_data`, two of Cast), and one of test-system.sh needs real root.
+- **Not tried on real hardware:** the lists at the end of each docs/audit file. First to look at on a real computer: the lock with a finger or face, a real access point (WPA3), a stick with a large copy, App Centre
+  installing while it is closed, an external disk's new fstab line, the on-screen keyboard over Start and Quick settings.
+- **Proposals nobody has answered yet** (owner's taste): the last lines of each docs/audit file.
+
+## The phone's lessons, copies that go on, Start's folders over Start, a new start screen (2026-12-26, for KiteOS 2026.12.20)
+
+kite-shell 2.1.89, kite-system 1.5.24, kite-storage 1.3.20, kite-wayfire 0.9.0-5+kite3, kite-wayfire-plugins 0.5.43, kite-qt-style 1.0.4, kite-notes 1.1.6, kite-machines 1.1.1, kite-phone 1.3.27, kite-firewall 1.0.3.
+
+Owner: "2,3" (interrupted copies; the audit's small ideas), "kite os phone port have lesson learn for desktop kite os, implement all of them, do audit when you confident do release", "Fix all the finding along the way"; on Start:
+all quoted in docs/audit/start.md; and through the phone's session: "also the botting screen I want it black with nice kite os icon, name and spinner", kite "A", "include in his release".
+How it went and what was decided: **docs/LESSONS-2026-12-26.md**; each lesson with done / was there / left out and why: **docs/lessons/*.md** (shell, apps, compositor, tests, system; audit-safety and audit-use are the two
+auditors who had built nothing of it). Only what the next session needs is here.
+
+- **Files' journal** (`kitefiles/journal.py`): what a copy or move is about to do is written down before it does it; a run that did not end is offered again. 30 undo steps.
+- **Start's folders** open in a panel over Start (`startapps.Pane`), as square as the number of apps allows (`startdata.folder_shape`).
+- **Text Editor** closes without a question and keeps drafts (`kiteapps/drafts.py`) that know the file they came from: before writing it compares with the disk.
+- **One window group for each `kiteui.Window`:** kite-apphost has most apps in one program, and a question in one of them made all the others deaf. A dialog must have its parent (`transient_for`).
+- **Video and Camera** hand the picture to the compositor (`kiteapps/under.py`): off with `"picture": "gl"` in video.json / camera.json.
+- **The password guard** (`kite-password-guard`, three pam-auth-update profiles) only ever delays; each error in it lets PAM go on. tests/test-password-guard.sh, 68 checks with real PAM.
+- **Updates:** what is being installed lies in `/var/cache/kite-update/pending`; `kite-update-finish.service` ends it before the sign-in, from copies in /run (going back takes its own files away), and gives up after two failures
+  (`pending/gave-up`). `rescue()` fetches KiteOS's own packages that are half there. tests/test-update.sh breaks a real dpkg on purpose; `tests/update/released.sh` goes from a released version to the checkout and back.
+- **Nothing in a maintainer script may be able to fail for a reason of its own:** the start-up image with the new picture is made by `kite-start-picture.service` after the installation. As dpkg's trigger, one that could not be made blocked every update.
+- **The start screen:** `artwork/render-start.py` from `start-kite.svg`. Plymouth's two-step places things only by a part of the screen's height, so the ring and the picture have the same part (.6) and the picture is empty there: the distance is
+  the same on every screen. `kitelock/cover.py` reads the theme and draws the same.
+- **Signed releases** are built and off until the owner makes a key: docs/SIGNED-RELEASES.md.
+- **`wf.methods()`** waits up to 15 s, once: a compositor that was busy at the sign-in passed for one without plug-ins.
+- **A dark screen:** patches 17, 21, 24 and `kite-power-key`: any key lights it and is not passed on.
+- **A crash without an explanation:** a stress run (seed 301, 08:58) ended Wayfire with a segmentation fault, and its log was thrown away with the desk. After it: more than 60 runs of the same kind, 32 with all of Wayfire under the address
+  sanitiser, 300 turned screens and 72 rounds of the hostile scene, none of which found anything. Keep each run's log before `desk down`. How the sanitiser's Wayfire was built: DEB_*FLAGS_APPEND with
+  -fsanitize=address in build-patched.sh, -Db_sanitize=address -Db_lundef=false in build-compositor.sh, no strip; then `desk up NAME --over` with ASAN_OPTIONS=detect_leaks=0.
+  Found later: that desk had never been taken down, and a deleted file held open still had the log of everything but Wayfire: it ended (status 255) at 08:58:20 as the Phone app was starting (org.kiteos.Phone1), 19 s after Brave. 80 starts of the Phone app
+  beside Brave and 27 random runs with both (`stress` opens the Phone app now, and keeps its log when something broke) found nothing.
+- **Battery:** the kernel options `rcu_nocbs=all workqueue.power_efficient=1` (`/etc/default/grub.d/kite-idle.cfg`), not measured; Video 63 % to 14 % of a core in the sandbox. New that runs: nothing without an occasion.
+- **Not tried on real hardware:** the new boot line on the Chromebook, a finger on glass, two screens, replies to Telegram or Brave, real headphones, a modem, a laptop asleep at the login page, the start screen on a real panel.
+- **Left out:** an encrypted home for installed computers (encryption.md), rows made while a list scrolls (audit-fluid.md 4, to be measured), the start-up image with this computer's drivers only is built and off (`kite-small-start on`).
+
+## Everything on the next list, a black boot menu, and an audit (2026-12-26, for KiteOS 2026.12.21)
+
+kite-shell 2.1.90, kite-system 1.5.25, kite-storage 1.3.21, kite-notes 1.1.7, kite-machines 1.1.2, kite-phone 1.3.28 (the last three need kite-shell 2.1.90). The compositor is that of 2026.12.20.
+
+Owner: "Do all, audit and release", to the list of the function check and the black boot menu. The list with done / left out: **docs/NEXT-2026-12-26.md**; what was found when every function was used: **docs/lessons/functions.md**;
+the auditors' reports: the ends of **docs/lessons/audit-safety.md** and **docs/lessons/audit-use.md**. Only what the next session needs is here.
+
+- **Folder moves** (`kite-storage`): each is written down first in `moving.tsv` beside the state; `heal` finishes or undoes what was broken off: at the start of the computer (`kite-storage-heal.service`, only when there is something) and of every command that changes something.
+  **It deletes no copy on trust:** only when each file in it is in the one that stays (`drop_copy`), else it becomes `NAME.kept-DATE`. `KITE_TEST_CUT=moment` ends it there; `tests/test-storage-cuts.sh` tries every moment times what a person may do before the repair. A lock keeps it to one at a time, and logind's block keeps the computer on for the last steps.
+- **Backup** knows for each folder that lies elsewhere when it was last copied whole (`"whole"` in the state): only then "as it was before" is said.
+- **A question that deletes** (`kiteui.confirm(destructive=True)`, desktop.py) takes no press for 0.7 s: a double click on the one before answered it.
+- **Proxy:** GNOME's setting stays the only one; `ui/kiteproxy.py` makes the variables for programs of the session, `/usr/sbin/kite-proxy` (polkit `org.kiteos.proxy`) writes it down for root. Brave reads GNOME's setting because the session calls itself `KiteOS:GNOME`.
+- **Printing:** `ui/kiteprint.py`. No window of its own while it prints: that took the keyboard. Copies and page ranges are not kept for the next document.
+- **`x-kite.answer`:** the notification category for the answer to a button that was pressed (a refused Restart, a tile): it comes up in spite of Do not disturb.
+- **Boot menu:** `/etc/grub.d/06_kite_black`, tried by kite-system's postinst (`black_menu_fits`), which leaves it out where grub-mkconfig would not take it.
+- **Session log** is cut at each lock of the screen (`kiteshell/logsize.py`).
+- **Battery:** nothing new runs by itself. Printers on the network are asked for only while Settings > Printers is open.
+- **Not tried on real hardware:** a printer, a disk pulled out in the middle of a move, a proxy of a real office, the boot menu on the Chromebook and beside Windows, HEIC from a real iPhone.
+- **Left out:** changing the system's language without a terminal; the sign-in page of hotel Wi-Fi; `~/.config` as an absolute link with an older backup; what "may wait" in the auditors' reports.

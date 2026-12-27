@@ -13,8 +13,8 @@ them. The file holds:
                 app asks about it once
     allowed     [{"name", "proto": "tcp" | "udp", "ports": "8000" or
                  "1714-1764", "where": "private" | "all"}]
-    wifi_only   [ids of .desktop files]: apps that may not use mobile data
-                (mobile.py)
+    wifi_only   [ids of .desktop files]: apps that may not use a metered
+                connection, nor a phone's mobile data (metered.py)
 
 Nothing in it is trusted as it stands: load() keeps only well-formed
 values, so a hand-edited file can never put text into the rules.
@@ -31,15 +31,18 @@ CONFIG = os.environ.get("KITE_FIREWALL_CONF", "/etc/kite/firewall.json") if _TES
     else "/etc/kite/firewall.json"
 RUN_DIR = os.environ.get("KITE_FIREWALL_RUN", "/run/kite/firewall") if _TESTING \
     else "/run/kite/firewall"
+SAVED = os.environ.get("KITE_FIREWALL_SAVED", "/var/lib/kite/firewall") if _TESTING \
+    else "/var/lib/kite/firewall"                   # the rules for the next start (kite-firewall-start)
 STATE = os.path.join(RUN_DIR, "state.json")         # what the last apply loaded (helper)
 BLOCKED = os.path.join(RUN_DIR, "blocked.json")     # what was blocked lately (watcher)
 
 PROTOS = ("tcp", "udp")
+_MOBILE = os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile") if _TESTING else "/usr/lib/kite/mobile"
 WHERE = ("private", "all")
 PROFILES = ("private", "public")
 NAME_MAX = 60
 ALLOWED_MAX = 200
-_UUID = re.compile(r"[0-9a-fA-F-]{8,64}")          # each asked with fullmatch: "$" would let a line end through
+_UUID = re.compile(r"[0-9a-fA-F-]{8,64}")          # asked with fullmatch: "$" lets a line end through
 _APP = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._:+@-]{0,119}")
 _PORTS = re.compile(r"([0-9]{1,5})(?:-([0-9]{1,5}))?")
 
@@ -77,6 +80,11 @@ def clean_name(text):
     return text[:NAME_MAX]
 
 
+def phone():
+    """Is this a phone (KiteOS's shell for phones, package kite-mobile, is installed)?"""
+    return os.path.isdir(_MOBILE)
+
+
 def valid_app(text):
     return bool(_APP.fullmatch(str(text)))
 
@@ -99,7 +107,8 @@ def clean(raw):
         conf["networks"] = {k: v for k, v in networks.items()
                             if valid_uuid(k) and v in PROFILES}
     seen = set()
-    for item in raw.get("allowed") or []:
+    allowed = raw.get("allowed")
+    for item in allowed if isinstance(allowed, list) else []:
         if not isinstance(item, dict):
             continue
         ports = parse_ports(item.get("ports", ""))
@@ -133,15 +142,22 @@ def load(path=None):
         return clean(None)
 
 
-def write_json(path, data, mode=0o644):
-    """Write DATA to PATH in one step (a reader never sees half a file)."""
+def write_json(path, data, mode=0o644, keep=False):
+    write_text(path, json.dumps(data, indent=1, sort_keys=True) + "\n", mode, keep)
+
+
+def write_text(path, text, mode=0o644, keep=False):
+    """Write TEXT to PATH in one step (a reader never sees half a file).
+    KEEP: settings, which have to be on the disk; not what lies in /run."""
     folder = os.path.dirname(path)
     os.makedirs(folder, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=folder)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=1, sort_keys=True)
-            f.write("\n")
+            f.write(text)
+            if keep:
+                f.flush()
+                os.fsync(f.fileno())        # a power cut never leaves an empty file under the name
         os.chmod(tmp, mode)
         os.replace(tmp, path)
     except BaseException:
@@ -153,7 +169,7 @@ def write_json(path, data, mode=0o644):
 
 
 def save(conf, path=None):
-    write_json(path or CONFIG, clean(conf))
+    write_json(path or CONFIG, clean(conf), keep=True)
 
 
 def read_json(path, default=None):
@@ -177,8 +193,8 @@ def find_allowed(conf, proto, ports):
 # ~/.config/kite/firewall.json
 #   quiet     ["tcp/8000/python3", ...]  blocked apps not to be told about again
 #   cleared   the blocked list's seq up to which entries are cleared from view
-#   boot      the start of the computer that seq belongs to: the list begins again at 1
-#             with every start, and what was cleared before says nothing about it
+#   boot      the start of the computer that seq belongs to: the list begins again
+#             at 1 with every start, and what was cleared before says nothing about it
 BOOT_ID = os.environ.get("KITE_BOOT_ID", "/proc/sys/kernel/random/boot_id") if _TESTING \
     else "/proc/sys/kernel/random/boot_id"
 
@@ -204,13 +220,14 @@ def load_prefs():
     raw = read_json(prefs_path(), {})
     raw = raw if isinstance(raw, dict) else {}
     quiet = [q for q in raw.get("quiet") or [] if isinstance(q, str)][:500]
-    cleared = raw.get("cleared") if raw.get("boot", "") in ("", boot()) else 0
+    cleared = raw.get("cleared") if raw.get("boot") == boot() else 0
     return {"quiet": quiet, "cleared": cleared if isinstance(cleared, int) else 0}
 
 
 def save_prefs(prefs):
     write_json(prefs_path(), {"quiet": list(prefs.get("quiet", []))[:500],
-                              "cleared": int(prefs.get("cleared", 0)), "boot": boot()}, mode=0o600)
+                              "cleared": int(prefs.get("cleared", 0)), "boot": boot()},
+               mode=0o600, keep=True)
 
 
 def is_allowed(conf, proto, port, profile):

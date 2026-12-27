@@ -88,7 +88,6 @@ class PreviewPane(Gtk.Box):
             self.picture.set_from_icon_name("folder-symbolic", Gtk.IconSize.DIALOG)
             self.picture.set_pixel_size(64)
             self.name.set_text("%d item%s" % (count, "" if count == 1 else "s"))
-            rows.append(("Selected", "nothing"))
         else:
             self.stack.set_visible_child_name("picture")
             self.picture.set_from_icon_name("edit-select-all-symbolic", Gtk.IconSize.DIALOG)
@@ -152,7 +151,7 @@ class PreviewRow(Gtk.Box):
         self.scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,
                                            vscrollbar_policy=Gtk.PolicyType.AUTOMATIC)
         self.scroller.set_propagate_natural_height(True)
-        self.scroller.add(pane)
+        kiteui.let_go(self.scroller).add(pane)
         # the pane's own visibility (View > Preview pane) shows or hides its scroller
         pane.bind_property("visible", self.scroller, "visible", 0)
         self.scroller.set_visible(pane.get_visible())
