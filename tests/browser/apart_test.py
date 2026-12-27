@@ -63,7 +63,7 @@ def main():
 def inside():
     sys.path.insert(0, MINE)
     log = open("/tmp/sound.log", "w", encoding="utf-8")
-    os.environ.update(GST_DEBUG="*pipewire*:5,webkit*apture*:5", GST_DEBUG_NO_COLOR="1")
+    os.environ.update(GST_DEBUG="webkitpipewire*:5", GST_DEBUG_NO_COLOR="1")
     for program in ("pipewire", "wireplumber", "pipewire-pulse"):
         subprocess.Popen([program], stdout=log, stderr=log, env=dict(os.environ, WIREPLUMBER_DEBUG="3,s-client:4,m-portal*:4"))
         time.sleep(1)
@@ -181,8 +181,13 @@ def inside():
             return found[0].get(shut.PAGES)
         except GLib.Error as why:
             return why.message
-    subprocess.Popen(["gst-launch-1.0", "-q", "videotestsrc", "is-live=true", "!", "video/x-raw,format=YUY2,width=640,height=480,framerate=30/1", "!", "pipewiresink", "mode=provide",
-                      "stream-properties=props,media.class=Video/Source,media.role=Camera,node.name=testcam,node.description=Test"], stdout=log, stderr=log)
+    # (this one does not outlive those who have looked through it: a new one then)
+    camera = subprocess.Popen(["sh", "-c", "while :; do gst-launch-1.0 -q videotestsrc is-live=true ! video/x-raw,format=YUY2,width=640,height=480,framerate=30/1 ! pipewiresink mode=provide "
+                               "stream-properties=props,media.class=Video/Source,media.role=Camera,node.name=testcam,node.description=Test; sleep .2; done"],
+                              stdout=log, stderr=log, env={k: v for k, v in os.environ.items() if k != "GST_DEBUG"}, start_new_session=True)
+
+    def camera_there():
+        return "testcam" in subprocess.run(["pw-cli", "ls", "Node"], capture_output=True, text=True, check=False).stdout
     until(lambda: False, 3)
     from kitebrowser import memory
     with open("/proc/%d/root/.flatpak-info" % memory.processes()[page.process], encoding="utf-8") as f:
@@ -195,7 +200,9 @@ def inside():
         events.clear()
         if touched:
             tab.ime.touched = GLib.get_monotonic_time() // 1000
-        js(tab, "document.title='-';''")
+        js(tab, "window.s&&s.getTracks().forEach(t=>t.stop());document.title='-';''")
+        until(lambda: False, 1)
+        until(camera_there, 10)
         js(tab, WANTS.replace("audio:true", "video:true").replace("getAudioTracks", "getVideoTracks").replace("hears", "sees"))
         until(lambda: tab.title.startswith(("sees", "no")) or any(v[0] == "permission" for v in events), 15)
         questions = [v for v in events if v[0] == "permission"]
@@ -208,8 +215,6 @@ def inside():
     check("a page that nobody has touched hears of no camera, and nobody is asked", got[0] == [] and got[1].startswith("no"), got)
     got = wishes(films, True, True)
     check("one that was touched is asked about, once, and sees with a yes", got == (["camera"], "sees live"), got)
-    for _n in range(4):
-        print("     again:", wishes(films, True, True), flush=True)
     if got[1] != "sees live":
         subprocess.run("gdbus call --session -d org.freedesktop.portal.Desktop -o /org/freedesktop/portal/desktop -m org.freedesktop.DBus.Properties.Get org.freedesktop.portal.Camera IsCameraPresent;"
                        "pw-dump | grep -E 'media.role|media.class|testcam'; grep -a 's-client\\|portal' /tmp/sound.log | tail -n 20", shell=True, check=False)
@@ -228,6 +233,7 @@ def inside():
     check("and the portal asks again", portal_says() == ["ask"], portal_says())
     films.close()
     page.close()
+    os.killpg(camera.pid, 15)
 
     # --- what plays, in the shade and on the lock screen
 
