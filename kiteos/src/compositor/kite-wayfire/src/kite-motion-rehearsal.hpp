@@ -79,7 +79,7 @@ class rehearsal_t
     std::function<void()> words; // draws a name and an icon; empty once it has
     int unseen = 0, shown = 0; // the next step: into a picture, and onto the screen under the cover
     double all_ms = 0, most_ms = 0;
-    bool done = false;
+    bool done = false, waits = false;
 
   public:
     rehearsal_t(wf::output_t *output, painter_t *painter, std::function<void()> words) :
@@ -97,18 +97,31 @@ class rehearsal_t
         stop();
     }
 
-    /** Somebody moves something: what is not used by now is used by that. */
+    /** Something moves (an app that opened before all of it was done): not between its frames. */
+    void pause()
+    {
+        next.disconnect();
+        if (!done)
+        {
+            waits = true;
+            drop_corner(); // it hides what is under it, and the picture over it may be gone by the end of the movement
+        }
+    }
+
+    /** Everything stands still again: on with what is left. */
+    void go_on()
+    {
+        if (waits && !done)
+        {
+            waits = false;
+            next.set_timeout(WAIT_MS, [this] () { begin(); });
+        }
+    }
+
     void stop()
     {
         next.disconnect();
-        if (corner)
-        {
-            wf::scene::set_node_enabled(corner, false);
-            wf::scene::remove_child(corner);
-            corner->close();
-            corner.reset();
-        }
-
+        drop_corner();
         done = true;
     }
 
@@ -125,6 +138,17 @@ class rehearsal_t
     }
 
   private:
+    void drop_corner()
+    {
+        if (corner)
+        {
+            wf::scene::set_node_enabled(corner, false);
+            wf::scene::remove_child(corner);
+            corner->close();
+            corner.reset();
+        }
+    }
+
     bool covered()
     {
         auto answer = ipc->call_method("kite-cover/state", nlohmann::json::object());
@@ -133,7 +157,7 @@ class rehearsal_t
 
     void begin()
     {
-        if (covered())
+        if (covered() && (shown < painter_t::STEPS))
         {
             corner = std::make_shared<corner_t>(output, [this] (const wf::render_target_t& target, const wf::geometry_t& where)
             {
@@ -148,19 +172,29 @@ class rehearsal_t
 
     void step()
     {
-        if (corner && (shown < painter_t::STEPS))
+        if ((shown >= painter_t::STEPS) || !covered())
+        {
+            drop_corner(); // done, or the picture has gone meanwhile
+        }
+
+        if (corner)
         {
             wf::scene::damage_node(corner, corner->get_bounding_box());
             output->render->schedule_redraw();
-            next.set_timeout(1000, [this] () { shown = painter_t::STEPS; step(); }); // a screen that is dark draws nothing
+            next.set_timeout(1000, [this] () { drop_corner(); into_pictures(); }); // a screen that is dark draws nothing
             return;
         }
 
+        into_pictures();
+    }
+
+    void into_pictures()
+    {
         if (unseen < painter_t::STEPS)
         {
             into_a_picture();
             unseen++;
-            next.set_timeout(WAIT_MS, [this] () { step(); });
+            next.set_timeout(WAIT_MS, [this] () { into_pictures(); });
             return;
         }
 
@@ -189,13 +223,13 @@ class rehearsal_t
             painter->practise(shown, target, where);
             took(clock_ms() - began);
             shown++;
-        } else
-        {
-            shown = painter_t::STEPS; // it is on its way out: this would be seen
-        }
+        } // else it is on its way out, and this would be seen: step() takes the corner away
 
-        next.disconnect();
-        next.set_timeout(WAIT_MS, [this] () { step(); });
+        if (!waits)
+        {
+            next.disconnect();
+            next.set_timeout(WAIT_MS, [this] () { step(); });
+        }
     }
 
     void into_a_picture()

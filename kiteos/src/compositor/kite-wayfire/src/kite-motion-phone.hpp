@@ -430,7 +430,7 @@ class phone_t
             on = true;
             if (rehearsal)
             {
-                rehearsal->stop();
+                rehearsal->pause();
             }
 
             show_bars(true);
@@ -920,6 +920,10 @@ class phone_t
             wf::scene::set_node_enabled(stage, false);
             in_use.clear();
             rest_unused();
+            if (rehearsal)
+            {
+                rehearsal->go_on();
+            }
         }
 
         show_bars(!front_is_fullscreen());
