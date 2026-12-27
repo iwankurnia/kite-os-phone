@@ -30,7 +30,15 @@ Design, reasons, numbers: [WEBAPPS.md](../WEBAPPS.md). **Nothing of it has run o
 - A site that leads to another name at once (bbc.co.uk) has the bar: the rule that a window says where one is stands above it.
 - The bytes a look has loaded are not told: WebKit counts what came from its own cache as well.
 - `wip/laptops-24` is merged up to 394efa99a: merge that branch first.
-- KiteOS's shell tests: 77 of Preview's fail in `tools/local` (no `qpdf` in the image, and `kiteapps.place._segments`); they came with 2026.12.24, none is about web apps.
+- KiteOS's shell tests in `tools/local`: some of Preview's are red, because the laptop's test image has no `qpdf` yet (`tools/local setup` makes it anew). On GitHub all are green.
+
+## Runs
+| | |
+|---|---|
+| GitHub, arm64: engine, what a page is kept from, printing and downloads, passwords, PIN, 79 pictures, fields, the package | [52123252593](https://github.com/iwankurnia/kite-os-phone/actions/runs/52123252593): green but for two. The second try of a site that does not answer: mended, web apps green in [52128963030](https://github.com/iwankurnia/kite-os-phone/actions/runs/52128963030). `browser-held` at 160 %: the test's compositor went away once; the same picture was good on the laptop afterwards |
+| GitHub: kitelife in the machine | [52123259560](https://github.com/iwankurnia/kite-os-phone/actions/runs/52123259560): the chat green, "pasting from a paused app" red once; green by itself in 52129025075, and in the full run before (52114956236). **Not explained** |
+| GitHub: KiteOS's own tests | [52123256155](https://github.com/iwankurnia/kite-os-phone/actions/runs/52123256155), green |
+| Laptop, `tools/local round` | the round itself ended red; each red step was repeated by itself and is green, but for the last, `kiteos`: 55 tests of Preview's PDF forms and signatures (no `qpdf` in the image, above). Green when repeated: `typing`, `turns`, `deaf` (they ran with main's compositor plug-ins, which are older than this branch: build one's own first, `tools/local plugins`), `touch` ("after a long press only the menu opens", once), `first` (one movement 12.6 ms late, on a busy laptop); `unit` and `screens1` (four findings right to left) came with the laptops' merge and are gone with its newer commits |
 
 ## Read closely
 `engine.Own` and `Tab.store`; `share/app.js` (runs among an app's own scripts); `behind.Page.finish` and `Behind._rest` (when the browser may end); `kitelife/webapps.py`, `_next` and `no_network` (that it never asks in a circle).
