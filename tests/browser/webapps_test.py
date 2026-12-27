@@ -208,6 +208,10 @@ def inside(out, parts):
         look(worker)
         check("what a page sends through its service worker comes as the app's", [n["body"] for n in told("Worker")][:1] == ["from the page through its worker"],
               [(n["app"], n["body"]) for n in told()][-3:])
+        leads = add("Leads")
+        look(leads)
+        check("another site in an app's window cannot speak in the app's name", any(r.startswith("tried") for r in reports("thief.test")) and not told("Leads"),
+              reports("thief.test"), told("Leads"))
         records.change(rude, url="https://rude.test/?flood")
         before = len(told("Rude"))
         look(rude)
@@ -230,8 +234,13 @@ def inside(out, parts):
         check("pages have the room of a phone though nobody sees them", all(re.fullmatch(r"3\d\dx[67]\d\d", f["screen"]) for f in facts), {f["screen"] for f in facts})
         check("and get their first pictures", all(f["frames"] > 5 for f in facts if f["w"] == "later"), [f["frames"] for f in facts])
         webapps.remove(first)
-        check("removed: its record, launcher, sign-in and pictures are gone", wait(lambda: not os.path.exists(records.data_dir(first)) and
-              not os.path.exists(records.launcher_path(first)) and not os.path.exists(records.cache_dir(first)), 10))
+        left = lambda: [os.path.join(top, name) for place in (records.data_dir(first), records.cache_dir(first)) for top, dirs, files in os.walk(place) for name in (dirs + files or ["."])]  # noqa: E731
+        check("removed: its record, launcher, sign-in and pictures are gone", wait(lambda: not left() and not os.path.exists(records.launcher_path(first)), 10), left())
+        time.sleep(12)                          # WebKit writes on: the empty folders of its storage, some seconds later
+        came = left()
+        end()
+        start()
+        check("and what comes after that is gone with the browser's next start at the latest", wait(lambda: not left(), 10), left(), "came back: %s" % came)
         end()
     if part("stay"):
         ident = add("Chat", background="always")

@@ -78,6 +78,11 @@ jobs:
         if: steps.apps.outputs.cache-hit != 'true'
         run: bash kiteos/build.sh apps out/kiteos
 
+      # With them a crash of the window manager can be read later, too (kiteos/src/scripts/explain-crash.sh)
+      - uses: actions/upload-artifact@v4
+        with: {name: symbols-arm64, path: out/kiteos-native/symbols, retention-days: 7, if-no-files-found: warn}
+        continue-on-error: true
+
   modem:
     needs: scripts
     runs-on: ubuntu-24.04
@@ -104,7 +109,7 @@ jobs:
           apt-get update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates curl \
             mmdebstrap apt-utils gpg gpg-agent dpkg-dev e2fsprogs busybox-static cpio zstd xz-utils openssh-client kmod fdisk mount \
-            python3 procps qemu-system-arm qemu-utils qemu-system-gui- \
+            python3 procps binutils qemu-system-arm qemu-utils qemu-system-gui- \
             python3-pil gcc make bc libc6-dev libssl-dev libpam0g-dev mkbootimg device-tree-compiler patch python3-lz4 librsvg2-bin fonts-inter
       - uses: actions/checkout@v4
         with: {fetch-depth: 50}
@@ -148,12 +153,19 @@ jobs:
           if [ -f "out/$DEVICE/Image" ]; then
             mkdir -p "out/image/$DEVICE${KITE_DEV:+-dev}"
             kernel/make-boot.sh "$DEVICE" out/image/initramfs "out/image/$DEVICE${KITE_DEV:+-dev}/boot.img" | tee -a "$GITHUB_STEP_SUMMARY"
+            # The image for the first start starts with one that talks, and has the usual one in its package (kite-usual)
+            if [ -n "$KITE_DEV" ]; then
+              KITE_DEV='' image/build-initramfs.sh out/image/initramfs-usual
+              KITE_DEV='' kernel/make-boot.sh "$DEVICE" out/image/initramfs-usual out/image/usual.img | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
           fi
-      # with the boot image as a file: what the phone holds in BOOT is the one its package brought
+      # with the boot image as a file: what the phone holds in BOOT is the one its package brought. In the image for the first
+      # start it is the usual one all the same: the same package as in the usual image and in the release of this commit
       - name: The phone's packages
         env: {KITE_DEV: "${{ inputs.dev && '1' || '' }}"}
         run: |
-          boot=out/image/$DEVICE${KITE_DEV:+-dev}/boot.img
+          boot=out/image/$DEVICE/boot.img
+          [ -z "$KITE_DEV" ] || boot=out/image/usual.img
           [ ! -f "$boot" ] || export KITE_BOOT_IMAGE=$PWD/$boot
           crypt/build-deb.sh
           image/build-packages.sh "$DEVICE"

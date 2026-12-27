@@ -184,6 +184,67 @@ def test_somebody_elses_lock_and_merge_stay(tmp):
     assert not git.pull()["ok"] and os.path.exists(head), "a merge of somebody else's was touched"
 
 
+def test_a_git_that_somebody_runs_does_not_lose_what_was_cut(tmp):
+    """A "git log" that stands open in a terminal: Notes waits, and still knows afterwards what it had begun."""
+    _bare, a, _b, _nb_id = two_computers(tmp)
+    git, lock, work = sync.Git(a), os.path.join(a, ".git", "index.lock"), os.path.join(a, ".git", sync.WORK)
+    for path in (lock, work):
+        open(path, "w").close()
+    was, sync.LOCK_WAIT, git._somebody_runs_git = sync.LOCK_WAIT, 0, lambda: True
+    try:
+        nb = model.open_notebook(os.path.join(a, _nb_id))
+        nb.page(nb.page_ids[0])["items"].append(stroke("one", 0, 0))
+        nb.save_page(nb.page_ids[0])
+        found = git.commit([nb.path], "x")
+        assert not found["ok"] and "another git program" in found["error"] and os.path.exists(work)
+    finally:
+        sync.LOCK_WAIT = was
+    del git._somebody_runs_git
+    assert git.commit([nb.path], "x")["committed"] and not os.path.exists(lock), git.error
+
+
+def test_a_cut_merge_with_a_conflict_and_somebody_who_writes_on(tmp):
+    """The person's own file differs on both computers, Notes was ended before it could take its merge back, and a page is written
+    before that is noticed: git's --abort refuses then, and nothing was synced any more."""
+    _bare, a, b, nb_id = two_computers(tmp)
+    ours, theirs = (model.open_notebook(os.path.join(folder, nb_id)) for folder in (a, b))
+    git, other, pid = sync.Git(a), sync.Git(b), ours.page_ids[0]
+    own = os.path.join(a, "list.txt")
+    for folder, words in ((b, "theirs"), (a, "ours")):
+        with open(os.path.join(folder, "list.txt"), "w", encoding="ascii") as f:
+            f.write(words + "\n")
+    theirs.page(pid)["items"].append(stroke("theirs", 100, 100))
+    theirs.save_page(pid)
+    new = theirs.add_page()
+    other.commit([b], "b")
+    assert other.push()["pushed"]
+    ours.page(pid)["items"].append(stroke("ours", 200, 200))
+    ours.save_page(pid)
+    git.commit([a], "a")
+    git._git(["fetch", "-q"])
+    merged = git._out(["rev-parse", "origin/" + git.branch()])
+    git._git(["merge", "-q", "--no-edit", "--allow-unrelated-histories", merged], config=git._merge_config())
+    assert os.path.exists(os.path.join(a, ".git", "MERGE_HEAD"))
+    with open(os.path.join(a, ".git", sync.WORK), "w", encoding="ascii") as f:
+        f.write(merged)
+    page = model.open_notebook(ours.path)
+    page.page(pid)["items"].append(stroke("since", 300, 300))
+    page.save_page(pid)
+    found = git.commit([ours.path], "x")
+    assert found["ok"] and not git.busy(), found
+    with open(own, encoding="ascii") as f:
+        assert f.read() == "ours\n"
+    there = model.open_notebook(ours.path)
+    assert {"ours", "since"} <= {i["id"] for i in there.page(pid)["items"]}
+    assert "list.txt" in git.pull()["error"]                # said, and nothing of it left behind
+    with open(own, "w", encoding="ascii") as f:             # settled by the person
+        f.write("theirs\n")
+    git.commit([a], "as there")
+    assert git.pull()["ok"] and git.push()["ok"], git.error
+    there = model.open_notebook(ours.path)
+    assert {i["id"] for i in there.page(pid)["items"]} == {"ours", "theirs", "since"} and new in there.page_ids
+
+
 CUT = """
 import os, signal, sys
 sys.path[:0] = [%r, %r]

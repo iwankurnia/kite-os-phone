@@ -2,6 +2,8 @@
 PIN, the battery taken out in the middle, another name. Then what needs the real system: every app of Start opens, a
 printer in the house prints, a card is there by itself, an app is installed from the network, aeroplane mode and back."""
 import os
+import re
+import shlex
 import subprocess
 import time
 
@@ -210,6 +212,123 @@ def opens(vm, r):
     # paused halfway it came after all, when its starter had given up after 30 s and asked once more: 44 to 50 s and not 10
     usual = sorted(times)[len(times) // 2]
     r.check("and none takes much longer than the others", max(times) < 2.5 * usual, "%.0f s usually, %.0f s at most" % (usual, max(times)))
+
+
+# In the session, with its own clock: what every_app did as the compositor died on 27 December (App Centre, Home, a second later
+# Calculator), at every moment around it, and with others. Ends as soon as the compositor is another one.
+DIES = r"""
+import os, random, subprocess, sys, time
+sys.path.insert(0, "/usr/lib/kite/shell")
+from gi.repository import Gio
+from kiteshell import appscope
+import json
+seed, rounds = int(sys.argv[1]), int(sys.argv[2])
+rnd = random.Random(seed)
+pid = subprocess.run(["pidof", "-s", "wayfire"], capture_output=True, text=True).stdout.strip()
+SMALL = ["kite-calc", "kite-calendar", "kite-clock", "kite-settings", "kite-files", "kite-contacts", "kite-firewall", "kite-drivers"]
+said = open("/tmp/dies.log", "w", buffering=1)
+
+def lives():
+    return os.path.exists("/proc/%s/exe" % pid) or os.path.isdir("/proc/" + pid)
+
+def call(*words):
+    subprocess.run(words, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+
+def home():
+    call("kite-shell-action", "home")
+
+def launch(app):
+    info = Gio.DesktopAppInfo.new(app + ".desktop")
+    if info is not None:
+        info.launch([], appscope.launch_context(info))
+
+def front(what, seconds):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end and lives():
+        try:
+            state = json.loads(subprocess.run(["kite-wf", "call", "kite-mobile/state"], capture_output=True, text=True, timeout=30).stdout or "{}")
+        except (ValueError, subprocess.TimeoutExpired):
+            state = {}
+        if state.get("base") == what:
+            return True
+        time.sleep(.3)
+    return False
+
+for n in range(rounds):
+    fresh = rnd.random() < .7
+    if fresh:                                   # as it was: the first time App Centre and the small apps are opened
+        call("busctl", "--user", "call", "org.kiteos.Life1", "/org/kiteos/Life1", "org.kiteos.Life1", "CloseAll")
+        time.sleep(1)
+        for name in ("kite-apphost$", "kite-store$"):
+            call("pkill", "-KILL", "-u", str(os.getuid()), "-f", name)
+    home()
+    time.sleep(1)
+    first = "kite-apps" if rnd.random() < .7 else rnd.choice(SMALL)
+    launch(first)
+    seen = front("app", 60)
+    stay = rnd.choice((0, .3, 1, 3, 6, 12))
+    time.sleep(stay)
+    home()
+    pause = rnd.choice((0, .2, .5, 1, 1, 1.5, 2))
+    time.sleep(pause)
+    then = "kite-calc" if rnd.random() < .5 else rnd.choice(SMALL)
+    launch(then)
+    if rnd.random() < .3:                       # Home at the wrong moment
+        wrong = rnd.uniform(.2, 2)
+        time.sleep(wrong)
+        home()
+        time.sleep(rnd.uniform(.1, 1))
+        launch(then)
+    else:
+        wrong = 0
+    came = front("app", 60)
+    time.sleep(rnd.choice((.2, 1, 3)))
+    print("%2d %s%s %s, %.1f s, home, %.1f s, %s %s%s" % (n + 1, "fresh " if fresh else "", first, "there" if seen else "NOT", stay, pause, then,
+          "there" if came else "NOT", ", home after %.1f" % wrong if wrong else ""), file=said)
+    if not lives():
+        print("DEAD in round %d" % (n + 1), file=said)
+        break
+print("(over)", file=said)
+"""
+
+
+def dies(vm, r, seed, _out, rounds=40):
+    """Not in the ordinary run (only=dies:SEED): the compositor's death of 27 December, provoked."""
+    vm.run("cat > /run/dies.py <<'E'\n%s\nE\nchmod 644 /run/dies.py" % DIES)
+    stays_lit(vm)
+    vm.run("systemd-run --quiet --unit=kite-test-dies /bin/bash -c %s" % shlex.quote(owner("python3 /run/dies.py %d %d" % (seed, rounds))))
+    end, shown = time.time() + 105 * 60, 0
+    lines = []
+    while time.time() < end:
+        time.sleep(15)
+        lines = vm.run("cat /tmp/dies.log 2>/dev/null", 20)[1].splitlines()
+        for line in lines[shown:]:
+            print("     " + line, flush=True)
+        shown = max(shown, len(lines))
+        if lines and lines[-1] == "(over)" or vm.run("systemctl is-active -q kite-test-dies", 20)[0]:
+            break
+    vm.run("systemctl stop kite-test-dies; true")
+    done = [v for v in lines if v[:2].strip().isdigit()]
+    r.note("Seed %d" % seed, "\n".join(lines) or vm.run("journalctl -b --no-pager -u kite-test-dies | tail -n 30")[1])
+    r.check("%d rounds, and the compositor is the same" % len(done), done and not any(v.startswith("DEAD") for v in lines), lines[-2] if len(lines) > 1 else "")
+    time.sleep(6)                               # (crashes.WATCH writes)
+
+
+def crash_is_kept(vm, r, _seed, out):
+    """Not in the ordinary run: that a compositor which dies leaves its trace with us (crashes.py)."""
+    import crashes
+    stays_lit(vm)
+    vm.run(owner("python3 -c 'pass'"))
+    vm.run("kill -SEGV $(pidof -s wayfire)")
+    end = time.time() + 90
+    known = []
+    quiet = type("Quiet", (), {"check": lambda *_a: None, "note": lambda _s, title, text: r.note(title, text)})()
+    while not known and time.time() < end:
+        time.sleep(3)
+        known = crashes.look(out, quiet, "being killed on purpose")
+    text = known[0] if known else ""
+    r.check("a compositor that dies leaves its record", "segmentation fault" in text and "/usr/bin/wayfire + 0x" in text, text[:400])
+    r.check("with the lines of the source", re.search(r"main\.cpp:\d+", text) is not None, text[:1500])
 
 
 def every_app(vm, r):

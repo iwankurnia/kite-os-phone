@@ -61,6 +61,7 @@ class App(km.Application):
         moved = webapps.bring_over(self.store)
         if moved:
             webapps.write_moved(moved)
+        webapps.sweep()                         # (before any page of theirs could be there again)
         self.behind = behind.Behind(self)
         self.keeper = keeper.Keeper(self, data)
         self.filters.on_change = self._filters_changed
@@ -704,7 +705,15 @@ class App(km.Application):
         if window is not None:
             window.destroy()
         self.behind.end(ident)
-        GLib.timeout_add_seconds(2, lambda: webapps.records.is_id(ident) and not webapps.ident_of(ident) and webapps.records.remove(ident) and False)
+        if webapps.records.is_id(ident) and not webapps.ident_of(ident):
+            self.was_removed(ident)
+
+    @staticmethod
+    def was_removed(ident):
+        """Whoever removed it, and whether it has a page here or had one: WebKit writes on for some seconds."""
+        webapps.is_gone(ident)
+        for seconds in (2, 6, 18):
+            GLib.timeout_add_seconds(seconds, webapps.sweep)
 
     def style(self):
         import kiteui

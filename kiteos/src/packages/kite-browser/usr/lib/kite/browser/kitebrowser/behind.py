@@ -51,12 +51,16 @@ class Page(background.Page):
         self.requests = {}
 
     # ---- what the engine says (Tab.on_app)
-    def heard_of(self, word):
+    def heard_of(self, word, where):
+        """WHERE: the address of the page that says it, known to our own world. app.js runs in every page this window comes to, and
+        in those it opens: what it says of the site's permission is that page's own word, which any script there can change."""
         kind = word[0]
         now = self.clock()
         if kind == "url" and len(word) == 3:
             self.urls = [*self.urls[-20:], (str(word[1]), str(word[2]))]
         elif kind == "note" and isinstance(word[1], dict) and self.app["notifications"]:
+            if self.tab.store.site(address.place_of(where), "notifications") is not True:
+                return
             self.show(dict(word[1], id="w%s" % len(self.numbers)))      # (its tap opens the address: the worker is not told)
             self.keep()
         elif kind == "badge" and isinstance(word[1], int):
@@ -384,7 +388,7 @@ class Behind:
         import os
         os.makedirs(records.config_dir(), mode=0o700, exist_ok=True)
         self.monitor = self.monitor.monitor_directory(Gio.FileMonitorFlags.NONE, None)
-        self.monitor.connect("changed", lambda _m, f, _o, _e: f.get_basename().endswith(".json") and self._changed_soon())
+        self.monitor.connect("changed", self._record_changed)
         self.net = Gio.NetworkMonitor.get_default()
         self.net.connect("network-changed", lambda *_: [page.network(self.online()) for page in list(self.pages.values())])
 
@@ -442,8 +446,14 @@ class Behind:
         ident, then = self.queue.pop(0)
         self.current = ident
         self._hold(True)
+        late = [0]
 
         def over(result):
+            if self.current != ident:
+                return
+            if late[0]:
+                GLib.source_remove(late[0])
+                late[0] = 0
             self.current = None
             then(result)
             self._next()
@@ -462,8 +472,21 @@ class Behind:
             return None
 
         def ready():
-            page.begin("check", page.app["longest"] * 60, over)
+            if self.current == ident:
+                page.begin("check", page.app["longest"] * 60, over)
             return False
+
+        def too_late():
+            """It should have been over long ago: something here went wrong. Everybody else would wait behind it, the browser
+            never end, and the phone be kept awake for minutes at each round."""
+            late[0] = 0
+            print("kite-browser: the look at %s did not end" % ident, flush=True)
+            page.stop()
+            page.then = None
+            page.tab.rest()
+            over(rules.BROKEN)
+            return False
+        late[0] = GLib.timeout_add_seconds(page.app["longest"] * 60 + 30, too_late)
         if not self.app.filters_ready:            # the Shields first
             self.app.when_ready(ready)
         else:
@@ -497,6 +520,14 @@ class Behind:
         for ident in [i for i, page in self.pages.items() if records.load(i) is None]:
             self.app.forget_app(ident)
         self._rest()
+
+    def _record_changed(self, _monitor, file, _other, event):
+        name = file.get_basename()
+        if not name.endswith(".json"):
+            return
+        if event == Gio.FileMonitorEvent.DELETED and records.is_id(name[:-5]):
+            self.app.was_removed(name[:-5])
+        self._changed_soon()
 
     def _changed_soon(self):
         if not self.changing:

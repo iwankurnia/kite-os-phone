@@ -21,14 +21,14 @@ repository. A point leaves the first table only when it is merged and tested; it
 | `wip/enhance-2` | emergency information on the lock screen and at the sign-in, texts and calls from Android, QR codes, words on a screen that lies on its side, account names told to the keyboard | **merged**: `handover/enhance-2.md` |
 | `wip/laptops-24` | our copy is KiteOS 2026.12.24; dates and decimal marks by region; a hotel's page in a window of its own; the sanitiser looks at our own Wayfire | **merged**: `handover/laptops-24.md` |
 | `wip/web-apps` | web apps as on the laptops: a sign-in, a background and messages of their own (`WEBAPPS.md`) | **merged**: `handover/web-apps.md`, `WEBAPPS.md` |
-| `wip/audit-final` | the last, small round: what audit-last, services, laptops-24 and web-apps changed; from the image for the first start to the usual one | |
+| `wip/audit-final` | the last, small round: what audit-last, services, laptops-24 and web-apps changed; from the image for the first start to the usual one | ready to merge: `handover/audit-final.md` |
 
 ## Seen in the image's test, cause not found (27 December, 12:00)
 - ~~Settings did not show its window~~: KiteOS's own fault, mended (`wip/slow`): an open app asked a busy compositor once for the front; and the small apps' process was paused in the middle of opening one (Screenshot).
 - ~~"The new PIN signs in" waited too long for Home~~: the test typed the PIN before the page asked for it. Both: `handover/slow.md`.
-- **The compositor died twice** (27 December), and no image goes to the owner before this is found: as the first sheet and keyboard after a sign-in came (52092111093), and as Calculator was opened a second after Home was
-  asked for over App Centre (52137245690, main with the laptops' patches 26 to 38 in: they do not explain it). The phone writes a record (`~/.local/state/kite/wayfire-crash-*.log`), the test threw it away. `wip/audit-final`.
-- The film `turns`: now and then one frame in mid-turn is 10° the wrong way.
+- **The compositor died twice** (27 December), both in the first minutes of a session, and no image goes to the owner before this is found: as the first sheet and keyboard came (52092111093), and as Calculator was opened a second after Home was asked for over App Centre (52137245690, main with the laptops' patches 26 to 38 in: they do not explain it).
+  The phone writes a record (`~/.local/state/kite/wayfire-crash-*.log`), the test threw it away; `wip/audit-final` keeps it now. The whole compositor under a memory checker, and read: **no cause found**, one other fault mended (`handover/sanitise.md`).
+- ~~The film `turns`: one frame in mid-turn 10° the wrong way~~: the measure, not the turn (`handover/audit-final.md`).
 
 ## Only the phone can tell
 Each hand-over has its list; `FIRST-DAY.md` puts them in order.

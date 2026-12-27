@@ -87,6 +87,35 @@ def remove(name):
     return True
 
 
+def _removed():
+    return os.path.join(records.state_dir(), "removed.names")
+
+
+def is_gone(ident):
+    """IDENT was removed while the browser had its page: WebKit writes on for a while after that, its cookies last of all.
+    Written down, so that what comes after this program has ended goes at its next start."""
+    try:
+        records.write(_removed(), "".join(i + "\n" for i in sorted({*_gone(), ident})))
+    except OSError:
+        pass
+
+
+def _gone():
+    try:
+        with open(_removed(), encoding="ascii") as f:
+            return {line.strip() for line in f if records.is_id(line.strip())}
+    except (OSError, ValueError):
+        return set()
+
+
+def sweep():
+    """Whatever has come of those that were removed. Only those: a folder without a record alone proves nothing."""
+    for ident in _gone():
+        if not os.path.exists(os.path.join(records.config_dir(), ident + ".json")):
+            records.remove(ident)
+    return False
+
+
 # ---- the web apps of the browser's first version: one record each in ~/.local/share/kite-browser/apps
 def bring_over(kept):
     """They become ones of today. Their sign-in is the browser's, and stays there ("shared"); one whose site may send

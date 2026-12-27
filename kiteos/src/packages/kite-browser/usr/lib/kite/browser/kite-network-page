@@ -4,7 +4,7 @@
 The browser is the wrong place for it: it asks for https first, and the page of a stranger's network would get its
 cookies. Here nothing is kept: a place for the page in memory only, no saved passwords, no downloads, no camera, no
 proxy, and it goes with the window. Settings and the shell's card open it (phonesettings/internet.py); mobile data waits
-meanwhile and goes on when this window is closed. NetworkManager is asked after each page that has come: nobody signs in
+meanwhile and goes on when this window is closed, or left for another. NetworkManager is asked after each page that has come: nobody signs in
 without one, so no timer is needed. The laptops have kite-wifi-signin for the same.
 
 KITE_WIFI_SIGNIN_URL: tests only."""
@@ -20,7 +20,7 @@ import gi  # noqa: E402
 gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
 import kitemobile as km  # noqa: E402
-from gi.repository import GLib, WebKit2  # noqa: E402
+from gi.repository import Gio, GLib, WebKit2  # noqa: E402
 
 from kitebrowser import address, engine, ime  # noqa: E402
 from phonesettings import internet  # noqa: E402
@@ -30,6 +30,7 @@ ID = "org.kiteos.NetworkPage"
 # network can answer with its page
 URL = os.environ.get("KITE_WIFI_SIGNIN_URL", "http://network-test.debian.org/nm")
 ONLINE = "NetworkManager is online"
+LEFT = 5                        # s behind something else, and mobile data goes on: KiteOS pauses this window after ten
 
 
 def settings():
@@ -68,7 +69,9 @@ class Window(km.PhoneWindow):
         self.page.fill(self.view)
         self.push(self.page)
         self.wrong, self.client = False, None
-        self.connect("destroy", lambda *_: self.client is not None and internet.go_on(self.client))
+        self.leaving, self.left = 0, False
+        self.connect("notify::is-active", self.front)
+        self.connect("destroy", self.ended)
         self.network()
         self.again()
 
@@ -82,6 +85,43 @@ class Window(km.PhoneWindow):
             except GLib.Error as e:
                 print("NetworkManager: %s" % e.message, flush=True)
         NM.Client.new_async(None, there)
+
+    def front(self, *_):
+        """People leave a window without closing it: they would be without mobile data until they left the hotel. In front
+        again it waits again, or this page would be asked for by mobile data."""
+        if self.leaving:
+            GLib.source_remove(self.leaving)
+            self.leaving = 0
+        if not self.is_active():
+            self.leaving = GLib.timeout_add_seconds(LEFT, self.has_been_left)
+        elif self.left:
+            self.left = False
+            if self.client is not None and internet.at_the_door(self.client) is not None:
+                internet.sign_in(self.client, show=lambda: None)
+
+    def has_been_left(self):
+        self.leaving, self.left = 0, True
+        if self.client is not None:
+            internet.go_on(self.client)
+        return False
+
+    def ended(self, *_):
+        """Not gone before NetworkManager has heard: it does nothing for a program that is not there any more."""
+        if self.leaving:
+            GLib.source_remove(self.leaving)
+            self.leaving = 0
+        app, held = self.get_application() or Gio.Application.get_default(), [True]
+
+        def heard():
+            if held:
+                held.clear()
+                app.release()
+            return False
+        app.hold()
+        if self.client is None or not internet.go_on(self.client, heard):
+            heard()
+        else:
+            GLib.timeout_add_seconds(LEFT, heard)
 
     def again(self):
         self.wrong = False
@@ -157,7 +197,7 @@ class Window(km.PhoneWindow):
 def main():
     os.umask(0o077)
     app = km.Application(ID, Window, name=ID)
-    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: app.quit() and False)       # the network has gone
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (app.window.destroy() if app.window else app.quit()) and False)
     return app.run([ID])
 
 

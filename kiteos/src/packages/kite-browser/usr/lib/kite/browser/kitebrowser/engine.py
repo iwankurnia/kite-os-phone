@@ -781,7 +781,7 @@ class Tab:
             # Beside the app's own scripts, in the page itself and in none of its frames (app.js); what it says goes by our world.
             self.content.kite_way = self.way
             for text, world in ((_script("app.js").replace('"WAY"', json.dumps(self.way)), None),
-                                ("document.addEventListener(%s,(e)=>webkit.messageHandlers.kite.postMessage(JSON.stringify(['app',String(e.detail).slice(0,5000),''])))"
+                                ("document.addEventListener(%s,(e)=>webkit.messageHandlers.kite.postMessage(JSON.stringify(['app',String(e.detail).slice(0,5000),location.href.slice(0,2000)])))"
                                  % json.dumps(self.way), WORLD)):
                 where = WebKit2.UserContentInjectedFrames.TOP_FRAME, WebKit2.UserScriptInjectionTime.START
                 self.content.add_script(WebKit2.UserScript.new(text, *where, None, None) if world is None else
@@ -1109,7 +1109,7 @@ class Tab:
             except (ValueError, TypeError):
                 return
             if isinstance(word, list) and word and len(word) <= 4:
-                self._tell("heard_of", word + [None] * (3 - len(word)) if word[0] == "piece" else word)
+                self._tell("heard_of", word + [None] * (3 - len(word)) if word[0] == "piece" else word, str(frame))
             return
         if kind == "unsent":
             (self.typing_in.add if value is True and len(self.typing_in) < 50 else self.typing_in.discard)(str(frame)[:20])

@@ -139,7 +139,8 @@ def main():
         g = next((v["geometry"] for v in views if v.get("id") == view), None)
         if state.get("base") != "app" or state.get("keyboard") or g is None or g["height"] >= (680 if state.get("keyboard_button") else 739) or state.get("fitted"):
             return ""
-        return "%s is %dx%d, with no keyboard; %s" % (state.get("app_id"), g["width"], g["height"], json.dumps(
+        high = next((t.get("high") for t in state["tasks"] if t.get("task") == state.get("task")), None)
+        return "%s is %dx%d (asked to be %s high), with no keyboard; %s" % (state.get("app_id"), g["width"], g["height"], high, json.dumps(
             {k: v for k, v in state.items() if k not in ("tasks", "event", "what")}))
     if what == "bar":
         return [w.get("text") or w.get("name") or "" for window in Program(shell()).ask("tree")["windows"] if "statusbar" in window["title"]

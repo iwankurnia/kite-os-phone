@@ -168,7 +168,7 @@ class phone_t
     wf::wl_idle_call later, on_lock, refuse, adopt, question_gone, crowd, raise;
     std::vector<std::weak_ptr<wf::view_interface_t>> refused, tucked; // menus: to be closed, and out of sight
     std::vector<std::weak_ptr<wf::view_interface_t>> escaped; // X11: Back was asked for there, and it stays
-    wf::wl_timer<false> alarm, strays;
+    wf::wl_timer<false> alarm, strays, laggards;
     wf::wl_listener_wrapper on_present, on_keyboard_commit;
 
     wf::option_wrapper_t<bool> reduce_motion{"kite-mobile-motion/reduce_motion"};
@@ -289,6 +289,7 @@ class phone_t
         on_focus.disconnect();
         alarm.disconnect();
         strays.disconnect();
+        laggards.disconnect();
         on_present.disconnect();
         on_keyboard_commit.disconnect();
         on_tile.disconnect();
@@ -1210,7 +1211,7 @@ class phone_t
 
         if (t.place != g)
         {
-            t.reminded = 0;
+            t.reminded = t.waited = 0;
         }
 
         t.place = g;
@@ -2507,6 +2508,8 @@ class phone_t
                     s->in.to(s->height, tuning::SHEET);     // a tall one is shorter now, or its old self again
                 }
             }
+
+            ask_laggards(!up);  // (a second and a half from now: has it the whole screen again?)
         }
 
         send_insets();
@@ -6016,8 +6019,9 @@ class phone_t
             return;
         }
 
-        if (auto m = protocol.find(v->get_wlr_surface()); m && ((m->role == KITE_MOTION_SURFACE_V1_ROLE_CARD) ||
-            (m->role == KITE_MOTION_SURFACE_V1_ROLE_SHEET)))
+        // By what was seen as it came, not by what its program says of it now: that may have been taken back already (it
+        // was ended, and its objects go in any order), and the surface would go with somebody still on its list.
+        if (pops->holds(v))
         {
             const bool asked = question_view() == v;
             cards_up.erase(std::remove_if(cards_up.begin(), cards_up.end(), [&] (const std::weak_ptr<wf::view_interface_t>& c)
@@ -6059,6 +6063,42 @@ class phone_t
 
             return !w || it;
         }), bars.end());
+    }
+
+    static bool is_short(task_t& t)
+    {
+        auto w = t.window();
+        return w && !t.shrink && (w->get_geometry().height != t.place.height);
+    }
+
+    /** Those that have not become as high as they should are asked once more after a pause, ever longer, five times at most. */
+    void ask_laggards(bool sure = false)
+    {
+        int least = 5;
+        for (auto& t : tasks)
+        {
+            least = is_short(*t) ? std::min(least, t->waited) : least;
+        }
+
+        if (laggards.is_connected() || ((least >= 5) && !sure))
+        {
+            return;
+        }
+
+        laggards.set_timeout(least >= 5 ? 1500 : 400 << least, [this] ()
+        {
+            now = time();
+            for (auto& t : tasks)
+            {
+                if (is_short(*t) && (t->waited < 5))
+                {
+                    t->waited++;
+                    place(*t);
+                }
+            }
+
+            ask_laggards();
+        });
     }
 
     void geometry_changed(wayfire_toplevel_view v, const wf::geometry_t& old)
@@ -6104,6 +6144,13 @@ class phone_t
             // as short as that had made it, with Home to be seen under it.
             t->reminded++;
             place(*t);
+        } else if ((g.height != t->place.height) && !t->shrink)
+        {
+            // Wayfire answers a late draw of the old size with that size: the
+            // wish of a program that is slower than a tenth of a second always
+            // comes too late, and what it is told last is wrong. It is asked
+            // once more when it has come to rest.
+            ask_laggards();
         }
 
         if ((g.width != old.width) && (old.width > 0))
@@ -6547,6 +6594,7 @@ class phone_t
             one["view"]     = v ? v->get_id() : 0;
             one["starting"] = o->started > 0;
             one["kept"]     = o->kept && !v;
+            one["high"]     = o->place.height;      // as high as it was asked to be
             j["tasks"].push_back(one);
         }
 

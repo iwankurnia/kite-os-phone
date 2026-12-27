@@ -28,7 +28,7 @@ def look(client):
 
 def sign_in(client, show=None):
     """The network's own page. With mobile data on, that would be asked for by mobile data, where nobody has such a page: it
-    waits. It goes on when the network lets the phone through or is left (weblogin.py), or the page is closed."""
+    waits. It goes on when the network lets the phone through or is left (weblogin.py), or the page is closed or left."""
     show = show or _show
     mobile = celldata.active(client)
     if mobile is None:
@@ -44,10 +44,18 @@ def _show():
         print("the network's page: %s" % e, flush=True)
 
 
-def go_on(client):
-    """Mobile data that had to wait. True: it does."""
+def at_the_door(client, NM=None):
+    """The Wi-Fi's device whose network wants a page to be filled in first, or None."""
+    if NM is None:
+        from gi.repository import NM
+    return next((d for d in client.get_devices() if isinstance(d, NM.DeviceWifi) and d.get_active_connection() is not None
+                 and level(d) == PORTAL), None)
+
+
+def go_on(client, done=None):
+    """Mobile data that had to wait. True: it does, and DONE() when NetworkManager has heard of it."""
     conn, modem = celldata.connection(client), celldata.device(client)
     if conn is None or modem is None or not celldata.wanted(client) or celldata.active(client) is not None:
         return False
-    client.activate_connection_async(conn, modem, None, None, None, None)
+    client.activate_connection_async(conn, modem, None, None, done and (lambda *_: done()), None)
     return True

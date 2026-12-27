@@ -1,0 +1,109 @@
+name: Compositor, sanitised
+# The phone's whole compositor (libwayland, wlroots, wf-config, Wayfire with KiteOS's patches, our plug-ins) with AddressSanitizer and
+# UndefinedBehaviorSanitizer, under the phone's real shell, keyboard and apps (tests/mobile/sanitise, tests/mobile/together/moments.py).
+# By hand (it takes long, and the laptop does the same (tools/local sanitised; SAN=1 tools/local run OUT --moments)).
+on:
+  workflow_dispatch:
+    inputs:
+      minutes: {description: 'How long each job goes on', default: '25'}
+      seed: {description: 'The first seed', default: '1'}
+      only: {description: 'arm or amd: only that', default: ''}
+      what: {description: 'What to do', default: '["apps 0", "apps 1", "first 0", "first 1", "both 2 drm", "both 3 drm", "films", "tests"]'}
+concurrency:
+  group: sanitise-${{ github.run_id }}
+  cancel-in-progress: true
+permissions: {contents: read}
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix: {on: [ubuntu-24.04-arm, ubuntu-24.04]}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        id: built
+        with:
+          path: /tmp/san.tar.zst
+          key: sanitised-${{ runner.arch }}-${{ hashFiles('tests/mobile/Dockerfile', 'tests/mobile/sanitise/**', 'kiteos/src/patches/wayfire/**', 'kiteos/src/compositor/**') }}
+      - run: cp kiteos/src/live/config/hooks/normal/0600-kite-layout-themes.hook.chroot tests/mobile/themes.hook
+      - uses: actions/cache@v4
+        if: steps.built.outputs.cache-hit != 'true'
+        id: images
+        with:
+          path: /tmp/images.tar.zst
+          key: sanitise-images-${{ runner.arch }}-${{ hashFiles('tests/mobile/Dockerfile', 'tests/mobile/themes.hook', 'tests/mobile/sanitise/Dockerfile') }}
+      - uses: actions/cache@v4
+        if: steps.built.outputs.cache-hit != 'true'
+        with: {path: /tmp/work/ccache, key: 'sanitise-ccache-${{ runner.arch }}-${{ github.run_id }}', restore-keys: 'sanitise-ccache-${{ runner.arch }}-'}
+      - name: Build
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          if [ -s /tmp/images.tar.zst ]; then zstd -dc /tmp/images.tar.zst | docker load
+          else
+            docker build -q -t kite-mobile-ci tests/mobile
+            docker build -q -t kite-san tests/mobile/sanitise
+            docker save kite-mobile-ci kite-san | zstd -T0 -3 > /tmp/images.tar.zst
+          fi
+          mkdir -p /tmp/san /tmp/work
+          docker run --rm -v "$PWD:/repo:ro" -v /tmp/san:/san -v /tmp/work:/work kite-san /repo/tests/mobile/sanitise/build.sh /san /work
+          sudo chown -R "$(id -u)" /tmp/work
+          docker save kite-mobile-ci -o /tmp/image.tar
+          sudo tar -C /tmp -cf - san image.tar | zstd -T0 -3 > /tmp/san.tar.zst; ls -l /tmp/san.tar.zst
+      - uses: actions/cache/save@v4
+        if: steps.built.outputs.cache-hit != 'true'
+        with: {path: /tmp/san.tar.zst, key: '${{ steps.built.outputs.cache-primary-key }}'}
+  run:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [ubuntu-24.04-arm, ubuntu-24.04]
+        what: ${{ fromJSON(inputs.what) }}
+        exclude: ${{ fromJSON(inputs.only == 'arm' && '[{"on":"ubuntu-24.04"}]' || inputs.only == 'amd' && '[{"on":"ubuntu-24.04-arm"}]' || '[{"on":"none"}]') }}
+    name: ${{ matrix.what }} (${{ matrix.on }})
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: /tmp/san.tar.zst
+          key: sanitised-${{ runner.arch }}-${{ hashFiles('tests/mobile/Dockerfile', 'tests/mobile/sanitise/**', 'kiteos/src/patches/wayfire/**', 'kiteos/src/compositor/**') }}
+          fail-on-cache-miss: true
+      - run: zstd -dc /tmp/san.tar.zst | sudo tar -C /tmp -xf - && docker load -i /tmp/image.tar
+      - name: Graphics node (a screen in software, drawn by llvmpipe)
+        run: |
+          sudo modprobe vkms || { sudo apt-get install -y -q "linux-modules-extra-$(uname -r)" && sudo modprobe vkms; }
+          sudo rm -rf /dev/dri/by-path       # and a machine's own screen is not for us
+          for c in /sys/class/drm/card[0-9]; do readlink -f "$c" | grep -q vkms || sudo rm -f "/dev/dri/${c##*/}"; done
+          ls -l /dev/dri; sudo sysctl -q kernel.yama.ptrace_scope=0
+      - name: Run
+        env: {MOBILE_DOCKER: '-v /tmp/san:/san:ro -e KITE_SAN_LOG=/out/asan --cap-add SYS_PTRACE --security-opt seccomp=unconfined'}
+        run: |
+          bad=0
+          if [ "${{ matrix.what }}" = tests ]; then
+            for t in "moments unsaid" together "starts 18" "starts 18 again" short deaf turns "lock-busy quick" touch typing rest lock; do
+              set -- $t; name=$1${3:-}; shift
+              timeout 1200 tests/mobile/run.sh "out/$name" "--$(echo "$t" | cut -d' ' -f1)" "$@" > "out-$name.log" 2>&1 || echo "$t: red"
+              mkdir -p out; mv "out-$name.log" out/; tail -n 3 "out/out-$name.log"
+              if compgen -G "out/$name/asan.*" > /dev/null; then bad=1; echo "== $t"; head -n 70 out/$name/asan.*; fi
+            done
+          elif [ "${{ matrix.what }}" = films ]; then     # hostile programs at random, and all that once ended a session (motion.yml)
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; sudo chmod a+rw /dev/dri/*
+            film=kiteos/src/compositor/kite-wayfire/tests/film; docker build -q -t kite-motion-ci $film; mkdir -p out
+            docker run --rm --shm-size=2g --cap-add SYS_PTRACE --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+              --security-opt systempaths=unconfined $(printf -- '--device %s ' /dev/dri/*) -e WLR_RENDER_DRM_DEVICE="$(ls /dev/dri/card* | head -n1)" \
+              -e SEEDS=20 -e LIMIT=4200 -v "$PWD:/repo:ro" -v "$PWD/out:/out" -v /tmp/san:/san:ro kite-motion-ci "/repo/$film/container.sh" "$(id -u)" "$(id -g)" \
+              /out hostile things_go unplugged pages sheets typing cards kept strangers menu under stays orphans taken_back huge crowded \
+              named_as_a_file rests x_menu locked home task_view switching back panels lock_dies dark_stays turned slow_listener sandboxed || bad=1
+          else
+            set -- ${{ matrix.what }}
+            [ -z "${3:-}" ] || MOBILE_DOCKER+=" -e KITE_TEST_DRM=$(ls /dev/dri/card* | head -n1)"
+            tests/mobile/run.sh out --moments "$1" $((${{ inputs.minutes }} * 60)) $((${{ inputs.seed }} * 10 + $2)) || bad=1
+          fi
+          exit $bad
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "${{ matrix.what }} ${{ matrix.on }}", path: out, retention-days: 7, if-no-files-found: ignore}

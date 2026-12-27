@@ -149,6 +149,12 @@ and the Firewall let nothing in there. `86-kite-usb.rules` and `firewall/doors.d
 `sudo kite-dev-key file /media/.../key.pub`. The workflow never puts one in, and `image/pack.sh` refuses an image that
 has one: what GitHub Actions makes can be downloaded by anyone.
 
+**From this one to the usual one: `sudo kite-usual`** (FIRST-DAY.md, section 8), without erasing the phone and without a computer. What makes it a development image lies in two places. BOOT holds a start-up image that talks and opens its
+rescue shell; the package `kite-boot-*` in the same image brings the *usual* one, byte for byte that of the usual image and of a release of this commit. `kite-usual` has `kite-kernel` write it, with all its checks, the copy of the
+former one and the trial. When it has started the phone, `kite-usual.service` takes the keys, the cable's network, `kite-device-phone-dev` and `openssh-server` away; when it did not, the former one is put back as after any new kernel, and nothing is taken away.
+Until then Settings does not offer that waiting kernel as a new one. By a computer it would be `flash.sh kernel` with the usual image of the same commit and `sudo dpkg --purge kite-device-phone-dev openssh-server`.
+Tested in QEMU: `image.yml -f dev=true -f only=usual`.
+
 ## What is measured and proven
 
 In QEMU, on every push (`tests/vm`: arm64, emulated, a made-up phone's storage, Debian's kernel instead of the phone's):

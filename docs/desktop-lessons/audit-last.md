@@ -8,6 +8,7 @@ Each was looked up in kite-os's own source on that day. All are mended here in f
 - **Evidence:** commit, pull and push in a real clone, everything killed at a random moment, then Notes again: 73 of 140 never synced again; none of 210 now. `tests/notes/test_storm.py`, `test_notes_is_ended_while_git_works` and the two after it.
 - **In kite-os today:** `kitenotes/sync.py` removes a lock only after a command it stopped itself; `BUSY_MARKERS` waits for a merge without asking whose it was.
 - **Change:** kite-notes, small to medium: `Git._at_work`, `_after_a_cut`, `_half_files`, `_on_the_disk`, `core.fsync=all` (46 ms a commit on this laptop in place of 5, in the thread that syncs).
+  Two gaps in it were closed a day later (`handover/audit-final.md`: a git that somebody runs meanwhile, a merge written over): take `sync.py` as it is now.
 
 ## Strokes a pull has just brought, written away by other paper or a password
 - **What:** when a whole page is written as the window has it (its paper, putting a password on), pages git had merged a moment before, whose news had not reached the window, lost the other computer's strokes.

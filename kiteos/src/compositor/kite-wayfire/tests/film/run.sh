@@ -3,7 +3,7 @@
 # Wayfire (software OpenGL): checks by number, and contact sheets to look at.
 # In the container of tests/film/Dockerfile, with a /dev/dri node; not for the
 # owner's laptop (a compiler, and a second compositor).
-#   tests/film/run.sh OUT [SCENE ...]        ASAN=1: with the address sanitiser
+#   tests/film/run.sh OUT [SCENE ...]        ASAN=1: our plug-ins with the address sanitiser; SANITISED=1: all of it (container.sh)
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=$(cd "$HERE/../.." && pwd)
@@ -15,6 +15,8 @@ sanitize=()
 [ -n "${ASAN:-}" ] && sanitize=(-Db_sanitize=address -Db_lundef=false)
 mkdir -p "$BUILD"
 cp -r "$SRC" "$BUILD/src" && cp -r "$SRC/../protocols" "$BUILD/protocols"
+sums=0
+if [ -z "${SANITISED:-}" ]; then
 meson setup "$BUILD/b" "$BUILD/src" --buildtype=debugoptimized -Dfilm=true "${sanitize[@]}" >"$OUT/meson.log" 2>&1 \
     || { tail -n 30 "$OUT/meson.log"; exit 1; }
 plugins=$(sed -n 's/^plugins = //p' "$SRC/phone.ini")
@@ -24,8 +26,8 @@ printf '%s\n' motion-spring motion-gesture motion-layout sandbox thaw >>"$BUILD/
 xargs ninja -C "$BUILD/b" <"$BUILD/targets" >"$OUT/build.log" 2>&1 \
     || { grep -E 'error|Error|undefined' -A6 "$OUT/build.log" | head -n 150; exit 1; }
 grep -E 'kite-mo.*warning:' -A4 "$OUT/build.log" | head -n 60 || true
-sums=0
 for t in motion-spring motion-gesture motion-layout sandbox thaw; do "$BUILD/b/$t" || sums=1; done
+fi
 
 export HOME=$BUILD/home XDG_RUNTIME_DIR=$BUILD/run
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
@@ -45,8 +47,13 @@ preload=()
 [ -n "${ASAN:-}" ] && preload=(env "LD_PRELOAD=$(gcc -print-file-name=libasan.so)" \
     "ASAN_OPTIONS=detect_leaks=0:new_delete_type_mismatch=0:log_path=$OUT/asan")
 ulimit -c 0
-"${preload[@]}" gdb -q -batch -ex 'handle SIGPIPE nostop noprint' -ex 'handle SIGUSR1 nostop noprint' -ex run -ex 'bt 40' \
-    --args wayfire -c "$BUILD/wayfire.ini" -d scanout >"$OUT/wayfire.log" 2>&1 &
+if [ -n "${SANITISED:-}" ]; then
+    export KITE_SAN_LOG=$OUT/asan
+    wayfire -c "$BUILD/wayfire.ini" -d scanout >"$OUT/wayfire.log" 2>&1 &
+else
+    "${preload[@]}" gdb -q -batch -ex 'handle SIGPIPE nostop noprint' -ex 'handle SIGUSR1 nostop noprint' -ex run -ex 'bt 40' \
+        --args wayfire -c "$BUILD/wayfire.ini" -d scanout >"$OUT/wayfire.log" 2>&1 &
+fi
 for _ in $(seq 150); do [ -S "$WAYFIRE_SOCKET" ] && break; sleep 0.2; done
 [ -S "$WAYFIRE_SOCKET" ] || { grep -vE 'extensions|Thread|MESA-LOADER' "$OUT/wayfire.log" | cut -c1-300 | tail -n 60
     echo "Wayfire did not start" >&2; exit 1; }

@@ -446,7 +446,7 @@ class Event:
         """The time in this row that M, one of its moments, stands for: a changed day may lie elsewhere by now, or have hours where
         the row has none."""
         other = m.event is not self and m.event.part.get("RECURRENCE-ID")
-        return self.as_ours(m.event.replaces() if other else m.start)
+        return self.as_ours(m.event.replaces(self) if other else m.start)
 
     @property
     def repeats(self):

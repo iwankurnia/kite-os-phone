@@ -199,14 +199,17 @@ for policy in without with; do
 		until_true 30 "and can be switched off" nmcli --wait 20 connection down Mobile
 		# the development image's USB cable: the phone's end is a gadget's adapter, which NetworkManager leaves alone of itself
 		dev=$kite_test/../../packages/kite-device-phone-dev/usr/lib
-		echo 'SUBSYSTEM=="net", KERNEL=="usb0", ENV{DEVTYPE}="gadget"' > /run/udev/rules.d/84-test.rules
+		echo 'SUBSYSTEM=="net", DRIVERS=="netdevsim", ENV{DEVTYPE}="gadget"' > /run/udev/rules.d/84-test.rules
+		# called usb0 from its beginning, as on the phone: under another name NetworkManager took it for a wired network first
+		mkdir -p /run/systemd/network
+		printf '[Match]\nDriver=netdevsim\n[Link]\nName=usb0\n' > /run/systemd/network/10-test.link
 		install -Dm600 "$dev/NetworkManager/system-connections/kite-usb.nmconnection" /run/NetworkManager/system-connections/kite-usb.nmconnection
 		nmcli connection reload
 		for rule in without with; do
 			[ $rule = without ] || cp "$dev/udev/rules.d/86-kite-usb.rules" /run/udev/rules.d/
 			udevadm control --reload
 			echo '7 1' > /sys/bus/netdevsim/new_device || fail "no made-up adapter"
-			ip link set "$(ls /sys/bus/netdevsim/devices/netdevsim7/net)" name usb0 || fail "its name"
+			until_true 10 "its name" test -e /sys/class/net/usb0
 			udevadm trigger --action=add /sys/class/net/usb0; udevadm settle
 			ip link set usb0 up
 			if [ $rule = without ]; then

@@ -97,6 +97,11 @@ EOF
 mkdir -p "$MNT/etc/systemd/system/sysinit.target.wants" "$MNT/etc/modules-load.d"
 ln -s ../kite-test-shell.service "$MNT/etc/systemd/system/sysinit.target.wants/"
 ln -s /dev/null "$MNT/etc/systemd/system/serial-getty@hvc0.service"
+# Who looks whether the session's compositor is still there, and says on the serial console what it left (tests/vm/crashes.py)
+python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import crashes; print(crashes.WATCH, end="")' "$T/tests/vm" > "$MNT/usr/local/bin/kite-test-crash"
+chmod 755 "$MNT/usr/local/bin/kite-test-crash"
+printf '[Service]\nExecStart=/usr/local/bin/kite-test-crash\nRestart=always\n' > "$MNT/etc/systemd/system/kite-test-crash.service"
+ln -s ../kite-test-crash.service "$MNT/etc/systemd/system/sysinit.target.wants/"
 echo virtio_console > "$MNT/etc/modules-load.d/kite-test.conf"
 # The phone's device tree says "handset"; the VM's says nothing
 echo CHASSIS=handset > "$MNT/etc/machine-info"

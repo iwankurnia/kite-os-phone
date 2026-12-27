@@ -840,6 +840,8 @@ class Phone:
                     self.modem.calls.pop(t.path)
                 self.ended(t, "error")
                 self.refresh()
+        if not past and direct.Direct.there():
+            self.direct.say("calling")              # (a search for networks holds ModemManager's line for minutes)
         if past:
             self.help_past_mm(t)
         elif urgent and self.flight:

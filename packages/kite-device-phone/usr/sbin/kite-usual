@@ -1,0 +1,93 @@
+#!/bin/sh
+# kite-usual: from KiteOS for the first start to the usual one. Nothing of yours is erased.
+#   sudo kite-usual          says what it does, asks, writes the usual kernel and restarts
+#   sudo kite-usual --yes    without asking (over the cable: ssh root@172.16.42.1 kite-usual --yes)
+#   sudo kite-usual finish   after that restart, by itself (kite-usual.service)
+#
+# It is on every phone, also on a usual one, where it only says so: what takes a package away must not be in that package, or a
+# battery that ends in the middle leaves nobody to go on.
+#
+# What the first start needs and nobody after it: the kernel's messages in place of the start screen, a rescue shell that
+# opens by itself, the cable that lets a computer in. The first two are in BOOT, so the usual start-up image is written
+# there, the way every new kernel is (kite-kernel: the present one is kept, and put back should it not start). The rest
+# goes when that one has started, not before: until then a computer may be needed.
+set -eu
+export DEBIAN_FRONTEND=noninteractive
+STATE=${KITE_BOOT_STATE:-/var/lib/kite/boot}
+IMAGE=${KITE_BOOT_FILES:-/usr/lib/kite/boot}/boot.conf
+WANTED=$STATE/usual
+
+FIRST=/usr/bin/kite-dev-key             # on the image for the first start only
+
+value() { sed -n "s/^$1=//p" "$2" 2>/dev/null || true; }
+in_place() { # is the usual one in BOOT, and has it started this phone?
+	[ -n "$(value SHA256 "$IMAGE")" ] && [ "$(value SHA256 "$IMAGE")" = "$(value SHA256 "$STATE/holds")" ] && [ ! -e "$STATE/trial" ]
+}
+
+finish() {
+	if ! in_place; then
+		# still on trial (the volume button started the former one), or it did not start and the former one is back
+		[ -e "$STATE/trial" ] || rm -f "$WANTED"
+		echo "kite-usual: the usual kernel has not started this phone. Nothing is taken away" >&2
+		return 1
+	fi
+	# First what lets somebody in, each by itself, so that a flat battery in the middle leaves nothing open
+	rm -f /etc/kite/dev-keys
+	systemctl disable --now ssh.socket ssh.service kite-usb-network.service >/dev/null 2>&1 || true
+	/usr/lib/kite/phone/usb-network down 2>/dev/null || true
+	sync
+	# not apt: it might find more to take away. dpkg does this or nothing
+	i=0
+	until dpkg --purge kite-device-phone-dev openssh-server; do
+		i=$((i + 1))
+		[ $i -lt 30 ] || { echo "kite-usual: the packages could not be taken away; at the next start again" >&2; return 1; }
+		sleep 10
+	done
+	rm -f "$WANTED"
+	systemctl daemon-reload || true
+	systemctl try-restart kite-firewall.service || true
+	nmcli connection reload >/dev/null 2>&1 || true
+	echo "kite-usual: this is the usual KiteOS now"
+}
+
+main() {
+	case ${1:-} in
+	''|--yes|finish) ;;
+	*) sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'; return 2 ;;
+	esac
+	[ "$(id -u)" = 0 ] || { echo "kite-usual: only root can do that: sudo kite-usual" >&2; return 1; }
+	if [ "${1:-}" = finish ]; then finish; return; fi
+	if [ ! -e "$FIRST" ]; then
+		[ ! -e "$WANTED" ] || { echo "The rest of it is on its way: give it a minute after the sign-in, or restart once more."; return 0; }
+		echo "This is the usual KiteOS already."
+		return 0
+	fi
+	if [ -z "${1:-}" ]; then
+		cat <<'E'
+KiteOS for the first start becomes the usual one:
+  - the start screen in place of the running text, no rescue shell that opens by itself
+  - no computer gets in over the USB cable any more, and its keys go
+Your apps, photos, messages and settings stay. The phone restarts at the end. It takes about two minutes:
+have 40 % in the battery, and do not switch it off.
+E
+		printf 'Type yes to go on: '
+		read -r answer || answer=
+		[ "$answer" = yes ] || { echo "Nothing was changed."; return 1; }
+	fi
+	if ! in_place; then
+		mkdir -p "$STATE"
+		: > "$WANTED"
+		# --older: made from the same commit, it may have the same date as the one that is there
+		if ! kite-kernel install --older; then
+			[ -e "$STATE/trial" ] || rm -f "$WANTED"
+			return 1
+		fi
+	else
+		: > "$WANTED"
+	fi
+	sync
+	echo "The phone restarts now. After you have signed in it needs one more minute; then this is the usual KiteOS."
+	sleep 5
+	systemctl reboot
+}
+main "$@"; exit
