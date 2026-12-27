@@ -77,6 +77,13 @@ class Phone:
             x, y = again[:2]
         self.vm.touch(x, y, rest * SLOW, hold)
 
+    def tile(self, name, rest=2.0):
+        """A tile of Quick settings: its button ("Hotspot, off"), not its name under it, which is no part of it."""
+        found = next((c for c in self.ask("controls") if c.lower().startswith(name.lower()) and "," in c), None)
+        if found is None:
+            raise Lost("no tile called %s: %s" % (name, self.ask("controls")))
+        self.tap(found, rest)
+
     def long(self, words, rest=1.0):
         self.tap(words, rest, hold=1.0 * SLOW)
 

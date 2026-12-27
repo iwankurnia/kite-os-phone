@@ -93,14 +93,14 @@ def tile(phone):
     time.sleep(2 * SLOW)
     names = [n for n in phone.ask("controls") if "otspot" in n]
     phone.check("Quick settings have a tile for it", names, phone.ask("controls"))
-    phone.tap("Hotspot", 3)
+    phone.tile("Hotspot", 3)
     phone.r.note("The hotspot's tile, just tapped", " | ".join(phone.words()) + phone.out(
         "iw phy phy0 info | grep -A6 'valid interface comb'; journalctl -b --no-pager --since -1min | grep -iE 'kite|hotspot' | grep -v kite-test | tail -n 12"))
     if phone.here("Turn on", 3):
         phone.tap("Turn on", 2)
     phone.check("the tile turns it on", phone.until(ACTIVE + " | grep -q '^KiteOS hotspot:.*:activated'", "the hotspot", 90), " | ".join(phone.words())[:300])
     phone.shot("hotspot-tile")
-    phone.tap("Hotspot", 3)
+    phone.tile("Hotspot", 3)
     phone.check("and off", phone.until("! %s | grep -q '^KiteOS hotspot'" % ACTIVE, "the end of it", 40), phone.out(ACTIVE))
     phone.run(phone.user("kite-shell-action close-popups"), 20)
 

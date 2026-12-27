@@ -234,16 +234,16 @@ def tile(phone):
     phone.run(phone.user("kite-shell-action quick-settings"), 20)
     time.sleep(2 * SLOW)
     phone.shot("tile-data")
-    phone.tap("Mobile data", 4)
+    phone.tile("Mobile data", 4)
     phone.check("the tile switches data off, and the modem stays on", phone.until("! %s | grep -q ':activated'" % DATA, "no data", 40) and
                 phone.ok(STATE + " | grep -qE '^modem.generic.state *: (registered|connected)'"), phone.out(DATA + "; " + STATE + " | grep state"))
-    phone.tap("Mobile data", 4)
+    phone.tile("Mobile data", 4)
     phone.check("and on", phone.until(DATA + " | grep -q ':activated'", "data", 90), phone.out(DATA))
-    phone.tap("Aeroplane", 8)
+    phone.tile("Aeroplane", 8)
     phone.check("aeroplane mode takes the modem off the air", phone.until(STATE + " | grep -qE '^modem.generic.state *: (disabled|failed)' || ! mmcli -L | grep -q Modem", "the radio off", 60),
                 phone.out(STATE + " | grep state; nmcli radio"))
     phone.shot("aeroplane")
-    phone.tap("Aeroplane", 8)
+    phone.tile("Aeroplane", 8)
     phone.check("and back: network and data as before", phone.until(DATA + " | grep -q ':activated'", "data", 180), phone.out(DATA + "; nmcli radio; " + STATE + " | grep state"))
     phone.run(phone.user("kite-shell-action close-popups"), 20)
 
