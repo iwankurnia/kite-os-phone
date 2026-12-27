@@ -41,7 +41,7 @@ class Typing:
     def remove(self, _view):
         pass
 
-    def page_changed(self, _pid):
+    def page_changed(self, _pid, _box=None):
         pass
 
     def on_changed(self, pid):

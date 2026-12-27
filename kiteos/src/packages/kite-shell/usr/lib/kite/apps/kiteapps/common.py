@@ -112,6 +112,80 @@ def write_new(choose, write):
     return path
 
 
+SAFE_S = 5                      # what is recorded is on the disk after so many seconds
+
+
+def is_a_list(path):
+    """Words in place of a film or a song. A playlist may be called "film.mp4"
+    and name addresses in the internet; GStreamer goes by what is inside, and
+    would fetch them because somebody tapped a file, or because a folder is
+    looked through. No film and no song begins like one of these."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(4096)
+    except OSError:
+        return False
+    if head[:2] in (b"\xff\xfe", b"\xfe\xff") and b"\0" in head[2:6]:
+        head = head.decode("utf-16", "ignore").encode()
+    head = head.lstrip(b"\xef\xbb\xbf \t\r\n").lower()
+    return head.startswith((b"#", b"<", b"[", b"v=0", b"http:", b"https:", b"rtsp", b"rtp", b"mms", b"ftp", b"file:")) and \
+        not head.startswith(b"#!amr")
+
+
+def hosts_in(path, most=3):
+    """The first computers a list names: ["example.org"]."""
+    import re
+    try:
+        with open(path, "rb") as f:
+            words = f.read(65536).replace(b"\0", b"")
+    except OSError:
+        return []
+    found = re.findall(rb"[a-z]{3,5}://(?:[^/\s@\"'<>]*@)?([a-z0-9.\-]+)", words, re.IGNORECASE)
+    skip = ("www.w3.org", "schemas.microsoft.com")
+    return [name for name in dict.fromkeys(host.decode("ascii").lower() for host in found) if name not in skip][:most]
+
+
+def written_out(path, after=None):
+    """PATH's bytes to the disk, on another thread; then AFTER(), there."""
+    import threading
+
+    def work():
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
+            try:
+                os.fdatasync(fd)
+            finally:
+                os.close(fd)
+        except OSError:
+            pass                        # it is gone, or its disk is
+        finally:
+            if after is not None:
+                after()
+    threading.Thread(target=work, daemon=True).start()
+
+
+def safe_meanwhile(path_now):
+    """While something is recorded: every SAFE_S seconds the file PATH_NOW()
+    names is written out, so that a power cut costs seconds and not the half
+    minute that Linux may keep it in memory. PATH_NOW() is None: a pause.
+    Returns a function that ends it. For as long as a recording runs only."""
+    import threading
+    from gi.repository import GLib
+    busy = threading.Lock()
+
+    def due():
+        path = path_now()
+        if path and busy.acquire(blocking=False):
+            written_out(path, busy.release)
+        return True
+    source = [GLib.timeout_add_seconds(SAFE_S, due)]
+
+    def end():
+        if source:
+            GLib.source_remove(source.pop())
+    return end
+
+
 def write_over(path, write):
     """WRITE(tmp) a file next to PATH, then rename it over PATH (keeping PATH's
     permissions), so a failed write never leaves half a file, nor a power cut

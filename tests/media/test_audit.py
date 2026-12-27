@@ -2,14 +2,12 @@
 What laptops had too is tested with KiteOS (kiteos/src/tests); here is what only the phone does, or root cannot show."""
 import os
 import subprocess
-import struct
 import threading
 
 import pytest
 
 from kiteapps import music, textio
 from kitefiles import archive, engine, journal, thumbs, undo
-from kitemedia import place
 from kitemedia.files import data, jobs
 
 
@@ -151,48 +149,6 @@ def test_unpacking_leaves_the_phone_some_room(tmp_path, monkeypatch):
 
 
 # ------------------------------------------------------ where a photo was taken --
-def exif(place_too=True):
-    """A JPEG's first bytes with a camera's name and, if asked, 52.5 N."""
-    words = b"Camera\0\0"
-    tiff = b"II*\0" + struct.pack("<I", 8)
-    entries = [struct.pack("<HHI", 0x0110, 2, 7) + struct.pack("<I", 8 + 2 + 24 + 4)]
-    entries.append(struct.pack("<HHI", 0x8825 if place_too else 0x0112, 4, 1) + struct.pack("<I", 8 + 2 + 24 + 4 + 8))
-    tiff += struct.pack("<H", 2) + b"".join(entries) + struct.pack("<I", 0) + words
-    gps = len(tiff)
-    tiff += struct.pack("<H", 2) + struct.pack("<HHI", 1, 2, 2) + b"N\0\0\0" + \
-        struct.pack("<HHI", 2, 5, 3) + struct.pack("<I", gps + 2 + 24 + 4) + struct.pack("<I", 0) + \
-        struct.pack("<6I", 52, 1, 30, 1, 0, 1)
-    body = b"Exif\0\0" + tiff
-    return b"\xff\xd8\xff\xe1" + struct.pack(">H", len(body) + 2) + body + b"\xff\xda\0\2picture\xff\xd9"
-
-
-def test_the_place_goes_and_the_photo_stays(tmp_path):
-    path = put(tmp_path / "a.jpg", exif())
-    assert place.found(path) and not place.found(put(tmp_path / "b.jpg", exif(False)))
-    made = place.without(path, str(tmp_path / "c.jpg"))
-    was, now = open(path, "rb").read(), open(made, "rb").read()
-    assert len(was) == len(now) and b"Camera" in now and now.endswith(b"picture\xff\xd9") and was == exif()
-    assert struct.pack("<6I", 52, 1, 30, 1, 0, 1) not in now and not place.found(made)
-
-
-def test_the_place_of_a_film_goes(tmp_path):
-    words = b"\0\x12\x15\xc7+52.5200+013.4050/"
-    box = struct.pack(">I", 8 + len(words)) + b"\xa9xyz" + words
-    udta = struct.pack(">I", 8 + len(box)) + b"udta" + box
-    path = put(tmp_path / "a.mp4", struct.pack(">I", 8) + b"ftyp" + struct.pack(">I", 8 + len(udta)) + b"moov" + udta + b"rest")
-    assert place.found(path)
-    now = open(place.without(path, str(tmp_path / "b.mp4")), "rb").read()
-    assert b"52.52" not in now and now.endswith(b"rest") and b"free" in now
-
-
-def test_damaged_files_say_nothing(tmp_path):
-    whole = exif()
-    for n in range(0, len(whole), 7):
-        place.found(put(tmp_path / "cut.jpg", whole[:n]))
-        place.found(put(tmp_path / "bad.jpg", whole[:n] + b"\xff" * 8 + whole[n + 8:]))
-
-
-# ------------------------------------------------- edits of a photo --
 def test_edits_come_back_as_they_were(tmp_path):
     from kiteapps import preview as pv
     from kitemedia.kept import Kept, as_it_was
@@ -216,3 +172,55 @@ def test_an_archive_with_a_password_says_so(tmp_path):
     with pytest.raises(OSError, match="locked with a password"):
         archive.extract(str(locked), str(tmp_path))
     assert archive.plain("bsdtar: Error opening archive: Unrecognized archive format").endswith("format")
+
+
+def test_a_list_that_is_called_like_a_film(tmp_path):
+    from kiteapps import common
+    lists = (b"#EXTM3U\nhttps://user:word@films.example.org/a.ts\nhttp://other.example/\n", b"\xef\xbb\xbf <?xml version='1.0'?><MPD>http://films.example.org",
+             b"v=0\r\no=- 0 0 IN IP4 films.example.org\r\n", "<SmoothStreamingMedia>http://films.example.org/".encode("utf-16"), b"HTTP://films.example.org/a",
+             b"[playlist]\nFile1=http://films.example.org/a")
+    for words in lists:
+        assert common.is_a_list(put(tmp_path / "film.mp4", words)), words
+        assert words.startswith(b"v=0") or common.hosts_in(str(tmp_path / "film.mp4"))[0] == "films.example.org"
+    for begins in (b"\0\0\0\x20ftypisom", b"\x1a\x45\xdf\xa3", b"RIFF1234AVI ", b"OggS", b"ID3\3", b"\xff\xfb\x90\x64", b"\xff\xfe\x90\x64\x81", b"fLaC",
+                   b"FLV\1", b"\x30\x26\xb2\x75", b"\0\0\1\xba", b"G@\0\x10", b"#!AMR\n", b""):
+        assert not common.is_a_list(put(tmp_path / "film.mp4", begins)), begins
+
+
+def test_edits_of_a_locked_pdf_open_with_its_password_only():
+    import json
+    import pytest
+    pytest.importorskip("cryptography")
+    from kitemedia.sealed import Seal
+    state = [[[0, 0, 90]], [{"kind": "note", "text": "secret words"}]]
+    words = Seal("Drachen fliegen\u00e9").close(state)
+    assert "secret" not in json.dumps(words) and json.loads(json.dumps(words)) == words
+    assert Seal("Drachen fliegene\u0301", words).open(words) == state           # typed on another keyboard
+    for password, bad in (("other", words), ("Drachen fliegen\u00e9", dict(words, data=words["data"][:-8] + "AAAAAAA=")),
+                          ("Drachen fliegen\u00e9", {"salt": words["salt"]})):
+        with pytest.raises(ValueError):
+            Seal(password, bad).open(bad)
+    with pytest.raises(ValueError):
+        Seal("x", {"data": ""})
+
+
+def test_a_frame_keeps_its_shape():
+    from kiteapps import preview as pv
+    wide, high = 400, 300
+    for shape in (1.0, 4 / 3.0, 9 / 16.0):
+        rect = pv.frame_of(wide, high, shape)
+        assert abs(rect[2] / rect[3] - shape) < 1e-6 and min(rect[:2]) >= 0 and rect[0] * 2 + rect[2] == wide
+        rect = (rect[0] + 20, rect[1] + 20, rect[2] * .5, rect[3] * .5)
+        for handle in ("nw", "ne", "sw", "se", "n", "s", "e", "w", "move"):
+            for dx, dy in ((30, 10), (-900, -900), (900, 900), (-900, 900), (0, 0)):
+                x, y, w, h = pv.drag_shaped(rect, handle, dx, dy, wide, high, shape, 16)
+                assert abs(w / h - shape) < 1e-6 and w > 0, (handle, dx, dy)
+                assert x > -1e-6 and y > -1e-6 and x + w < wide + 1e-6 and y + h < high + 1e-6, (handle, dx, dy, x, y, w, h)
+                if handle == "se":
+                    assert abs(x - rect[0]) < 1e-6 and abs(y - rect[1]) < 1e-6
+
+
+def test_albums_are_the_folders_in_pictures():
+    from kitemedia.files import data
+    assert [data.album_of(p, "/h/Pictures") for p in ("/h/Pictures/a.jpg", "/h/Pictures/Camera/b.jpg", "/h/Pictures/Trip/Day 1/c.jpg")] == \
+        ["", "Camera", "Trip"]

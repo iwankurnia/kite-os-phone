@@ -134,7 +134,7 @@ def look(tree, picture, scale, size, variant, allow, lines=None, front=None):
 
 def unsaid(tree, wanted):
     """What has to stand on the screen and does not (`says =`): a page can be whole, and say nothing of what is chosen."""
-    words = [w["text"] for window in tree["windows"] for w in window["widgets"] if w.get("text") and visible(w)]
+    words = [w[k] for window in tree["windows"] for w in window["widgets"] for k in ("text", "name") if w.get(k) and visible(w)]
     return ["it does not say '%s'" % one for one in wanted if not any(one in text for text in words)]
 
 

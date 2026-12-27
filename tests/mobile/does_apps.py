@@ -3,6 +3,7 @@ music's own answer on the bus, and which program was started with what (stand-in
 
 (name, screen whose data and program it has, steps, what must be there in this order[, a shell command that shows it])"""
 import os
+import shutil
 
 FILES = "find . -path ./fake -prune -o -path ./.cache -prune -o -type f -printf '%P %s\\n' | sort"
 STAND_INS = ("kite-share", "kite-text", "kite-music", "kite-video", "kite-terminal", "kite-app-centre", "kite-settings", "kite-fonts", "lp")
@@ -77,6 +78,10 @@ CASES = (
     # -- Notes
     ("a notebook is made", "notes-new", ["tap Name", "type Kite log", "tap Create", "wait 900"], [r'"title": ?"Kite log"'],
      "cat Documents/Notes/*/notebook.json"),
+    ("typed words are on the disk while one types on", "notes-text", ["type Hold the line", "wait 1700"], [r'"text": ?"[^"]*Hold the line'],
+     "cat Documents/Notes/*/pages/*.json"),
+    ("a line that is written is on the disk", "notes-write", ["wait 1700"], [r"\b8 \S+/pages/"],
+     "grep -o '\"type\":\"stroke\"' Documents/Notes/*/pages/*.json | sort | uniq -c"),
     ("a notebook is shared as a PDF", "notes-more", ["tap Share as a PDF"], [r"kite-share \S*/share/\S.*\.pdf"]),
     ("a notebook is encrypted", "notes-more",
      ["tap Encrypt with a password", "wait 500", "tap Password (at least 8 characters)", "type maple harbour", "tap The same password again", "type maple harbour", "tap Encrypt", "wait 2500"],
@@ -95,6 +100,10 @@ CASES = (
     ("a package from a file is asked about, and only this very file is installed", "store-deb", ["tap Install"],
      [r"pkexec /usr/sbin/kite-storage install .*--expect-sha256 [0-9a-f]{64} .*lantern.deb"]),
 )
+
+if shutil.which("wf-recorder"):                 # (a test image of before 27 December 2026 has none)
+    CASES += (("a screen recording that is killed can be played", "video-play-bare", ["ask python3 /repo/tests/mobile/data/cut_recording.py"],
+               [r"Screen recording [^\n]+\.mp4", r"plays ([4-9]|1\d) s"], "cat fake/cut.txt"),)
 
 
 def stand_ins(home, screen):

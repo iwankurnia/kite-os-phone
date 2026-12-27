@@ -83,7 +83,11 @@ class _Wayland:
                 (wl.wl_display_create_queue, ctypes.c_void_p, one), (wl.wl_event_queue_destroy, None, one),
                 (wl.wl_display_roundtrip_queue, ctypes.c_int, one * 2), (wl.wl_display_flush, ctypes.c_int, one)):
             function.restype, function.argtypes = res, args
-        self.marshal = wl.wl_proxy_marshal_flags            # variadic: every argument is given its type
+        # Not CDLL: that lets another thread have Python for each call, and with one that draws the next call waits 5 ms
+        quick = ctypes.PyDLL("libwayland-client.so.0")
+        wl.wl_proxy_get_version = quick.wl_proxy_get_version
+        wl.wl_proxy_get_version.restype, wl.wl_proxy_get_version.argtypes = ctypes.c_uint32, one
+        self.marshal = quick.wl_proxy_marshal_flags         # variadic: every argument is given its type
         self.marshal.restype = ctypes.c_void_p
         self.display = gdk.gdk_wayland_display_get_wl_display(hash(display))
         self.globals = {}

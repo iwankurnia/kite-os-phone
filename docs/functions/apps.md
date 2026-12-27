@@ -89,7 +89,7 @@ None of this has run on the phone.
 | Where | What it offers and promises | How it was tried | Where its effect was seen | Result |
 |---|---|---|---|---|
 | Photos | By month; Open another file; long press: Share, Delete | screens preview-photos* | same calls as below | ok |
-| A photo | Swipe, pinch, two taps, tap hides the bars | tests/mobile/behave.py; screens | the place of the picture | ok; two fingers: only the phone |
+| A photo | Swipe, pinch, two taps, tap hides the bars | tests/mobile/behave.py; screens | the place of the picture | ok; two fingers and two taps: `preview-pinch*`, `preview-two-taps`, `preview-pdf-*` |
 | A photo | Share, Delete with Undo | does, both | kite-share, `Trash/files` | mended (a photo that could not be deleted left the page as if it were gone) |
 | A photo | Edit | screen preview-edit | tools | mended (on a damaged picture the button did nothing: it is grey) |
 | Edit | Draw, Shapes (4), Text, Hide (2), Colour, line (3) | read kite-preview; kiteos/src/tests/shell | the saved picture | ok |
@@ -193,8 +193,6 @@ None of this has run on the phone.
 | Flathub | Set up in the image | read kite-storage/DEBIAN/postinst:17; now `image/check-rootfs.sh` | `/var/lib/flatpak/repo/config` | ok, and checked in every image from now on |
 
 ## What is left, and why
-- Edits of a PDF with a password are not kept over an end of Preview: they would lie on the disk in the open.
-- HEIC, WebP and PNG are not searched for the place where they were taken (docs/MOBILE-APPS.md, "Known gaps").
 - Messages takes no pictures (no MMS), so it is not among the targets for a photo.
 - Office files have no app that fits a phone; Files says so and leads to App Centre.
 - Sync with a repository over ssh is for who knows how to make a key in Terminal; the page says it.

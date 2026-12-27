@@ -110,6 +110,49 @@ def write_text(path, text):
         raise
 
 
+def mark(path):
+    """Tells one state of a file from another without reading it (write_text() makes a new file each time)."""
+    try:
+        found = os.stat(path)
+    except OSError:
+        return None
+    return found.st_ino, found.st_size, found.st_mtime_ns
+
+
+def read_head(path):
+    """The fields of a page's file before its items ({} when there is none), or
+    None where that needs the whole file: written by something else, cut short."""
+    try:
+        with open(path, "rb") as f:
+            lines = []
+            for line in f:
+                if line.startswith(b'  "items": ['):
+                    break
+                lines.append(line)
+                if len(lines) > 40:
+                    return None
+            else:
+                return None
+            f.seek(-2, os.SEEK_END)
+            if f.read() != b"}\n":
+                return None
+        head = json.loads(b"".join(lines).decode("utf-8").rstrip().rstrip(",") + "}")
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        return None
+    return head if isinstance(head, dict) else None
+
+
+def in_conflict(path):
+    """A merge by hand left its marks in a page's file."""
+    try:
+        with open(path, "rb") as f:
+            return b"\n<<<<<<< " in b"\n" + f.read()
+    except OSError:
+        return False
+
+
 def read_json(path):
     with open(path, encoding="utf-8") as f:
         return json.load(f)
@@ -179,10 +222,39 @@ class Notebook:
     def __init__(self, path, data):
         self.path = path
         self.data = data
-        self.pages = {}             # id -> page dict (read ones)
-        self.damaged = {}           # id -> why its file cannot be read: shown empty, never written
+        self.forget_pages()
         self.codec = None           # crypt.ItemCodec while an encrypted notebook is unlocked
         self.moved = {}             # former name -> name of the files a password gave a new one
+
+    def forget_pages(self):
+        """Nothing is read yet, or not any more."""
+        self.pages = {}             # id -> page dict (read ones)
+        self.saved = {}             # id -> its items as they were read or written last: what a merge starts from
+        self.marks = {}             # id -> mark() of its file at that moment
+        self.heads = {}             # id -> what a page says of itself but its items, for those not read
+        self.damaged = {}           # id -> why its file cannot be read: shown empty, never written
+
+    def let_go(self, page_id):
+        """A page that was read is not needed for now; page() reads it again.
+        Never one with changes that are not on the disk."""
+        page = self.pages.pop(page_id, None)
+        self.saved.pop(page_id, None)
+        self.marks.pop(page_id, None)
+        if page is not None and page_id not in self.damaged:
+            self.heads[page_id] = {k: v for k, v in page.items() if k != "items"}
+
+    def head(self, page_id):
+        """A page without its items, from the first lines of its file: the
+        sizes of a long notebook's pages are known without reading it all.
+        A file of another form, or cut short, is read whole (page() says what is wrong)."""
+        if page_id in self.pages:
+            return self.pages[page_id]
+        if page_id not in self.heads:
+            found = read_head(self.page_path(page_id))
+            if found is None:
+                return self.page(page_id)
+            self.heads[page_id] = clean_page(found, page_id)
+        return self.heads[page_id]
 
     # -- encryption (kitenotes.crypt) --
     @property
@@ -217,14 +289,12 @@ class Notebook:
         self.codec = crypt.ItemCodec(key, self.id, older=crypt.former_keys(key, self.id, params))
         self.moved = crypt.open_names(key, self.id, params.get("files"))
         if not keep_pages:
-            self.pages = {}
-            self.damaged = {}
+            self.forget_pages()
 
     def lock(self):
         self.codec = None
         self.moved = {}
-        self.pages = {}
-        self.damaged = {}
+        self.forget_pages()
 
     def _sealed_text(self, text, extra):
         from . import crypt
@@ -423,13 +493,22 @@ class Notebook:
         """The page, read when first asked for. One whose file cannot be read
         is an empty page here and stands in self.damaged: save_page refuses it."""
         if page_id not in self.pages:
+            seen = mark(self.page_path(page_id))
             try:
                 self.pages[page_id] = self.read_page(page_id)
                 self.damaged.pop(page_id, None)
             except (OSError, ValueError) as e:
                 self.pages[page_id] = blank_page(page_id)
                 self.damaged[page_id] = getattr(e, "strerror", None) or str(e)
+            self.saved[page_id] = list(self.pages[page_id]["items"])
+            self.marks[page_id] = seen
         return self.pages[page_id]
+
+    def take(self, page_id, page, seen):
+        """PAGE was read by another thread (read_page), its file being SEEN (mark()) before that."""
+        if page_id not in self.pages:
+            self.pages[page_id], self.saved[page_id], self.marks[page_id] = page, list(page["items"]), seen
+            self.damaged.pop(page_id, None)
 
     def read_page(self, page_id):
         """A page as it is on disk now, decrypted when the notebook is
@@ -477,8 +556,7 @@ class Notebook:
         """Read notebook.json again and forget the pages read so far (after a
         merge brought changes in)."""
         self.data = clean_notebook(read_json(os.path.join(self.path, "notebook.json")))
-        self.pages = {}
-        self.damaged = {}
+        self.forget_pages()
 
     def asset_path(self, asset):
         """A notebook may come from anybody (git, a card): a name that leads out
@@ -489,10 +567,10 @@ class Notebook:
         return os.path.join(self.path, asset)
 
     def size_mm(self, page_id):
-        return page_size_mm(self.data, self.page(page_id))
+        return page_size_mm(self.data, self.head(page_id))
 
     def pattern(self, page_id):
-        return page_pattern(self.data, self.page(page_id))
+        return page_pattern(self.data, self.head(page_id))
 
     # -- writing --
     def save_notebook(self):
@@ -500,6 +578,12 @@ class Notebook:
         write_text(os.path.join(self.path, "notebook.json"), dumps_notebook(self.data))
 
     def save_page(self, page_id):
+        write_text(self.page_path(page_id), self.page_text(page_id))
+        self.saved[page_id] = list(self.page(page_id)["items"])
+        self.marks[page_id] = mark(self.page_path(page_id))
+
+    def page_text(self, page_id):
+        """What save_page() writes."""
         if self.locked and not getattr(self, "_plain_on_purpose", False):   # never plain items into an encrypted one
             raise ValueError("This notebook is locked")
         page = self.page(page_id)
@@ -507,7 +591,7 @@ class Notebook:
             raise DamagedPage("This page cannot be read (%s), so nothing is written over it." % self.damaged[page_id])
         if self.codec is not None and self.encrypted:
             page = dict(page, items=[i if "enc" in i else self.codec.encrypt(i) for i in page.get("items", [])])
-        write_text(self.page_path(page_id), dumps_page(page))
+        return dumps_page(page)
 
     def add_page(self, after=None, pattern=None, background=None):
         page_id = new_id()

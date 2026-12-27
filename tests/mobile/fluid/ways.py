@@ -241,6 +241,16 @@ class App:
         time.sleep(seconds)
         self.app.quiet()
 
+    def memory(self):
+        """MB: its share of what it holds with others, and what is its own."""
+        found = self.app.ask("stats")
+        return found.get("Pss", 0) // 1024, sum(found.get(k, 0) for k in ("Private_Dirty", "Private_Clean")) // 1024
+
+    def busy(self):
+        """ms of processor time so far."""
+        with open("/proc/%d/stat" % self.app.child.pid, "rb") as f:
+            return sum(int(v) for v in f.read().rsplit(b")", 1)[1].split()[11:13]) * 10
+
     def end(self):
         self.app.end()
         time.sleep(.5)
@@ -401,8 +411,61 @@ def media(p):
     f("video-bars", lambda: s.tap(180, 380), after=1.0)
     f("video-home", lambda: p.swipe((180, 736), (186, 420), ms=170), after=1.0)
     a.end()
-    a = App(p, "kite-notes", 1500)
-    f("notes-draw", lambda: p.swipe((80, 300), (280, 360), (90, 420), (270, 480), ms=700), after=.6)
+
+
+@group
+def notes(p):
+    """A notebook of forty full pages: read, zoomed and written in."""
+    s, f = p.s, p.film
+    p.fill("python3 /repo/tests/mobile/data/media.py folders notes notes_long")
+    s.keyboard()
+    a = App(p, "kite-notes", 2500)
+
+    def two(points, ms=400):
+        """Two fingers, D apart around the middle, moved DOWN: [(D, DOWN)]."""
+        steps = max(2, int(ms / 1000 * 120))
+        for n in range(steps + 1):
+            at = n / steps * (len(points) - 1)
+            i = min(int(at), len(points) - 2)
+            d, y = (points[i][k] + (points[i + 1][k] - points[i][k]) * (at - i) for k in (0, 1))
+            s.touch(180 - d, 380 + y, 0)
+            s.touch(180 + d, 380 + y, 1)
+            time.sleep(1 / 120)
+        s.lift(0)
+        s.lift(1)
+
+    f("notes-drag", lambda: p.swipe((180, 560), (180, 260), (180, 500), ms=900), after=1.0)
+    f("notes-fling", lambda: p.swipe((180, 560), (180, 260), ms=110), after=2.6)
+    f("notes-fling-far", lambda: [p.swipe((180, 600), (180, 200), ms=70) for _ in range(5)], after=2.8)
+    f("notes-zoom", lambda: two(((60, 0), (130, 0))), after=1.4)
+    f("notes-zoomed-drag", lambda: two(((80, 0), (80, -120), (80, 60))), after=1.2)
+    a.tap("Pen")
+    a.rest()
+    s.tap(180, 60)
+    f("notes-draw-zoomed", lambda: p.swipe((60, 250), (300, 300), (70, 350), (290, 400), ms=700), after=.8)
+    f("notes-zoom-out", lambda: two(((150, 0), (50, 0))), after=1.6)
+    f("notes-draw", lambda: p.swipe((60, 250), (300, 300), (70, 350), (290, 400), ms=700), after=.8)
+    a.tap("Eraser")
+    a.rest()
+    f("notes-erase", lambda: p.swipe((60, 250), (300, 300), (70, 350), (290, 400), ms=700), after=.8)
+    a.tap("Lasso")
+    a.rest()
+    p.swipe((120, 240), (200, 240), (200, 300), (120, 300), (120, 240), ms=600)
+    time.sleep(.6)
+    f("notes-lasso-move", lambda: p.swipe((160, 270), (240, 420), ms=500), after=.8)
+    f("notes-lasso-scroll", lambda: two(((80, 0), (80, -160), (80, 40))), after=1.2)
+    a.tap("Text")
+    a.rest()
+    s.tap(120, 420)
+    time.sleep(1.5)
+    f("notes-type", lambda: [(a.app.ask("type", text=c), time.sleep(.12)) for c in "Hold the line"], after=1.6)
+    f("notes-type-scroll", lambda: two(((80, 0), (80, -80), (80, 20))), after=1.2)
+    time.sleep(6)
+    before = a.busy()
+    time.sleep(3)
+    if a.busy() - before > 60:
+        raise RuntimeError("Notes works while nobody touches it: %d ms in three seconds" % (a.busy() - before))
+    print("     Notes holds %d MB, %d of it its own" % a.memory(), flush=True)
     a.end()
 
 

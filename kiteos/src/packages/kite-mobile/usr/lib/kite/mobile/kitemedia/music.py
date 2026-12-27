@@ -420,8 +420,8 @@ class MusicPage(FootPage):
             return self._group(item)
         t = item.track
         playing = self.music.track is not None and t["path"] == self.music.track["path"]
-        second = " · ".join(p for p in (artist_of(t), "" if self.numbered else t.get("album") if t.get("album") !=
-                                        music.UNKNOWN_ALBUM else "", music.fmt_time(t.get("duration"))) if p)
+        # (the album is its picture, and one tap away: with it the length, which people look for, was cut off)
+        second = " · ".join(p for p in (artist_of(t), music.fmt_time(t.get("duration"))) if p)
         picture = self.music.cover(t.get("art"), metrics.PICTURE, lambda: self.longs.update(item)) if not self.numbered else None
         symbol = number_surface(self, t["track"]) if self.numbered and t.get("track") else \
             symbol_surface(self, "audio-x-generic-symbolic", metrics.ICON)

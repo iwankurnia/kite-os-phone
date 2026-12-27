@@ -77,6 +77,9 @@ def _media(path):
     gi.require_version("Gst", "1.0")
     gi.require_version("GstPbutils", "1.0")
     from gi.repository import GLib, Gst, GstPbutils
+    from kiteapps import common
+    if common.is_a_list(path):          # it would go to the internet for being looked at
+        return []
     if not Gst.is_initialized():
         Gst.init(None)
     try:

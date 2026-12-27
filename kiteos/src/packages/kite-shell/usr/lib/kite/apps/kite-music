@@ -157,6 +157,8 @@ def make_app():
         st = os.stat(path)
         tags, duration, image = {}, 0.0, None
         try:
+            if common.is_a_list(path):      # it would go to the internet for being looked at
+                raise GLib.Error("no song")
             info = discoverer.discover_uri(music.file_uri(path))
             taglist = info.get_tags()
             tags = tags_to_dict(taglist)
@@ -425,7 +427,7 @@ def make_app():
         def load(self, path):
             self.gapless = False
             self.bin.set_state(Gst.State.NULL)
-            self.bin.set_property("uri", music.file_uri(path))
+            self.bin.set_property("uri", music.file_uri("/dev/null" if common.is_a_list(path) else path))
 
         def state(self, st):
             return self.bin.set_state(st)
@@ -1710,7 +1712,7 @@ def make_app():
 
         def prepare_next(self):
             nxt = self.queue.peek_next(auto=True) if not self.stop_after else None
-            self.engine.next_uri = music.file_uri(nxt) if nxt else None
+            self.engine.next_uri = music.file_uri(nxt) if nxt and not common.is_a_list(nxt) else None
 
         stop_after = False
 
