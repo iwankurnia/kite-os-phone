@@ -60,3 +60,19 @@ Not small, so not done. Reading, saving and drawing the fields is shared already
 3. making a signature: a sheet with a pad across the whole width, turned if need be, from a photo, or typed (about 200);
 4. the notices about signed files in a phone's words, and some twenty pictures.
 Until then the phone says nothing wrong: a form is shown, a signed PDF is copied beside itself before it is changed.
+
+## Compared with main
+1,195 pictures and the words of every screen of `mobile`, `media` and `shell` against main's: none missing. What differs is meant (Region: "First day of the week") or was still moving (Notes' scroll, the password card, Terminal). The Screenshot app was red
+in the first round and is mended.
+
+## Runs
+| | |
+|---|---|
+| Image, whole test in QEMU, all of Wayfire's patches in one package | 52115415115, green |
+| Motion: films, `sanitiser` on our own Wayfire, `laptops-ends` | 52120125098, green |
+| KiteOS's own tests | 52120121715, green |
+| Phone screens / Phone apps / Shell screens / Browser | 52117683641 / 52120128637 / 52115418551 / 52117676628, green |
+
+## Only the phone can tell
+- A real hotel: whether its page comes, whether what it asks (a text message, a voucher) can be filled in, and that mobile data comes back by itself.
+- Whether the network of the SIM card takes mobile data away and gives it again as quickly as the modem in software.
