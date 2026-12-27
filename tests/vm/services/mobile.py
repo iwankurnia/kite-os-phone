@@ -189,6 +189,32 @@ def wifi_without(phone):
     phone.check("when it has one again, it is the way out", phone.until(way % "wlan0", "Wi-Fi first", 60), phone.out("ip route"))
 
 
+def through_a_sleep(phone):
+    """logind really sends the phone to sleep, the last step is nap.py's stand-in: the person's programs stand still. NetworkManager and
+    ModemManager are the real ones, with the policy that keeps the news of it from them, and the hook that lets go of Wi-Fi."""
+    import nap
+    phone.vm.run("cat > /run/suspend.sh <<'E'\n%sE\nchmod 755 /run/suspend.sh; mkdir -p /run/systemd/sleep.conf.d /run/systemd/system/systemd-suspend.service.d; "
+                 "printf '[Sleep]\\nAllowSuspend=yes\\n' > /run/systemd/sleep.conf.d/99-kite-test.conf; "
+                 "printf '[Service]\\nExecStart=\\nExecStart=/run/suspend.sh\\n' > /run/systemd/system/systemd-suspend.service.d/test.conf; systemctl daemon-reload; rm -f /run/sleeps /run/wakes" % nap.SUSPEND)
+    phone.on_wifi()
+    before = phone.out("nmcli -g IP4.ADDRESS dev show rmnet0 2>/dev/null || ip -br addr show rmnet0; " + DATA)
+    phone.run("(systemctl suspend -i > /run/kite-test/slept 2>&1 &)")
+    ok = phone.until("[ -e /run/sleeps ]", "the sleep", 40)
+    phone.check("the phone goes to sleep", ok, phone.out("cat /run/kite-test/slept; journalctl -b --no-pager -u systemd-logind -u systemd-suspend | tail -n 8"))
+    time.sleep(20)
+    asleep = phone.out("nmcli -g IP4.ADDRESS dev show rmnet0 2>/dev/null || ip -br addr show rmnet0; " + DATA)
+    phone.check("asleep, mobile data stays up as it was", asleep == before and "activated" in asleep, "%s | %s" % (before, asleep))
+    phone.check("and Wi-Fi is let go", not phone.ok("nmcli -t -f NAME,DEVICE con show --active | grep -q ^Harbour:wlan0"), phone.out("nmcli -t -f NAME,DEVICE con show --active"))
+    phone.run("touch /run/wake")
+    phone.until("[ -e /run/wakes ]", "awake again", 30)
+    began = time.time()
+    phone.check("awake, a packet goes out by the modem at once", phone.until("curl -sS -m 10 --interface rmnet0 -o /dev/null http://deb.debian.org/", "the internet", 30))
+    phone.check("and Wi-Fi is back without a question", phone.until("nmcli -t -f NAME,DEVICE,STATE con show --active | grep -q ^Harbour:wlan0:activated", "Harbour", 90),
+                phone.out("nmcli dev; journalctl -b --no-pager -t kite-wifi-sleep -u NetworkManager | tail -n 10"))
+    phone.r.note("After a sleep", "Wi-Fi after %d s (emulated)" % (time.time() - began))
+    phone.run("rm -rf /run/systemd/sleep.conf.d/99-kite-test.conf /run/systemd/system/systemd-suspend.service.d; systemctl daemon-reload")
+
+
 def kept_off(phone):
     """An app that waits for Wi-Fi, with the real networks: on Wi-Fi it may, on mobile data it may not, by a VPN neither."""
     app = "org.kiteos.Terminal"
@@ -249,4 +275,4 @@ def blocked(phone):
     phone.check("which opens it with a new PIN", phone.see("Sim Net", limit=120), " | ".join(phone.words())[:300])
 
 
-TESTS = (locked, the_lock, data, no_network, networks, fallen, all_at_once, wifi_without, kept_off, tile, blocked)
+TESTS = (locked, the_lock, data, no_network, networks, fallen, all_at_once, wifi_without, through_a_sleep, kept_off, tile, blocked)
