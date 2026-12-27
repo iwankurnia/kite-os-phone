@@ -226,7 +226,7 @@ def a_hotel(phone):
     phone.check("asked for again, its window comes to the front", phone.until(phone.user("kite-wf call kite-mobile/state") + " | grep -q '\"app_id\": *\"%s\"'" % page,
                 "the page", 40), str(phone.state())[:300])
     phone.check("back in it, mobile data waits again", phone.until(off, "no data", 30), phone.out(DATA))
-    phone.tap("Done", 2)
+    phone.vm.touch(336, 68, 2 * SLOW)           # its "Done" (this program knows nothing of the test)
     phone.check("closed, it goes on", phone.until(on, "data", 60), phone.out(DATA + "; journalctl -b --no-pager -u NetworkManager -n 12"))
     phone.world("internet on")
     phone.run("nmcli networking connectivity check", 60)

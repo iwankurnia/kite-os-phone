@@ -145,6 +145,7 @@ def from_the_shade(phone):
     phone.shot("shade")
     phone.tap("Choose a Wi-Fi network", 2)
     phone.tap("Harbour", 2, 60)
+    phone.see("Password for", limit=60)         # the card comes when NetworkManager has asked for it
     phone.shot("shade-password")
     phone.type("wrongharbour")
     phone.tap("Connect", 1)
@@ -153,6 +154,7 @@ def from_the_shade(phone):
     phone.check("the shade says that a password is wrong, too", said and "Harbour:activated" not in phone.out("nmcli -t -f NAME,STATE con show --active"), said)
     if not phone.here("Connect"):
         phone.tap("Harbour", 2)
+        phone.see("Password for", limit=60)
     phone.type("mapleharbour")
     phone.tap("Connect", 1)
     phone.check("and joins with the right one", joined(phone, "Harbour", 90), phone.out(LINK))
