@@ -213,12 +213,16 @@ def asked_by_the_other(phone):
     phone.tap("Remove this device", 1.5)
     phone.tap("Remove", 3)
     phone.check("a device can be removed", phone.until("! bluetoothctl devices Paired | grep -q Rina", "removed", 20), phone.out("bluetoothctl devices Paired"))
+    phone.run("systemd-run --quiet --unit=kite-test-air sh -c 'exec btmon > /run/kite-test/air'; sleep 2")
     phone.run("(%sworld.sh tell phone 'pair %s' > /run/kite-test/asked 2>&1 &)" % ("/usr/share/kite-test/", address(phone)))
     said = phone.see("shows this code", "Pair with", limit=60)
     phone.shot("bt-asked")
     phone.check("another device that wants to pair: the phone asks", said, " | ".join(phone.words())[:300] + phone.out("cat /run/kite-test/asked") + log(phone, "phone"))
     if said:
         phone.tap("Pair", 4)
+    else:
+        phone.r.note("What went through the air", phone.out("grep -E '^[<>@]|apability|equirement|uthentication|asskey|Status' /run/kite-test/air | tail -n 90"))
+    phone.run("systemctl stop kite-test-air")
     phone.check("and pairs when one agrees", phone.until("bluetoothctl devices Paired | grep -q Rina", "paired", 30), phone.out("bluetoothctl devices Paired; bluetoothctl show | grep -i pairable") + log(phone, "phone") + phone.out("cat /run/kite-test/asked"))
 
 
@@ -226,7 +230,8 @@ def by_nobody(phone):
     """Somebody else's device wants to pair while no page of the phone's is open for that: nothing comes of it, and nobody is asked."""
     phone.run("a=$(bluetoothctl devices | awk '/Rina/ {print $2}'); [ -z \"$a\" ] || bluetoothctl remove $a")
     phone.go_home()
-    time.sleep(3 * SLOW)
+    phone.check("a while after its page was left nobody finds the phone any more", phone.until(
+        "bluetoothctl show | grep -q 'Discoverable: no'", "Discoverable off", 30), phone.out("bluetoothctl show | grep -E 'Pairable|Discoverable:'"))
     before = phone.out("bluetoothctl devices Paired")
     phone.run("timeout 60 /usr/share/kite-test/world.sh tell phone 'pair %s' > /run/kite-test/unasked 2>&1" % address(phone), 90)
     after = phone.out("bluetoothctl devices Paired; bluetoothctl devices Bonded")
