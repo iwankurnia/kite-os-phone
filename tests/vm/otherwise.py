@@ -181,6 +181,7 @@ def opens(vm, r):
     asked for at every moment around the one when that process is paused, ten seconds after its last window has gone."""
     vm.run("cat > /run/open.py <<'E'\n%s\nE" % OPEN)
     stays_lit(vm)
+    times = []
     lines, dead = ["the machine's fixed piece of work: %s s" % speed(vm)], 0
     for n in range(16):
         vm.run("pkill -KILL -u %s -f 'kite-apphost$'" % ACCOUNT)
@@ -197,6 +198,7 @@ def opens(vm, r):
         ok = vm.wait(front, "Settings, time %d" % (n + 1), 45)
         lines.append("%2d  %s asked %4.1f s after Home, %s %4.1f s later" % (n + 1, "    " if there else "(no Calculator)", asked - began, "there" if ok else "NOT there",
                                                                                                 time.time() - asked))
+        times.append(time.time() - asked)
         print(lines[-1], flush=True)
         if not ok:
             dead += 1
@@ -205,6 +207,9 @@ def opens(vm, r):
                 vm.shot("26-none-%02d" % (n + 1), 1, 4)
     r.note("Settings, again and again", "\n".join(lines))
     r.check("Settings comes each time", not dead, "%d of 16 did not" % dead)
+    # paused halfway it came after all, when its starter had given up after 30 s and asked once more: 44 to 50 s and not 10
+    usual = sorted(times)[len(times) // 2]
+    r.check("and none takes much longer than the others", max(times) < 2.5 * usual, "%.0f s usually, %.0f s at most" % (usual, max(times)))
 
 
 def every_app(vm, r):
