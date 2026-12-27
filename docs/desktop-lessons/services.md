@@ -11,10 +11,18 @@ Found on the phone's machine, in programs that laptops share. Read in kite-os 20
   fails also with the program): `kitemedia/files/drives.py`, `nothing_open`. Small.
 - **Check:** a stick, Eject: no error; `findmnt` has nothing of it.
 
-## 2. Battery saver may outlast the charger
+## 2. No network printer is ever found
+- **What:** avahi is not started with the system but "when CUPS or the printer settings ask for it" (`0700-kite-peripherals.hook.chroot`: `systemctl disable avahi-daemon.service`).
+  Disabling also removes `/etc/systemd/system/dbus-org.freedesktop.Avahi.service`, the name by which D-Bus starts it; CUPS and `lpstat` ask over D-Bus, not over avahi's socket.
+- **Evidence:** the phone's machine, image run 52061558318: "Activation via systemd failed for unit 'dbus-org.freedesktop.Avahi.service': not found", no printer. An installed KiteOS
+  laptop has the service disabled and no such name either.
+- **Change:** kite-system ships the name as a link to `avahi-daemon.service`. One link; test in `test-system.sh`. The phone also lets it end after a quarter of an hour.
+- **Check:** `systemctl is-active avahi-daemon` (inactive), `lpstat -e` with a printer in the Wi-Fi made private: it is listed.
+
+## 2b. Battery saver may outlast the charger
 - **What:** `kite-power.service` is started at each change of the power supply. While it runs, another start is forgotten; after five in ten seconds systemd refuses.
   Plugging in brings several changes within a second, so the last may be missed, and the laptop stays in the mode before until the battery says something again.
-- **Evidence:** image run 52035118293: charger in, `/run/kite/power` "saving" two minutes later. On a laptop: expected, not seen.
+- **Evidence:** read in the unit and the rule; not seen (what looked like it in a run was the test's own: a second charger that was never unplugged).
 - **Change:** kite-system: `follow()` in `kite-power`, `StartLimitIntervalSec=0`. Small; test in `test-hardware.sh`.
 
 ## 3. A refused Wi-Fi password is asked for again without a word

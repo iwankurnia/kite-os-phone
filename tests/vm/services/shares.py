@@ -30,16 +30,16 @@ def by_smb(phone):
     connect(phone, "\\\\192.168.77.1\\harbour")
     phone.check("a shared folder of a computer asks for name and password", phone.see("Sign in to open it", limit=60), " | ".join(phone.words())[:400])
     phone.shot("smb-question")
-    phone.fill("Name", "keeper")
+    phone.over(phone.account, "keeper")
     phone.fill("Password", "wrong")
     phone.tap("Open", 4)
     time.sleep(4 * SLOW)
     phone.shot("smb-wrong")
-    again = phone.see("Sign in to open it", "Could not connect", limit=60)
-    phone.check("a wrong password: it asks again, or says that it was wrong", again, " | ".join(phone.words())[:400])
+    again = phone.see("was not right", "Could not connect", limit=60)
+    phone.check("a wrong password: it says that it was wrong, and asks again", again, " | ".join(phone.words())[:400])
     if "Could not" in again:
         phone.tap("Connect", 3)
-    phone.over("wrong" if phone.here("wrong", 1) else "Password", "maple-harbour")
+    phone.fill("Password", "maple-harbour")
     phone.tap("Open", 4)
     phone.check("with the right one the folder opens", phone.see("Tides.txt", limit=90), " | ".join(phone.words())[:400])
     phone.shot("smb-open")
@@ -78,7 +78,7 @@ def server_gone(phone):
 
 
 def by_ssh(phone):
-    phone.run(phone.user("pkill -f kite-apphost; true"))
+    phone.run(phone.user("pkill -KILL -f kite-apphost; true"))
     shares(phone)
     connect(phone, "sftp://keeper@192.168.77.1/run/kite-test/harbour")
     time.sleep(3 * SLOW)
@@ -90,7 +90,8 @@ def by_ssh(phone):
             if phone.here(button):
                 phone.tap(button, 3)
                 break
-    phone.check("then for the password", phone.see("locked with a password", "Sign in", "Password", limit=60), " | ".join(phone.words())[:300])
+    phone.check("then for the password", phone.see("locked with a password", "Sign in", "Password", limit=60), " | ".join(phone.words())[:300] + phone.out(
+        "journalctl -b --no-pager -o cat -u kite-test-ssh | tail -n 8; " + phone.user("timeout 20 ssh -v -o StrictHostKeyChecking=no -o BatchMode=yes keeper@192.168.77.1 true 2>&1 | tail -n 8")))
     phone.type("maple-harbour")
     phone.tap("Open", 5)
     phone.check("a folder on a server with SSH opens", phone.see("Tides.txt", limit=90), " | ".join(phone.words())[:400])

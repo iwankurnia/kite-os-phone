@@ -12,6 +12,14 @@ looked at where it happens: a guest on the hotspot, a file on the card, a server
 | **An OpenVPN file could not be chosen**: the file chooser took only the first of an app's filters. What any of them takes can be chosen | `kitemobile/chooser.py` | vpn |
 | **A wrong Wi-Fi password** was asked for again without a word that the first was refused | `kiteshell/secrets.py` | wifi |
 | **A Wi-Fi without internet was never noticed**: it stayed the way out while mobile data stood ready; and nothing led to a hotel's sign-in page. [MOBILE-SYSTEM.md](../MOBILE-SYSTEM.md), "A Wi-Fi without internet" | `50-kite-connectivity.conf`, `phonesettings/internet.py`, `phoneshell/weblogin.py` | `test_shell_rules.py`; wifi, mobile; picture `set-network-door` |
+| **No printer in the network was ever found**: avahi starts only when somebody asks, and the name by which D-Bus starts it was gone (an older test started it by hand). It ends again after a quarter of an hour | `kite-system`: `dbus-org.freedesktop.Avahi.service`; `kite-mobile`: `avahi-daemon.service.d` | `test-system.sh`; shares; `otherwise.py` |
+| **The SIM card's PIN was refused by our own daemon** with a real ModemManager: that has chosen UCS2 for text and writes a PIN as it is | `modem/kite-modemd` `code_at` | its conversation test; mobile |
+| **A form of the laptop's did not grow** with what came into it: files to be sent by Bluetooth, and why they were not, could not be seen | `kitemobile/adapt.py` | does "a form that grows"; picture `dialog-grows` |
+| The first file sent by Bluetooth failed: obexd has its name on the bus before it answers | `kitesettings/btfiles.py` | bluetooth |
+| An app paused in the middle of what it was called for (a window that is built longer than ten seconds) | `kitelife` `still_answers` | `test_service.py` |
+| BlueZ's own words ("br-connection-page-timeout") on the page | `kitesettings/pages/bluetooth.py` | bluetooth |
+| A card pulled out while the last of it was written was called broken, and the rest was not offered again | `kitefiles/engine.py` | `test_files_engine.py`; cards |
+| A name or password refused by a computer at home was asked for again without a word | `kitemedia/files/drives.py` | shares |
 | **The status bar did not show a VPN** | `phoneshell/device.py` | vpn |
 | Settings: leaving a page destroyed the drop-downs of the page that took its place (Sound: "This page could not be read") | `phonesettings/host.py` | does "a page that takes another's place" (red without the change) |
 | "Rename this computer", and other questions of the laptop's, in a phone's words | `phonesettings/desktop.py` | does "the phone's name" (red without) |
@@ -21,6 +29,6 @@ looked at where it happens: a guest on the hotspot, a file on the card, a server
 | A VPN beside a Wi-Fi that leads nowhere did not count as mobile data, so apps that wait for Wi-Fi went out by the modem | `kitefirewall/network.py`, the dispatcher | `test_system.py`; mobile |
 | Cards set up before 27 December had no `nosuid,nodev` | `kite-storage/DEBIAN/postinst` | cards |
 | Nobody but root could `ping`, and the kernel's settings that Debian means were missing (`linux-sysctl-defaults`) | `image/packages.list` | mobile |
-| Plugged in while `kite-power` still worked, the phone stayed in Battery saver until the battery had something to say again; after five changes in ten seconds systemd refused | `kite-power`, its service | `test-hardware.sh` (184 passed) |
+| (read, not seen) Plugged in while `kite-power` still works, the phone would stay in Battery saver until the battery has something to say again; after five changes in ten seconds systemd refuses | `kite-power`, its service | `test-hardware.sh` (184 passed) |
 | The modem's daemon knew no SIM lock (on, off, another PIN), no search for networks, no choice of one | `modem/kite-modemd` | its conversation test; mobile |
 | Networks known only by number get their provider's name | `phonesettings/modem.py` | `test_system.py` |

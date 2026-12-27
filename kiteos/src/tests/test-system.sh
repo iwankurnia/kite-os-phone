@@ -609,6 +609,8 @@ check "TLP leaves a phone on the cable awake (MTP or adb)" grep -qx 'USB_EXCLUDE
 check "TLP is a kite-system dependency (kite-update brings it)" grep -qE 'ca-certificates, tlp(,|$)' "$REPO/packages/kite-system/DEBIAN/control"
 check "kite-power.service ordered after multi-user.target like tlp.service (no ordering cycle at boot)" \
     grep -qx 'After=multi-user.target tlp.service' "$REPO/packages/kite-system/usr/lib/systemd/system/kite-power.service"
+check "a program that looks for a printer starts avahi: it is not enabled, so its name on the bus needs its unit's other name from here" \
+    test "$(readlink "$REPO/packages/kite-system/usr/lib/systemd/system/dbus-org.freedesktop.Avahi.service")" = avahi-daemon.service
 check "plug/unplug runs kite-power through systemd" grep -q 'SUBSYSTEM=="power_supply".*systemctl --no-block start kite-power.service' "$REPO/packages/kite-system/usr/lib/udev/rules.d/90-kite-power.rules"
 check "Settings > Battery switches without a password for the person at the laptop" bash -c \
     "grep -q '<allow_active>yes</allow_active>' '$REPO/packages/kite-system/usr/share/polkit-1/actions/org.kiteos.power.policy' && grep -q '/usr/sbin/kite-power' '$REPO/packages/kite-system/usr/share/polkit-1/actions/org.kiteos.power.policy'"

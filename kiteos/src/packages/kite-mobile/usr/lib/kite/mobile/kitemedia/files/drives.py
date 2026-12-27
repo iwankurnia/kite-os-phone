@@ -250,6 +250,7 @@ class Asker(Gio.MountOperation):
     def __init__(self, window, name):
         super().__init__()
         self.where, self.title = window, name
+        self.typed = None                       # the name that was given; asked again, one of the two was wrong
 
     def do_ask_password(self, _message, user, domain, flags):
         GLib.idle_add(self._password, user, domain, flags)
@@ -257,11 +258,13 @@ class Asker(Gio.MountOperation):
     def _password(self, user, domain, flags):
         wants = Gio.AskPasswordFlags
         sheet = km.Sheet(self.where, self.title, on_closed=lambda _r: self._closed(sheet))
-        sheet.add(km.Label("Sign in to open it." if flags & wants.NEED_USERNAME else "It is locked with a password.",
-                           lines=3, use="second"))
+        words = "Sign in to open it." if flags & wants.NEED_USERNAME else "It is locked with a password."
+        if self.typed is not None:
+            words = "The name or the password was not right. Try again." if flags & wants.NEED_USERNAME else "That password was not right. Try again."
+        sheet.add(km.Label(words, lines=3, use="second"))
         name = password = realm = None
         if flags & wants.NEED_USERNAME:
-            name = km.Field("Name", user or "", purpose="name")
+            name = km.Field("Name", self.typed or user or "", purpose="name")
             sheet.add(name)
         if flags & wants.NEED_DOMAIN and domain and domain.upper() != "WORKGROUP":
             realm = km.Field("Domain", domain)
@@ -275,6 +278,7 @@ class Asker(Gio.MountOperation):
             sheet.add(km.Card(keep))
 
         def answer(guest=False):
+            self.typed = name.get_text() if name is not None else ""
             if name is not None:
                 self.set_username(name.get_text())
             if flags & wants.NEED_DOMAIN:
@@ -293,7 +297,7 @@ class Asker(Gio.MountOperation):
         foot.pack_start(km.BigButton("Open", answer), True, True, 0)
         sheet.set_foot(foot)
         sheet.open()
-        (name if name is not None and not user else password or name).entry.grab_focus()
+        (name if name is not None and not (self.typed or user) else password or name).entry.grab_focus()
         return False
 
     def _closed(self, sheet):
