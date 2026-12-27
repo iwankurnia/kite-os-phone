@@ -244,6 +244,38 @@ def _identity():
     return name, "%s@%s" % (login, host)
 
 
+class Files:
+    """Whose turn it is with the files of the notes: git's while it merges, or
+    the window's while a file it has written gets its name. Git looks whether
+    a file is as it was committed, runs the merge driver for a moment, and then
+    puts the merge in its place, whatever was saved there meanwhile: that was
+    gone, and at the next save it counted as deleted by the other computer. An
+    flock on .git/kite-notes-files.lock, as the push process left behind by a
+    closed window merges, too; and for the threads of this one."""
+
+    def __init__(self, gitdir):
+        self.path = os.path.join(gitdir, "kite-notes-files.lock") if gitdir else None
+        self.turn, self.depth, self.fd = threading.RLock(), 0, None
+
+    def __enter__(self):
+        self.turn.acquire()
+        self.depth += 1
+        if self.depth == 1 and self.path:
+            try:
+                self.fd = os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+                fcntl.flock(self.fd, fcntl.LOCK_EX)
+            except OSError:
+                pass                    # (a full disk: at least among our own threads)
+        return self
+
+    def __exit__(self, *_why):
+        self.depth -= 1
+        if self.depth == 0 and self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
+        self.turn.release()
+
+
 # ------------------------------------------------------------- the core --
 class Git:
     """Git for one notes folder, synchronous. Every method returns a dict
@@ -265,6 +297,7 @@ class Git:
             ssh = self._out(["config", "--get", "core.sshCommand"])
             if not ssh and "GIT_SSH_COMMAND" not in os.environ and "GIT_SSH" not in os.environ:
                 self.env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o ConnectTimeout=15"
+        self.files = Files(self.gitdir)
 
     # -- running git --
     def _git(self, args, timeout=LOCAL_TIMEOUT, config=()):
@@ -562,7 +595,20 @@ class Git:
         rc, _out, err = self._git(["fetch", "-q", "--no-write-fetch-head", remote], timeout=NETWORK_TIMEOUT)
         if rc != 0:
             return self._fail(explain("pull", err, url), changed=[])
+        with self.files:
+            return self._merge(remote, rbranch, url)
+
+    def _saved_meanwhile(self):
+        """What the window has saved since the last commit is committed, or git would refuse to merge over it: while somebody
+        writes there is always something."""
+        rc, out, _err = self._git(["diff", "--name-only", "-z", "HEAD", "--"] + (self._relpaths([self.folder]) or ["."]))
+        ours = [os.path.join(self.root, p) for p in out.split("\0") if p and _notes_kind(p)] if rc == 0 else []
+        if ours:
+            self.commit(ours, "Notes")
+
+    def _merge(self, remote, rbranch, url):
         ref = self._tracking_ref(remote, rbranch) if rbranch else None
+        self._saved_meanwhile()
         old = self.head()
         if ref is None or (old and self._git(["merge-base", "--is-ancestor", ref, "HEAD"])[0] == 0):
             self.when = time.time()

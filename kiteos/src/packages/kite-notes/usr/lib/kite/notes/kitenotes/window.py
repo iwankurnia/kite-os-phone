@@ -8,6 +8,7 @@ Another thread waits for the disk, so a save never holds up a line (_write_aside
 When the notes folder is in a git repository, every save after which nobody
 wrote on is a commit and the push follows 30 s after the last one (kitenotes.sync); nothing else runs in the background.
 """
+import contextlib
 import copy
 import os
 import threading
@@ -221,13 +222,18 @@ class NotesWindow(kiteui.Window):
         lost in the log. Returns (done, what WORK returned)."""
         self._written()
         nb = self.nb
-        if nb is not None and not self._news_first() and self.nb is not nb:
-            return False, None          # its password was changed on another computer, and nobody knows the new one
         try:
-            return True, work()
+            with self._files():
+                if nb is not None and not self._news_first():
+                    return False, None  # its password was changed on another computer, and nobody knows the new one
+                return True, work()
         except (OSError, ValueError) as e:
             kiteui.message(self, words, getattr(e, "strerror", None) or str(e), error=True)
             return False, None
+
+    def _files(self):
+        """Held while files of a notebook are looked at and written: no merge of git's comes in between (sync.Files)."""
+        return self.syncer.git.files if self.syncer else contextlib.nullcontext()
 
     # ================================================================ library
     def _library_side(self):
@@ -633,6 +639,7 @@ class NotesWindow(kiteui.Window):
             self.fill_library()
             return
         self.nb = nb
+        nb.guard = self._files()
         self.saved_nb = copy.deepcopy(nb.data)
         self.thumbs = {}
         self.prefs["last"] = nb.id
@@ -993,9 +1000,9 @@ class NotesWindow(kiteui.Window):
         def work():
             try:
                 for path, text, seen in files:
-                    model.write_text(path, text, seen)
+                    model.write_text(path, text, seen, nb.guard)
                     job["marks"][path] = model.mark(path)
-            except (OSError, ValueError) as e:
+            except Exception as e:      # noqa: BLE001  (whatever it is: without a word here it would count as saved)
                 job["error"] = e
             GLib.idle_add(lambda: bool(self._written(job)))
         job["thread"] = threading.Thread(target=work)       # (no daemon: Notes ends when it is written)
@@ -1795,16 +1802,20 @@ class NotesWindow(kiteui.Window):
             self.canvas.finish_text()
             if not self.save_now():
                 return
-        else:
-            nb.reload()                 # a pull may have landed while the dialog was open
         try:
-            if action == "remove":
-                nb.decrypt()
-                self.keys.pop(nb.id, None)
-            elif action == "change":
-                self.keys[nb.id] = nb.change_password(password)
-            else:
-                self.keys[nb.id] = nb.encrypt(password)
+            with self._files():
+                # a pull may have landed while the dialog was open
+                if nb is not self.nb:
+                    nb.reload()
+                elif not self._news_first():
+                    return
+                if action == "remove":
+                    nb.decrypt()
+                    self.keys.pop(nb.id, None)
+                elif action == "change":
+                    self.keys[nb.id] = nb.change_password(password)
+                else:
+                    self.keys[nb.id] = nb.encrypt(password)
         except (OSError, ValueError) as e:
             # the notebook stays openable (see model.encrypt/change_password); read it again as it is now
             try:
@@ -1909,6 +1920,8 @@ class NotesWindow(kiteui.Window):
             except Exception as e:      # noqa: BLE001  (sync never stops the app from working)
                 print("kite-notes: sync is off: %s" % e)
                 self.syncer = None
+        if self.nb is not None:
+            self.nb.guard = self._files()
         status = dict(self.syncer.status) if self.syncer else {"state": "local"}
         self._sync_notify(status)
         if self.syncer:

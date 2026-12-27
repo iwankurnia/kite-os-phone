@@ -513,6 +513,64 @@ mod tests {
         nameless(&mut []);
     }
 
+    /// A page that has taken over its process, by the ten thousand: whatever it sends in whatever pieces, the server gets
+    /// whole frames only, none but harmless commands, and hears nobody call themselves something.
+    #[test]
+    fn whatever_is_sent() {
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut random = |below: u32| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 33) as u32 % below
+        };
+        let parts: [&[u8]; 9] = [b"P", b"N", b"tapplication.process.id\0L\0\0\0\x02x\0\0\0\x027\0", b"tapplication.id\0", b"L\0\0\0\x07", b"\xff", b"x\xff\xff\xff\xff", b"t", b"L"];
+        for _ in 0..20_000 {
+            let mut sent = vec![];
+            for _ in 0..1 + random(5) {
+                let mut one = frame(random(110), random(4), &[]);
+                for _ in 0..random(5) {
+                    one.extend_from_slice(parts[random(9) as usize]);
+                }
+                let length = (one.len() - HEAD) as u32;
+                one[..4].copy_from_slice(&length.to_be_bytes());
+                if random(4) == 0 {
+                    one[4..8].copy_from_slice(&random(3).to_be_bytes()); // sound
+                }
+                if random(9) == 0 {
+                    let at = random(one.len() as u32) as usize;
+                    one[at] = random(256) as u8;
+                }
+                sent.extend_from_slice(&one);
+            }
+            let (known, may) = (&mut Known::default(), random(2) == 0);
+            let (mut asked, mut out, mut back) = (Asked { pid: 4711, ..Default::default() }, vec![], vec![]);
+            let mut rest = &sent[..];
+            while !rest.is_empty() {
+                let n = (1 + random(40) as usize).min(rest.len());
+                if asked.feed(&rest[..n], &|| may, known, &mut out, &mut back).is_err() {
+                    break;
+                }
+                rest = &rest[n..];
+            }
+            let mut at = 0;
+            while at + HEAD <= out.len() {
+                let (length, channel) = (word(&out[at..], 0) as usize, word(&out[at..], 1));
+                let Some(body) = out.get(at + HEAD..at + HEAD + length) else {
+                    assert!(channel != CONTROL, "half a command");
+                    break;
+                };
+                if channel == CONTROL {
+                    let command = number(body, 0).unwrap();
+                    assert!(harmless(command) || command == CREATE_RECORD && may, "{command}");
+                    let text = String::from_utf8_lossy(body);
+                    assert!(!text.contains("process.id\0L\0\0\0\x02x\0\0\0\x027"), "{text:?}");
+                }
+                at += HEAD + length;
+            }
+        }
+    }
+
     #[test]
     fn nonsense_ends_it() {
         let known = &mut Known::default();

@@ -34,8 +34,15 @@ By somebody who wrote none of it, in two rounds. Rules: [../AUDITS.md](../AUDITS
 ## Second round, over the mends and what the first look missed
 - **Medium:** the lock screen's weather was asked for once, as it locked: in the morning it said last evening's rain. Now with the clock's minute, only while the screen is lit.
 - **Medium:** a password field with "Show" is one for words (above, "on a page").
+- **High:** strokes gone although both sides merge. Git looks whether a page is as it was committed, runs our merge program for a moment, and then puts the result in its place, whatever Notes saved there meanwhile; at the next save the stroke
+  counted as deleted by the other computer. Found by two computers writing at once with real git (`test_storm.py`: 14 of 80 strokes gone; none of 500 now). Git's merge and Notes' new names take turns (`sync.Files`, a lock beside git's own), and what was
+  saved since the last commit is committed before the merge, which git refused until now while somebody wrote.
+- **Medium, partly mine:** the keyboard and an app that is seconds late. My first mend for a tap was not enough: news of before the tap came after it, and letters went at the wrong place. An app and a pair of thumbs made up at random
+  (`test_attacks.py`) found five ways to it, one after the other. After a tap the news of before is known as such; when the app says something nobody expected, nothing is taken away until it has agreed twice. Then two minutes of trying found nothing more.
+- **Low:** a full disk left half a file of words or weather behind at each try; a fault of any other kind in Notes' writing thread would have counted as saved.
+- Tried by the thousand and found nothing more: strangers' calendars made up from the standard's own words, with parts broken (read, written, read again, changed, deleted: the same days each time); broken weather; the power gone (kill -9) at every step of a new
+  event, a reminder, a saved page, a password put on and changed; ten planners at once; no room on the disk; 20,000 rounds of nonsense to the sound's guard in pieces of any size (GitHub).
 - **Low, mine:** `place.py` called a text about GPS a photo; the reminder's timer would have been written into the waiting home before the first sign-in; a shadowed name in a test.
-- Nothing high.
 
 ## Read, and nothing found
 Wayfire's patches 25 and 26; the rehearsal; `covered.py`; the D-Bus policy; own ringtones (a clear copy of what rings, under figures, for its owner only, as ENCRYPTION.md says) and `kite-waiting`; the SIM card's reader; the fraud list; downloads'
@@ -55,7 +62,7 @@ a start of the phone and a set clock cost one short Python program each more (th
 
 ## Left, with the reason
 - **Reminders between a restart and the first sign-in** do not come until it: the calendar is in the encrypted home, and its titles are nobody's business outside. Alarms do ring then.
-- **Rename in a pull and our write** still have some microseconds between the last look and the new name: no file system offers more to programs that do not share a lock with git.
+- A merge somebody makes by hand in a terminal, while Notes is open, takes no turns with it: only Notes' own does.
 - A recording's join is not compared in length with its pieces: a quiet screen's transport stream is mostly filling, so sizes say nothing.
 - A server that lists fraud wrongly can stop a site until "Open all the same": as before.
 

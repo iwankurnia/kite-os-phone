@@ -24,6 +24,7 @@ Units on disk are whole numbers: lengths in hundredths of a millimetre
 "t" is when the item last changed (milliseconds since 1970): when both
 computers changed the same item, the newer change wins.
 """
+import contextlib
 import copy
 import json
 import os
@@ -99,12 +100,13 @@ def dumps_notebook(nb):
     return json.dumps(nb, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
 
 
-def write_text(path, text, seen=ANYTHING):
+def write_text(path, text, seen=ANYTHING, guard=contextlib.nullcontext()):
     """Atomically: a reader (git, the other window) sees the old file or the
     new one, never half of it; nor does a power cut leave an empty one (the
     words are on the disk before the name is). SEEN: the mark() of what may be
     written over; anything else there is Changed (waiting for the disk takes long
-    enough for a pull to come in between)."""
+    enough for a pull to come in between). GUARD is held for the look and the new
+    name (sync.Files: git writes its merge at no such moment)."""
     folder = os.path.dirname(path)
     os.makedirs(folder, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".kite-notes-", dir=folder)
@@ -113,9 +115,10 @@ def write_text(path, text, seen=ANYTHING):
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
-        if seen is not ANYTHING and mark(path) != seen:
-            raise Changed(path)
-        os.replace(tmp, path)
+        with guard:
+            if seen is not ANYTHING and mark(path) != seen:
+                raise Changed(path)
+            os.replace(tmp, path)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -238,6 +241,7 @@ class Notebook:
         self.data = data
         self.own_mark = mark(self.own_path)     # of notebook.json as it was read or written last
         self.forget_pages()
+        self.guard = contextlib.nullcontext()       # held while a file gets its name (write_text)
         self.codec = None           # crypt.ItemCodec while an encrypted notebook is unlocked
         self.moved = {}             # former name -> name of the files a password gave a new one
 
@@ -596,11 +600,11 @@ class Notebook:
     # -- writing --
     def save_notebook(self, seen=ANYTHING):
         self.data["modified"] = now_ms()
-        write_text(self.own_path, dumps_notebook(self.data), seen)
+        write_text(self.own_path, dumps_notebook(self.data), seen, self.guard)
         self.own_mark = mark(self.own_path)
 
     def save_page(self, page_id, seen=ANYTHING):
-        write_text(self.page_path(page_id), self.page_text(page_id), seen)
+        write_text(self.page_path(page_id), self.page_text(page_id), seen, self.guard)
         self.saved[page_id] = list(self.page(page_id)["items"])
         self.marks[page_id] = mark(self.page_path(page_id))
 

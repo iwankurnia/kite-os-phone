@@ -416,3 +416,10 @@ def test_it_is_quick_enough(tmp_path):
         field.words()
         took.append(time.perf_counter() - began)
     assert sorted(took)[len(took) // 2] < 0.012
+
+
+def test_after_a_tap_words_are_put_right_again(tmp_path):
+    field = Field(tmp_path)
+    field.write("makan ")
+    field.typist.tapped(T.time.monotonic() + 1)
+    assert not field.words() and field.write("besol ").endswith("besok ")

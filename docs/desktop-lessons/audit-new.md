@@ -22,3 +22,8 @@ Each was looked up in kite-os's own source on that day. All are mended here in f
 ## App Centre's box for the administrator's password
 - **What:** it does not say that it is one, so an on-screen keyboard may offer and learn words there.
 - **In kite-os today:** `kite-app-centre`, `askpass`. **Change:** kite-storage, one word (`input_purpose`).
+
+## Git's merge over a page that Notes has just saved
+- **What:** `git merge` looks at a page, runs `kite-notes-merge`, and then writes the page, whatever was saved there in between. The stroke is gone from the file, and Notes' next save takes that for the other computer's wish.
+- **Evidence:** `tests/notes/test_storm.py`, two clones and real git: 14 of 80 strokes gone without the turns.
+- **In kite-os today:** `kitenotes/sync.py`, `pull`, merges with nothing held against the window. **Change:** kite-notes, small (`sync.Files`); it needs `write_text(seen=, guard=)` of the first lesson.

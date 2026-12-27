@@ -76,7 +76,7 @@ class Gate:
     def __init__(self):
         self.go, self.write, self.fail = threading.Event(), model.write_text, None
 
-    def __call__(self, path, text, seen=model.ANYTHING):
+    def __call__(self, path, text, seen=model.ANYTHING, *_guard):
         assert self.go.wait(5)
         if self.fail:
             raise self.fail
