@@ -108,6 +108,15 @@ class Rounds(unittest.TestCase):
         counts = [sum(i == a for a, _t in w.asked) for i in w.took]
         self.assertLessEqual(max(counts) - min(counts), 1)
 
+    def test_no_waking_up_into_its_own_rest(self):
+        """The rest after a round that ends a little after a quarter hour: the phone woke at that quarter hour and asked every second whether it was over."""
+        for seconds in (*range(20, 420, 20), 92, 97, 180, 271):
+            w = World(self)
+            w.took[w.add("chat", every=15)] = seconds
+            w.life.settings["checkins"] = "often"
+            w.run(8)
+            self.assertEqual(w.wakes, len(w.asked), seconds)
+
     def test_with_the_phones_other_check_ins(self):
         """On the quarter hours everything else uses."""
         w = self.world

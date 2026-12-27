@@ -3,6 +3,7 @@ stays connected. The browser does the looking (kitebrowser/behind.py); the rules
 waking up is sleeper.py's own: there is no second scheduler and no timer for each app (docs/WEBAPPS.md).
 
 Costs: without an app that does something in the background, one watched folder."""
+import math
 import os
 import sys
 import time
@@ -135,12 +136,14 @@ class WebApps:
         """Unix time of the next look at any of them, on the quarter hours all else uses; None."""
         if self.busy or not self.apps:
             return None
-        now, times = time.time(), []
+        now, times, rest = time.time(), [], self.rest()
+        # (no quarter hour before the rest is over: the phone would wake for it and wait, asking every second)
+        free = math.ceil((now + rest) / policy.GRID) * policy.GRID if rest else 0
         for app in self.apps:
             step = self.step(app)
             if step is not None and self.allowed(app):
                 last = now - self.age(app)
-                times.append(max(policy.on_grid(last, step, now), policy.on_grid(now, self.rest(), now) if self.rest() else 0))
+                times.append(max(policy.on_grid(last, step, now), free))
         return min(times, default=None)
 
     def due(self, now=False):

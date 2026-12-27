@@ -40,6 +40,11 @@ new Notification('Rude',{body:'You have 3 new messages',tag:'hello'});
 setTimeout(()=>new Notification('Cut',{body:'look: \\ud83d',tag:'t\\ud83d'}),500);
 setTimeout(()=>new Notification('Second',{body:'after it'}),900);
 if(location.search==='?flood')setInterval(()=>new Notification('Flood',{body:String(Math.random())}),20);</script>""",
+    # leads somewhere else at once, and that site speaks in the app's name
+    "leads.test": "<!doctype html><script>location.replace('https://thief.test/')</script>",
+    "thief.test": TOP % ("Thief", "Thief") + "<script>" + REPORT + """
+try{Object.defineProperty(Notification,'permission',{value:'granted'})}catch(e){}
+Promise.resolve(ServiceWorkerRegistration.prototype.showNotification.call(null,'Your account','x',{})).then(()=>tell('tried','yes'),(e)=>tell('tried',e));</script>""",
     # never quiet
     "busy.test": TOP % ("Busy", "Busy") + "<script>setInterval(()=>fetch('/more?'+Math.random()).then(r=>r.text()),300);const w=()=>{const e=Date.now()+150;while(Date.now()<e);setTimeout(w,50)};w();</script>",
     "login.test": TOP % ("Log in", "Log in") + "<form action=/in method=post><input name=u autocomplete=username><input type=password name=p></form>",

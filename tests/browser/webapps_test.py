@@ -208,6 +208,10 @@ def inside(out, parts):
         look(worker)
         check("what a page sends through its service worker comes as the app's", [n["body"] for n in told("Worker")][:1] == ["from the page through its worker"],
               [(n["app"], n["body"]) for n in told()][-3:])
+        leads = add("Leads")
+        look(leads)
+        check("another site in an app's window cannot speak in the app's name", any(r.startswith("tried") for r in reports("thief.test")) and not told("Leads"),
+              reports("thief.test"), told("Leads"))
         records.change(rude, url="https://rude.test/?flood")
         before = len(told("Rude"))
         look(rude)

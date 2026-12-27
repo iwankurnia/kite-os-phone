@@ -51,12 +51,16 @@ class Page(background.Page):
         self.requests = {}
 
     # ---- what the engine says (Tab.on_app)
-    def heard_of(self, word):
+    def heard_of(self, word, where):
+        """WHERE: the address of the page that says it, known to our own world. app.js runs in every page this window comes to, and
+        in those it opens: what it says of the site's permission is that page's own word, which any script there can change."""
         kind = word[0]
         now = self.clock()
         if kind == "url" and len(word) == 3:
             self.urls = [*self.urls[-20:], (str(word[1]), str(word[2]))]
         elif kind == "note" and isinstance(word[1], dict) and self.app["notifications"]:
+            if self.tab.store.site(address.place_of(where), "notifications") is not True:
+                return
             self.show(dict(word[1], id="w%s" % len(self.numbers)))      # (its tap opens the address: the worker is not told)
             self.keep()
         elif kind == "badge" and isinstance(word[1], int):
