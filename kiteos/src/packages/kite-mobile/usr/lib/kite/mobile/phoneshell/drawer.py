@@ -48,6 +48,8 @@ class Start(Surface):
             box.set_redraw_on_allocate(False)
         self.column = self.browse
         self.scroller = self.glides(look.scroller(self.sheet))
+        # What is found lays itself out inside the page: up to the window it had the foot painted anew for each letter, too
+        self.scroller.get_child().set_resize_mode(Gtk.ResizeMode.QUEUE)
         over.add(self.scroller)
         self.veil = look.Veil(self.scroller, "start")
         over.add_overlay(self.veil)

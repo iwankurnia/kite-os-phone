@@ -12,6 +12,7 @@ A page change is drawn once; the compositor moves it (motion.py).
 """
 import sys
 
+import cairo
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -441,16 +442,27 @@ class PageStack(Gtk.Stack):
         return page
 
 
+def _drops(window):
+    """GTK's own drops under the text cursor: children of WINDOW that it shows and hides as it likes."""
+    found = []
+    window.forall(lambda w: found.append(w) if isinstance(w, Gtk.EventBox) and w.get_mapped() and
+                  "cursor-handle" in w.get_path().to_string() else None)
+    return found
+
+
+def blind_drop(window):
+    """The drop is there and nobody sees or touches it. GTK shows it again with every letter: hidden each time, it had the whole
+    window painted twice for each of them (a child that comes or goes: GTK repaints all of its parent)."""
+    for drop in _drops(window):
+        drop.set_opacity(0.0)
+        drop.input_shape_combine_region(cairo.Region())
+    return False
+
+
 def no_drop(window):
     """Takes away the drop under a text cursor that was touched. GTK leaves it where it was when the page moves under it (a
     conversation whose keyboard goes), and there it takes the touches."""
-    drops = []
-
-    def look(widget):
-        if isinstance(widget, Gtk.EventBox) and widget.get_mapped() and "cursor-handle" in widget.get_path().to_string():
-            drops.append(widget)
-    window.forall(look)
-    for drop in drops:
+    for drop in _drops(window):
         drop.hide()
     return False
 
@@ -465,7 +477,7 @@ def tell_field(window, motion, drops=True):
         spot = widget.translate_coordinates(window, 0, 0) if isinstance(widget, (Gtk.Entry, Gtk.TextView)) and \
             widget.get_mapped() and widget.get_editable() else None
         if spot is not None and not drops:
-            GLib.idle_add(no_drop, window)
+            GLib.idle_add(blind_drop, window)
         if spot is None:
             motion.field(0, 0, 0, 0)
         elif isinstance(widget, Gtk.TextView):
