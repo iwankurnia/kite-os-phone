@@ -267,6 +267,33 @@ def test_no_leave_to_set_the_clock_chip_is_no_reason_to_miss_it(place, clock):
     assert "WakeSystem" not in (place / "XDG_CONFIG_HOME" / "systemd" / "user" / "kite-clock-calendar.timer").read_text()
 
 
+def test_a_full_disk_and_the_next_reminder(place, monkeypatch):
+    """No room for a single letter: what is due is said, and the timer of the next one lies in the memory."""
+    import builtins
+    import errno
+    import types
+
+    from kiteplan import remind
+    from kiteplan.store import Store
+    store = Store()
+    put(store, "Dentist", "2027-02-01T09:00", reminders=[15])
+    put(store, "Team", "2027-02-01T11:00", reminders=[15])
+    now = at("2027-02-01T08:46").timestamp()
+    remind._say_until(now - 600)
+    real, calls = builtins.open, []
+
+    def full(path, mode="r", *more, **named):
+        if "w" in mode:
+            raise OSError(errno.ENOSPC, "No space left on device", path)
+        return real(path, mode, *more, **named)
+    monkeypatch.setattr(remind, "open", full, raising=False)
+    said = remind.remind(store, now, tell=lambda m, *_a, **_n: calls.append(m.event.title),
+                         run=lambda argv, **_how: calls.append(argv) or types.SimpleNamespace(returncode=0))
+    assert [m.event.title for m in said] == ["Dentist"] and calls[0] == "Dentist"
+    made = next(argv for argv in calls[1:] if argv[0] == "systemd-run")
+    assert "--on-calendar=" + time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(at("2027-02-01T10:45").timestamp())) in made and made[-1] == "--remind"
+
+
 def test_the_line_on_home(place):
     from kiteplan import remind
     from kiteplan.store import Store
