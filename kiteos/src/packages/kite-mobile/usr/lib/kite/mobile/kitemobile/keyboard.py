@@ -119,6 +119,8 @@ class Keys(Gtk.DrawingArea):
         if low != self.low:
             self.low = low
             self._changed()
+            if self.words is not None:
+                self.words.field(self.purpose, self.hints, False, self.action == "Search" or low)
             GLib.idle_add(self._as_high)
 
     def _as_high(self):
@@ -146,7 +148,8 @@ class Keys(Gtk.DrawingArea):
             self.page = K.first_page(purpose)
             self._changed()
         if self.words is not None:
-            self.words.field(purpose, hints, fresh, action == "Search")
+            # no strip on a screen that lies on its side: nothing is put right that nobody could see coming
+            self.words.field(purpose, hints, fresh, action == "Search" or self.low)
             self._think()
 
     def set_before(self, text, behind="", marked=False):
