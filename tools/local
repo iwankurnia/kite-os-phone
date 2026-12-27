@@ -17,7 +17,7 @@
 #                                     --slow: a tap, a swipe and the search, twenty times each, on a phone that is slow for a moment;
 #                                     --first: the first movements after a start beside the second; --turns [wrong]: the screen turned;
 #                                     --starts [TIMES]: Settings asked for at every moment around the pause of its process, three phones
-#                                     side by side; --deaf: listeners on Wayfire's socket that do not read; --short: a slow app as the keyboard goes; --dies [SEED [ROUNDS]]: what the compositor died of once; --lock-busy [quick|broken]: the lock while
+#                                     side by side; --deaf: listeners on Wayfire's socket that do not read; --short: a slow app as the keyboard goes; --lock-busy [quick|broken]: the lock while
 #                                     the compositor stands still)
 #                                     SLOWER=80 before it: all programs together get 80 % of one processor, nearer to a phone
 #   tools/local pin                   PINs with a real account and real PAM
@@ -104,11 +104,6 @@ case $what in
 		mkdir -p "$MINE"; rm -f "$MINE"/*.deb "$MINE"/*.so; mv "$MINE.new"/*.deb "$MINE.new"/*.so "$MINE/"; rm -rf "${MINE:?}.new"
 		ls -l "$MINE"
 		;;
-	sanitised) # our Wayfire and plug-ins with the address sanitiser, for run OUT --dies (a quarter of an hour)
-		turn
-		mkdir -p "$CACHE/sanitised"
-		box -e JOBS=4 -v "$REPO/kiteos/src:/src:ro" -v "$REPO/tests/mobile/sanitised.sh:/build.sh:ro" -v "$CACHE/sanitised:/out" docker.io/library/debian:trixie bash /build.sh
-		;;
 	screens|run)
 		out=$(mkdir -p "${1:?where to?}" && cd "$1" && pwd); shift
 		turn
@@ -117,7 +112,6 @@ case $what in
 			compgen -G "$p/*.deb" > /dev/null || continue
 			more+=(-v "$p:/plugins:ro"); echo "tools/local: plug-ins from $p" >&2; break
 		done
-		[ "${1:-}" != --dies ] || [ ! -d "$CACHE/sanitised/root" ] || { more+=(-v "$CACHE/sanitised:/sanitised:ro"); MEMORY=2200m; }
 		[ -z "${SLOWER:-}" ] || more+=(--cpu-period=10000 --cpu-quota=$((SLOWER * 100)))
 		# The person in the container is the owner's own account outside: it may use the graphics chip as the
 		# desktop does, and nothing on the laptop has to be opened for it
