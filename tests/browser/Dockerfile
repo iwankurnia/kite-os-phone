@@ -12,3 +12,7 @@ RUN curl -fsSL https://static.rust-lang.org/rustup/dist/$(uname -m)-unknown-linu
 ENV CARGO_HOME=/opt/cargo RUSTUP_HOME=/opt/rustup PATH=/opt/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # saved passwords: the keyring their key lies in
 RUN apt-get update -q && apt-get install -y -q --no-install-recommends gnome-keyring gir1.2-secret-1 python3-cryptography wl-clipboard polkitd && rm -rf /var/lib/apt/lists/*
+# printing to a real CUPS with a printer that is a program (ippeveprinter), and a real sound server for the microphone
+RUN apt-get update -q && apt-get install -y -q --no-install-recommends cups-daemon cups-client cups-filters cups-ipp-utils avahi-daemon poppler-utils \
+    pipewire pipewire-pulse wireplumber pulseaudio-utils libasound2-plugins alsa-utils gstreamer1.0-pipewire strace && rm -rf /var/lib/apt/lists/*
+RUN apt-get update -q && apt-get install -y -q --no-install-recommends libpulse-dev xdg-desktop-portal xdg-desktop-portal-gtk && rm -rf /var/lib/apt/lists/*

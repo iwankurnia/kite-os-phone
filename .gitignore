@@ -14,6 +14,8 @@ efs*
 # built by kiteos/src/scripts/build-browser.sh
 /kiteos/src/browser/filters/target/
 /kiteos/src/packages/kite-browser/usr/lib/kite/browser/kite-browser-filters
+/kiteos/src/packages/kite-browser/usr/lib/kite/browser/kite-browser-sound
+/kiteos/src/browser/sound/target/
 /kiteos/src/packages/kite-browser/usr/lib/kite/browser/extension/
 /kiteos/src/packages/kite-browser/usr/share/kite/browser/lists/
 __pycache__/

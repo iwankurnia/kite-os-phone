@@ -97,6 +97,23 @@ ACCESS_XML = """<node><interface name="org.freedesktop.impl.portal.Access">
 <arg type="u" direction="out"/><arg type="a{sv}" direction="out"/></method></interface></node>"""
 
 
+PAGES = "org.kiteos.Browser.Pages"               # what kite-browser's pages are called at the portal (kitebrowser/shut.py)
+
+
+def ask_browser(bus, handle, camera, answer):
+    """Which page wants the camera, and may it? The browser knows, and asks with the site's name. Nothing else is a page given here."""
+    def said(_bus, result):
+        try:
+            answer(0 if bus.call_finish(result).unpack()[0] else 1)
+        except GLib.Error as e:
+            log("the browser: %s" % e.message)
+            answer(1)
+    if not camera:
+        return answer(1)
+    return bus.call("org.kiteos.Browser", "/org/kiteos/Browser/Pages", "org.kiteos.Browser1", "MayFilm", GLib.Variant("(o)", (handle,)),
+                    GLib.VariantType("(b)"), Gio.DBusCallFlags.NO_AUTO_START, GLib.MAXINT, None, said)
+
+
 class Access:
     """The portal's "may this app use the camera, the microphone, your place?"
     (org.freedesktop.impl.portal.Access), as a card of the shell's."""
@@ -110,7 +127,10 @@ class Access:
                                        None, None)
 
     def _call(self, _bus, _sender, _path, _interface, _method, params, invocation):
-        _handle, app_id, _parent, title, subtitle, body, options = params.unpack()
+        handle, app_id, _parent, title, subtitle, body, options = params.unpack()
+        if app_id == PAGES:
+            camera = options.get("icon") == "camera-web-symbolic" and not self.shell.locked
+            return ask_browser(_bus, handle, camera, lambda code: invocation.return_value(GLib.Variant("(ua{sv})", (code, {}))))
         app = self.shell.apps.by_key(app_id)
 
         def answer(code):
@@ -120,7 +140,7 @@ class Access:
                     invocation.return_value(GLib.Variant("(ua{sv})", (code, {})))
         if app_id in self.open or self.shell.locked:
             invocation.return_value(GLib.Variant("(ua{sv})", (1, {})))
-            return
+            return None
         self.open[app_id] = card(self.shell, title or "Allow %s?" % (app.name if app else "this app"),
                                  "\n".join(t for t in (subtitle, body) if t),
                                  [(str(options.get("grant_label") or "Allow"), lambda: answer(0), True),

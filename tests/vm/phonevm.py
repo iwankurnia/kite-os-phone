@@ -654,6 +654,8 @@ def second_start(folder, out, r):
     shown.stop()
     kinds = [k for _t, k, _w in shown.frames]
     r.check("no text before the start screen", "start" in kinds and "something else" not in kinds[:kinds.index("start")], str(kinds))
+    half = [(at, end) for (at, kind, _w), (end, *_rest) in zip(shown.frames, shown.frames[1:]) if kind == "half drawn"]
+    r.check("and the start screen is there at once", all(end - at < 1 for at, end in half), str(half))
     r.check("from power on to the sign-in: the start screen, and nothing in between", shown.between() == ["start"] and
             "black" not in kinds[kinds.index("start"):], str(kinds))
     r.check("with a spinner that turns", len(shown.spins) >= 10, "%d steps of it seen" % len(shown.spins))

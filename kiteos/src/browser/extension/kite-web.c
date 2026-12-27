@@ -6,6 +6,8 @@
  * - sends "Sec-GPC: 1" (do not sell or share my data) with every request;
  * - takes what follows people from site to site out of the addresses of pages
  *   (utm_..., fbclid) before anything is asked for. Which names: address.py;
+ * - shuts the phone's cameras and sound chips away from the process, before the
+ *   first page is in it (wall_off);
  * - gives the process a name the browser finds in /proc ("tab-" and a random
  *   number) and tells each page's view that name, to pause it and to
  *   read its memory. Inside its sandbox it does not know its own number.
@@ -16,8 +18,20 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
+#define _GNU_SOURCE
+#include <dirent.h>
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/landlock.h>
+#include <signal.h>
+#include <stdatomic.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/prctl.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #include <webkit2/webkit-web-extension.h>
 
 #define BLOCKED_START "Content blocker prevented frame displaying "
@@ -157,6 +171,37 @@ static void document_loaded(WebKitWebPage *page, gpointer data)
     say_where(page);
 }
 
+/* The page is about to have WebKit look for microphones or cameras. That search takes in GStreamer's part for PipeWire, which
+ * finds no way out of the sandbox, says that all is well (gstpipewiredeviceprovider.c, "failed: return TRUE") and counts as
+ * started since. When somebody has then said yes to a camera, WebKit starts the same part with the way the portal gives; what is
+ * started is not started again, and no camera was found in a process that had looked for anything before. Without a rank the
+ * search passes it over, and the portal's way asks for it by its name. (GST_PLUGIN_FEATURE_RANK is for elements only.
+ * GStreamer is in the process with WebKit; taken by name, so that this file needs nothing of it when it is built.) */
+static void ready_for_camera(void)
+{
+    gboolean (*start)(int *, char ***, GError **) = (gboolean (*)(int *, char ***, GError **)) dlsym(RTLD_DEFAULT, "gst_init_check");
+    gpointer (*by_name)(const char *) = (gpointer (*)(const char *)) dlsym(RTLD_DEFAULT, "gst_device_provider_factory_find");
+    void (*rank)(gpointer, guint) = (void (*)(gpointer, guint)) dlsym(RTLD_DEFAULT, "gst_plugin_feature_set_rank");
+    if (!start || !by_name || !rank || !start(NULL, NULL, NULL))
+        return;
+    gpointer factory = by_name("pipewiredeviceprovider");
+    if (factory) {
+        rank(factory, 0);
+        g_object_unref(factory);
+    }
+}
+
+static gboolean told(WebKitWebPage *page, WebKitUserMessage *message, gpointer data)
+{
+    (void) page;
+    (void) data;
+    if (!g_str_equal(webkit_user_message_get_name(message), "camera"))
+        return FALSE;
+    ready_for_camera();
+    webkit_user_message_send_reply(message, webkit_user_message_new("camera", NULL));
+    return TRUE;
+}
+
 static void page_created(WebKitWebExtension *extension, WebKitWebPage *page, gpointer data)
 {
     Page *self = g_new0(Page, 1);
@@ -168,6 +213,7 @@ static void page_created(WebKitWebExtension *extension, WebKitWebPage *page, gpo
     g_signal_connect(page, "console-message-sent", G_CALLBACK(console_message), self);
     g_signal_connect(page, "send-request", G_CALLBACK(send_request), NULL);
     g_signal_connect(page, "document-loaded", G_CALLBACK(document_loaded), NULL);
+    g_signal_connect(page, "user-message-received", G_CALLBACK(told), NULL);
     if (!process_name) {     /* not the page's number: a page keeps that when it moves to another process */
         process_name = 1 + g_random_int();
         g_snprintf(name, sizeof name, "tab-%" G_GUINT64_FORMAT, process_name);
@@ -176,15 +222,142 @@ static void page_created(WebKitWebExtension *extension, WebKitWebPage *page, gpo
     say_where(page);
 }
 
+/* --- cameras and sound chips ---------------------------------------------
+ * WebKit puts every /dev/videoN, /dev/mediaN and /dev/snd into the sandbox of
+ * every page (BubblewrapLauncher.cpp: "we still need v4l2 for video decoding",
+ * "the ultimate fallback to raw ALSA"), and nothing in its interface can stop
+ * it. A page that has taken over this process could film and listen without a
+ * question. What a page may do goes other ways: a camera comes through the
+ * portal, sound through the sound server (kite-browser-sound).
+ *
+ * Landlock lets a process give up rights for good, itself and all it starts:
+ * from here on no file in /dev may be opened but those that are named. ALLOWED:
+ * the chip's film decoder, which is a "video device" as well; the browser has
+ * asked each one what it is. */
+#ifndef LANDLOCK_RESTRICT_SELF_TSYNC
+#define LANDLOCK_RESTRICT_SELF_TSYNC (1U << 3)
+#endif
+#define WALL_SIGNAL (SIGRTMIN + 12)     /* used by nobody here: WebKit stops its threads with SIGUSR1 */
+static int wall = -1;
+#define MOST_THREADS 512
+static atomic_int walled[MOST_THREADS], walls;      /* the threads that have done it; what is negative could not */
+
+static void wall_here(int number)
+{
+    int before = errno, at;     /* only system calls: this runs in the middle of anything */
+    int good = syscall(SYS_landlock_restrict_self, wall, 0) == 0;
+    (void)number;
+    at = atomic_fetch_add(&walls, 1);
+    if (at < MOST_THREADS)
+        atomic_store(&walled[at], (int)syscall(SYS_gettid) * (good ? 1 : -1));
+    errno = before;
+}
+
+static gboolean has_wall(int thread)
+{
+    for (int n = MIN(atomic_load(&walls), MOST_THREADS) - 1; n >= 0; n--)
+        if (atomic_load(&walled[n]) == thread)
+            return TRUE;
+    return FALSE;
+}
+
+/* A kernel older than 7.0 does it for one thread at a time, and WebKit has some
+ * already: each is asked by a signal, until all that are there have answered.
+ * One that ends meanwhile leaves the list, one that begins starts behind the
+ * wall of the thread that made it, or is asked in the next round. */
+static gboolean wall_each_thread(void)
+{
+    struct sigaction ours = { .sa_handler = wall_here, .sa_flags = SA_RESTART }, before;
+    gboolean all = FALSE;
+    sigfillset(&ours.sa_mask);
+    sigaction(WALL_SIGNAL, &ours, &before);
+    wall_here(0);
+    for (int round = 0; round < 1000 && !all && atomic_load(&walls) < MOST_THREADS; round++) {
+        struct dirent *entry;
+        DIR *threads = opendir("/proc/self/task");
+        if (!threads)
+            break;
+        all = TRUE;
+        while ((entry = readdir(threads))) {
+            int thread = atoi(entry->d_name);
+            if (thread > 0 && !has_wall(thread)) {
+                all = FALSE;
+                if (round % 50 == 0)        /* (it may only be slow) */
+                    syscall(SYS_tgkill, getpid(), thread, WALL_SIGNAL);
+            }
+        }
+        closedir(threads);
+        if (!all)
+            g_usleep(2000);
+    }
+    if (all)
+        sigaction(WALL_SIGNAL, &before, NULL);
+    return all;
+}
+
+static void may_open(const char *folder, const char *name, guint64 what)
+{
+    g_autofree char *path = g_build_filename(folder, name, NULL);
+    struct landlock_path_beneath_attr rule = { .allowed_access = what, .parent_fd = open(path, O_PATH | O_CLOEXEC | O_NOFOLLOW) };
+    struct stat is;
+    if (rule.parent_fd < 0)
+        return;
+    if (fstat(rule.parent_fd, &is) == 0 && !S_ISLNK(is.st_mode))       /* (what a link leads to is asked, not the link) */
+        syscall(SYS_landlock_add_rule, wall, LANDLOCK_RULE_PATH_BENEATH, &rule, 0);
+    close(rule.parent_fd);
+}
+
+static void all_but(const char *folder, char **allowed, guint64 what)
+{
+    struct dirent *entry;
+    DIR *files = opendir(folder);
+    if (!files)
+        return;
+    while ((entry = readdir(files))) {
+        const char *name = entry->d_name;
+        gboolean device = !strcmp(folder, "/dev");
+        if (!strcmp(name, ".") || !strcmp(name, "..") || (!device && !strcmp(name, "dev")))
+            continue;
+        if (device && (g_str_has_prefix(name, "video") || g_str_has_prefix(name, "media") || g_str_has_prefix(name, "v4l") || !strcmp(name, "snd"))
+                && !(allowed && g_strv_contains((const char *const *)allowed, name)))
+            continue;
+        may_open(folder, name, what);
+    }
+    closedir(files);
+}
+
+static gboolean wall_off(char **allowed)
+{
+    guint64 what = LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_WRITE_FILE;
+    struct landlock_ruleset_attr rules = { .handled_access_fs = what };
+    gboolean done;
+    if (syscall(SYS_landlock_create_ruleset, NULL, 0, LANDLOCK_CREATE_RULESET_VERSION) < 1)
+        return FALSE;       /* a kernel without it: as before */
+    wall = (int)syscall(SYS_landlock_create_ruleset, &rules, sizeof rules.handled_access_fs, 0);
+    if (wall < 0)
+        return FALSE;
+    all_but("/", allowed, what);
+    all_but("/dev", allowed, what);
+    prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+    done = syscall(SYS_landlock_restrict_self, wall, LANDLOCK_RESTRICT_SELF_TSYNC) == 0 || wall_each_thread();
+    close(wall);
+    return done;
+}
+
 static void read_lists(GVariant *lists)
 {
     g_autoptr(GVariantIter) names = NULL, starts = NULL;
+    g_auto(GStrv) devices = NULL;
     GPtrArray *found = g_ptr_array_new();
     const char *word;
-    if (!lists || !g_variant_is_of_type(lists, G_VARIANT_TYPE("(asas)")))
+    if (!lists || !g_variant_is_of_type(lists, G_VARIANT_TYPE("(asasas)"))) {
+        wall_off(NULL);
         return;
+    }
     tracking = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
-    g_variant_get(lists, "(asas)", &names, &starts);
+    g_variant_get(lists, "(asas^as)", &names, &starts, &devices);
+    if (!wall_off(devices))
+        g_message("kite-web: the cameras are not shut away from this page");
     while (g_variant_iter_next(names, "&s", &word))
         g_hash_table_add(tracking, g_strdup(word));
     while (g_variant_iter_next(starts, "&s", &word))

@@ -1,7 +1,8 @@
 #!/bin/bash
-# Build the two compiled parts of kite-browser for this processor and put them
+# Build the three compiled parts of kite-browser for this processor and put them
 # into packages/kite-browser, for build-packages.sh to pack:
 #   usr/lib/kite/browser/kite-browser-filters      ad-blocking lists -> WebKit's rules (Rust)
+#   usr/lib/kite/browser/kite-browser-sound        between pages and the sound server (Rust, nothing but its own code)
 #   usr/lib/kite/browser/extension/kite-web.so     the part inside each tab (C)
 #   scripts/build-browser.sh
 # Needs gcc, pkg-config, libwebkit2gtk-4.1-dev and a newer Rust than Debian 13
@@ -43,6 +44,9 @@ gcc -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations -shared -f
 strip --strip-unneeded "$TO/extension/kite-web.so"
 (cd "$SRC/filters" && cargo test --locked --release && cargo build --locked --release)
 install -m 755 "$SRC/filters/target/release/kite-browser-filters" "$TO/kite-browser-filters"
+export CARGO_TARGET_DIR=$SRC/filters/target
+(cd "$SRC/sound" && cargo test --locked --release && cargo build --locked --release)
+install -m 755 "$CARGO_TARGET_DIR/release/kite-browser-sound" "$TO/kite-browser-sound"
 arch=$(dpkg --print-architecture)
 sed -i "s/^Architecture: .*/Architecture: $arch/" "$REPO/packages/kite-browser/DEBIAN/control"
-ls -l "$TO/kite-browser-filters" "$TO/extension/kite-web.so"
+ls -l "$TO/kite-browser-filters" "$TO/kite-browser-sound" "$TO/extension/kite-web.so"

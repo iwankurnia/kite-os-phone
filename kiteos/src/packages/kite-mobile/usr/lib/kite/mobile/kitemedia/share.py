@@ -109,7 +109,8 @@ def _hand_over(window, paths):
 def folder_for_now():
     """Where a file is made that only exists to be shared; what is older than a
     day is thrown away then."""
-    folder = os.path.join(GLib.get_user_cache_dir(), "kite", "share")
+    # (the browser keeps GLib's idea of the cache folder away from its pages, and has none)
+    folder = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "kite", "share")
     os.makedirs(folder, mode=0o700, exist_ok=True)
     for name in os.listdir(folder):
         path = os.path.join(folder, name)

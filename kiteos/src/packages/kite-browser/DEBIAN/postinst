@@ -1,5 +1,18 @@
 #!/bin/sh
 set -e
+if [ "$1" = configure ] || [ "$1" = triggered ]; then
+    # GStreamer's list of what can play what, made once for everybody: else the first page with a film on a new phone,
+    # and after each update of a plug-in, waits until all of them were looked through (kitebrowser/engine.py)
+    mkdir -p /var/cache/kite-browser
+    rm -f /var/cache/kite-browser/codecs.*
+    if GST_REGISTRY_1_0=/var/cache/kite-browser/codecs.new HOME=/nonexistent timeout 120 python3 -I -c \
+        'import gi; gi.require_version("Gst", "1.0"); from gi.repository import Gst; Gst.init(None)' > /dev/null 2>&1 &&
+        [ -s /var/cache/kite-browser/codecs.new ]; then
+        chmod 644 /var/cache/kite-browser/codecs.new
+        mv /var/cache/kite-browser/codecs.new /var/cache/kite-browser/codecs.bin
+    fi
+fi
+[ "$1" != triggered ] || exit 0
 if [ "$1" = configure ]; then
     # Above Brave's 201: a program that asks for "the browser" gets the one the phone came with
     update-alternatives --install /usr/bin/x-www-browser x-www-browser /usr/bin/kite-browser 250 >/dev/null

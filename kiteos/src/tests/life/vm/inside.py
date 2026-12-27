@@ -872,7 +872,7 @@ def test_sleep():
 
 # QEMU's machine sleeps to memory properly once: the second time the first
 # wake-up is still noted and it is awake at once. Hence a machine for each of these.
-ALONE = ("test_sleep", "test_check_in_asleep", "test_clock_rings", "test_woken_early", "test_before_the_sign_in")
+ALONE = ("test_sleep", "test_check_in_asleep", "test_clock_rings", "test_woken_early", "test_before_the_sign_in", "test_web_chat")
 
 
 def test_check_in_asleep():
@@ -958,6 +958,52 @@ def test_before_the_sign_in():
     subprocess.run(["systemctl", "stop", "life-session.service"])
     ok = wait(lambda: "nobody is signed in" in journal(since), 30)
     check("signed out: it waits again", ok, "" if ok else journal(since)[-1500:])
+
+
+def test_web_chat():
+    """A chat as a web app, from the message to the finger on its notification, while KiteOS pauses the browser: the real
+    browser, WebKit and its page, kitelife's freezer, KiteOS's notification server. The machine needs WebKit for it
+    (prepare.sh with BROWSER=1; life.yml, "chat")."""
+    asked = lambda word="": [line for line in read("/tmp/chat/asked").splitlines() if word in line]  # noqa: E731
+    card = next(n for n in os.listdir("/sys/class/net") if n != "lo")       # (without any address but the machine's own no name is looked up)
+    subprocess.run("ip link set %s up; ip addr add 10.0.2.15/24 dev %s; ip route add default via 10.0.2.2" % (card, card), shell=True, check=False)
+    server = subprocess.Popen(["python3", "/test/chat.py", "serve"], stdout=subprocess.PIPE, text=True)
+    server.stdout.readline()
+    notes = subprocess.Popen(["systemd-run", "--user", "--pipe", "-q", "--unit=life-notes", "python3", "/test/chat.py", "notes"], user=UID, group=UID,
+                             extra_groups=groups(), env=env(), cwd="/home/kite", stdin=subprocess.DEVNULL, stdout=open("/tmp/notes.log", "w"), stderr=subprocess.STDOUT)
+    wait(lambda: os.path.exists("/tmp/chat/notes"), 20)
+    chat = user("python3", "/test/chat.py", "install").stdout.strip().split("\n")[-1]
+    window("life-b")
+    start(chat, "/usr/bin/kite-browser", "--app=" + chat)
+    up = wait(lambda: asked("/news"), 60)
+    check("the web app runs, and its site may send notifications", up and asked("/permission?granted"), asked()[-3:] or read("/tmp/%s.log" % chat)[-1500:])
+    if not up:
+        say(user("curl", "-sS", "https://chat.test/news?0").stdout)
+        picture("chat")
+    ask(LIFE, "SetPolicy", "ss", chat, "checkin")
+    wf("kite-mobile/open", app_id="life-b")     # (as a person goes there: window-rules/focus-view would leave the plug-in believing the chat is in front)
+    check("behind another app it is paused, the browser and the page", wait(lambda: frozen(chat), 40), app_info(chat))
+    time.sleep(2)
+    before = len(asked())
+    with open("/tmp/chat/say", "a") as f:
+        f.write("The wind is right.\n")
+    time.sleep(5)
+    check("a message for it wakes nobody", frozen(chat) and len(asked()) == before, len(asked()) - before)
+    ask(LIFE, "CheckNow")
+    note = wait(lambda: "The wind is right." in read("/tmp/chat/notes"), 15)
+    check("at the next check-in the page asks, and the message stands in the shade", note, read("/tmp/chat/notes")[-300:])
+    check("with the site's name under it", "chat.test" in read("/tmp/chat/notes"))
+    check("and it is paused again", wait(lambda: frozen(chat), 60), app_info(chat))
+    user("systemctl", "--user", "kill", "--kill-whom=main", "-s", "SIGUSR1", "life-notes.service")
+    check("a finger on it lets the browser go on", wait(lambda: not frozen(chat), 3))
+    check("the page hears of it", wait(lambda: asked("/clicked?1"), 10), asked()[-3:])
+    front = wait(lambda: next((v["app-id"] for v in wf("window-rules/list-views") if v.get("activated") and v["app-id"] == chat), None), 10)
+    check("and its window is in front", front == chat, [(v["app-id"], v.get("activated")) for v in wf("window-rules/list-views")] + [wf("kite-mobile/state")])
+    check("nothing went wrong in it", "Traceback" not in read("/tmp/%s.log" % chat), read("/tmp/%s.log" % chat)[-1500:])
+    end(chat)
+    server.kill()
+    user("systemctl", "--user", "stop", "life-notes.service")
+    notes.wait(5)
 
 
 def test_event_while_asking():
@@ -1402,9 +1448,9 @@ def main():
              test_second_start, test_two_scopes, test_terminal, test_locks, test_commands_and_transfers,
              test_asked_to_go_on, test_sound, test_shared_check_in,
              test_idle_cost, test_ended_by_the_kernel, test_memory, test_crash, test_hang, test_cut_off, test_forty, test_calls, test_event_while_asking,
-             test_sleep, test_check_in_asleep, test_clock_rings, test_woken_early, test_before_the_sign_in, test_accounts, test_clock_set, test_sign_out, shutdown]
+             test_sleep, test_check_in_asleep, test_clock_rings, test_woken_early, test_before_the_sign_in, test_web_chat, test_accounts, test_clock_set, test_sign_out, shutdown]
     if PHONE:
-        tests, only = list(PHONE_TESTS), []
+        tests, only = [test_web_chat] if "test_web_chat" in only else list(PHONE_TESTS), []
     try:
         nobody = only == ["test_before_the_sign_in"]
         if not nobody:

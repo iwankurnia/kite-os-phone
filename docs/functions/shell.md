@@ -147,10 +147,12 @@ tests/mobile/test_shell_rules.py; `engine`, `app_test` = tests/browser. "read" n
 | Reload, stop, back, forward, tabs, new, close, Undo, Close all, private tabs | | engine, app_test, drag_test | tabs in the store | ok |
 | Shields, what was blocked, Forget this site, permissions of a site | | engine | store, WebKit | ok |
 | Menu: Bookmark, Share, Downloads, Find, Reader, Zoom, Desktop site, Install as an app | | engine, screens, app_test (web app) | store, .desktop file | ok |
-| Share | copy, mail, message, another browser | read `sheets.share` | default apps | ok; the shell offers no `org.kiteos.Share1`, so it is always its own sheet |
+| Share | the shell's sheet: message, mail, other browsers, Copy | phone_test (share), screen `shell-share-link` | `kite-share --text` | ok |
 | A page's questions (8), alert, confirm, prompt, sign-in, files, colours, lists | | engine, screens | | ok |
-| A page's own Print button | | read `engine` "print" | | mended: did nothing in silence; now says that pages cannot be printed yet. Left: printing |
-| Downloads: open, stop, off the list, to the bin | | engine (downloads), read `downloads.py` | Downloads folder | mended: a failed one (no room, no folder) was silent; the bin was offered for a file that never came |
+| Print (menu, a page's own button) | a printer, a PDF in Downloads | phone_test (print), screens `browser-print*` | a printer that is a program, `pdftotext` | ok; a real printer: only the phone |
+| A page wants a photo | Camera, photos, files | phone_test (a photo), screens `browser-photo-*`, `camera-for-photo` | the page has the file | ok |
+| A page known for fraud | a warning, Go back, open it all the same | phone_test (known fraud), test_kept | | ok |
+| Downloads: open, try again, stop, off the list, to the bin; there after a restart | | engine, phone_test (downloads), test_kept | Downloads folder | mended: a failed one (no room, no folder) was silent; the bin was offered for a file that never came |
 | History, Clear (4 spans), Bookmarks, import, export | | engine (forgotten), test_address | store | mended: times in 24 hours whatever was chosen |
 | Settings: search with, default browser, text size, keep tabs, lists, cookie questions, web apps | | screens, read `pages.Settings` | store, mimeapps.list | mended: a default that could not be set was silent |
 | Video calls, films with Widevine | not offered | docs/BROWSER.md | | known |

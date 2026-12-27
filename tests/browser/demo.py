@@ -40,6 +40,10 @@ def page(host, path):
                 "<article><main><h1>How a town learnt to fly</h1><h2>The first morning</h2>" + "<p>%s</p>" % WORDS * 3 + "<h2>What the wind does</h2><blockquote>"
                 "You do not hold a kite. You keep it company.</blockquote><ul><li>South wind: the wall is the place.</li><li>West wind: wait an hour.</li></ul>"
                 + "<p>%s</p>" % WORDS * 4 + "</main></article>")
+    if host == "forms.test" and path.startswith("/photo"):
+        return (HEAD.replace("@", "Send in your kite") + SKY + "<main><h1>Send in your kite</h1><p>One photo of it in the air, and one of who made it.</p>"
+                "<label class=b style='height:48px'>Add a photo<input type=file accept='image/*' multiple%s style='position:absolute;width:1px;height:1px;opacity:0;padding:0;border:0'></label></main>"
+                % (" capture" if "capture" in path else ""))
     if host == "forms.test":
         return (HEAD.replace("@", "Questions") + "<main><h1>Questions</h1><button class=b onclick=\"alert('The parade starts at four.')\">Say it</button>"
                 "<button class=b onclick=\"prompt('Name your kite','Swift')\">Name</button><button class=b onclick='navigator.geolocation.getCurrentPosition(()=>{},()=>{})'>"

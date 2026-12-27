@@ -35,7 +35,7 @@ Weather ([../WEATHER.md](../WEATHER.md)). **Nothing has run on the phone.**
 | GitHub | Shell screens 52041236163 | success |
 | GitHub | Phone screens 52041233499 | one finding: `weather-old` had got the real weather from the internet; the tests have a server of their own since, 0 findings on the laptop. All else green |
 | GitHub | KiteOS tests 52043795871 (one test was red before: Weather opened the browser inside its own scope; mended), Browser 52043791922 | success |
-| GitHub | Image 52041238606 | IMAGE |
+| GitHub | Image 52041238606, all of it | Calendar and Weather open in the real system. One check red: Settings had not shown its window after 45 s in the emulator, cause not seen; again with the last code (52056158692, `otherwise_done`): every app opens, all green. In between 52054537192 stopped at "busybox has no poweroff": `grep -q` in a pipe with pipefail, mended in `image/build-initramfs.sh` |
 
 ## Only the phone can tell
 1. Whether a real thumb is served as well as the made-up one: write twenty sentences in each language, count what is put right wrongly. The numbers to turn are `near` and the prices at the head of `wordlist.py`.

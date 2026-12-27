@@ -25,12 +25,14 @@ gi.require_version("WebKit2", "4.1")
 gi.require_version("Soup", "3.0")
 from gi.repository import Gio, GLib, Soup, WebKit2  # noqa: E402
 
-from . import CACHE, FOR_PAGES, LIB, SHARE, address, ime, memory, signin  # noqa: E402
+from . import CACHE, FOR_PAGES, LIB, SHARE, address, ime, memory, shut, signin  # noqa: E402
 
 VERSION = "%d.%d" % (WebKit2.get_major_version(), WebKit2.get_minor_version())
-AGENT = "Mozilla/5.0 (X11; Linux %s) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 %sSafari/605.1.15"
-MOBILE = AGENT % ("aarch64", "Mobile ")             # the same for every KiteOS phone
-DESKTOP = AGENT % ("x86_64", "")                    # and for every "desktop site"
+AGENT = "Mozilla/5.0 (%s) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 %sSafari/605.1.15"
+# The same for every KiteOS phone. Not "X11": YouTube, Facebook and others take that for a computer, whatever stands behind
+# it, and send their large pages (asked on 27 December 2026)
+MOBILE = AGENT % ("Linux; aarch64", "Mobile ")
+DESKTOP = AGENT % ("X11; Linux x86_64", "")         # and for every "desktop site"
 DESKTOP_WIDTH = 1000
 WORLD = "kite"
 MODEL = WebKit2.CacheModel.DOCUMENT_BROWSER
@@ -44,6 +46,11 @@ BLOCKED_KEPT = 300                                  # addresses of blocked thing
 QUIET = ("Gamepads", "PrivateClickMeasurement", "SpeechSynthesisAPI", "SpeculationRulesPrefetch", "WebGLTimerQueries",
          "EnumeratingVisibleNetworkInterfaces", "GenericCueAPI", "SKAttribution")
 LOUD = ("GlobalPrivacyControl",)                    # and on: navigator.globalPrivacyControl
+# Whose player gives way to player.js. Everywhere else nothing of ours runs among a page's own scripts.
+PLAYER = ["https://%s/*" % host for host in ("www.youtube.com", "m.youtube.com", "music.youtube.com", "www.youtube-nocookie.com")]
+
+
+MADE = "/var/cache/kite-browser"                    # GStreamer's list as the package has made it (DEBIAN/postinst)
 
 
 def media_folder():
@@ -52,27 +59,51 @@ def media_folder():
 
 
 def media_lists():
+    """The lists of this account. (The package's knows no decoder of the chip: there was none where it was made.)"""
     if not os.path.isdir(media_folder()):
         return []
     return [e.path for e in os.scandir(media_folder()) if e.name.startswith("registry.") and e.name.endswith(".bin")]
 
 
-def media_register(done=None):
-    """GStreamer's list of what can play what: made here, again after an update of its plug-ins, and only read by
-    pages. A page's process has no place to keep one, so each page with a film looked through all plug-ins anew."""
-    lists = media_lists
+def _plugins_changed():
+    return max((os.stat(folder).st_mtime for folder in _plugin_folders("/usr/lib")), default=0)
 
+
+def media_right():
+    """The list that is right as it is, or None: newer than the plug-ins, and made while the chip's decoders were the same."""
+    newest, codecs = _plugins_changed(), " ".join(shut.decoders())
+    for path in sorted(media_lists(), key=lambda path: -os.stat(path).st_mtime):
+        try:
+            with open(path + ".decoders", encoding="ascii") as f:
+                before = f.read()
+        except OSError:
+            before = ""
+        if os.stat(path).st_mtime > newest and before == codecs:
+            return path
+    made = os.path.join(MADE, "codecs.bin")
+    return made if not codecs and os.path.exists(made) and os.stat(made).st_mtime > newest else None
+
+
+def media_register(done=None):
+    """GStreamer's list of what can play what: made here, again after an update of its plug-ins or when the chip's
+    decoder has come, and only read by pages. A page's process has no place to keep one, so each page with a film looked
+    through all plug-ins anew."""
     def end():
         use_media_list()
         if done:
             done()
-    newest = max((os.stat(folder).st_mtime for folder in _plugin_folders("/usr/lib")), default=0)
-    if any(os.stat(path).st_mtime > newest for path in lists()):
+    if media_right():
         return end()
+    codecs = " ".join(shut.decoders())
 
     def made(*_):
-        for path in lists():
+        for path in media_lists():
             os.utime(path)                      # (GStreamer leaves a list alone that is still right)
+            try:
+                with open(path + ".decoders", "w", encoding="ascii") as f:
+                    f.write(codecs)
+            except OSError:
+                pass
         end()
     code = "import gi; gi.require_version('Gst', '1.0'); from gi.repository import Gst; Gst.init(None)"
     try:
@@ -82,13 +113,15 @@ def media_register(done=None):
         launcher.spawnv(["nice", "-n", "15", sys.executable, "-I", "-c", code]).wait_async(None, made)
     except GLib.Error:
         return end()
+    return None
 
 
 def use_media_list():
-    """Pages take the list that is there: its name has the processor in it, in GStreamer's own words."""
-    found = media_lists()
+    """Pages take the list that is there: its name has the processor in it, in GStreamer's own words. One that is not quite
+    right any more is still better than none."""
+    found = media_right() or max(media_lists(), key=lambda path: os.stat(path).st_mtime, default=None)
     if found:
-        os.environ["GST_REGISTRY_1_0"] = max(found, key=lambda path: os.stat(path).st_mtime)
+        os.environ["GST_REGISTRY_1_0"] = found
 
 
 def _plugin_folders(top):
@@ -187,6 +220,8 @@ class Engine:
         self.tabs = []
         self.on_download = None
         self.hidden = False
+        self.named = False                      # the first process for pages has begun, see shut.named_for_pages
+        self.passed = set()                     # hosts whose wrong certificate somebody has let pass
         self.private_sites = {}                 # what private tabs have set, gone with the last of them
         self.total = memory.total_mb()
         self._timer = 0
@@ -195,6 +230,8 @@ class Engine:
         for folder in (data_dir, cache_dir):
             os.makedirs(folder, mode=0o700, exist_ok=True)
             os.chmod(folder, 0o700)
+        self.sound = shut.Sound()
+        self.sound.start()                      # (before the first page: what is not there then no page gets)
         self.data = WebKit2.WebsiteDataManager(base_data_directory=data_dir, base_cache_directory=cache_dir)
         # WebKit reads the cache model when it makes a context, and one can only be set on a context: so the first
         # is thrown away. Without this it keeps the processes of up to 30 pages one has left, measured: ten sites
@@ -218,11 +255,13 @@ class Engine:
         os.makedirs(media_folder(), exist_ok=True)
         use_media_list()
         context.add_path_to_sandbox(media_folder(), True)
+        if os.path.isdir(MADE):
+            context.add_path_to_sandbox(MADE, True)
         # Pages kept whole for "back" cost a page each: on a phone they are loaded again from the cache.
         context.set_cache_model(MODEL)
         context.set_web_extensions_directory(os.path.join(LIB, "extension"))
-        context.set_web_extensions_initialization_user_data(GLib.Variant("(asas)", (
-            sorted(address.TRACKING), list(address.TRACKING_START))))
+        context.set_web_extensions_initialization_user_data(GLib.Variant("(asasas)", (
+            sorted(address.TRACKING), list(address.TRACKING_START), shut.decoders())))
         languages = [n.split(".")[0].replace("_", "-") for n in GLib.get_language_names() if n != "C" and "." not in n]
         context.set_preferred_languages(languages[:1] or ["en"])            # one: a list tells people apart
         context.set_spell_checking_enabled(False)
@@ -230,8 +269,20 @@ class Engine:
         data.set_tls_errors_policy(WebKit2.TLSErrorsPolicy.FAIL)
         data.set_persistent_credential_storage_enabled(False)
         data.get_cookie_manager().set_accept_policy(WebKit2.CookieAcceptPolicy.NO_THIRD_PARTY)
+        if not data.is_ephemeral():
+            context.connect("initialize-notification-permissions", self._may_tell)
         context.connect("download-started", lambda _c, d: self.on_download and self.on_download(d, data.is_ephemeral()))
         return context
+
+    def _may_tell(self, context):
+        """A process for pages begins: which sites may send notifications. Without this a chat that was allowed to finds its
+        permission gone after each start (`Notification.permission`), and may ask again only after a tap. WebKit keeps one
+        process ready before anybody knows for which site, so each hears of all sites somebody has allowed (a page that has
+        taken over its process could read these names); of a no only for what is open: who asks anew hears it then."""
+        known = self.store.sites_with("notifications") if self.store else {}
+        here = {address.place_of(url) for t in self.tabs if not t.private for url in (t.url, t.typed, t.there) if url}
+        context.initialize_notification_permissions(*([WebKit2.SecurityOrigin.new_for_uri("https://%s/" % place) for place in sorted(known)
+                                                       if known[place] is answer and (answer or place in here)] for answer in (True, False)))
 
     def private_context(self):
         """For private tabs: nothing of it is ever written, and it is gone with the last of them."""
@@ -275,6 +326,27 @@ class Engine:
                 if feature is not None:
                     s.set_feature_enabled(feature, on)
         return s
+
+    def may_film(self, door, answer):
+        """A page's process asks the portal for a camera (shut.listen)."""
+        running = memory.processes()
+        tab = next((t for t in self.tabs if t.visible and running.get(t.process) and shut.speaks_for(door, running[t.process])), None)
+
+        def answered(yes):
+            self.store.set("camera answered", True)
+            if yes:                             # (PipeWire's own guard goes by the same note, for as long as the camera runs)
+                return shut.portal_keeps("yes", lambda _good: answer(True))
+            answer(False)
+            GLib.timeout_add(1000, lambda: self.camera_asks() and False)       # (it writes a first no down)
+            return None
+        if tab is None:
+            return answered(False)
+        return tab.may_film(answered)
+
+    def camera_asks(self):
+        """No page films, or none any more: the portal has to ask again. (The very first start, too.)"""
+        if self.store.get("camera answered", True) and not any(t.films for t in self.tabs):
+            shut.portal_keeps("ask", lambda good: good and self.store.set("camera answered", False))
 
     # --- memory ---------------------------------------------------------------------
     def facts(self):
@@ -353,6 +425,7 @@ class Engine:
         self.watcher.close()
         for tab in list(self.tabs):
             tab.close()
+        self.sound.close()
 
     def is_strict(self, host, private, answer):
         """ANSWER(True) when HOST has told this phone, on an earlier visit, to accept nothing but a good connection
@@ -506,6 +579,8 @@ class Tab:
         self.opener = None                                  # the tab that opened it: Back goes there, and it may close itself
         self.signin = signin.SignIn(self)
         self.lately = []                                    # the last addresses it was on its way to
+        self.listens, self.films = None, False              # its process while somebody has let this page have the microphone; may it film?
+        self.here_since = 0
         self.telltale = set()                               # addresses with a password in them: its history is not written down
         engine.tabs.append(self)
 
@@ -583,8 +658,17 @@ class Tab:
             how["related_view"] = related
         else:
             how["web_context"] = engine.private_context() if self.private else engine.context
+<<<<<<< HEAD
         self.view = v = WebKit2.WebView(**how)
         self.ime = ime.InputMethod(v, self.private)
+=======
+        if engine.named:
+            self.view = v = WebKit2.WebView(**how)
+        else:
+            with shut.named_for_pages():
+                self.view = v = WebKit2.WebView(**how)
+        self.ime = ime.InputMethod(v)
+>>>>>>> origin/main
         self.ime.on_open = lambda: self.on("typing")
         for signal, handler in (
                 ("load-changed", self._load_changed), ("load-failed", self._load_failed),
@@ -627,7 +711,7 @@ class Tab:
         def asked(_content, value, reply):
             tab = speaker()
             return tab.signin.heard(value, reply) if tab is not None else signin.nobody(value, reply)
-        content.kite_filters, content.kite_links = None, None
+        content.kite_filters, content.kite_links, content.kite_player = None, None, None
         content.connect("script-message-received::kite", said)
         content.register_script_message_handler_in_world("kite", WORLD)
         content.connect("script-message-with-reply-received::" + signin.HANDLER, asked)
@@ -635,6 +719,14 @@ class Tab:
         return content
 
     def _fill(self):
+        if self.engine.named:
+            return self._load()
+        with shut.named_for_pages():            # (the first process begins with the first address)
+            self._load()
+        self.engine.named = True
+        return None
+
+    def _load(self):
         if self.state:
             state, self.state = self.state, None
             self.view.restore_session_state(state if not isinstance(state, bytes)
@@ -675,6 +767,7 @@ class Tab:
 
     def _end(self):
         self.signin.end()
+        self._shut()
         view, self.view, self.content, self.ime = self.view, None, None, None
         if self in self.family:
             self.family.remove(self)
@@ -841,6 +934,12 @@ class Tab:
             self.content.kite_links = self.engine.filters.links if self.shields else None
             if self.content.kite_links is not None:
                 self.content.add_script(self.content.kite_links)
+            if self.content.kite_player is not None:
+                self.content.remove_script(self.content.kite_player)
+            self.content.kite_player = WebKit2.UserScript.new(_script("player.js"), WebKit2.UserContentInjectedFrames.ALL_FRAMES,
+                                                              WebKit2.UserScriptInjectionTime.START, PLAYER, None) if self.shields else None
+            if self.content.kite_player is not None:
+                self.content.add_script(self.content.kite_player)
 
     def set_shields(self, on):
         self.keep("shields", None if on else False)
@@ -882,11 +981,15 @@ class Tab:
             self.on("chosen", value if good else None)
         elif kind in ("there", "drawn"):
             self.on(kind)
+        elif kind == "capture":
+            self.capture_at = time.monotonic()
 
     # --- what WebKit says ---------------------------------------------------------------------
     def _load_changed(self, view, event):
         uri = view.get_uri() or ""
         self._tells(uri)
+        if event != WebKit2.LoadEvent.FINISHED and self._known_for_fraud(uri):
+            return self._stop_before(uri)
         if event == WebKit2.LoadEvent.STARTED:
             self.loading, self.trouble = True, None
             if self.asked:
@@ -898,6 +1001,8 @@ class Tab:
             self._apply_filters(uri)
         elif event == WebKit2.LoadEvent.COMMITTED:
             self.url = self.typed = self.there = uri
+            self._shut()
+            self.here_since = GLib.get_monotonic_time() // 1000
             self.blocked, self.blocked_count, self.dialogs, self.saved, self.told, self.refused = [], 0, 0, 0, 0, 0
             self.typing_in.clear()
             known, _certificate, errors = view.get_tls_info()
@@ -911,6 +1016,10 @@ class Tab:
                     view.evaluate_javascript("kite.restore(%s)" % json.dumps(json.dumps(left)), -1, WORLD, None, None, None)
             if not self.private and self.engine.store and uri.startswith(("http://", "https://")):
                 self.engine.store.visited(address.without_login(self.kept_url), "")
+            if self.visible and not self.private and uri.startswith("https:") and self.answer_for("notifications") is True:
+                # (allowed after this process was made ready, see Engine._may_tell: we answer it ourselves, _permission)
+                view.evaluate_javascript("globalThis.Notification&&Notification.permission==='default'&&Notification.requestPermission();''",
+                                         -1, WORLD, None, None, None)
             self.signin.committed()
             self.on("bars", True)
             self.on("committed")
@@ -989,8 +1098,27 @@ class Tab:
             return False
         GLib.timeout_add_seconds(HANGS_AFTER, still)
 
+    def _known_for_fraud(self, uri):
+        engine = self.engine
+        return engine.filters is not None and (not engine.store or engine.store.get("warn of fraud", True)) and engine.filters.fraud.knows(uri)
+
+    def _stop_before(self, uri):
+        """An address in the list of known fraud: the page does not come; a warning stands there, and a way past it."""
+        self.trouble, self.loading, self.url, self.asked = ("fraud", {"uri": uri}), False, uri, False
+        self.view.stop_loading()
+        self.on("changed")
+
+    def accept_fraud(self, asked):
+        """Somebody wants to see it all the same: this host, until the browser ends."""
+        kind, facts = self.trouble or (None, {"uri": ""})
+        if kind == "fraud" and address.host_of(facts["uri"]) == asked:
+            self.engine.filters.fraud.passed.add(asked)
+            self.go(facts["uri"])
+
     def _load_failed(self, _view, _event, uri, error):
         self.loading = False
+        if self.trouble and self.trouble[0] == "fraud":
+            return True                         # (what _stop_before has stopped)
         quiet = (error.matches(WebKit2.network_error_quark(), WebKit2.NetworkError.CANCELLED)
                  or error.matches(Gio.io_error_quark(), Gio.IOErrorEnum.CANCELLED)       # (what a new load has put an end to)
                  or error.matches(WebKit2.policy_error_quark(), WebKit2.PolicyError.FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE)
@@ -1026,6 +1154,12 @@ class Tab:
         self.engine.is_strict(address.host_of(uri), self.private, strict)
         return True
 
+    capture_at = -10.0
+
+    def wants_camera(self):
+        """The file that is asked for just now is wanted from the camera (<input capture>): WebKit does not say, page.js does."""
+        return time.monotonic() - self.capture_at < 2
+
     asked_http = guessed = None
     opened_at = -10.0
 
@@ -1039,6 +1173,7 @@ class Tab:
         if kind == "certificate":
             context = self.engine.private_context() if self.private else self.engine.context
             context.allow_tls_certificate_for_host(facts["certificate"], host)
+            self.engine.passed.add(host)
             url = facts["uri"]
         else:
             if self.engine.filters is not None:
@@ -1055,6 +1190,7 @@ class Tab:
             return
         self.pid, self.paused, self.loading, self.process = None, False, False, None
         self.signin.end()
+        self._shut()
         self.typing_in.clear()
         if not self.in_sight:                   # nobody saw it: it loads again when it is opened
             view = self.view
@@ -1162,10 +1298,23 @@ class Tab:
         if what == "devices":                   # names of cameras: given with the camera, not by themselves
             (request.allow if self.answer_for("camera") or self.answer_for("microphone") else request.deny)()
             return True
+        if what.startswith("camera") and self.films:                # (asked already, may_film)
+            if what == "camera":
+                request.allow()
+                return True
+            what = "microphone"
         known = self.answer_for(what)
         if known is not None:
-            (request.allow if known else request.deny)()
+            self._open(what, request.allow) if known else request.deny()
             return True
+        answer = self._answer(what, lambda yes: self._open(what, request.allow) if yes else request.deny())
+        if what == "other site's data":         # here the one that asks is a frame, not the page
+            return self.on("permission", what, answer, address.shown_host(request.get_requesting_domain() or "")) or True
+        self.on("permission", what, answer)
+        return True
+
+    def _answer(self, what, then):
+        """What a question about WHAT ends with: THEN(bool), and it is written down when that was wished."""
         host = self.there
 
         def answer(allowed, always=False):
@@ -1174,11 +1323,55 @@ class Tab:
             if always and not self.private:
                 for part in what.split(" and ") if what.startswith("camera") else [what]:
                     self.engine.store.set_site(address.place_of(host), part, bool(allowed))
-            (request.allow if allowed else request.deny)()
-        if what == "other site's data":         # here the one that asks is a frame, not the page
-            return self.on("permission", what, answer, address.shown_host(request.get_requesting_domain() or "")) or True
-        self.on("permission", what, answer)
-        return True
+            then(bool(allowed))
+        return answer
+
+    def ready_for_camera(self, then):
+        """The part inside the page's process puts right what would hide a camera (kite-web.c); THEN, or after a second."""
+        waiting = [then]
+
+        def ready(*_):
+            if waiting:
+                waiting.pop()()
+            return False
+        self.view.send_message_to_page(WebKit2.UserMessage.new("camera", None), None, ready)
+        GLib.timeout_add(1000, ready)
+
+    def may_film(self, answer):
+        """The portal wants to know whether this page may have the camera, before WebKit has asked us; WebKit does so also
+        when a script only wants to know what devices there are. So nobody is asked before they have touched the page."""
+        known = self.films or self.answer_for("camera")
+        if not self.visible or not (self.there.startswith("https:") or address.is_local(address.host_of(self.there))):
+            known = False
+        elif known is None and self.ime.touched < self.here_since:
+            known = False
+
+        def then(yes):
+            self.films = yes
+            answer(yes)
+        if known is None:
+            self.on("permission", "camera", self._answer("camera", then))
+        else:
+            then(known)
+
+    def _open(self, what, then):
+        """Somebody has said yes: the way to the microphone or camera is opened for this page (shut.py), for as long as it
+        is there. WebKit asks once for each page, not once for each use."""
+        steps, pid = [then], memory.processes().get(self.process)
+        if "camera" in what:
+            self.films = True
+        if "microphone" in what and pid:
+            self.listens = pid
+            steps.append(lambda: self.engine.sound.allow(pid, steps.pop()))
+        steps.pop()()
+
+    def _shut(self):
+        """The page that was let near them has gone. (Tabs of one site can share a process.)"""
+        (listens, self.listens), (films, self.films) = (self.listens, None), (self.films, False)
+        if films:
+            self.engine.camera_asks()
+        if listens and not any(t.listens == listens for t in self.engine.tabs):
+            self.engine.sound.refuse(listens)
 
     def answer_for(self, what):
         if self.private or not self.engine.store:
@@ -1195,8 +1388,11 @@ class Tab:
         known = self.answer_for(what) if what else None
         if known is None and self.private and what == "notifications":
             known = False
-        query.finish({True: WebKit2.PermissionState.GRANTED, False: WebKit2.PermissionState.DENIED}.get(
-            known, WebKit2.PermissionState.PROMPT))
+        state = {True: WebKit2.PermissionState.GRANTED, False: WebKit2.PermissionState.DENIED}.get(known, WebKit2.PermissionState.PROMPT)
+        if what in ("camera", "microphone"):    # (WebKit asks this before it looks for either)
+            self.ready_for_camera(lambda: query.finish(state))
+        else:
+            query.finish(state)
         return True
 
     def _dialog(self, _view, dialog):
