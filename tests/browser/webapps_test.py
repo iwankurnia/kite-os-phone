@@ -204,7 +204,7 @@ def inside(out, parts):
         found, _took = look(login)
         check("a page that asks who one is says so, and nobody is told of an app just added", found == rules.SIGNED_OUT and not told("Login"), found, told("Login"))
         found, took = look(dead)
-        check("a site that is not there: tried once more, then said", found == rules.UNREACHABLE and 5 < took < 30, found, took)
+        check("a site that is not there: tried once more, then said", found == rules.UNREACHABLE and 7 <= took < 30, found, took)
         look(worker)
         check("what a page sends through its service worker comes as the app's", [n["body"] for n in told("Worker")][:1] == ["from the page through its worker"],
               [(n["app"], n["body"]) for n in told()][-3:])

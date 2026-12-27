@@ -46,7 +46,7 @@ class Page(background.Page):
         self.notes, self.urls = {}, []           # number in the shade: WebKit's notification; (title, address) that are to come
         self.fewer = None                        # (a smaller number in the title, since when)
         self.what = None                         # "check", "stay" or None
-        self.timer = self.counting = self.looking = 0
+        self.timer = self.counting = self.looking = self.trying = 0
         self.then = None
         self.requests = {}
 
@@ -195,10 +195,10 @@ class Page(background.Page):
         self._go_on()
 
     def stop(self):
-        for timer in (self.timer, self.looking):
+        for timer in (self.timer, self.looking, self.trying):
             if timer:
                 GLib.source_remove(timer)
-        self.timer = self.looking = 0
+        self.timer = self.looking = self.trying = 0
         self.quiet, self.what, self.requests = None, None, {}
 
     def _go_on(self):
@@ -214,7 +214,9 @@ class Page(background.Page):
             left = max(left, 1)                   # the page itself is still on its way
         if self.failed and self.tries == 0 and self.quiet.left_at_all(now) > 2 * background.ONCE_MORE:
             self.tries, left = 1, background.ONCE_MORE      # the network has only just come up: once more
-            self.looking_again = GLib.timeout_add_seconds(background.ONCE_MORE - 1, self._again)
+            self.trying = GLib.timeout_add_seconds(background.ONCE_MORE - 1, self._again)
+        elif self.trying:
+            left = 1                              # (it is about to be tried once more)
         elif self.failed and self.tries or self.crashed:
             left = 0
         if left <= 0:
@@ -237,6 +239,7 @@ class Page(background.Page):
         return True
 
     def _again(self):
+        self.trying = 0
         if self.what == "check" and self.failed:
             self.failed = ""
             self.tab.reload()
