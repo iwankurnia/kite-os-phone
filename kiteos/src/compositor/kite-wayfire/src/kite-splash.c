@@ -891,7 +891,7 @@ static int show(struct screen screen, const struct kite_cover *cover, int active
 				since = now;
 				again = 0;
 				whole = 1;
-				settled = 0;
+				settled = starting ? SETTLES : 0;  /* (a phone's: no compositor before it; ONCE_MORE is enough) */
 			}
 
 			taken = 0;
