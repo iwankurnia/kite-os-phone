@@ -34,3 +34,4 @@ Each hand-over has its list; `FIRST-DAY.md` puts them in order.
 
 ## Cannot be fixed, or not without a price that is too high
 Filled in at the end, each with its reason.
+- **PDF forms and signatures in the phone's Preview**: shown, not filled in. What it would take: `handover/laptops-24.md`.
