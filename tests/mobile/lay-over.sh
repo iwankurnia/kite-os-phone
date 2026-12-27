@@ -38,6 +38,7 @@ case ${1:-} in
     --turns) program=together/turns.py; shift ;;
     --starts) program=together/starts.py; shift ;;
     --deaf) program=together/deaf.py; shift ;;
+    --late-x) program=together/late_x.py; shift ;;
     --moments) program=together/moments.py; shift ;;
     --short) program=together/short.py; shift ;;
     --lock-busy) program=together/lock_busy.py; shift

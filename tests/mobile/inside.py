@@ -121,7 +121,7 @@ def settings_of_wayfire(motion, xwayland, size, without=()):
     return ("[core]\nplugins = %s\nxwayland = %s\npreferred_decoration_mode = %s\n"
             "[input]\ncursor_theme = none\n[place]\nmode = maximize\n"
             "[output:HEADLESS-1]\nmode = %dx%d@60000\nscale = %d\n%s" % (
-                plugins, "true" if xwayland else "false", "server" if motion else "client", *size, SCALE, extra))
+                plugins, xwayland if isinstance(xwayland, str) else "true" if xwayland else "false", "server" if motion else "client", *size, SCALE, extra))
 
 
 def make_look(look):
