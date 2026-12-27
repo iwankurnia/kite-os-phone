@@ -4,7 +4,7 @@
     chat.py serve       as root: https://chat.test, its certificate and its name; a line in /tmp/chat/say is a new message,
                         what the page asks for stands in /tmp/chat/asked
     chat.py install     as the user: the site as a web app that may send notifications; prints its id
-    chat.py notes       as the user: KiteOS's own notification server (kiteshell/notify.py), without the shell around it.
+    chat.py notes       as the user: the phone's own notification server (phoneshell/noteserver.py), without the shell around it.
                         What it has stands in /tmp/chat/notes, and SIGUSR1 is a finger on the newest one"""
 import http.server
 import json
@@ -94,23 +94,31 @@ def install():
 
 def notes():
     sys.path[:0] = ["/usr/lib/kite/mobile", "/usr/lib/kite/shell", "/usr/lib/kite/ui"]
-    from gi.repository import GLib
-    from kiteshell import notify
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import GLib, Gtk
+    from phoneshell import noteserver
+    app, there = Gtk.Application(application_id="org.kiteos.Shell.Test.Notify"), []
 
     def write(*_):
         with open(FOLDER + "/notes.new", "w", encoding="utf-8") as f:
-            json.dump([{k: r.get(k) for k in ("id", "summary", "body", "actions")} for r in notify.history()], f, default=str)
+            json.dump([{k: r.get(k) for k in ("id", "summary", "body", "actions")} for r in there[0].history()], f, default=str)
         os.replace(FOLDER + "/notes.new", FOLDER + "/notes")
-        return True
 
     def tapped():
-        newest = max(notify.history(), key=lambda r: r["id"], default=None)
+        newest = max(there[0].history(), key=lambda r: r["id"], default=None)
         if newest:
-            notify.invoke(newest["id"], "default")
+            there[0].invoke(newest["id"])
         return True
-    GLib.timeout_add(200, lambda: notify.connect_history_changed(write) and write() and False)
+
+    def startup(_app):
+        app.hold()
+        there.append(noteserver.NoteServer(app, lambda _note: None, write))
+        write()
+    app.connect("startup", startup)
+    app.connect("activate", lambda _a: None)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, tapped)
-    sys.exit(notify.main(["notes"]))
+    sys.exit(app.run(["notes"]))
 
 
 {"serve": serve, "install": install, "notes": notes}[sys.argv[1]]()

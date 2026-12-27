@@ -86,6 +86,17 @@ out["unread"] = [notify.is_unread(r) for r in server.history()]
     assert out["unread"] == [False, True]
 
 
+def test_on_a_phone_a_tap_reaches_the_sender_as_long_as_it_stands_in_the_list(tmp_path):
+    out = run("""
+notify.PAUSES = True
+send("plain", ("default", "Open")); send("nothing", ()); out["up"] = told()
+out["answers"] = [server.takes_answer(n) for n in ids.values()]
+server.invoke(ids["plain"], "default"); spin(); out["tapped"] = told()
+""", tmp_path)
+    assert out["up"] == [["NotificationClosed", 2, notify.EXPIRED]] and out["answers"] == [False, False]
+    assert out["tapped"] == [["ActionInvoked", 1, "default"], ["NotificationClosed", 1, notify.DISMISSED]]
+
+
 @bus
 @pytest.mark.parametrize("end,want", [
     ("server.dismiss(n)", [["NotificationClosed", 1, notify.DISMISSED]]),

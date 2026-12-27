@@ -562,7 +562,7 @@ class App(km.Application):
             window = km.PhoneWindow(application=self, title=found["name"])
             self.watch(window)
             window.kite_app_id = ident
-            window.connect("realize", lambda w: _app_id(w, ident))
+            window.connect_after("map", lambda w: _app_id(w, ident))
             browse = window.browse = ui.Browse(self, window, web_app=found)
             tab = self._tab(found["url"])
             browse.show(tab)
@@ -585,7 +585,8 @@ class App(km.Application):
 
 
 def _app_id(window, ident):
-    """Its own name for the compositor, so that Task view and Start know the web app by its icon."""
+    """Its own name for the compositor, so that Task view and Start know the web app by its icon. GTK gives a window that is not
+    shown yet no name and says nothing, and each showing begins with the program's own."""
     try:
         gdk = ctypes.CDLL("libgdk-3.so.0")
         gdk.gdk_wayland_window_set_application_id.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
