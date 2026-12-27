@@ -35,7 +35,8 @@ SMALL = ["kite-calc", "kite-calendar", "kite-clock", "kite-settings", "kite-file
 # KITE_TEST_DRM=/dev/dri/cardN: a real screen as the kernel has them (vkms, GitHub), whose frames come when it is ready and which
 # may show a window's own picture, instead of one that is only a buffer
 DRM = {"WLR_BACKENDS": "drm", "WLR_DRM_DEVICES": os.environ.get("KITE_TEST_DRM", ""), "LIBSEAT_BACKEND": "builtin", "SEATD_VTBOUND": "0"}
-SCREEN = "[output:Virtual-1]\nmode = 1080x2220\nscale = 3\ncustom_mode = 149.0 1080 1100 1110 1150 2220 2224 2228 2240 +hsync +vsync\n"
+SCREEN = "".join("[output:Virtual-%d]\nmode = 1080x2220\nscale = 3\ncustom_mode = 149.0 1080 1100 1110 1150 2220 2224 2228 2240 +hsync +vsync\n" % n
+                 for n in (1, 2))              # (the number is the kernel's)
 COVER = "/usr/share/kite/cover/none"            # no such picture: one colour, which is a cover too
 
 
