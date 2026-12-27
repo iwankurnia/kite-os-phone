@@ -390,6 +390,7 @@ def crash_is_kept(vm, r, _seed, out):
         known = crashes.look(out, quiet, "being killed on purpose")
     text = known[0] if known else ""
     r.check("a compositor that dies leaves its record", "segmentation fault" in text and "/usr/bin/wayfire + 0x" in text, text[:400])
+    r.check("and which memory it was in", re.search(r"the place: 0x[0-9a-f]+ in [0-9a-f]+-[0-9a-f]+ r-xp .*\nthe instruction there: 0x[0-9a-f]{8}", text) is not None, text[:900])
     r.check("with the lines of the source", re.search(r"main\.cpp:\d+", text) is not None, text[:1500])
 
 
