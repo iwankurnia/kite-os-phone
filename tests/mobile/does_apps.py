@@ -88,6 +88,8 @@ CASES = (
     ("a notebook is encrypted", "notes-more",
      ["tap Encrypt with a password", "wait 500", "tap Password (at least 8 characters)", "type maple harbour", "tap The same password again", "type maple harbour", "tap Encrypt", "wait 2500"],
      [r'"encryption"'], "cat Documents/Notes/*/notebook.json"),
+    ("Notes' settings open before anything is written, too", "notes-empty",
+     ["tap More", "wait 400", "tap Settings", "wait 900", "see Set up sync"], [r"With a private git repository"], "screen"),
     ("Notes asks for what sync needs, and says what is wrong", "notes-library",
      ["tap More", "wait 400", "tap Settings", "wait 700", "tap Set up sync", "wait 500", "tap Address of the repository",
       "type git@example.org:sam/notes.git", "tap User name", "type sam", "tap Access token", "type token", "tap Connect", "wait 300",
