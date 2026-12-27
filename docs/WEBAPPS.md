@@ -70,3 +70,47 @@ Under the app's name and icon, sent by KiteOS, so they stay when the browser has
 The same greeting at each start goes to the list only; twenty a minute at most; a number in the title or `setAppBadge` becomes "3 unread" when no message says more. Home's badge counts what stands in the shade, as for every app.
 What a site sends through its service worker comes as the app's when the page sends it; **one that the worker sends by itself** WebKit shows without asking us, under the browser's name. Without push nothing starts a worker by itself, so this should be rare.
 
+## What it costs
+Measured on 27 December 2026. **The laptop's cores are several times faster than the phone's**: read the processor time as "at least".
+
+| `tests/browser/webapps_test.py` | arm64 machine of GitHub ([52114959244](https://github.com/iwankurnia/kite-os-phone/actions/runs/52114959244)) | laptop |
+|---|---|---|
+| One look at a small chat (60 s, one connection): processor | 0.17 s | 0.3 to 0.7 s |
+| ... memory of the whole browser at most, and after it | 278 MB, 217 | 231 to 254, 167 |
+| Three apps one after the other: processor, memory at most | 0.49 s, 300 MB | 0.8 s, 254 MB |
+| Connected, one small chat | | 242 MB, 30 ms of processor in 30 s |
+| A message over an open connection, until it stands in the shade | | under 0.1 s |
+| Between looks | no process, no timer: the browser ends 20 s after the last one | |
+
+**The internet's own sites, nobody signed in** (laptop, `tools/local browser OUT webapps=real:HOST`; memory is the whole browser's, some 140 MB of it without any page):
+
+| | One look | Processor | Memory at most | As a page on a phone |
+|---|---|---|---|---|
+| WhatsApp | 74 to 79 s | 10 s | 600 to 630 MB | wider than a phone: comes at 60 % size, then the sign-in fits. Its two columns after it: not seen |
+| Telegram /a, /k | 64 s | 2.3 s, 3.8 s | 354, 422 MB | made for phones |
+| Teams | 68 s | 14 s | 834 MB | turns phones away ("your browser version isn't supported"); so it asks for the page for computers by itself. Then its sign-in begins |
+| Instagram | 27 s | 4.9 s | 466 MB | fits |
+| Discord | 68 s | 6.4 s | 645 MB | its sign-in fits |
+| BBC News | 22 s | 6.6 s | 570 MB | leads from bbc.co.uk to bbc.com, so the bar stands there |
+| outlook.live.com | ended | 31 to 36 s | 1.8 GB | its page for strangers fills the memory without end when nobody sees it; such a page is ended (below) |
+
+**A night with four chats, made up** (`kiteos/src/tests/life/test_webapps.py`: 70, 95, 45 and 40 s a look, every hour): the phone is woken 9 times, 36 looks, **37 minutes awake in 8 hours**, 8 % of the night. Asked for every 15 minutes the rest after each round makes it 7 rounds and 42 minutes.
+What that is in per cent of the battery only the phone can tell: `LastNight` in Settings > Battery has it in the morning.
+
+**A page that nobody sees and that grows** is ended at a sixth of the phone's memory (600 MB). It is looked at every 2 s while a check runs; some grow by a gigabyte in between, so the kernel is told to end this process first. Films do not play in it.
+
+## Proven, and not
+| | Where |
+|---|---|
+| Looked at without a window, quiet or not, its message, its address, a tap on it (page there, page gone), behind another window without a second load, connected, its process killed, half an emoji, a flood, a greeting, a bare number, a sign-in, no answer, a jar each, removal, the browser ends | the real browser, x86 and arm64: `webapps_test.py`, `chat_site.py` |
+| Paused by KiteOS, a check-in, the message in the phone's own shade, a finger on it, paused again | a virtual machine: `test_web_chat` in [52114956236](https://github.com/iwankurnia/kite-os-phone/actions/runs/52114956236) |
+| Whose turn it is, rests, a clock that is set, Battery saver, paid connections, cut off, a browser that keeps ending | `test_webapps.py` (life), a played browser |
+| Those of the first version, launchers, words shared | `tests/browser/test_webapps.py` |
+
+**Not tried anywhere:** any real service with somebody signed in; whether WhatsApp's page after the sign-in can be used at this width; a real sleep with a connection standing; mobile data.
+
+## First day on the phone
+1. Add Telegram from Web Apps, sign in, set it to "Now and then", close it, "Look now": how long, and what `kite-life status` says meanwhile. Then WhatsApp.
+2. Write to oneself from another device, leave the phone dark for an hour: is the message there, and when did it come?
+3. "Stay connected" for a night, "Now and then" for the next: per cent in Settings > Battery, both.
+4. Open the app from its message, with the app closed and with it open behind another.

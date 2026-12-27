@@ -146,6 +146,7 @@ def inside(out, parts):
     def part(name):
         return not parts or name in parts
 
+    webapps.remove("kite-webapp-" + (lambda ident: (look(ident), ident)[1])(add("Warm", "still.test")))     # (the lists are made ready once, some ten seconds)
     if part("chat"):
         chat = add("Chat")
         say("before it was there")
