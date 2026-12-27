@@ -71,6 +71,11 @@ before it was lifted, and a finger at rest throws nothing. The test, mended: suc
 | Background apps, `test_opens_slowly` | 52068085351: a window that takes 14 s never comes (45 s waited), also asked for 8.0 and 9.7 s after leaving | 52068088827: all come, after 14.1 and 6.1 s, which is what they need |
 | Laptop, `tools/local run OUT --starts`, 16 times, a minute (stand-ins for scopes and freezer, paused after 0.6 s) | three of 16 fail: asked for 0.3 and 0.4 s after Home never (45 s), 0.6 s after 30.6 s (`--starts 16 without`) | all 16 after 0.2 to 0.4 s |
 | Image, `only=opens`, 16 times | 52066224813: five of the 16 asked for 10.0 to 10.9 s after Home take 44 to 50 s | 52066228512: 7 to 15 s each |
+| Laptop, `--starts 18 again`: Settings has a window, the compositor stands still for 5 s each third time | 6 of 6 of those lost | all 18 there |
+| Image, `only=otherwise_done` (every app, the first start's choices), 5.1 s for the fixed piece of work: one of the slow machines | 52077493535: Settings not after 91 s | 52090964745: all 24 apps, Settings after 12.5 s; "Often" is kept |
+
+After the merge of main (audit): Background apps 52086453872, KiteOS tests 52086463773, Shell and motion 52086467040; with the last change Phone screens 52091018855, Shell
+screens 52091022221: green. The whole Image workflow ran on 52077493535 (before the last mend: only Settings red).
 
 In the image the app came after all: the program that starts it gives up after 30 s and asks once more, which lets the process go on. On a slower
 machine it is paused again before it is done.
