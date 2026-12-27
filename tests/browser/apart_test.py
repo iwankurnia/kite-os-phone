@@ -63,7 +63,7 @@ def main():
 def inside():
     sys.path.insert(0, MINE)
     log = open("/tmp/sound.log", "w", encoding="utf-8")
-    os.environ.update(GST_DEBUG="webkitpipewire*:5,webkit*capture*:4", GST_DEBUG_NO_COLOR="1")
+    os.environ.update(GST_DEBUG="*pipewire*:5,webkit*apture*:5", GST_DEBUG_NO_COLOR="1")
     for program in ("pipewire", "wireplumber", "pipewire-pulse"):
         subprocess.Popen([program], stdout=log, stderr=log, env=dict(os.environ, WIREPLUMBER_DEBUG="3,s-client:4,m-portal*:4"))
         time.sleep(1)
@@ -208,6 +208,8 @@ def inside():
     check("a page that nobody has touched hears of no camera, and nobody is asked", got[0] == [] and got[1].startswith("no"), got)
     got = wishes(films, True, True)
     check("one that was touched is asked about, once, and sees with a yes", got == (["camera"], "sees live"), got)
+    for _n in range(4):
+        print("     again:", wishes(films, True, True), flush=True)
     if got[1] != "sees live":
         subprocess.run("gdbus call --session -d org.freedesktop.portal.Desktop -o /org/freedesktop/portal/desktop -m org.freedesktop.DBus.Properties.Get org.freedesktop.portal.Camera IsCameraPresent;"
                        "pw-dump | grep -E 'media.role|media.class|testcam'; grep -a 's-client\\|portal' /tmp/sound.log | tail -n 20", shell=True, check=False)
