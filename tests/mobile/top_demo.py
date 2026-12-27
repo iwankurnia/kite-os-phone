@@ -36,7 +36,7 @@ class Window(km.PhoneWindow):
         if "inside" in sys.argv:
             self.connect("size-allocate", lambda *_: page.column is not None and page._room())
         self.push(page)
-        GLib.timeout_add(1200, lambda: self.look(page) and False)
+        GLib.timeout_add(1200, lambda: self.look(page) or True)           # (does.py reads what is said after its steps have begun)
 
     @staticmethod
     def fill_it(page):
