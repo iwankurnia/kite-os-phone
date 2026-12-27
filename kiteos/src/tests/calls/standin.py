@@ -517,10 +517,18 @@ class System(World):
         return GLib.Variant("(a(ssssuu))", (list(self.blocks.values()),))
 
     def Manager_CanSuspend(self, _path, invocation):
-        return GLib.Variant("(s)", (self.rules.get("suspend", "yes"),))
+        return GLib.Variant("(s)", ("challenge" if self._blocked() else self.rules.get("suspend", "yes"),))
+
+    def _blocked(self):
+        """As systemd 257: whoever's lock it is."""
+        return any("sleep" in b[0].split(":") and b[3] == "block" for b in self.blocks.values())
 
     def Manager_Suspend(self, _path, _ask, invocation):
         """Tells everybody, waits for who holds it back for a moment, and writes down the clock chip's alarm."""
+        if self._blocked():
+            self.note("refused")
+            invocation.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", "Access denied due to active block inhibitor")
+            return invocation
         end = time.monotonic() + 5
         self.asleep = True
         self._sleeps(True)

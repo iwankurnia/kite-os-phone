@@ -31,6 +31,8 @@ Phone screens 51742373561, KiteOS tests 51742373538, Calls and texts 51742373545
 | use | Camera: five fixed places, last photo always there, dark glass on black in both looks; Preview: two bars of five; players on their side; every letter in Font Viewer; signs (Details, From the start, recordings), song numbers | |
 
 ## Left, and why
+**All five mended on 27 December 2026: [media-rest.md](media-rest.md).**
+
 - A screen recording that a power cut ends cannot be played: wf-recorder writes its index last. Matroska pieces would mend it at the price of
   a second pass over each video.
 - PDFs with a password: edits in memory until saved, because they would lie on the disk in the open.

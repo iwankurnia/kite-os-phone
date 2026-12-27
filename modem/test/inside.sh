@@ -20,6 +20,7 @@ fail() {
 	echo "FAILED: $*"
 	echo "--- daemon"; tail -60 /run/daemon.log
 	echo "--- ModemManager"; tail -80 /run/mm.log
+	[ ! -e /run/nm.log ] || { echo "--- NetworkManager"; tail -80 /run/nm.log; tr -d '\0' < /run/logind.log; cat /run/up; }
 	cat /sys/kernel/debug/sipc/status
 	finish
 }
@@ -48,7 +49,8 @@ udevadm settle
 dbus-daemon --system --fork
 P=$(find /usr/lib/polkit-1 /usr/libexec -name polkitd 2>/dev/null | head -1)
 "$P" --no-debug > /run/polkit.log 2>&1 &
-/usr/sbin/ModemManager --debug > /run/mm.log 2>&1 &
+# as files/ModemManager.conf starts it: else it forgets the modem at each sleep (seen here on 27 December 2026)
+/usr/sbin/ModemManager --debug --test-no-suspend-resume > /run/mm.log 2>&1 &
 until_true 30 "ModemManager runs" mm -L
 
 # ---- the daemon
@@ -130,6 +132,69 @@ until_true 20 "without a daemon there is no modem" no_modem
 $M --debug >> /run/daemon.log 2>&1 &
 D=$!
 until_true 60 "with one there is" modem_is modem.generic.plugin "ericsson"
+
+# ---- the phone sleeps: what becomes of mobile data. First as NetworkManager is, then with the policy of the package
+up() { nmcli -g NAME,STATE connection show --active | tee /run/up | grep -qx "$1:activated"; }
+down() { ! nmcli -g NAME connection show --active | grep -qx "$1"; }
+mkdir -p /run/NetworkManager /var/lib/NetworkManager
+mkfifo /run/sleep
+# Wi-Fi: wlan0 is somebody's access point, wlan1 the phone's
+mkdir -p /run/NetworkManager/conf.d
+printf '[keyfile]\nunmanaged-devices=interface-name:wlan0\n' > /run/NetworkManager/conf.d/99-test.conf
+printf '%s\n' interface=wlan0 driver=nl80211 ssid=Kite-test hw_mode=g channel=1 wpa=2 wpa_key_mgmt=WPA-PSK rsn_pairwise=CCMP \
+	wpa_passphrase=kite-test-1 > /run/ap.conf
+hostapd -B /run/ap.conf > /run/ap.log || { cat /run/ap.log; fail "the access point"; }
+wpa_supplicant -u -s -B -O /run/wpa_supplicant || fail "wpa_supplicant"
+/usr/bin/python3 -B "$kite_test/logind.py" < /run/sleep > /run/logind.log 2>&1 &
+exec 7> /run/sleep
+POLICY=/usr/share/dbus-1/system.d/60-kite-modem-sleep.conf
+rm -f $POLICY
+for policy in without with; do
+	if [ $policy = with ]; then
+		cp "$S/dbus-sleep.conf" $POLICY
+		dbus-send --system --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.ReloadConfig > /dev/null || fail "the policy is not read"
+	fi
+	: > /run/logind.log
+	NetworkManager --debug --log-level=INFO >> /run/nm.log 2>&1 &
+	N=$!
+	until_true 30 "NetworkManager runs ($policy the policy)" nmcli general status
+	nmcli connection add save no type gsm ifname '*' con-name Mobile gsm.apn test.apn ipv6.method disabled autoconnect no || fail "a connection"
+	until_true 60 "mobile data through NetworkManager" nmcli --wait 30 connection up Mobile
+	until_true 10 "with packets" ping -c 1 -W 2 10.20.30.40
+	echo sleep >&7
+	if [ $policy = without ]; then
+		grep -q "lock: NetworkManager" /run/logind.log || fail "NetworkManager took no lock: does it know this logind?"
+		until_true 20 "it takes the data down as the phone falls asleep" down Mobile
+	else
+		sleep 5
+		up Mobile || fail "the data connection is gone"
+		ping -c 3 -W 2 10.20.30.40 || fail "no packets after the phone fell asleep"
+		grep -q "lock: NetworkManager" /run/logind.log && fail "logind would wait for NetworkManager at each sleep"
+	fi
+	echo wake >&7
+	if [ $policy = with ]; then
+		sleep 3
+		up Mobile || fail "the data connection is gone after the sleep"
+		ping -c 3 -W 2 10.20.30.40 || fail "no packets after the sleep"
+		echo "ok: data goes on through a sleep"
+		# Wi-Fi beside it: let go before the sleep, back after it, and no question for the password
+		nmcli connection add save no type wifi ifname wlan1 con-name Home ssid Kite-test wifi-sec.key-mgmt wpa-psk wifi-sec.psk kite-test-1 \
+			ipv4.method manual ipv4.addresses 10.99.0.2/24 ipv6.method disabled || fail "a Wi-Fi network"
+		until_true 60 "Wi-Fi" up Home
+		for turn in 1 2 3; do
+			"$S/kite-wifi-sleep" pre suspend
+			down Home || fail "Wi-Fi goes on into the sleep"
+			up Mobile || fail "mobile data goes with Wi-Fi"
+			"$S/kite-wifi-sleep" post suspend
+			[ $turn = 2 ] || until_true 60 "Wi-Fi is back" up Home      # the second sleep comes in the middle of it
+		done
+		grep -i "asking for new key\|no secrets" /run/nm.log && fail "it asks for the password"
+		until_true 30 "and can be switched off" nmcli --wait 20 connection down Mobile
+	fi
+	kill $N
+	wait $N
+done
+grep -i "error\|warn" /run/nm.log | head -20
 
 # ---- the end
 kill -TERM $D

@@ -1,0 +1,8 @@
+run = kite-video
+setup = python3 /repo/tests/mobile/data/media.py folders video; printf '#EXTM3U\n#EXT-X-TARGETDURATION:9\n#EXTINF:9,\nhttps://films.example.org/1.ts\n' > "$HOME/Videos/Holiday.mp4"
+settle = 1500
+step = tap Holiday
+step = wait 600
+says = films.example.org
+variants = light
+group = media

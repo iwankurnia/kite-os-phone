@@ -47,9 +47,7 @@ Hold, change, take back, a second call out, refuse, end one of two; the PUK; tri
 
 ## Not mended, and why
 - Any program of the owner may dial, write and enter PINs over `org.kiteos.Calls1`: it could ask ModemManager as well. Flatpaks and web pages cannot.
-- Before the first sign-in after a restart it rings, but nobody can answer: that is the sign-in screen's (shell).
-- A countdown follows the clock: if the clock is set meanwhile, it ends early or late (systemd's timers by wall time; the other clock stops in sleep).
-- A ringtone of one's own cannot be chosen yet; if `ringtone` names a file that cannot be played, the usual one rings.
+- Before the first sign-in after a restart it rings, but nobody can answer; a countdown follows a clock that is set; no ringtone of one's own: all three mended since, see [calls-rest.md](calls-rest.md).
 
 ## Only the phone can tell
 Whether `SS_MANAGE_CALL` does here what it does on a Galaxy Tab S2 and A22, above all "end one of two" (the call's number may count from 1); the PUK's field order (**try once,
@@ -73,5 +71,5 @@ The kit's `clear_of` had a fault of its own, found by "Back closes only the keyb
 
 ## Next
 1. The main session reads and merges. In the kit: `window.py` (`clear_of`). In the picture tests: buttons under the screen's edge, and what lies under the round button at a page's end.
-2. The shell: an answer on the sign-in screen; `Line.emergency_note` beside its emergency pad.
+2. The shell: an answer on the sign-in screen; `Line.emergency_note` beside its emergency pad. (Both done, [calls-rest.md](calls-rest.md).)
 3. The phone: `MODEM.md` steps 8 and 9, then the 12 steps of `MOBILE-CALLS.md`.

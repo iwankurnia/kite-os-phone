@@ -45,7 +45,8 @@ its end. **pictures** = `tests/mobile/screens`. The numbers of a finding (H1, M2
 | Blocked numbers | Refuse hidden numbers | does; service test_hidden_numbers_are_refused_and_no_other | calls.json; modem: hang up | mended (H2: it refused everybody) |
 | Blocked numbers | + a number, - lets through, Undo | does, both | blocked | mended (L1) |
 | Settings | Ring, Vibrate, Silent | does; service test_ring_modes | shell.ini, sound and motor | ok |
-| Settings | Ringtone, each of 4, heard at once | does; does "a ringtone is heard" (Settings) | calls.json, Try | ok |
+| Settings | Ringtone, Text sound: KiteOS's, one's own, a song from Music, each with a button to listen | does (four, one in Settings); service test_a_ringtone_of_their_own; parts test_a_song_becomes_a_ringtone | calls.json, sound | new |
+| Person's page | Ringtone for them | does "a ringtone for one person"; the same service test | calls.json, sound | new |
 | Settings | Loudness, heard; Start softly; Vibrate; Turn over to silence; Sound for texts | does "each switch"; service test_ring_modes, test_silence_keys_and_turning_over, test_loudness_comes_from_the_volume_panel | calls.json, sound-levels.json, sound | ok |
 | Settings | Ask for delivery reports | read kite-modemd at.rs (CNMI: no reports) and service.text_came | | mended (M4: it cost money with some operators and never showed anything: taken out) |
 | Settings | Answers for calls you decline: add, change, delete, Undo; at most eight | does | calls.json | mended (M5: only the first five were offered in a call, a ninth was lost without a word, and with none there was still "Message") |
@@ -119,7 +120,7 @@ its end. **pictures** = `tests/mobile/screens`. The numbers of a finding (H1, M2
 | Groups | list and members | read | | mended (L8: an open group did not follow a change) |
 | Manage | Bring contacts over; a file from another app is shown first | does "a file somebody sent is taken in"; parts test_import_* | contacts.db | ok |
 | Manage | Save a copy; Duplicates, Merge, Undo | does (two); parts test_duplicates_and_merge | Documents | ok |
-| Manage | SIM card | says that it cannot | | ok |
+| Manage | SIM card: bring its contacts over | does "contacts come from the SIM card" | contacts.db | new; the card itself only on the phone |
 | anywhere | a file of contacts that is damaged | service test_a_file_of_contacts_that_is_none | put aside, new one | mended (H4: whoever was added was gone with the next start, for ever) |
 
 ## Clock
@@ -162,5 +163,4 @@ K critical, H high, M medium, L low; the tables have the details.
 | M13 | a locked SIM card after a restart: nobody could call, nothing said so | | a notification |
 | L1 to L11 | in the tables | | |
 
-**Left.** L6: on the sign-in screen no key silences a call (that screen may not speak to the owner's service; Decline and Answer work). L7: the pad there calls only through ModemManager, not past it when there is no SIM card
-(`_greetd` may not open the modem daemon's socket): it says so, and after the sign-in, on the lock and in Phone the other way is there. The stopwatch runs by the clock on the wall and jumps when that is set.
+**Left.** L6: on the sign-in screen no key silences a call (that screen may not speak to the owner's service; Decline and Answer work). Mended since ([calls-rest.md](../handover/calls-rest.md)): L7, the pad there asks the modem's daemon itself when there is no SIM card; the stopwatch does not jump when the clock is set; ringtones, texts and alarms with a sound of one's own; contacts from the SIM card.

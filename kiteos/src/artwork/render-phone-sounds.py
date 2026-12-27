@@ -3,7 +3,7 @@
 from sine waves with the voices of render-sounds.py; nothing copied from anywhere.
 
     ring-breeze.wav, ring-marimba.wav, ring-classic.wav, ring-dawn.wav   ringtones, played over and over
-    text.wav         a text came
+    text.wav, text-drop.wav, text-wood.wav   a text came
     waiting.wav      somebody calls while a call goes on: a knock every four seconds
 
     python3 artwork/render-phone-sounds.py [OUT_DIR]"""
@@ -36,6 +36,8 @@ SOUNDS = {
     "ring-dawn.wav": s.phrase([(0, "C5", .7), (300, "G5", .8), (600, "C6", .9), (900, "E6", 1), (1500, "D6", .9), (1800, "G5", .8)],
                               3800, s.soft, 0.55),
     "text.wav": s.phrase([(0, "B5", .8), (110, "E6", 1)], 700, s.bell, 0.5),
+    "text-drop.wav": s.phrase([(0, "G6", .8), (90, "D6", 1)], 600, s.soft, 0.5),
+    "text-wood.wav": s.phrase([(0, "D5", 1), (120, "G5", .9), (240, "D5", .7)], 700, s.mallet, 0.55),
     "waiting.wav": s.phrase([(0, "A4", 1), (170, "A4", .9)], 4000, s.mallet, 0.5),
 }
 

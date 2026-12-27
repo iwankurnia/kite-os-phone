@@ -256,6 +256,10 @@ def main(args):
         return 0
     tz, twelve, now = cd.local_zone(), clockring.twelve_hours(), time.time()
     data, whole = cd.load(), cd.readable()
+    counting = cd.find(data["timers"], item) if kind == "timer" else data["snoozed"].get(item) if due is not None else None
+    key = "deadline" if kind == "timer" else "until"
+    if counting and (counting.get(key) or 0) - now > cd.EARLY_S and (due is None or abs(cd.told(counting, key) - due) <= 1):
+        return clock_set()                      # the clock was put forward, and systemd took it for time that has passed
     alarm = dict(cd.find(data["alarms"], item) or {}) if kind == "alarm" else {}
     round_ = (data["snoozed"].get(item) or {}).get("round", 0) if kind == "alarm" else 0
     timer = dict(cd.find(data["timers"], item) or {}) if kind == "timer" else {}
@@ -296,8 +300,9 @@ def main(args):
             alone = not clockring.snooze(fresh, item, plan["snooze"], time.time())
             wait = plan["snooze"] * 60.0 * float(os.environ.get("KITE_TEST_SPEED", "1"))
             if alone:
-                fresh["snoozed"][item] = {"until": time.time() + wait, "unit": ""}
-                again.append(int(fresh["snoozed"][item]["until"]))
+                entry = fresh["snoozed"][item] = {"until": time.time() + wait, "unit": ""}
+                cd.hold(entry, entry["until"], wait)
+                again.extend((int(entry["until"]), time.monotonic() + wait))
             fresh["snoozed"][item]["round"] = round_ + 1 if key == "unanswered" else 0
             keep(fresh)
             return wait if alone else None
@@ -315,8 +320,34 @@ def main(args):
             return missed["summary"], texts.one_line(missed["body"])
         return None
     rings(kind, item, plan, alarm, answered, float(os.environ.get("KITE_CLOCK_RING_S", cd.RING_S)))
-    if again and time.time() >= again[0] - 1:   # else we were told to go: the snooze stays written down for restore()
+    if again and time.monotonic() >= again[1] - 1:  # else we were told to go: the snooze stays written down for restore()
         os.execv(sys.executable, [sys.executable, cd.PROGRAM, "--ring", kind, item, "--due", str(again[0])])
+    return 0
+
+
+def clock_set():
+    """Somebody has set the clock: what counts down goes on for as long as it would have. Its units,
+    which systemd starts by the clock, are made anew."""
+    from kiteapps import clockdata as cd, clockring
+    data, now, old, new = cd.load(), time.time(), [], []
+    for kind, item, entry, key in [("timer", t["id"], t, "deadline") for t in data["timers"] if t.get("deadline")] + \
+            [("alarm", i, s, "until") for i, s in data["snoozed"].items() if s.get("unit")]:
+        if abs(cd.told(entry, key) - entry[key]) <= cd.SET_S:
+            continue
+        old.append(entry.get("unit"))
+        entry[key] = max(entry[key], now + 1)
+        entry["held"]["told"] = entry[key]
+        entry["unit"] = "%s%s-%s" % (cd.TIMER_PREFIX if kind == "timer" else cd.SNOOZE_PREFIX, item, cd.new_id())
+        new.append((entry["unit"], entry[key], kind, item, "KiteOS Clock: %s" % ("timer" if kind == "timer" else "snoozed alarm")))
+    if not new:
+        return 0
+    keep(data)                                  # before one of them can ring: it reads this file
+    for unit in old:
+        cd.cancel(unit)
+    for start in new:
+        if not cd.schedule(*start):
+            clockring.notify_once("A timer or a snoozed alarm was stopped", "The clock was set, and it could not be started again. Look into Clock.",
+                                  quiet=False)
     return 0
 
 
@@ -413,6 +444,8 @@ def restore():
         when = max(snoozed["until"], now + 2)
         unit = "%s%s-%d" % (cd.SNOOZE_PREFIX, item, int(when))
         snoozed.update(until=when, unit=unit)
+        if "held" in snoozed:
+            snoozed["held"]["told"] = when
         starts.append((unit, when, "alarm", item, "KiteOS Clock: snoozed alarm"))
     for timer in data["timers"]:
         if timer.get("deadline") and not cd.systemctl(["is-active", "--quiet", str(timer.get("unit")) + ".timer"]):
@@ -420,6 +453,8 @@ def restore():
             timer["unit"] = "%s%s-%s" % (cd.TIMER_PREFIX, timer["id"], cd.new_id())
             if now - timer["deadline"] < cd.PHONE_LATE_S:
                 timer["deadline"] = when
+            if "held" in timer:
+                timer["held"]["told"] = timer["deadline"]
             starts.append((timer["unit"], timer["deadline"], "timer", timer["id"], "KiteOS Clock: timer"))
             changed = True
     if changed:

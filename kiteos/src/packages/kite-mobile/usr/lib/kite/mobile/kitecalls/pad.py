@@ -168,8 +168,8 @@ class PadPage(km.Page):
     def set(self, number):
         self.number = number[:40]
         phone = ui.client.get()
-        words = self.number if ui.numbers.is_code(number) or number[:1] in ("*", "#") else phone.pretty(number) if len(number) > 6 else number
-        self.shown.set_text(words)
+        words = number if ui.numbers.is_code(number) or number[:1] in ("*", "#") or len(number) <= 6 else ui.numbers.plain(phone.pretty(number))
+        self.shown.set_text(ui.numbers.apart(words))
         ctx = self.shown.get_style_context()
         (ctx.add_class if len(words) > 16 else ctx.remove_class)("kc-long")
         some = bool(self.number)

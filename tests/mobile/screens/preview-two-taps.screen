@@ -1,0 +1,9 @@
+# two quick taps on a photo, then two fingers on top of that
+run = kite-preview "$HOME/Pictures/Kite festival.jpg"
+setup = python3 /repo/tests/mobile/data/media.py folders photos document broken
+settle = 1500
+variants = light
+step = twice 180 380
+step = wait 900
+says = The photo, 250 %
+group = media

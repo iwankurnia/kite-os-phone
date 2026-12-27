@@ -63,12 +63,12 @@ What the browser is and why: [BROWSER.md](../BROWSER.md), brought up to date wit
 | Run | What | |
 |---|---|---|
 | [52050099608](https://github.com/iwankurnia/kite-os-phone/actions/runs/52050099608) | the whole browser: engine, `apart`, `phone`, passwords, PIN, 71 pictures without a finding, the program, fields, the package | all good but one: `drag_test.py` waited for our old Share sheet |
-| [52052933119](https://github.com/iwankurnia/kite-os-phone/actions/runs/52052933119) | that test, mended | DRAG |
+| [52054083828](https://github.com/iwankurnia/kite-os-phone/actions/runs/52054083828) | that test, mended | good |
 | [52050124942](https://github.com/iwankurnia/kite-os-phone/actions/runs/52050124942) | the chat as a web app, in the phone's own session | good |
 | [52050106485](https://github.com/iwankurnia/kite-os-phone/actions/runs/52050106485), [52050112787](https://github.com/iwankurnia/kite-os-phone/actions/runs/52050112787), [52050119068](https://github.com/iwankurnia/kite-os-phone/actions/runs/52050119068) | phone screens, shell screens, KiteOS's tests | good |
 | [52039646659](https://github.com/iwankurnia/kite-os-phone/actions/runs/52039646659), [52039652916](https://github.com/iwankurnia/kite-os-phone/actions/runs/52039652916), [52039659292](https://github.com/iwankurnia/kite-os-phone/actions/runs/52039659292) | phone apps, calls and texts, shell and motion | good |
 | [52050180318](https://github.com/iwankurnia/kite-os-phone/actions/runs/52050180318) | the kernel, with Landlock | good |
-| [52039633727](https://github.com/iwankurnia/kite-os-phone/actions/runs/52039633727) | the image, with the table of what opens what | IMAGE |
+| [52039633727](https://github.com/iwankurnia/kite-os-phone/actions/runs/52039633727) | the image, with the table of what opens what | the table, and all but one of the machine's checks: "the new PIN signs in" after a forgotten PIN gave up waiting for Home. Nothing here touches that; main's own run [52044970147](https://github.com/iwankurnia/kite-os-phone/actions/runs/52044970147) passed it and failed another. Started again: [52054132264](https://github.com/iwankurnia/kite-os-phone/actions/runs/52054132264), not awaited |
 | [52007816425](https://github.com/iwankurnia/kite-os-phone/actions/runs/52007816425) | the measurements against Brave | BROWSER.md |
 
 A tab's memory: 50 tabs open, few loaded, 714 MB (722 on main before); at most 984 while it goes through them.

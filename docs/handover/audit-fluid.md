@@ -76,7 +76,7 @@ audit's own faults (a field that was led under the keyboard). The turn's directi
 ## Left, and why
 **Mended since, on `wip/smooth` ([smooth.md](smooth.md)):** the app that comes by itself, Home's pages, a letter in Start's search, the first visit to a tab, the search field with reduced motion, the two tests that were missing, and the
 first swipe after a start. The lock screen's page in the hand costs half of it now with the clock alone, and as much as before with notifications on it.
-- **Notes** paints its whole window in each frame of a scroll: 14 ms of processor time on the laptop (41 before), so perhaps 25 frames a second on the phone: `wip/media-rest`.
+- **Notes: mended, [media-rest.md](media-rest.md).**
 
 ## Only the phone can tell: on the first day
 1. `kite-wf call kite-mobile/frames '{"clear": true}'` after each of these, ten times: Start up and thrown, a card to Home, the shade, a list in Settings, the keyboard in Messages. *Late* above 1 in 20 is a finding; *work* above

@@ -51,12 +51,29 @@ MIN_STEP_UNITS = 15                     # 0.15 mm between kept samples
 TAP_MS, TAP_SLOP = 300, 12
 UNDO_LIMIT = 200
 HANDLE = 14                             # px: the resize handle of a selection
-KEEP_MS = 1000                          # typed text goes on the page this long after the last letter
+KEEP_MS = 1000                          # typed text goes on the page, and to the disk, this long after the first letter not there
+PAD = 100                               # units round what is drawn again: a letter's tail, a line's soft edge
 SETTLE_MS = 200                         # after the last move or zoom step, the page is drawn sharp again
 
 
 def _now():
     return time.monotonic() * 1000
+
+
+def touches(a, b):
+    return a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]
+
+
+def changed_box(before, after):
+    """Where a page looks otherwise with the items AFTER than with those
+    BEFORE (edits make new items, they never change one), or None: anywhere."""
+    were, are = {id(i) for i in before}, {id(i) for i in after}
+    if [id(i) for i in before if id(i) in are] != [id(i) for i in after if id(i) in were]:
+        return None                     # another order: what lies over what
+    box = None
+    for item in [i for i in before if id(i) not in are] + [i for i in after if id(i) not in were]:
+        box = render.union(box, render.known_bounds(item))
+    return box and (box[0] - PAD, box[1] - PAD, box[2] + PAD, box[3] + PAD)
 
 
 class Canvas(Gtk.Overlay):
@@ -77,6 +94,7 @@ class Canvas(Gtk.Overlay):
         self.on_state = on_state or (lambda: None)
         self.on_menu = on_menu
         self.on_pen = on_pen            # the first pen stroke while Touch draws (automatic Pen only)
+        self.on_kept = lambda: None     # typed words are on the page: write them
         self.nb = None
         self.zoom = 1.0
         self.sx = self.sy = 0.0
@@ -187,10 +205,48 @@ class Canvas(Gtk.Overlay):
         self._relayout(keep=keep_view)
         self._update_current()
 
-    def page_changed(self, page_id):
-        self.versions[page_id] = self.versions.get(page_id, 0) + 1
-        self.cache.pop(page_id, None)
-        self._queue_page(page_id)
+    def page_changed(self, page_id, box=None):
+        """BOX (model units): nothing else on it has changed, nor what is
+        lifted off it; only that part is drawn again. A full page costs a
+        hundred times what a word on it does."""
+        old = self.versions.get(page_id, 0)
+        self.versions[page_id] = old + 1
+        if box is None or not self._mend(page_id, old, box):
+            self.cache.pop(page_id, None)
+            box = None
+        self._queue_page(page_id, box)
+
+    def _mend(self, pid, old, box):
+        """The picture of a page of version OLD, brought up to date in BOX."""
+        cached = self.cache.get(pid)
+        if not cached or cached[1][0] != old or self.nb is None or pid not in self.nb.page_ids:
+            return False
+        skip = self._skip_ids(pid)
+        other = cached[1][1] ^ skip     # lifted since, or put back
+        for item in self.nb.page(pid)["items"] if other else ():
+            if item.get("id") in other:
+                box = render.union(box, changed_box([item], []))
+        self._draw_part(cached[2], pid, cached[0], box, skip)
+        self.cache[pid] = (cached[0], (old + 1, frozenset(skip)), cached[2])
+        return True
+
+    def _draw_part(self, surface, pid, scale, box, skip):
+        """BOX of a page, from its paper up, on SURFACE; to whole pixels, so
+        that nothing shows where it ends."""
+        fine, k = self.area.get_scale_factor(), scale / model.UNIT
+        x0, y0 = (math.floor(v * k * fine) / fine for v in box[:2])
+        x1, y1 = (math.ceil(v * k * fine) / fine for v in box[2:])
+        cr = cairo.Context(surface)
+        cr.rectangle(x0, y0, x1 - x0, y1 - y0)
+        cr.clip()
+        render.draw_page_items(cr, self.nb, pid, self._page_near(pid, (x0 / k, y0 / k, x1 / k, y1 / k)), scale, skip=skip)
+        surface.flush()
+
+    def _page_near(self, pid, box):
+        """The page with only what can be seen in BOX (a letter's tail reaches out of its item)."""
+        page = self.nb.page(pid)
+        box = (box[0] - PAD, box[1] - PAD, box[2] + PAD, box[3] + PAD)
+        return dict(page, items=[i for i in page.get("items", ()) if touches(render.known_bounds(i), box)])
 
     def _fit_zoom(self, width):
         """The page width filling the view (never above 150 %), on a narrow
@@ -241,7 +297,7 @@ class Canvas(Gtk.Overlay):
         self._clamp()
         self._sync_adjustments()
         self._place_editor()
-        self.area.queue_draw()
+        self._moved()
 
     def _view_anchor(self):
         """The page and the place in it at the top-left of the view, so a
@@ -302,8 +358,16 @@ class Canvas(Gtk.Overlay):
             self._settle_source = GLib.timeout_add(int(left) + 1, self._settled)
             return False
         self._settle_source = 0
-        self.area.queue_draw()          # now sharp, at the size it stopped at
+        self._still()
         return False
+
+    def _moved(self):
+        """The pages are somewhere else, or of another size."""
+        self.area.queue_draw()
+
+    def _still(self):
+        """Nothing has moved for SETTLE_MS: now sharp, at the size it stopped at."""
+        self.area.queue_draw()
 
     def scroll_by(self, dx, dy):
         self._mark_moving()
@@ -317,7 +381,7 @@ class Canvas(Gtk.Overlay):
         self._place_editor()
         self._place_selbar()
         self._update_current()
-        self.area.queue_draw()
+        self._moved()
 
     def page_x(self, w):
         vw, _vh = self._view_size()
@@ -411,7 +475,7 @@ class Canvas(Gtk.Overlay):
         While MOVING, a picture of the right contents at another zoom is used
         as it is (stretched) rather than drawn again."""
         scale = self.scale
-        version = (self.versions.get(pid, 0), frozenset(self._skip_ids(pid)))
+        version = self._page_version(pid)
         cached = self.cache.get(pid)
         factor = self.area.get_scale_factor()
         fits = w * h * factor * factor <= self.cache_pixels
@@ -425,19 +489,29 @@ class Canvas(Gtk.Overlay):
             # drops an app that stops reading for about half a second)
             self._render_later(pid, want, version, factor)
             return cached[2], cached[0], True
-        w_mm, h_mm = self.nb.size_mm(pid)
-        surface = cr.get_target().create_similar_image(cairo.FORMAT_RGB24, int(math.ceil(w_mm * want * factor)),
-                                                       int(math.ceil(h_mm * want * factor)))
+        surface = self._new_picture(*self.nb.size_mm(pid), want, factor)
+        render.draw_page(cairo.Context(surface), self.nb, pid, want, skip=self._skip_ids(pid))
+        self._keep_picture(pid, want, version, surface)
+        return surface, want, False
+
+    @staticmethod
+    def _new_picture(w_mm, h_mm, scale, factor):
+        """An empty picture for a page (any thread)."""
+        surface = cairo.ImageSurface(cairo.FORMAT_RGB24, int(math.ceil(w_mm * scale * factor)),
+                                     int(math.ceil(h_mm * scale * factor)))
         surface.set_device_scale(factor, factor)
-        scr = cairo.Context(surface)
-        render.draw_page(scr, self.nb, pid, want, skip=self._skip_ids(pid))
-        self.cache[pid] = (want, version, surface)
-        while len(self.cache) > self.cache_pages:
+        return surface
+
+    def _keep_picture(self, pid, scale, version, surface):
+        self.cache[pid] = (scale, version, surface)
+        while self._too_many():
             far = max(self.cache, key=lambda p: abs(self._page_index(p) - self._page_index(self.current)))
             if far == pid:
                 break
             del self.cache[far]
-        return surface, want, False
+
+    def _too_many(self):
+        return len(self.cache) > self.cache_pages
 
     def _render_later(self, pid, want, version, factor):
         key = (pid, round(want, 6), version)
@@ -453,26 +527,29 @@ class Canvas(Gtk.Overlay):
         items = list(nb.page(pid).get("items", []))     # a snapshot: edits replace the list, never change it
 
         def work():
-            import threading
-            surface = cairo.ImageSurface(cairo.FORMAT_RGB24, int(math.ceil(w_mm * want * factor)),
-                                         int(math.ceil(h_mm * want * factor)))
-            surface.set_device_scale(factor, factor)
+            surface = self._new_picture(w_mm, h_mm, want, factor)
             page = dict(nb.page(pid), items=items)
             render.draw_page_items(cairo.Context(surface), nb, pid, page, want, skip=skip)
             return surface
 
         def done(surface):
             pending.discard(key)
-            cached = self.cache.get(pid)
-            if self.nb is nb and cached and cached[1] == version and self.versions.get(pid, 0) == version[0]:
-                self.cache[pid] = (want, version, surface)
-                self._queue_page(pid)
+            if self.nb is nb and pid in nb.page_ids and self._page_version(pid) == version:
+                self._keep_picture(pid, want, version, surface)
+                self._picture_came(pid)
             return False
 
         def failed(_error):
             pending.discard(key)
             return False
         kiteui.run_async(work, done, failed)
+
+    def _page_version(self, pid):
+        """What a page's picture has to show: its changes counted, and what is lifted off it."""
+        return self.versions.get(pid, 0), frozenset(self._skip_ids(pid))
+
+    def _picture_came(self, pid):
+        self._queue_page(pid)
 
     def cached_page(self, pid):
         """(picture, scale) of the page as the canvas has it now, nothing
@@ -542,11 +619,17 @@ class Canvas(Gtk.Overlay):
                 cr.save()
                 cr.rectangle(0, 0, w, h)
                 cr.clip()
-                render.draw_page(cr, self.nb, pid, self.scale, skip=skip)
+                self._draw_near(cr, pid, skip)
                 cr.restore()
             self._draw_overlays(cr, pid, w, h)
             cr.restore()
         return False
+
+    def _draw_near(self, cr, pid, skip):
+        """A page that is too large for one picture, where CR may draw."""
+        k = model.UNIT / self.scale
+        page = self._page_near(pid, tuple(v * k for v in cr.clip_extents()))
+        render.draw_page_items(cr, self.nb, pid, page, self.scale, skip=skip)
 
     def _draw_overlays(self, cr, pid, w, h):
         """What is not on the page yet: the stroke being written, the lasso,
@@ -890,14 +973,14 @@ class Canvas(Gtk.Overlay):
                                    "start": self.to_units(self.selection["page"], vx, vy),
                                    "box": edit.bounds(items), "items": items, "preview": items}
                     self._hide_selbar()
-                    self.page_changed(self.selection["page"])
+                    self.page_changed(self.selection["page"], changed_box(items, []))
                     return
             self.clear_selection()
             if pid is None:
                 return
             self.active = {"kind": "lasso", "who": who, "page": pid, "poly": [(ux, uy)], "x0": vx, "y0": vy}
             return
-        if pid is None or pid in self.nb.damaged:       # a page that can't be read takes nothing
+        if pid is None or self._unreadable(pid):        # it takes nothing
             self.active = {"kind": "none", "who": who}
             return
         self.clear_selection()
@@ -1126,14 +1209,19 @@ class Canvas(Gtk.Overlay):
             return None
         scale = self.scale
         layer = a.get("layer")
-        if layer is not None and layer[0] == scale:
-            return layer[1]
         factor = self.area.get_scale_factor()
-        _x, _y, w, h = rect
-        if w * h * factor * factor > self.cache_pixels:
+        x, y, w, h = rect
+        left = top = 0
+        if w * h * factor * factor > self.cache_pixels:     # zoomed far in: only what is in sight of it
+            vw, vh = self._view_size()
+            left, top = (math.floor(max(0, -v) * factor) / factor for v in (x, y))
+            w, h = min(w - left, vw + 1), min(h - top, vh + 1)
+        if layer is not None and layer[0] == scale and layer[2] == (left, top):
+            return layer[1]
+        if w < 1 or h < 1:
             a["layer"] = None
             return None
-        size = (int(math.ceil(w * factor)), int(math.ceil(h * factor)), factor)
+        size = (int(math.ceil(w * factor)), int(math.ceil(h * factor)), factor, left, top)
         kept = getattr(self, "_layer_kept", None)
         if kept is not None and kept[0] == size:
             # one layer for every stroke on a page this size: a fresh page-sized
@@ -1148,8 +1236,9 @@ class Canvas(Gtk.Overlay):
         else:
             surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, size[0], size[1])
             surface.set_device_scale(factor, factor)
-        self._layer_kept = [size, surface, (0, 0, w, h)]     # the patch: all of it, until the stroke ends
-        a["layer"] = (scale, surface)
+            surface.set_device_offset(-left * factor, -top * factor)
+        self._layer_kept = [size, surface, (left, top, w, h)]     # the patch: all of it, until the stroke ends
+        a["layer"] = (scale, surface, (left, top))
         self._live_pieces(a, 0, whole=True)
         return surface
 
@@ -1232,12 +1321,15 @@ class Canvas(Gtk.Overlay):
         radius = self.prefs["eraser"]["size"]
         self._set_hover((pid, ux, uy, radius))
         page = self.nb.page(pid)
-        items = page["items"]
+        items, spot = page["items"], (ux - radius, uy - radius, ux + radius, uy + radius)
+        near = [i for i in items if i.get("type") == "stroke" and touches(render.known_bounds(i), spot)]
+        if not near:
+            return
         changed = False
         if self.prefs["eraser"]["mode"] == "partial":
-            out = []
+            out, close = [], set(map(id, near))
             for item in items:
-                if item.get("type") == "stroke":
+                if id(item) in close:
                     pieces = edit.erase_partial(item, ux, uy, radius)
                     if pieces is not None:
                         out.extend(pieces)
@@ -1245,13 +1337,13 @@ class Canvas(Gtk.Overlay):
                         continue
                 out.append(item)
         else:
-            hit = set(edit.items_at(items, ux, uy, radius))
+            hit = set(edit.items_at(near, ux, uy, radius))
             out = [i for i in items if i["id"] not in hit]
             changed = bool(hit)
         if changed:
             page["items"] = out
             a["changed"] = True
-            self.page_changed(pid)
+            self.page_changed(pid, changed_box(items, out))
 
     def _set_hover(self, hover):
         old = self.hover
@@ -1262,6 +1354,11 @@ class Canvas(Gtk.Overlay):
                 self._queue_page(h[0], (h[1] - pad, h[2] - pad, h[1] + pad, h[2] + pad))
 
     # ------------------------------------------------------------- changes --
+    def _unreadable(self, pid):
+        """Its file cannot be read: known once somebody has asked for it."""
+        self.nb.page(pid)
+        return pid in self.nb.damaged
+
     def _apply(self, pid, before, after, record=True, grown=None):
         self.nb.page(pid)["items"] = after
         if record:
@@ -1269,7 +1366,7 @@ class Canvas(Gtk.Overlay):
         if grown is not None:
             self._grow_cache(pid, grown)
         else:
-            self.page_changed(pid)
+            self.page_changed(pid, changed_box(before, after))
         self.on_changed(pid)
         self.on_state()
 
@@ -1317,7 +1414,7 @@ class Canvas(Gtk.Overlay):
         self.on_state()
 
     def add_items(self, pid, items, select=True):
-        if pid in self.nb.damaged:
+        if self._unreadable(pid):
             return
         page = self.nb.page(pid)
         before = list(page["items"])
@@ -1444,7 +1541,7 @@ class Canvas(Gtk.Overlay):
 
     def _text_tap(self, vx, vy):
         pid, (ux, uy) = self.page_at(vx, vy)
-        if pid is None or pid in self.nb.damaged:
+        if pid is None or self._unreadable(pid):
             return
         item = self._text_at(pid, ux, uy)
         if item is None:
@@ -1476,7 +1573,7 @@ class Canvas(Gtk.Overlay):
         view.show()
         self._place_editor()
         view.grab_focus()
-        self.page_changed(pid)
+        self.page_changed(pid, changed_box([item], []))
         view.connect("size-allocate", lambda *_: self._queue_page(pid))
 
     def _style_editor(self):
@@ -1529,13 +1626,13 @@ class Canvas(Gtk.Overlay):
         if self.editor:
             self._place_editor()
         if self.editing:
-            if self.editing["keep"]:
-                GLib.source_remove(self.editing["keep"])
-            self.editing["keep"] = GLib.timeout_add(KEEP_MS, self._keep_due)
+            if not self.editing["keep"]:
+                self.editing["keep"] = GLib.timeout_add(KEEP_MS, self._keep_due)
 
     def _keep_due(self):
         self.editing["keep"] = 0
         self.keep_text()
+        self.on_kept()
         return False
 
     def keep_text(self):

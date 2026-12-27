@@ -22,9 +22,10 @@ their code; only the screens are new, in `kiteos/src/packages/kite-mobile/usr/li
 | `pictures.py` | thumbnails on one worker, the last asked for first, what has scrolled away is left out; 24 MB kept |
 | `under.py` | camera and film **under** the window: the decoder's picture goes to the compositor, GTK never copies it |
 | `photo.py` | a photo as a texture there: a swipe or pinch sends its new place, nothing is drawn |
+| `paper.py` | the pages of a notebook there, but only while they move; at rest, and so for all writing, they are in the window |
 | `kept.py` | what an app did, for the case that it is ended; `unsaved()` tells the phone to end it last |
 | `away.py` | to the trash from any app; where that cannot be (no trash, a full storage) it asks before it deletes for good |
-| `share.py`, `place.py` | `kite-share FILE...` and `kite-share --text WORDS` (the shell's sheet); a photo or film that says where it was taken is asked about first, and can go without |
+| `share.py`, `kiteapps/place.py` | `kite-share FILE...` and `kite-share --text WORDS` (the shell's sheet); a photo or film that says where it was taken is asked about first, and can go without; one kind for the laptop and the phone (JPEG, HEIC, AVIF, PNG, WebP, TIFF, RAW, MP4, MOV) |
 | `plug.py` | pulled-out headphones pause what plays |
 | `pick.py` | photos of the phone to choose from, and Camera for another app (`kite-camera --for`): the browser uses both |
 | `form.Sight` | is this app what one looks at, its own sheets and choosers included |
@@ -49,17 +50,21 @@ Missing, busy or broken cameras are said in words.
 
 **Music.** Songs, Albums, Artists, Queue and a small player over the tabs. Closed while it plays, it plays on. A long first look through the folders shows what it has every eight seconds. Its own
 volume is fixed at 100 %: a phone has one. Sleep timer; the lock screen and shade use MPRIS. **Video** turns the picture with a
-button (the phone may be locked upright), has 10-second taps at the sides, light and loudness by a finger up and down, and
+button (the phone may be locked upright), asks before it opens a list of addresses that is called like a film, has 10-second taps at the sides, light and loudness by a finger up and down, and
 can go on as sound when one leaves it (off at first).
 
-**Preview.** Photos by month; swipe, pinch, two taps to zoom; edits (crop, turn, level, adjust, filters, drawing) with undo;
+**Preview.** Photos by month, the folders in Pictures as albums over them; swipe, pinch, two taps to zoom; edits (crop, free or in a shape, turn, level, adjust, filters, drawing) with undo;
 PDF with find, marks, pages. A slide show is left out: that is for a screen people sit in front of. While a photo is edited
 the laptop's drawing is used, because it changes with each stroke. Edits are on the disk a second later and are offered again
-when the app was ended before they were saved (not those of a PDF with a password).
+when the app was ended before they were saved; those of a PDF with a password lie there closed with that password (`sealed.py`).
+Two taps make a photo and a PDF's page larger where they were, and small again.
 
 **Notes.** A finger scrolls, two zoom, a pen writes at once. A tool that was tapped is in the hand, and then a finger writes
 until Done. This phone has no pen, so without a tool in the hand nothing could be drawn by mistake while reading. New
-notebooks are A5: on A4 a finger writes too large. Typed words are on the disk a second after the last letter. **Sync** is set up on a page of its own (`notesync.py`):
+notebooks are A5: on A4 a finger writes too large. Typed words are on the disk a second after the first one that is not there,
+a line a second after it was drawn, every three while one writes on; another thread waits for the disk. While pages move they lie under the window
+(`paper.py`): one is drawn small first and sharp when there is time, the three around are there already, 44 MB of pictures at most but for what is
+in sight. A long notebook is not read whole to be opened, and what is far away leaves the memory. **Sync** is set up on a page of its own (`notesync.py`):
 address, name and access token; the repository is fetched beside the old folder and the notebooks move into it. The token lies in
 `~/.config/kite/notes-git`, readable for its owner only.
 
@@ -69,8 +74,8 @@ the keyboard. **Terminal** has the keys a phone's keyboard lacks, in two rows of
 wide). A command that works keeps the phone awake with another app in front; ssh or vim that waits does not.
 
 **Calculator** as drawn; gaps of 8, so four keys are exactly 76 wide at 360. **Screenshot** saves at once and films the
-screen (720 wide, 20 a second); no area or window to choose, Preview crops. **Sound Recorder**: the red button in the middle
-of the foot. **Font Viewer**: a list and one font. **Paint** says that it is made for a bigger screen and opens Notes or
+screen (720 wide, 20 a second), in pieces that a power cut only shortens, made one MP4 at the end; no area or window to choose, Preview crops. **Sound Recorder**: the red button in the middle
+of the foot; paused, it lets go of the microphone, and the sign in the status bar goes out. **Font Viewer**: a list and one font. **Paint** says that it is made for a bigger screen and opens Notes or
 Preview: its ribbon and tools would have needed a new app, which those two already are. So it is neither in Start nor under "Open
 with" and "Share" (`kitemobile.LEFT_OUT`).
 
@@ -134,13 +139,10 @@ A fling through 10,000 files: 112 frames, median 3.1 ms, the longest 12.0 ms, no
   viewfinder, swipe and pinch.
 - Scrolling 10,000 files, a notebook page and a PDF at 60 pictures a second on slow cores.
 - Pen events (this phone has none), Bluetooth and jack, a real SD card, OTG sticks and their power.
-- A pinch and two quick taps on a photo or page (the test finger is one, and slow).
 - Recording the screen beside the app that is filmed.
 
 ## Known gaps
 
-- Edits of a PDF with a password are in memory until saved.
-- A playlist that is called like a film is opened as one when somebody taps it, addresses in the internet included.
-- Where a photo was taken is found in JPEG, MP4 and MOV, not in HEIC, WebP, PNG and RAW.
-- A screen recording that a power cut ends cannot be played (wf-recorder writes its index at the end).
+- Edits of a PDF into which another one was put are in memory until saved.
+- Places that a film has as a track of its own (action cameras, drones) are not taken out; Share says so and asks.
 - Handwriting is not searched. No RAW, no portrait or night mode, no panorama.

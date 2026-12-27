@@ -2,7 +2,11 @@
 set -e
 case "$1" in
     configure|triggered)            # the trigger: the device package came later and says that this is a phone
-        /usr/lib/kite/mobile/kite-phone-pam on ;;
+        /usr/lib/kite/mobile/kite-phone-pam on
+        # the sign-in screen's emergency call without a SIM card asks the modem's daemon, whose socket belongs to audio
+        if kite-life active && getent passwd _greetd >/dev/null && ! id -nG _greetd | tr ' ' '\n' | grep -qx audio; then
+            usermod -aG audio _greetd || true
+        fi ;;
 esac
 if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true

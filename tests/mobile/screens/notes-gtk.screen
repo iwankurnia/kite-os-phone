@@ -1,0 +1,15 @@
+# the same where the compositor cannot move the pages: GTK draws them
+run = /repo/tests/mobile/data/with.py KITE_MEDIA_UNDER=0 kite-notes
+setup = python3 /repo/tests/mobile/data/media.py folders notes notes_open
+settle = 900
+variants = light
+step = drag 180 560 180 330
+step = wait 900
+step = pinch 180 380 60 110
+step = wait 900
+step = drag 180 300 240 460
+step = wait 900
+step = tap Pen
+step = drag 60 420 260 480
+step = wait 900
+group = tools
