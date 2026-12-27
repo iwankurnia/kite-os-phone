@@ -1005,6 +1005,8 @@ def kernel_update(folder, out, r):
     code, text = vm.run("losetup -P -f /usr/share/kite-test-cut/forged.img && sleep 1 && grep -l PARTNAME=BOOT /sys/class/block/*/uevent; "
                         "/usr/lib/kite/phone/boot-partition find; losetup -D")
     r.check("a file opened as a disk with a BOOT in it is not taken for one, and stops nothing", "loop0p1/uevent" in text and text.endswith("/dev/vda5"), text)
+    # (on the image for the first start a package with the same kernel waits for kite-usual, see usual(); here it is any new one)
+    vm.run("[ ! -e /usr/sbin/kite-usual ] || mv /usr/sbin/kite-usual /root/")
     code, text = vm.run("dpkg -i /usr/share/kite-test/*.deb", 120)
     r.check("the packages with a new kernel install", code == 0, text[-300:])
     r.check("which writes nothing", boot_holds(folder, "boot-old.img") and kernel_state(vm) == "ready", kernel_state(vm))
@@ -1087,6 +1089,52 @@ def kernel_update(folder, out, r):
     r.check("and can be left again by hand", code == 0 and boot_holds(folder, "boot-old.img"), text[-400:])
     vm.off()
     r.check("EFS, RECOVERY and SYSTEM are the same, byte for byte, after all of that", android_unchanged(folder))
+
+
+def usual(folder, out, r):
+    """The image for the first start becomes the usual one, in one step (kite-usual). Only on that image."""
+    vm = VM(folder, out, "usual", initramfs="initramfs-battery", more=["-no-reboot"])
+    vm.wait("true", "the root shell", 180)
+    signed_in_or_near(vm)
+    vm.run("[ ! -e /root/kite-usual ] || mv /root/kite-usual /usr/sbin/")
+    there = "dpkg-query -W -f='${db:Status-Abbrev} ' kite-device-phone-dev openssh-server 2>/dev/null"
+    if vm.run("[ -x /usr/sbin/kite-usual ]")[0]:
+        r.check("nothing of the first start's image is on the usual one", "ii" not in vm.run(there)[1])
+        return vm.off()
+    before = vm.run("cat /usr/lib/kite/boot/boot.conf")[1]
+    r.note("The package with the usual kernel", before)
+    code, text = vm.run("dpkg -i /usr/share/kite-test/*.deb", 120)          # (says that it is Debian's kernel, which runs here)
+    r.check("the usual kernel lies there and is not offered as a new one", code == 0 and kernel_state(vm) in ("current", "refused"), kernel_state(vm))
+    vm.run("ssh-keygen -q -t ed25519 -N '' -f /run/key && kite-dev-key file /run/key.pub; systemctl restart ssh.socket")
+    keep = "{ cat /etc/machine-id /etc/shadow; find /home -type f -printf '%s\\n' | sort; } | sha256sum"        # (nobody has signed in: names are shut)
+    was = vm.run(keep)[1]
+    code, text = vm.run("echo no | kite-usual", 30)
+    r.check("without a yes nothing is changed", code != 0 and "Nothing was changed" in text and boot_holds(folder, "boot-old.img"), text[-300:])
+    vm.run("systemd-run --quiet --no-block --unit=kite-test-usual kite-usual --yes")
+    end = time.time() + 240 * SLOW
+    while vm.process.poll() is None and time.time() < end:
+        time.sleep(2)
+    r.check("one step writes the usual kernel and restarts the phone", vm.process.poll() is not None and boot_holds(folder, "boot-new.img"))
+    if vm.process.poll() is None:
+        r.note("kite-usual", vm.run("journalctl -b --no-pager -u kite-test-usual | tail -n 20")[1])
+        vm.kill()
+
+    vm = VM(folder, out, "usual-after", initramfs="initramfs-battery")
+    vm.wait("true", "the root shell", 180)
+    signed_in_or_near(vm)
+    gone = vm.wait("[ ! -e /var/lib/kite/boot/usual ]", "the rest", 180)
+    text = vm.run(there)[1]
+    r.check("after it what only the first start needed is gone", gone and "ii" not in text and "rc" not in text,
+            text + vm.run("journalctl -b --no-pager -u kite-usual | tail -n 20")[1])
+    _code, text = vm.run("ss -Hltn | grep ':22 '; ls /etc/kite/dev-keys /etc/ssh/ssh_host_* /usr/lib/kite/firewall/doors.d/* /etc/systemd/system/*/ssh* /etc/systemd/system/*/kite-u* 2>/dev/null; "
+                        "nft list table inet kite_firewall | grep usb0")
+    r.check("nobody can come in by the cable: no port, no key, no door in the firewall", text == "", text)
+    r.check("the kernel in BOOT is the package's, and the newest", kernel_state(vm) == "current" and boot_holds(folder, "boot-new.img"), kernel_state(vm))
+    r.check("what is on the phone stays", vm.run(keep)[1] == was)
+    r.check("nothing is half installed", vm.run("dpkg --audit")[1] == "" and vm.run("systemctl --failed --no-legend --plain")[1] == "",
+            vm.run("dpkg --audit; systemctl --failed --no-legend --plain")[1])
+    vm.off()
+    r.check("EFS, RECOVERY and SYSTEM are the same, byte for byte, after the change", android_unchanged(folder))
 
 
 def faults(folder, out, r):
@@ -1193,7 +1241,7 @@ def main():
     os.makedirs(out, exist_ok=True)
     r = Report(os.path.join(out, "report.md"))
     # A third argument: only that part (and what has to come before it)
-    parts = (otherwise_done, power_cut, first_start, second_start, start_time, damaged, kernel_update, faults, charging)
+    parts = (otherwise_done, power_cut, first_start, second_start, start_time, damaged, kernel_update, usual, faults, charging)
     if len(sys.argv) > 3 and sys.argv[3]:
         parts = [p for p in parts if p.__name__ == sys.argv[3] or p is first_start and sys.argv[3] != "otherwise_done"]
         if sys.argv[3].startswith("services"):      # not in the ordinary run; its phone needs KITE_SERVICES=1 (prepare.sh)

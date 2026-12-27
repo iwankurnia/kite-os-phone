@@ -70,6 +70,8 @@ if has "kite-boot-$DEVICE"; then
 	[ -f "$R/usr/lib/modules/$release/modules.dep" ] || fault "no modules for the kernel $release"
 	[ "$(sha256sum < "$R/usr/lib/kite/boot/boot.img" | cut -d' ' -f1)" = "$(sed -n 's/^SHA256=//p' "$R/usr/lib/kite/boot/boot.conf")" ] ||
 		fault "boot.img is not that of boot.conf"
+	# The image for the first start: its package has the usual start-up image, for kite-usual, and BOOT the one that talks
+	[ -z "$DEV" ] || ! cmp -s "$R/usr/lib/kite/boot/boot.img" "$T/out/image/$DEVICE-dev/boot.img" || fault "kite-usual would write the image for the first start again"
 fi
 # With one, a phone takes no update that is not signed (docs/UPDATES.md): from the first image on
 compgen -G "$R/usr/share/kite/keys/releases/*.pem" > /dev/null || fault "no public key for updates"

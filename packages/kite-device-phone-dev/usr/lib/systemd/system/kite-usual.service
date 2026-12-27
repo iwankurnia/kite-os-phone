@@ -1,0 +1,12 @@
+# The second half of kite-usual: the usual kernel has started this phone, so what only the first start needed goes.
+[Unit]
+Description=KiteOS: from the first start to the usual KiteOS
+After=graphical.target kite-boot-ok.service
+ConditionPathExists=/var/lib/kite/boot/usual
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/kite-usual finish
+
+[Install]
+WantedBy=graphical.target

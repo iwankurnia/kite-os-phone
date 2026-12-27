@@ -148,12 +148,19 @@ jobs:
           if [ -f "out/$DEVICE/Image" ]; then
             mkdir -p "out/image/$DEVICE${KITE_DEV:+-dev}"
             kernel/make-boot.sh "$DEVICE" out/image/initramfs "out/image/$DEVICE${KITE_DEV:+-dev}/boot.img" | tee -a "$GITHUB_STEP_SUMMARY"
+            # The image for the first start starts with one that talks, and has the usual one in its package (kite-usual)
+            if [ -n "$KITE_DEV" ]; then
+              KITE_DEV='' image/build-initramfs.sh out/image/initramfs-usual
+              KITE_DEV='' kernel/make-boot.sh "$DEVICE" out/image/initramfs-usual out/image/usual.img | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
           fi
-      # with the boot image as a file: what the phone holds in BOOT is the one its package brought
+      # with the boot image as a file: what the phone holds in BOOT is the one its package brought. In the image for the first
+      # start it is the usual one all the same: the same package as in the usual image and in the release of this commit
       - name: The phone's packages
         env: {KITE_DEV: "${{ inputs.dev && '1' || '' }}"}
         run: |
-          boot=out/image/$DEVICE${KITE_DEV:+-dev}/boot.img
+          boot=out/image/$DEVICE/boot.img
+          [ -z "$KITE_DEV" ] || boot=out/image/usual.img
           [ ! -f "$boot" ] || export KITE_BOOT_IMAGE=$PWD/$boot
           crypt/build-deb.sh
           image/build-packages.sh "$DEVICE"
