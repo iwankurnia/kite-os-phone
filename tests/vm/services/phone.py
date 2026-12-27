@@ -69,9 +69,11 @@ class Phone:
 
     def tap(self, words, rest=1.0, limit=30, hold=0.15):
         x, y, _on = self.find(words, limit)
-        time.sleep(.3)                          # a page that slides in: once more, where it has come to rest
-        again = self.ask("find", words)
-        if isinstance(again, list):
+        for _again in range(6):                 # a page that slides in, or fills: where it has come to rest
+            time.sleep(.5 * SLOW)
+            again = self.ask("find", words)
+            if not isinstance(again, list) or again[:2] == [x, y]:
+                break
             x, y = again[:2]
         self.vm.touch(x, y, rest * SLOW, hold)
 
@@ -149,6 +151,14 @@ class Phone:
             time.sleep(4)
         self.r.check("the app in front has the whole screen (picture %d)" % self.shots, False, self.short)
 
+    def start_again(self):
+        """After something was lost: no question on the screen, no app open, so that what comes next begins where it thinks."""
+        if self.here("Cancel"):
+            self.tap("Cancel", 2)
+        self.go_home()
+        self.run(self.user("pkill -f 'kite-apphost|kite-(settings|files|store|firewall)( |$)'; true"), 20)
+        time.sleep(2 * SLOW)
+
     def go_home(self):
         self.run(self.user("kite-shell-action home"), 20)
         time.sleep(1.5 * SLOW)
@@ -210,6 +220,7 @@ def each(phone, tests):
             test(phone)
         except Exception as e:                  # noqa: BLE001
             phone.check(test.__name__.replace("_", " "), False, "%s: %s" % (type(e).__name__, e))
+            phone.start_again()
         print("     %s: %d s" % (test.__name__, time.time() - began), flush=True)
 
 

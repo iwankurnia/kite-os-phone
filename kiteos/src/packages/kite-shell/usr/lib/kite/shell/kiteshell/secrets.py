@@ -66,8 +66,9 @@ def _eap_fields(conn):
     return [identity, field("802-1x", "password", "Password")]
 
 
-def request(setting_name, conn, hints=()):
-    """What to ask for. CONN is the connection as a dict of settings (what
+def request(setting_name, conn, hints=(), again=False):
+    """What to ask for. AGAIN: what was typed or saved did not work (NetworkManager
+    wants new secrets), and the card says so. CONN is the connection as a dict of settings (what
     NM.Connection.to_dbus gives, unpacked). Returns {"title", "message",
     "fields", "kind"}; kind is "vpn" when the VPN plug-in has to be asked."""
     ctype = (conn.get("connection") or {}).get("type", "")
@@ -115,7 +116,10 @@ def request(setting_name, conn, hints=()):
     else:
         what = "a password"
     where = "The wired network %s" % name if wired else name
-    return {"kind": "plain", "title": title, "message": "%s asks for %s." % (where, what),
+    message = "%s did not take %s. Check it and type it again." % (where, {
+        "a user name and password": "this user name and password"}.get(what, what.replace("its", "this").replace("a ", "this "))) if again else \
+        "%s asks for %s." % (where, what)
+    return {"kind": "plain", "title": title, "message": message,
             "fields": fields}
 
 
@@ -323,7 +327,8 @@ class Secrets:
         self.current = self.queue.pop(0)
         req = self.current
         conn = unpack(req.connection)
-        what = request(req.setting_name, conn, req.hints)
+        what = request(req.setting_name, conn, req.hints,
+                       bool(req.flags & _nm().SecretAgentGetSecretsFlags.REQUEST_NEW))
         if what["kind"] == "vpn":
             self.ask_vpn(req, conn, what)
         else:

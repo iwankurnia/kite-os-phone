@@ -22,18 +22,22 @@ def the_list(phone):
 
 
 def a_wrong_password(phone):
+    phone.settings("network")
     phone.tap("Harbour", 2)
     phone.shot("wifi-password")
     phone.type("wrongharbour")
     phone.tap("Connect", 1)
-    said = phone.see("Check the password", "Could not connect", limit=90)
+    said = phone.see("did not take", limit=90)      # NetworkManager asks for another one, by the shell's own card
     phone.shot("wifi-wrong")
-    phone.check("a wrong password is said to be one", "password" in said.lower(), said or phone.out(LINK + "; journalctl -b -u NetworkManager --no-pager | tail -n 12"))
+    phone.check("a wrong password is said to be one", "this password" in said.lower(), said or phone.out(LINK + "; journalctl -b -u NetworkManager --no-pager | tail -n 12"))
+    phone.tap("Cancel", 3)
+    phone.check("given up, the page says why there is no Wi-Fi", phone.see("Check the password", "Could not connect", limit=40), " | ".join(phone.words())[:300])
     kept = phone.out("nmcli -t -f NAME,TYPE con show | grep wireless")
     phone.check("and the network is not kept with it", "Harbour" not in kept, kept)
 
 
 def the_right_password(phone):
+    phone.settings("network")
     phone.tap("Harbour", 2)
     phone.type("mapleharbour")
     phone.tap("Connect", 1)
@@ -47,6 +51,7 @@ def the_right_password(phone):
 
 
 def the_network_in_use(phone):
+    phone.settings("network")
     phone.tap("Harbour", 2)
     words = "\n".join(phone.words())
     phone.check("its page has the address, the router and the band", "192.168.77." in words and "192.168.77.1" in words.split() and "2.4 GHz" in words, words)
@@ -143,7 +148,7 @@ def from_the_shade(phone):
     phone.shot("shade-password")
     phone.type("wrongharbour")
     phone.tap("Connect", 1)
-    said = phone.see("password", limit=90)
+    said = phone.see("did not take", limit=90)
     phone.shot("shade-wrong")
     phone.check("the shade says that a password is wrong, too", said and "Harbour" not in phone.out("nmcli -t -f NAME con show --active"), said)
     if not phone.here("Connect"):
@@ -163,7 +168,7 @@ def a_proxy(phone):
     phone.tap("Use a proxy", 1)
     phone.tap("Manual", 1)
     phone.fill("Proxy server", "192.168.77.1")
-    phone.fill("Port", "3128")
+    phone.over("8080", "3128")
     phone.shot("proxy")
     phone.tap("Save", 2)
     phone.run(phone.user("setsid -f xdg-open http://192.168.77.1:8000/?by-proxy >/dev/null 2>&1"), 30)

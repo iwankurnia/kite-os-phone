@@ -40,7 +40,7 @@ def switched(phone, name, server):
     phone.settings("vpn")
     phone.tap(name, 2)
     said = phone.see("%s, connected" % name, "connected", limit=60)
-    phone.check("%s: on" % name, phone.until("ping -c 1 -W 5 %s" % server, "the server's end of it", 60), said + " " + phone.out(ACTIVE))
+    phone.check("%s: on" % name, phone.until("%s | grep '^%s:' | grep -q ':activated' && ping -c 1 -W 5 %s" % (ACTIVE, name, server), "the server's end of it", 60), said + " " + phone.out(ACTIVE))
     phone.shot("vpn-on-" + name)
     way = phone.out(WAY)
     phone.check("%s: everything goes through it, and still arrives" % name, "192.168.77.1" not in way and "wlan0" not in way and
@@ -48,6 +48,7 @@ def switched(phone, name, server):
     phone.go_home()
     time.sleep(3 * SLOW)
     phone.shot("vpn-status-bar")
+    phone.check("the status bar says that a VPN is on", phone.see("VPN: " + name, limit=10) or "VPN" in str(phone.ask("bar")), phone.ask("bar"))
 
 
 def off_again(phone, name):

@@ -742,6 +742,41 @@ def _wrap(kind, after):
     kind.__init__ = init
 
 
+ROOMY = 316                     # the keyboard and what a sheet leaves of the page: a dialog higher than what is left scrolls
+
+
+def _roomy(dialog):
+    """A laptop's form is higher than a phone, or than what the keyboard leaves of it: its title lay under the status bar and its
+    buttons under the edge. What is in it scrolls between them."""
+    if getattr(dialog, "kite_roomy", False) or isinstance(dialog, Gtk.MessageDialog):
+        return
+    area, actions = dialog.get_content_area(), dialog.get_action_area()
+    inside = [c for c in area.get_children() if c is not actions and not actions.is_ancestor(c)]
+    if not inside or area.get_preferred_height_for_width(metrics.SCREEN[0])[0] <= metrics.SCREEN[1] - ROOMY:
+        return
+    dialog.kite_roomy = True
+    column = Gtk.Box(orientation=area.get_orientation(), spacing=area.get_spacing())
+    for child in inside:
+        how = {name: area.child_get_property(child, name) for name in ("expand", "fill", "padding", "pack-type")}
+        area.remove(child)
+        column.add(child)
+        for name, value in how.items():
+            column.child_set_property(child, name, value)
+    # the space around it was the area's: it moves along, so that what scrolls goes to the edges
+    column.set_border_width(area.get_border_width())
+    area.set_border_width(0)
+    scroller = Scroller(column)
+    scroller.set_propagate_natural_height(True)
+    foot = actions.get_preferred_height_for_width(metrics.SCREEN[0])[1] if actions.get_children() else 0
+    parent = dialog.get_transient_for()
+    height = max(parent.get_allocated_height(), metrics.SCREEN[0]) if parent is not None else metrics.SCREEN[1]
+    scroller.set_max_content_height(height - sheet.KEEP - foot)
+    scroller.set_min_content_height(96)
+    area.pack_start(scroller, True, True, 0)
+    column.show()
+    scroller.show()
+
+
 def _scrolled(sw):
     if getattr(sw, "kite_kinetic", None) is None:
         Kinetic(sw)
@@ -787,6 +822,11 @@ def install(ui):
     _wrap(Gtk.ComboBoxText, _combo)
     _wrap(Gtk.MenuButton, _menu_button)
     _wrap(Gtk.Dialog, lambda dialog: add_class(dialog, "km-window", "km-dialog"))
+    for name in ("show", "show_all", "present", "run"):
+        def shown(dialog, *args, _own=getattr(Gtk.Dialog, name)):
+            _roomy(dialog)
+            return _own(dialog, *args)
+        setattr(Gtk.Dialog, name, shown)
     _wrap(Gtk.MessageDialog, lambda dialog: add_class(dialog, "km-window", "km-dialog"))
     Gtk.Menu.popup_at_pointer = lambda menu, _event=None: sheet.menu_sheet(menu) and None
     Gtk.Menu.popup_at_widget = lambda menu, widget, *_how: sheet.menu_sheet(menu, widget) and None

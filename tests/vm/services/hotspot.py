@@ -23,6 +23,7 @@ def on_wifi(phone):
 
 
 def named(phone):
+    phone.settings("hotspot")
     phone.tap("Name and band", 2)
     phone.fill("Network name", " of Robin")
     phone.shot("hotspot-name")
@@ -32,6 +33,7 @@ def named(phone):
 
 
 def shares_wifi(phone):
+    phone.settings("hotspot")
     phone.tap("Mobile hotspot", 2)
     if phone.here("Turn on", 4):                # a question when the Wi-Fi would be left
         phone.shot("hotspot-question")
@@ -59,6 +61,7 @@ def guest(phone, where, words):
 
 def another_name(phone):
     """While it runs, with a guest on it."""
+    phone.settings("hotspot")
     phone.tap("Name and band", 2)
     phone.fill("Network name", " 2")
     phone.tap("Save", 3)
@@ -92,6 +95,8 @@ def tile(phone):
     names = [n for n in phone.ask("controls") if "otspot" in n]
     phone.check("Quick settings have a tile for it", names, phone.ask("controls"))
     phone.tap("Hotspot", 3)
+    phone.r.note("The hotspot's tile, just tapped", " | ".join(phone.words()) + phone.out(
+        "iw phy phy0 info | grep -A6 'valid interface comb'; journalctl -b --no-pager --since -1min | grep -iE 'kite|hotspot' | grep -v kite-test | tail -n 12"))
     if phone.here("Turn on", 3):
         phone.tap("Turn on", 2)
     phone.check("the tile turns it on", phone.until(ACTIVE + " | grep -q '^KiteOS hotspot:.*:activated'", "the hotspot", 90), " | ".join(phone.words())[:300])

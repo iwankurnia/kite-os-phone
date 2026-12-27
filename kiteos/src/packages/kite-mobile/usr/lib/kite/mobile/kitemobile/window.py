@@ -821,11 +821,12 @@ def _forward(window):
             if kiteui.SHELL_LIB not in sys.path:
                 sys.path.append(kiteui.SHELL_LIB)
             from kiteshell import wf
-            state = wf.call("kite-mobile/state", timeout=2)
+            # (a busy phone answers late: this is a thread, and nobody else brings the app that somebody asked for)
+            state = wf.call("kite-mobile/state", timeout=10)
             there = state.get("app_id") if state.get("base") == "app" else ""
             typing = there and state.get("keyboard")        # nobody's letters land in another app (kite-motion-phone, interrupts)
             if there != mine and not typing and any(t.get("app_id") == mine for t in state.get("tasks", ())):
-                wf.call("kite-mobile/open", {"app_id": mine}, timeout=2)
+                wf.call("kite-mobile/open", {"app_id": mine}, timeout=10)
         kiteui.run_async(ask, lambda _r: None, lambda _e: None)     # no such plug-in: as before
     return False
 

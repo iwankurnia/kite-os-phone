@@ -147,7 +147,9 @@ def checked(phone):
     phone.tap("More for CANON", 1.5)
     phone.tap("Check and repair", 2)
     phone.shot("check")
-    said = phone.see("repaired", "No errors", "no errors", "could not", "Could not", limit=90)
+    phone.check("the check says that the card has problems", phone.see("has problems", limit=90), " | ".join(phone.words())[:300])
+    phone.tap("Repair", 3)
+    said = phone.see("is repaired", "could not", "Could not", limit=90)
     phone.shot("check-done")
     phone.run("udevadm settle; umount /dev/mmcblk0p1")
     phone.check("Check and repair says what it found, and mends it", "epair" in said and phone.ok("fsck.vfat -n /dev/mmcblk0p1"),
@@ -184,7 +186,7 @@ def full(phone):
 
 def pulled_out(phone):
     """In the middle of a copy, to a card that is slow enough to have a middle."""
-    phone.vm.command("block_set_io_throttle", device="sd0", bps=0, bps_rd=0, bps_wr=1000000, iops=0, iops_rd=0, iops_wr=0)
+    phone.vm.command("block_set_io_throttle", device="sd0", bps=0, bps_rd=0, bps_wr=300000, iops=0, iops_rd=0, iops_wr=0)
     carried(phone, "Film.mkv", 120, "CANON")
     time.sleep(4 * SLOW)
     running = " | ".join(phone.words())
@@ -228,6 +230,9 @@ def several_parts(phone):
     phone.shot("stick-parts")
     phone.check("a stick with several partitions: each is there by its name, the locked and the empty one say what they are",
                 all(w in words for w in ("BOOTS", "Papers", "Locked")), words)
+    phone.check("a partition that Linux wrote opens by itself, too", phone.ok("findmnt -S %s2" % dev), phone.out(
+        "udisksctl info -b %s2 | grep -iE 'hint|mount|usage'; " % dev + phone.user("gio mount -li | grep -A12 Papers; timeout 60 udisksctl mount -b %s2" % dev) +
+        "; journalctl -b --no-pager -u udisks2 | tail -n 5"))
     lock = next((c for c in phone.ask("controls") if "ocked" in c or "encrypted" in c), "")
     phone.tap(lock.split(",")[0] if lock else "encrypted", 2)
     phone.shot("stick-locked")

@@ -5,6 +5,7 @@ What a drive is and may do comes from Files' own modules (kitefiles.udisks,
 drivetools, sidebar); GVfs mounts, unmounts and asks for passwords. Nothing
 is polled: UDisks and GVfs tell when something is plugged in or taken out.
 """
+import os
 import re
 
 import gi
@@ -207,6 +208,10 @@ class Drives:
                 getattr(thing, how + "_finish")(result)
                 done(None)
             except GLib.Error as e:
+                # Everything is written and closed; what failed is the order to push it out. A card in the phone's slot has no such
+                # thing, nor have most sticks.
+                if not e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.BUSY) and thing is drive.ejector and nothing_open(thing):
+                    return done(None)
                 if e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.BUSY) or "busy" in e.message.lower():
                     done("Something is still using it. Close what is open from it, and try again.")
                 elif not e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.FAILED_HANDLED):
@@ -222,6 +227,22 @@ class Drives:
             obj.unmount_with_operation(none, operation, None, finished, "unmount_with_operation")
         else:
             done("It is not open.")
+
+
+def nothing_open(drive, mounts="/proc/self/mountinfo"):
+    """None of a Gio.Drive's volumes is open any more, as the kernel says."""
+    if not isinstance(drive, Gio.Drive):
+        return False
+    try:
+        with open(mounts, encoding="utf-8", errors="replace") as f:
+            there = {line.split()[2] for line in f}
+        for volume in drive.get_volumes():
+            node = os.stat(volume.get_identifier("unix-device") or "")
+            if "%d:%d" % (os.major(node.st_rdev), os.minor(node.st_rdev)) in there:
+                return False
+    except OSError:
+        return False
+    return True
 
 
 def card_name(kind, title):
