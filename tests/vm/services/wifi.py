@@ -169,7 +169,7 @@ def a_proxy(phone):
     phone.tap("Manual", 1)
     phone.fill("Proxy server", "192.168.77.1", 3)            # the keyboard has come, and the page has made room for it
     time.sleep(3 * SLOW)
-    phone.over("8080", "3128")
+    phone.over("Port", "3128")
     phone.shot("proxy")
     phone.tap("Save", 2)
     phone.pin_asked(limit=20)                   # for updates and App Centre, which are not the person's own programs

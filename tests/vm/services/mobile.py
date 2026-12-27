@@ -74,6 +74,7 @@ def the_lock(phone):
 
 def data(phone):
     """A card whose access point is in no list: the phone cannot know it, and must say so."""
+    phone.on_wifi()                             # a network it knows and can come back to
     phone.world("router off")                   # away from home (disconnected by hand it would stay so, which is right)
     phone.settings("mobile")
     phone.tap("Mobile data", 3)

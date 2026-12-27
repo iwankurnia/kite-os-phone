@@ -129,8 +129,13 @@ def printers(phone):
     found = phone.see("Hall printer", limit=60)
     phone.shot("printers")
     phone.check("on a private one the printer is there by itself", found, " | ".join(phone.words())[:300] + phone.out(phone.user("lpstat -e") + "; avahi-browse -tr _ipp._tcp | tail -n 8", 60))
-    phone.tap("Hall printer", 3)
+    phone.tap("Hall printer", 1)
+    phone.shot("printer-tapped")
     chosen = phone.see("printed to first", limit=30)
+    if not chosen:
+        phone.r.note("The printer was not chosen", "%s\n%s" % (phone.ask("said"), phone.out(
+            "find / -xdev -name lpoptions 2>/dev/null; pgrep -af 'lpoptions|lpstat'; tail -n 5 /var/log/cups/error_log; "
+            "journalctl -b --no-pager -o cat _UID=$(id -u %s) | grep -viE activ | tail -n 25" % phone.account)))
     phone.check("a tap makes it the one that is printed to first", chosen, "%s " % phone.ask("said") + " | ".join(phone.words())[:200] + phone.out(
         "cat %s/.cups/lpoptions; date; %s 2>&1; echo $?; date; %s 2>&1" % (phone.home, phone.user("lpoptions -d Hall_printer"), phone.user("lpstat -l -e")), 60))
     phone.run("printf 'A letter\\n' > {0}/Documents/Letter.txt; chown {1}: {0}/Documents/Letter.txt".format(phone.home, phone.account))
@@ -150,7 +155,7 @@ def printers(phone):
 
 def notes_sync(phone):
     """Notes with a server that wants a token: what is written here is there, and what is written there comes here."""
-    phone.run(phone.user("setsid -f kite-notes >/dev/null 2>&1"), 30)
+    phone.run(phone.user("setsid -f kite-notes > %s/notes.log 2>&1" % phone.home), 30)
     time.sleep(12 * SLOW)
     phone.shot("notes")
     for _again in range(3):
@@ -160,6 +165,7 @@ def notes_sync(phone):
         phone.shot("notes-settings")
         if phone.here("Set up sync", 10):
             break
+        phone.r.note("Notes' settings did not come", phone.out("tail -n 30 %s/notes.log" % phone.home))
     phone.tap("Set up sync", 2)
     phone.fill("Address of the repository", "https://router.house:8443/notes.git")
     phone.fill("User name", "keeper")
