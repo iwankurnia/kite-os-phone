@@ -67,6 +67,15 @@ def test_pins():
     assert modem.check_apn({"apn": "internet.example"}) == "" and modem.check_apn({"apn": "a b"})
 
 
+def test_mobile_data_that_does_not_start_is_said():
+    from phonesettings import celldata
+    assert celldata.words(True, True, False, True, False) == "In use now"
+    assert celldata.words(True, False, True, True, False) == "Connecting…"
+    assert "access point" in celldata.words(True, False, False, True, False)
+    assert celldata.words(True, False, False, True, True) == "Off while roaming"
+    assert celldata.words(False, False, False, True, False) == celldata.words(True, False, False, False, False) == celldata.OUTSIDE
+
+
 def test_digits_that_are_none_to_a_sim_card():
     """Each wrong PIN costs one of three tries: what cannot be one is not sent."""
     assert modem.check_pin("12\u00b34") and modem.check_pin("\u0661\u0662\u0663\u0664")

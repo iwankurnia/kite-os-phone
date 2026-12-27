@@ -74,14 +74,14 @@ def the_lock(phone):
 
 def data(phone):
     """A card whose access point is in no list: the phone cannot know it, and must say so."""
-    phone.run("nmcli dev disconnect wlan0; nmcli con modify Harbour connection.autoconnect no")
+    phone.world("router off")                   # away from home (disconnected by hand it would stay so, which is right)
     phone.settings("mobile")
     phone.tap("Mobile data", 3)
     time.sleep(70)                              # as long as the network may take to answer
     phone.shot("data-no-apn")
     words = " | ".join(phone.words())
     phone.r.note("Mobile data with an access point nobody knows", words + "\n" + phone.out(DATA + "; journalctl -b --no-pager -u NetworkManager -u kite-modem | tail -n 15"))
-    phone.check("mobile data that does not start: the page says why, and where to look", "ccess point" in words and ("did not" in words or "not start" in words or "no access" in words.lower()), words[:400])
+    phone.check("mobile data that does not start: the page says why, and where to look", "Did not start. The access point" in words, words[:400])
     phone.tap("Access point (APN)", 3)
     phone.tap("Type one in", 2)
     phone.fill("Access point's name", "test.apn")
@@ -114,7 +114,7 @@ def no_network(phone):
             time.sleep(20 * SLOW)
             phone.check("abroad data stops, as chosen", not phone.ok(DATA + " | grep -q ':activated'"), phone.out(DATA))
             words = " | ".join(phone.words())
-            phone.r.note("Mobile data abroad", words)
+            phone.check("and the page says why", "Off while roaming" in words, words[:300])
             phone.tap("Data while roaming", 5)
             phone.check("and goes on when it is allowed", phone.until(DATA + " | grep -q ':activated'", "data abroad", 60), phone.out(DATA))
             phone.tap("Data while roaming", 3)
@@ -162,7 +162,7 @@ def all_at_once(phone):
     _code, ping = phone.world("guest ping 8.8.8.8", 60)
     phone.check("a guest is on the internet by the modem", " 0% packet loss" in ping, text[-200:] + ping[-200:])
     phone.shot("hotspot-modem-on")
-    phone.run("nmcli con modify Harbour connection.autoconnect yes")
+    phone.world("router on")
     time.sleep(20 * SLOW)
     phone.check("a known Wi-Fi network near it does not take the hotspot's place", phone.ok("nmcli -t -f NAME con show --active | grep -q 'KiteOS hotspot'"),
                 phone.out("nmcli -t -f NAME,DEVICE con show --active"))
@@ -193,7 +193,8 @@ def through_a_sleep(phone):
     """logind really sends the phone to sleep, the last step is nap.py's stand-in: the person's programs stand still. NetworkManager and
     ModemManager are the real ones, with the policy that keeps the news of it from them, and the hook that lets go of Wi-Fi."""
     import nap
-    phone.vm.run("cat > /run/suspend.sh <<'E'\n%sE\nchmod 755 /run/suspend.sh; mkdir -p /run/systemd/sleep.conf.d /run/systemd/system/systemd-suspend.service.d; "
+    phone.vm.run("cat > /run/nap.sh <<'E'\n%sE\nprintf '%%s\\n' '#!/bin/sh' 'for h in /usr/lib/systemd/system-sleep/*; do \"$h\" pre suspend; done' 'sh /run/nap.sh' "
+                 "'for h in /usr/lib/systemd/system-sleep/*; do \"$h\" post suspend; done' > /run/suspend.sh; chmod 755 /run/suspend.sh; mkdir -p /run/systemd/sleep.conf.d /run/systemd/system/systemd-suspend.service.d; "
                  "printf '[Sleep]\\nAllowSuspend=yes\\n' > /run/systemd/sleep.conf.d/99-kite-test.conf; "
                  "printf '[Service]\\nExecStart=\\nExecStart=/run/suspend.sh\\n' > /run/systemd/system/systemd-suspend.service.d/test.conf; systemctl daemon-reload; rm -f /run/sleeps /run/wakes" % nap.SUSPEND)
     phone.on_wifi()
@@ -208,11 +209,12 @@ def through_a_sleep(phone):
     phone.run("touch /run/wake")
     phone.until("[ -e /run/wakes ]", "awake again", 30)
     began = time.time()
-    phone.check("awake, a packet goes out by the modem at once", phone.until("curl -sS -m 10 --interface rmnet0 -o /dev/null http://deb.debian.org/", "the internet", 30))
+    phone.check("awake, a packet goes out by the modem at once", phone.until("ping -c 1 -W 5 -I rmnet0 8.8.8.8", "the internet", 30))
     phone.check("and Wi-Fi is back without a question", phone.until("nmcli -t -f NAME,DEVICE,STATE con show --active | grep -q ^Harbour:wlan0:activated", "Harbour", 90),
                 phone.out("nmcli dev; journalctl -b --no-pager -t kite-wifi-sleep -u NetworkManager | tail -n 10"))
     phone.r.note("After a sleep", "Wi-Fi after %d s (emulated)" % (time.time() - began))
     phone.run("rm -rf /run/systemd/sleep.conf.d/99-kite-test.conf /run/systemd/system/systemd-suspend.service.d; systemctl daemon-reload")
+    phone.unlock()
 
 
 def kept_off(phone):

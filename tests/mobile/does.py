@@ -37,6 +37,8 @@ CASES = (                       # (name, screen whose data and program it has, s
       "tap Network name", "type Two ", "tap Save"], [r"Update2? .*802-11-wireless"]),
     ("the SIM card's PIN goes to the card", "set-mobile-pin",
      ["tap Enter the PIN", "wait 600", "type 2468", "tap Unlock", "read SIM card unlocked"], [r"SendPin \('2468',\)"]),
+    ("a switch that asks first shows its question", "set-page-mobile",
+     ["tap Ask for its PIN", "wait 900", "type 2468", "tap Turn off"], [r"EnablePin \('2468', False\)"]),
     ("the network type", "set-page-mobile", ["tap Network type", "wait 500", "tap 2G only"], [r"SetCurrentModes \(\(2, 0\),\)"]),
     ("mobile data off is kept", "set-page-mobile", ["tap Mobile data"], [r"Update2? .*'gsm'"]),
     ("night light, all the time", "set-page-display",

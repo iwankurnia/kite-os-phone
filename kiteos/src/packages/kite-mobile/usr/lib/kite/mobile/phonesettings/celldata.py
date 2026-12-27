@@ -31,6 +31,23 @@ def active(client):
     return next((a for a in client.get_active_connections() if a.get_connection_type() == "gsm"), None) if client is not None else None
 
 
+OUTSIDE = "The internet away from Wi-Fi"
+
+
+def words(on, running, starting, failed, abroad):
+    """The line under the switch. NetworkManager answers "yes" as soon as it begins to connect; whether the network then lets the
+    phone in is only in the device's state. ABROAD: roaming, and not allowed to."""
+    if running:
+        return "In use now"
+    if not on:
+        return OUTSIDE
+    if abroad:
+        return "Off while roaming"
+    if starting:
+        return "Connecting…"
+    return "Did not start. The access point (APN) may be wrong: your mobile provider knows it" if failed else OUTSIDE
+
+
 def wanted(client):
     """Is it switched on?"""
     conn = connection(client)

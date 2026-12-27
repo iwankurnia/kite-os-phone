@@ -847,6 +847,33 @@ def _menu_button(button):
 _done = [False]
 
 
+def _switches():
+    """A switch says that it was turned from inside the frame that ends its slide. Whoever asks something first ("The SIM card's PIN")
+    and waits for the answer there never lets that frame end: the window draws nothing any more, and the question is not to be seen.
+    So a switch turned by a finger or a key is told of right after that frame; one that the program sets says so at once, as ever."""
+    setting = [0]
+
+    def set_active(switch, on, _own=Gtk.Switch.set_active):
+        setting[0] += 1
+        try:
+            _own(switch, on)
+        finally:
+            setting[0] -= 1
+
+    def connect(switch, signal, handler, *data, _own=Gtk.Switch.connect):
+        if signal != "notify::active":
+            return _own(switch, signal, handler, *data)
+
+        def heard(*args):
+            source = GLib.main_current_source()
+            if setting[0] or source is None or "frame_clock" not in (source.get_name() or ""):
+                handler(*args)
+            else:
+                GLib.idle_add(lambda: handler(*args) and False, priority=GLib.PRIORITY_HIGH)
+        return _own(switch, signal, heard, *data)
+    Gtk.Switch.set_active, Gtk.Switch.connect = set_active, connect
+
+
 def install(ui):
     """Give the module UI (kiteui) its phone form. Once."""
     if _done[0]:
@@ -869,6 +896,7 @@ def install(ui):
 
     _wrap(Gtk.ScrolledWindow, _scrolled)
     Gtk.ScrolledWindow.set_overlay_scrolling = lambda _sw, _on: None        # scroll.Bar draws it
+    _switches()
     _wrap(Gtk.Scale, widgets.tame_slider)
     _wrap(Gtk.ComboBox, _combo)
     _wrap(Gtk.ComboBoxText, _combo)

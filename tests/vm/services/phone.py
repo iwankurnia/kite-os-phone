@@ -178,6 +178,22 @@ class Phone:
         self.run(self.user("pkill -KILL -f 'kite-apphost|kite-(settings|files|store|firewall)( |$)'; true"), 20)   # (a paused one hears nothing milder)
         time.sleep(2 * SLOW)
 
+    def unlock(self):
+        """After a sleep: light, a swipe up, the PIN; until the lock screen has gone."""
+        locked = "pgrep -u %s -f kite-lock" % self.account
+        for _again in range(3):
+            if not self.ok(locked):
+                return True
+            if self.vm.look()[2] <= 1:
+                self.vm.key("power")
+                time.sleep(3 * SLOW)
+            self.vm.drag(180, 560, 180, 200)
+            time.sleep(2 * SLOW)
+            self.vm.pin(self.pin, (84, 180, 276), (319, 407, 495, 583))
+            self.until("! " + locked, "the phone unlocked", 30)
+        self.check("the phone is unlocked again", not self.ok(locked), "")
+        return False
+
     def go_home(self):
         self.run(self.user("kite-shell-action home"), 20)
         time.sleep(1.5 * SLOW)
