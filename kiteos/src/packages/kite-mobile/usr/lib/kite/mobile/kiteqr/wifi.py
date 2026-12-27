@@ -45,17 +45,17 @@ def join(code, said):
         except GLib.Error as e:
             said("“%s” could not be joined: %s" % (code.title, e.message), False)
             return
-        watch = {}
+        watch = {"client": client}                      # libnm: without it nobody hears how it goes, and nothing can be taken back
 
         def over(words, fine):
             if not watch:
                 return
             GLib.source_remove(watch["timer"])
             active.disconnect(watch["state"])
+            made, held = active.get_connection(), watch["client"]
             watch.clear()
-            made = active.get_connection()
             if not fine and made is not None:           # a wrong password is not kept, or the phone tries it for ever
-                made.delete_async(None, None, None)
+                made.delete_async(None, lambda *_a: None, held)
             said(words, fine)
 
         def changed(*_):
