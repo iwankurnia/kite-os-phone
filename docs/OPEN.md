@@ -26,8 +26,9 @@ repository. A point leaves the first table only when it is merged and tested; it
 ## Seen in the image's test, cause not found (27 December, 12:00)
 - ~~Settings did not show its window~~: KiteOS's own fault, mended (`wip/slow`): an open app asked a busy compositor once for the front; and the small apps' process was paused in the middle of opening one (Screenshot).
 - ~~"The new PIN signs in" waited too long for Home~~: the test typed the PIN before the page asked for it. Both: `handover/slow.md`.
-- **The compositor died twice** (27 December), both in the first minutes of a session, and no image goes to the owner before this is found: as the first sheet and keyboard came (52092111093), and as Calculator was opened a second after Home was asked for over App Centre (52137245690, main with the laptops' patches 26 to 38 in: they do not explain it).
-  The phone writes a record (`~/.local/state/kite/wayfire-crash-*.log`), the test threw it away; `wip/audit-final` keeps it now. The whole compositor under a memory checker, and read: **no cause found**, one other fault mended (`handover/sanitise.md`).
+- **The compositor dies now and then**, three times seen (27 and 28 December), and no image goes to the owner before this is mended: 52092111093, 52137245690, and 52173737487 with a record: segmentation fault in libwayland's
+  `wl_event_loop_dispatch` itself, address 0xaaa000000001. Read by the main session: 0xaaa0 is the upper half of what glibc writes into a freed chunk of a heap at 0xaaaa... (next ^ place >> 12): **the loop
+  used an event source (a watched file) that had been freed and given to somebody else**. Not the emulator, not llvmpipe.
 - ~~The film `turns`: one frame in mid-turn 10° the wrong way~~: the measure, not the turn (`handover/audit-final.md`).
 
 ## Only the phone can tell
