@@ -35,7 +35,7 @@ without it.
 
 ## When an app is paused
 The unit is the app's systemd scope: every app is started in one (`kiteshell/appscope.py`). Apps in one process share
-their fate: a browser with its web apps, and KiteOS's small apps in `kite-apphost`. They run while one of them is in
+their fate: a browser with its web apps (each has its own background setting all the same: "Check-ins"), and KiteOS's small apps in `kite-apphost`. They run while one of them is in
 sight, and the most awake of their settings counts.
 
 **One app, two scopes.** Everything made from Chromium (Brave, every Electron app) moves its first process to a scope of its own,
@@ -110,6 +110,9 @@ own jobs use as well (`kiteshell/checkin.py`), so one wake serves all. All apps 
 longer while they still transfer, 30 s at most; without a network they are left alone. When the phone is awake anyway
 and one is nearly due, or somebody switches the screen on and the last one is long enough ago, it happens then.
 A chat app that was ended to save memory gets no messages: such apps are ended last.
+
+**Web apps** have a setting each (Settings > Apps, or their own page), and are not part of those 8 s: at the same check-in the browser is asked to look at one after the other, each until it is quiet, and is started for it when it does not run
+(`kitelife/webapps.py`, [WEBAPPS.md](WEBAPPS.md)). A round is followed by a rest ten times as long. One that stays connected lets the browser go on (reason `connected`) and **does not keep the phone awake**.
 
 ## Sleep
 The phone sleeps 5 s after the screen went off (2 s after the last hold ended). It stays awake for: a call (from
@@ -200,7 +203,7 @@ Session bus, `/org/kiteos/Life1`. In Python use `kitelife.client.Life`. App ids 
 |---|---|
 | `ListApps() -> aa{sv}` | all that run, and those ended to save memory: see below |
 | `GetApp(s app) -> a{sv}` | one, also when it does not run |
-| `SetPolicy(s app, s policy)` | `paused`, `checkin`, `always`, or empty for the default. A web app's goes to its browser |
+| `SetPolicy(s app, s policy)` | `paused`, `checkin`, `always`, or empty for the default. A web app's goes into its own record |
 | `Thaw(s app)` | let it go on now: before showing it, closing its window or giving it anything to do |
 | `ThawSender(s bus_name)` | for whoever shows notifications: a button of one was pressed that this connection sent |
 | `Stop(s app)` | the Stop button: ask it to end, make it end after 2 s. In a shared process: close its windows |
@@ -210,7 +213,8 @@ Session bus, `/org/kiteos/Life1`. In Python use `kitelife.client.Life`. App ids 
 | `SetOpening(b)` | a process about itself: it works on a window (`true`), and is done (`false`): not paused in between, a minute at most |
 | `RequestBackground(s app, s policy) -> b` | an app (or the shell for it, at its first notification) wants `checkin` or `always`: true if the person will be asked. Once per app |
 | `SetSetting(s name, v value)` | `checkins`: often, normal, rarely, never; `charging`: stay awake while charging; `pause`: pausing at all |
-| `CheckNow()` | a check-in now |
+| `CheckNow()` | a check-in now, all web apps too |
+| `CheckWebApp(s id)` | one web app now, whatever the rest says |
 | `KeptAwake() -> a(sss)` | like `Awake`, but asks sound, inhibitors and hotspot first |
 | `Usage(u hours) -> a{sv}` | up to 48 hours: see below |
 | `LastNight() -> a{sv}` | see below; empty when there was none |
