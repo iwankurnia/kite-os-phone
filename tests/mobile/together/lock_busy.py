@@ -147,6 +147,23 @@ class Busy:
                 self.say()
                 subprocess.run(["pkill", "-f", "kite-lock"])
                 time.sleep(1)
+        # the sign-in the same: greetd would start it again and again, and nobody ever got in
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text.replace("        self.login = prompts\n", "        self.login = prompts\n        raise ValueError('made to fail')\n"))
+        greetd = locks.Greetd(os.path.join(self.s.dir, "greetd.sock"))
+        greetd.start()
+        page = self.s.start(["/usr/lib/kite/shell/kite-greeter", "--window"], GREETD_SOCK=os.path.join(self.s.dir, "greetd.sock"))
+        time.sleep(8)
+        self.check("the sign-in's page cannot be made: it stands", page.poll() is None and greetd.asked[:1] == ["kite"], "%s %s" % (page.poll(), greetd.asked))
+        for digit in locks.PIN:
+            self.s.key("KEY_" + digit)
+            time.sleep(.15)
+        self.s.picture(os.path.join(self.out, "plain-sign-in.png"))
+        self.s.key("KEY_ENTER")
+        end = time.monotonic() + 8
+        while greetd.started is None and time.monotonic() < end:
+            time.sleep(.1)
+        self.check("... and the PIN starts the session", bool(greetd.started), str(greetd.started))
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
 

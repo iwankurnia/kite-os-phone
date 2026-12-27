@@ -8,7 +8,7 @@ moves what: [MOTION-CONTRACT.md](MOTION-CONTRACT.md). **Everything here ran in C
 | Program | Runs | Code (`kiteos/src/packages/kite-mobile/usr/lib/kite/mobile`) |
 |---|---|---|
 | `kite-mobile-shell` | as `org.kiteos.Shell`, in kite-shell's place: `kite-shell` starts it where `kitemobile.active()`, so `kite-shell-guard` looks after it | `phoneshell/` |
-| `kite-lock` | unchanged: PAM, the watcher, "covered" before sleep. On a phone it takes its screen from `phonelock` | `phonelock/` |
+| `kite-lock` | unchanged: PAM, the watcher, "covered" before sleep. On a phone it takes its screen from `phonelock`; after two faults in a row from the laptops (`KITE_LOCK_PLAIN`): plain, a little too wide, but it locks and opens. The sign-in does so after one | `phonelock/` |
 | `kite-greeter` | unchanged: greetd. The same screen, after a restart | `phonelock/` |
 | `kite-setup` | the first start; root's part stays in `kite-setup-apply` | `phonesetup/` |
 

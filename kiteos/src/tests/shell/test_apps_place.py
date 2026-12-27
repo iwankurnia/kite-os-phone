@@ -187,7 +187,7 @@ def test_strange_and_damaged_files_of_every_kind(tmp_path):
                         place.without(path, str(tmp_path / "copy"))
                     except ValueError:
                         pass
-    for path in (put(tmp_path / "x.txt", b"words"), put(tmp_path / "empty", b""), str(tmp_path / "none")):
+    for path in (put(tmp_path / "x.txt", b"words on GPSLatitude"), put(tmp_path / "empty", b""), str(tmp_path / "none")):
         assert not place.unsure(path) and not place.found(path)
 
 

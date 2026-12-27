@@ -44,6 +44,7 @@ case ${1:-} in
     --soak) program=soak.py; shift ;;
     --does) program=does.py; shift ;;
     --chip) program=chip.py; shift ;;
+    --rest) program=rest.py; shift ;;
     --apps) program=apps.py; shift ;;
     --rings) program=together/rings.py; shift ;;
     --lock) program=lock/try.py; shift ;;

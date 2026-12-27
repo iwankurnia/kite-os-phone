@@ -13,7 +13,7 @@ from other phones and cameras often have one, to a few metres.
     TIFF, RAW       DNG, CR2, NEF, ARW, ORF, PEF, RW2, RAF, and CR3: the file's own GPS block, XMP, and the Exif of the
                     pictures inside
     MP4, MOV        the index. A track of places (action cameras, drones) is not taken out: unsure()
-    anything else   and whatever is left in those above: the names of the GPS fields, anywhere, make it unsure()
+    GIF, WebM, AVI, PSD, JPEG 2000, and whatever is left in those above: the names of the GPS fields, anywhere, make it unsure()
 
 The words are overwritten where they stand, so nothing in the file moves and the
 picture is copied as it is, byte for byte; the original is never touched. No
@@ -56,9 +56,9 @@ class _Look:
         self.cut = None                     # where a JPEG's first picture ends, with something behind it
         self.unsure = False
         self.seen = set()
-        self.film = False
+        self.film, self.picture = False, True
         self._whole()
-        if not self.unsure and not self.film and self.end <= LEFT_MOST:
+        if self.picture and not self.unsure and not self.film and self.end <= LEFT_MOST:
             self.unsure = self.left()
 
     def number(self, form, at):
@@ -93,6 +93,8 @@ class _Look:
             self.scattered(0, self.end)
         elif data[4:8] in (b"ftyp", b"moov", b"wide", b"free", b"skip", b"mdat", b"JXL "):
             self.boxes(0, self.end, whole=True)
+        else:                                   # (a text about GPS is no photo)
+            self.picture = data[:4] in (b"GIF8", b"\x1aE\xdf\xa3", b"RIFF", b"8BPS") or data[4:8] == b"jP  "
 
     # -- Exif is a TIFF of its own
     def tiff(self, base, gps=False):
