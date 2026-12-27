@@ -66,7 +66,7 @@ class Sleeper:
         self.refused_plugged = False
         self.wakes = {}                 # cookie -> (sender, app, unix time, reason)
         self.cookie = 0
-        self.timer = self.checkin_timer = self.wake_timer = self.ride_timer = self.guard_timer = 0
+        self.timer = self.checkin_timer = self.wake_timer = self.ride_timer = self.guard_timer = self.lock_timer = 0
         self.awake_since = self.clock()         # or dark, whichever came later
         self.trying = 0                 # the number of the attempt under way, 0 none
         self.attempts = 0
@@ -76,6 +76,8 @@ class Sleeper:
         self.error = ""
         self.before = None
         self.checking = []
+        self.lock = None                # logind's lock against sleep, for an alarm of ours that is near
+        self.planning = 0               # Clock makes its timers anew: the clock was set
         self.signals = []
         self.stopped = False
 
@@ -126,6 +128,7 @@ class Sleeper:
             if getattr(self, name):
                 GLib.source_remove(getattr(self, name))
                 setattr(self, name, 0)
+        self.unlock()
         for signal in self.signals:
             self.life.system.signal_unsubscribe(signal)
         self.signals = []
@@ -153,6 +156,8 @@ class Sleeper:
         if "BlockInhibited" in changed or "BlockInhibited" in dropped:
             if self.life.front is not None:
                 self.life.front.ask()
+            if self.rule.allowed is False:
+                self.ask_allowed()                      # logind says "no" while anybody blocks sleep: is it over?
             self.found_changed("hold", "alarm")         # Clock's ring blocks as well, and lets go as it ends
 
     def found_changed(self, *kinds):
@@ -200,6 +205,8 @@ class Sleeper:
             for reason in app.reasons:
                 if reason in ("sound", "record", "screen", "transfer", "system", "always"):
                     out.append((reason, app.lead, activity.TEXT[reason]))
+        if self.planning:
+            out.append(("alarm", "", "The clock was set"))
         out += self.found
         return sorted(set(out))
 
@@ -344,6 +351,7 @@ class Sleeper:
     def attempt(self):
         """Steps 1 to 5 of falling asleep (above). Each looks whether this
         attempt still counts."""
+        self.unlock()                   # our own lock for an alarm that has rung: logind would refuse because of it
         self.attempts += 1
         self.trying = self.attempts
         if self.reading:                # still waiting for a driver: this attempt gets its answer
@@ -452,6 +460,7 @@ class Sleeper:
         if when is not None and (-2 <= wall - when <= 10 or wall > when and why in ("alarm clock", "unknown")):
             why = kind                          # on time: ours, whatever else counted up on the way
         device.set_alarm(None)
+        self.lock_for_alarm(wall)
         self.asleep = False
         self.life.booked()
         if slept > 0.2:
@@ -467,6 +476,38 @@ class Sleeper:
         self.ride()
         self.plan_checkin()
         self.look()
+
+    def lock_for_alarm(self, now):
+        """We were woken for an alarm that rings in some seconds. With two people on the phone it may be the other's
+        kite-powerd that decides about sleep, and it knows nothing of our alarms: logind's lock tells it (gather())."""
+        if not self.clock_alarm or not 0 < self.clock_alarm - now < policy.ALARM_LEAD + 5 or self.life.system is None or self.lock_timer:
+            return
+
+        def taken(bus, result):
+            try:
+                _answer, fds = bus.call_with_unix_fd_list_finish(result)
+                self.lock = fds.get(0)
+            except GLib.Error as e:
+                log("a lock for the alarm: %s" % e.message)
+            if not self.lock_timer:             # over already
+                self.unlock()
+
+        def over():
+            self.lock_timer = 0
+            self.unlock()
+            return False
+        self.lock_timer = GLib.timeout_add_seconds(int(self.clock_alarm - now) + policy.RING_STARTS, over)
+        self.life.system.call_with_unix_fd_list(*LOGIND, "Inhibit", GLib.Variant(
+            "(ssss)", ("sleep", "KiteOS", "An alarm is about to ring", "block")), GLib.VariantType.new("(h)"),
+            Gio.DBusCallFlags.NO_AUTO_START, 3000, None, None, taken)
+
+    def unlock(self):
+        if self.lock_timer:
+            GLib.source_remove(self.lock_timer)
+            self.lock_timer = 0
+        if self.lock is not None:
+            os.close(self.lock)
+            self.lock = None
 
     # ------------------------------------------------------- what is due --
     def next_event(self):

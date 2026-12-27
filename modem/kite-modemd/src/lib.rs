@@ -10,6 +10,7 @@
 
 pub mod at;
 pub mod boot;
+pub mod card;
 pub mod config;
 pub mod ipc;
 pub mod log;

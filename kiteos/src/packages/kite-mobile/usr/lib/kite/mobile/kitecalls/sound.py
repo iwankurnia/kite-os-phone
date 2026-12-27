@@ -21,14 +21,14 @@ import threading
 
 from gi.repository import Gio, GLib
 
-from . import conf
+from . import conf, tones
 
 PACTL = os.environ.get("KITE_PACTL", "pactl")
 EVENTS = os.environ.get("KITE_MODEM_EVENTS", "/run/kite-modem/events")
 SOUNDS = os.environ.get("KITE_PHONE_SOUNDS") or os.path.normpath(os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "share", "kite", "sounds", "phone"))
 VERB = "Voice Call"
-RINGTONES = (("breeze", "Breeze"), ("marimba", "Marimba"), ("classic", "Classic"), ("dawn", "Dawn"))
+RINGTONES = tones.RINGTONES
 RISE_FROM, RISE_S = 0.15, 12.0
 FEEDBACK = ("org.sigxcpu.Feedback", "/org/sigxcpu/Feedback")
 
@@ -93,6 +93,7 @@ class Player:
     def __init__(self, path, role, volume=1.0, loop=True, rise=False, spare=None, sink=None):
         self.path, self.role, self.volume, self.loop, self.rise = path, role, volume, loop, rise
         self.spare, self.sink = spare, sink
+        self.on_end = None                              # called when one that is played once is over, or cannot be played
         if not os.path.isfile(path or "") and spare:
             self.path = path = spare
         self.pipeline = self.timer = self.again = 0
@@ -117,7 +118,9 @@ class Player:
                 "pulsesink %sstream-properties=\"props,media.role=(string)%s,application.name=(string)Phone\"" % (
                     "device=%s " % self.sink if self.sink else "", self.role)
                 if self.tries % 3 < 2 or self.sink else "alsasink")                  # every third try without the sound server
-            self.pipeline = Gst.parse_launch("filesrc name=file ! wavparse ! audioconvert ! audioresample ! volume name=volume ! " + sink)
+            # what rings is a WAV file (tones.py); a song is only listened to
+            read = "wavparse" if self.path.lower().endswith(".wav") else 'decodebin caps="audio/x-raw" expose-all-streams=false'
+            self.pipeline = Gst.parse_launch("filesrc name=file ! " + read + " ! audioconvert ! audioresample ! volume name=volume ! " + sink)
             self.pipeline.get_by_name("file").set_property("location", self.path)
             self._level()
             bus = self.pipeline.get_bus()
@@ -148,7 +151,12 @@ class Player:
         if self.loop and self.pipeline:
             self.pipeline.seek_simple(self.Gst.Format.TIME, self.Gst.SeekFlags.FLUSH, 0)
         else:
-            self.stop()
+            self._finished()
+
+    def _finished(self):
+        self.stop()
+        if self.on_end is not None:
+            self.on_end()
 
     def _failed(self, _bus, message):
         log("sound: %s" % message.parse_error()[0].message)
@@ -157,6 +165,13 @@ class Player:
     def _retry(self):
         self._drop()
         self.tries += 1
+        if not self.loop and not self.stopped:          # once: at most the spare one in its place
+            if self.spare and self.path != self.spare:
+                self.path = self.spare
+                self.again = GLib.idle_add(self._start)
+            else:
+                GLib.idle_add(lambda: self._finished() and False)
+            return
         if self.tries == 2 and self.spare and self.path != self.spare:
             self.path = self.spare                      # the file may be at fault, not the sound server
         if self.sink and self.tries > 2:
@@ -305,8 +320,8 @@ class Ringer:
         self.sounding = self.soft = False
         self.paused = []
 
-    def ring(self, settings, soft=False):
-        """An incoming call. SOFT: another call is going on; a knock, no more."""
+    def ring(self, settings, soft=False, own=""):
+        """An incoming call. SOFT: another call is going on; a knock, no more. OWN: the ringtone of who calls."""
         if self.sounding:
             return
         self.sounding, self.soft = True, soft
@@ -316,7 +331,9 @@ class Ringer:
         mode = settings["ring_mode"]
         self.pause_music()
         if mode == "ring" and settings["ring_volume"]:
-            self.player = Player(tone(settings["ringtone"]), "ring", rise=settings["rising"], spare=tone("breeze"))
+            usual = tone(settings["ringtone"])
+            self.player = Player(tone(own) if own and (not tones.is_own(own) or os.path.isfile(own)) else usual, "ring", rise=settings["rising"],
+                                 spare=tone("breeze"))
             mine = self.player
 
             def beside(sink):
@@ -346,7 +363,7 @@ class Ringer:
             return
         Buzz(self.bus, "message-new-sms", once=True)
         if mode == "ring" and settings["text_sound"] and not self.sounding:
-            self.once = Player(os.path.join(SOUNDS, "text.wav"), "event", 0.8, loop=False)
+            self.once = Player(text_tone(settings["text_tone"]), "event", 0.8, loop=False, spare=text_tone("text"))
 
     # -- music waits
     def _players(self, done):
@@ -388,9 +405,15 @@ class Ringer:
 
 def tone(name):
     """A ringtone's file: one of ours by its name, or a file of the person's own."""
-    if name.startswith("/") and os.path.isfile(name):
+    if tones.is_own(name) and os.path.isfile(name):
         return name
     return os.path.join(SOUNDS, "ring-%s.wav" % (name if name in dict(RINGTONES) else "breeze"))
+
+
+def text_tone(name):
+    if tones.is_own(name) and os.path.isfile(name):
+        return name
+    return os.path.join(SOUNDS, "text.wav" if name not in dict(tones.TEXTS) or name == "text" else "text-%s.wav" % name)
 
 
 # ------------------------------------------------------------------ calls --

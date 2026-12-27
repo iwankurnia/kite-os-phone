@@ -124,8 +124,15 @@ def sounds_dir():
     return os.path.normpath(os.path.join(here, "..", "..", "..", "..", "share", "kite", "sounds"))
 
 
+def own_sound(sound_id):
+    """On a phone an alarm may have a sound of its own: the path of a copy (kitecalls/tones.py)."""
+    return isinstance(sound_id, str) and sound_id.startswith("/") and on_phone()
+
+
 def sound_file(sound_id):
     known = dict(SOUNDS)
+    if own_sound(sound_id) and os.path.isfile(sound_id):
+        return sound_id
     return os.path.join(sounds_dir(), "alarm-%s.wav" % (sound_id if sound_id in known else DEFAULT_SOUND))
 
 
@@ -188,8 +195,9 @@ def load(path=None):
     raw = data.get("snoozed") if isinstance(data.get("snoozed"), dict) else {}
     snoozed = {str(k): v for k, v in raw.items() if isinstance(v, dict) and _num(v.get("until"))}
     tab = data.get("tab") if data.get("tab") in ("timer", "alarm", "stopwatch", "world") else "alarm"
-    return {"alarms": alarms, "timers": timers, "stopwatch": stopwatch, "cities": cities,
+    data = {"alarms": alarms, "timers": timers, "stopwatch": _keep_held(sw, stopwatch), "cities": cities,
             "snoozed": snoozed, "tab": tab}
+    return follow_clock(data) if on_phone() else data
 
 
 def save(data, path=None):
@@ -227,7 +235,7 @@ def _num(value):
 
 
 def clean_alarm(a):
-    sound = a.get("sound") if a.get("sound") in dict(SOUNDS) else DEFAULT_SOUND
+    sound = a.get("sound") if a.get("sound") in dict(SOUNDS) or own_sound(a.get("sound")) else DEFAULT_SOUND
     snooze = a.get("snooze") if a.get("snooze") in dict(SNOOZES) else DEFAULT_SNOOZE
     days = sorted({int(d) for d in _list(a.get("days")) if isinstance(d, int) and 0 <= d <= 6})
     ident = str(a.get("id") or new_id())
@@ -246,9 +254,73 @@ def clean_alarm(a):
 def clean_timer(t):
     total = max(1, int(t.get("total") or 60))
     left = _num(t.get("left"))
-    return {"id": str(t.get("id") or new_id()), "name": str(t.get("name") or timer_title(total)),
-            "total": total, "left": total if left is None else min(float(total), max(0.0, left)),
-            "deadline": _num(t.get("deadline")), "unit": str(t.get("unit") or "")}
+    return _keep_held(t, {"id": str(t.get("id") or new_id()), "name": str(t.get("name") or timer_title(total)),
+                          "total": total, "left": total if left is None else min(float(total), max(0.0, left)),
+                          "deadline": _num(t.get("deadline")), "unit": str(t.get("unit") or "")})
+
+
+# ------------------------------------------------ a clock that is set, on a phone --
+# systemd rings a countdown by the clock on the wall. Its other timers (OnActiveSec= with WakeSystem=true, the kernel's
+# CLOCK_BOOTTIME_ALARM) count on through a sleep and through a clock that is set, but at each daemon-reload, that is with
+# each alarm somebody changes, systemd 257 works out their end anew from a moment it keeps in the clock that stands still in
+# sleep (src/core/timer.c, timer_enter_waiting): 53 s of sleep and a reload, and one rang 70 s late (docs/BACKGROUND.md). So
+# a countdown notes when it ends by the time since the start of the phone, and what the wall says then is worked out from
+# that: load() puts "deadline" and "until" right, and kite-powerd has systemd's timers made anew (kite-clock --clock-set).
+SET_S = 1.5             # by less than this the clock was not set, it was corrected
+
+
+def boot_id():
+    try:
+        with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def boot_clock():
+    """Seconds since the start, those asleep too; nobody sets it."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+def hold(item, end, left=0.0):
+    """ITEM is over in LEFT seconds (or began now), whatever is done to the clock; its unit was told END."""
+    if on_phone():
+        item["held"] = {"boot": boot_id(), "at": round(boot_clock() + left, 3), "told": end}
+
+
+def _held(item):
+    held = item.get("held")
+    return held if isinstance(held, dict) and held.get("boot") == boot_id() and _num(held.get("at")) is not None else None
+
+
+def _keep_held(item, out):
+    held = item.get("held")
+    if isinstance(held, dict) and isinstance(held.get("boot"), str) and _num(held.get("at")) is not None and _num(held.get("told")) is not None:
+        out["held"] = {k: held[k] for k in ("boot", "at", "told")}
+    return out
+
+
+def countdowns(data):
+    """[(item, the name of its end)] of what counts down."""
+    return [(t, "deadline") for t in data["timers"] if t.get("deadline")] + [(s, "until") for s in data["snoozed"].values()]
+
+
+def follow_clock(data, now=None):
+    """The ends of what counts down by the clock as it is NOW. One from before a restart has only the wall's time."""
+    now = time.time() if now is None else now
+    for item, key in countdowns(data):
+        held = _held(item)
+        if held is not None:
+            right = now + held["at"] - boot_clock()
+            if abs(right - item[key]) > SET_S:
+                item[key] = right
+    return data
+
+
+def told(item, key):
+    """The end that the unit of a countdown was given."""
+    held = _held(item)
+    return held["told"] if held is not None else item[key]
 
 
 def find(items, item_id):
@@ -664,6 +736,7 @@ def timer_start(timer, now):
     if left <= 0:
         left = timer["total"]
     timer["deadline"] = now + left
+    hold(timer, timer["deadline"], left)
     # a name of its own for each start: a pause and a start within the same
     # second must not stop and start one unit name in a race
     timer["unit"] = "%s%s-%s" % (TIMER_PREFIX, timer["id"], new_id())
@@ -683,6 +756,7 @@ def schedule_failed(timer, unit, now):
 def timer_pause(timer, now):
     timer["left"] = timer_left(timer, now)
     timer["deadline"] = None
+    timer.pop("held", None)
     unit, timer["unit"] = timer.get("unit", ""), ""
     return unit
 
@@ -690,6 +764,7 @@ def timer_pause(timer, now):
 def timer_reset(timer):
     timer["left"] = float(timer["total"])
     timer["deadline"] = None
+    timer.pop("held", None)
     unit, timer["unit"] = timer.get("unit", ""), ""
     return unit
 
@@ -706,22 +781,26 @@ def hms(seconds, always_hours=True):
 
 # ------------------------------------------------------------- stopwatch --
 def sw_elapsed(sw, now):
-    return sw["elapsed"] + (max(0.0, now - sw["started"]) if sw.get("started") else 0.0)
+    held = _held(sw) if sw.get("started") else None
+    return sw["elapsed"] + (max(0.0, boot_clock() - held["at"] if held else now - sw["started"]) if sw.get("started") else 0.0)
 
 
 def sw_start(sw, now):
     if not sw.get("started"):
         sw["started"] = now
+        hold(sw, now)
 
 
 def sw_pause(sw, now):
     if sw.get("started"):
         sw["elapsed"] = sw_elapsed(sw, now)
         sw["started"] = None
+        sw.pop("held", None)
 
 
 def sw_reset(sw):
     sw.update(started=None, elapsed=0.0, laps=[])
+    sw.pop("held", None)
 
 
 def sw_lap(sw, now):
