@@ -135,6 +135,7 @@ def first_start(vm_class, folder, out, r, sign_in, only=None):
                 part(vm, r)
             except Exception as e:                  # noqa: BLE001 - the others still tell something
                 r.check(part.__name__, False, "%s: %s" % (type(e).__name__, e))
+        x11(vm, r)
         if not only:                            # (the parts by name end programs in the middle of things)
             faults(vm, r)
         vm.off()
@@ -391,6 +392,8 @@ def crash_is_kept(vm, r, _seed, out):
     text = known[0] if known else ""
     r.check("a compositor that dies leaves its record", "segmentation fault" in text and "/usr/bin/wayfire + 0x" in text, text[:400])
     r.check("and which memory it was in", re.search(r"the place: 0x[0-9a-f]+ in [0-9a-f]+-[0-9a-f]+ r-xp .*\nthe instruction there: 0x[0-9a-f]{8}", text) is not None, text[:900])
+    r.check("the open files, and what each epoll set waits for", "anon_inode:[eventpoll]" in text and
+            re.search(r"waits for tfd: +\d+ events: +\w+ +data: +[0-9a-f]+", text) is not None, text[-1500:])
     r.check("with the lines of the source", re.search(r"main\.cpp:\d+", text) is not None, text[:1500])
 
 
@@ -482,6 +485,15 @@ def aeroplane(vm, r):
     after = vm.run(look)[1]
     r.check("aeroplane mode switches the radios off, and on again", there.startswith("disabled:disabled") and
             after.splitlines()[:1] == before.splitlines()[:1], "%s | %s | %s" % tuple(" ".join(t.split()) for t in (before, there, after)))
+
+
+def x11(vm, r):
+    """How often Xwayland came and went in this session: the compositor died of its end (docs/OPEN.md). A run in which it never
+    ended says nothing about that."""
+    _code, text = vm.run("grep -h 'xwayland/server.c' /home/%s/.local/state/kite/session.log" % ACCOUNT, 30)
+    said = "Xwayland was started %d times and ended %d times in this session" % (text.count("Starting Xwayland"), text.count("Restarting Xwayland"))
+    print("     " + said, flush=True)
+    r.note(said, text)
 
 
 def faults(vm, r):

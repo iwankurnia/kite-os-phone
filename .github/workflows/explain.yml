@@ -1,0 +1,26 @@
+name: Explain
+# One place in a library of Debian's, as a line of its source and as instructions: what a crash's record names and our own symbols do not cover.
+on:
+  push:
+    branches: [wip/audit-final]
+    paths: ['.github/workflows/explain.yml']
+permissions: {contents: read}
+jobs:
+  explain:
+    runs-on: ubuntu-24.04-arm
+    container: {image: 'debian:trixie'}
+    timeout-minutes: 10
+    steps:
+      - run: |
+          echo 'deb http://deb.debian.org/debian-debug trixie-debug main' > /etc/apt/sources.list.d/debug.list
+          sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources
+          apt-get update -q > /dev/null
+          apt-get install -y -q --no-install-recommends libwayland-server0 libwayland-server0-dbgsym binutils dpkg-dev > /dev/null
+          so=/usr/lib/aarch64-linux-gnu/libwayland-server.so.0
+          dpkg -l libwayland-server0 | tail -n 1
+          id=$(readelf -n $so | sed -n 's/^ *Build ID: //p'); echo "build $id, the record's is 6316a51d82f55f13e1ff8c3d1954dfb483ab3644"
+          sym=/usr/lib/debug/.build-id/$(echo $id | cut -c1-2)/$(echo $id | cut -c3-).debug
+          echo "== lines"; addr2line -Cfipe $sym 0xbd44 0xbd40 0xbc0c 0xbc08
+          echo "== instructions"; objdump -d --start-address=0xbbc0 --stop-address=0xbde0 $so
+          cd /tmp && chmod 755 /tmp && apt-get source -q wayland > /dev/null 2>&1
+          echo "== source"; f=$(ls -d wayland-*/)src/event-loop.c; awk '/^wl_event_loop_dispatch\(/{on=1} /^wl_timer_heap_dispatch\(/{on=1} /^dispatch_epoll_events|^wl_event_loop_dispatch_idle\(/{on=1} on{print FNR": "$0} /^}/{on=0}' $f
