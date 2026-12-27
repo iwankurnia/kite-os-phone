@@ -65,7 +65,8 @@ too), which runs at such a moment; the address sanitiser's films of it are green
 - compared with what KiteOS 2026.12.23 mended ("the desktop session could end", patches 27 to 38 of `patches/wayfire`, not in the image that crashed): 34 (what is told of a
   touch takes itself away over it) and the text-input one fit the moment; neither can be proved without a trace. Patch 33 writes one from now on, and the test collects it, too;
 - the services' tests keep a core, gdb's trace, Wayfire's own words and the journal from now on, and end the group (`phone.py` `alive`);
-- `only=services:stress` repeats just that moment, sign-in after sign-in. Results under "Runs".
+- `only=services:stress` repeats just that moment, sign-in after sign-in: 14 more sign-ins, and it did not come again. On the laptop, 140 fresh sessions with a sheet or the
+  keyboard: neither. So: once in about 60 emulated sign-ins, no trace. To do when `wip/laptops-24` (patches 27 to 38) is in: that group once more; what dies then leaves its record.
 
 ## Left, with the reason
 - The proxy for updates and App Centre is asked for with the PIN each time it changes: a rule of polkit's, meant so.
@@ -83,12 +84,12 @@ too), which runs at such a moment; the address sanitiser's films of it are green
 ## Runs
 | | |
 |---|---|
-| Image, `services:`, the merged state (eb3963ae) | hotspot 52099866723, rest 52099873219, wifi 52099850835, mobile 52099853807, vpn 52099870001: green. BLUETOOTH |
+| Image, `services:`, the merged state (eb3963ae) | hotspot 52099866723, rest 52099873219, wifi 52099850835, mobile 52099853807, vpn 52099870001: green; bluetooth 52099877335: green |
 | Image, `services:`, before the merge (c5a87574) | keys 52092123149, cards 52092120127, shares 52092117149: green; the merge touched none of their code, so they were not run again |
-| stress | STRESS |
+| stress | 52101118289 (7 sign-ins) and 52101781291 (7): some 98 first sheets with the keyboard, the compositor lived |
 | on eb3963ae | Phone screens 52098233565, Background apps 52098236230, KiteOS tests 52098239172, Motion with the sanitiser 52098242045, Browser 52098245828: green |
 | on c5a87574 | Modem daemon 52092190882, Shell and motion 52092197135, Phone apps 52092200101, Mobile data by app 52092202879: green |
 | red, and why | Phone screens 52092180002: one new test of this track asked for a call that the page makes before the test listens; mended. Background apps 52092187371: `kite-splash-draw` once, green when run again |
-| on the laptop | ROUND |
+| on the laptop | `tools/local round` on eb3963ae: 21 of 22 green (537 unit, 350 screens, touch 156, typing 66, does, soak, perf, KiteOS's own). Red: `turns`, one frame in the middle of a quarter turn 10° the wrong way, now and then; the same at the same frame in `wip/audit-last`, which has nothing of this branch |
 
 Two image runs with the same `only=` end each other (`concurrency`): "cancelled" is that, not a time limit.
