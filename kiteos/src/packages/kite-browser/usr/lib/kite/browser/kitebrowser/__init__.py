@@ -45,6 +45,11 @@ def _keep_the_cache_to_ourselves():
     # it took every entry for an old one and looked through all plug-ins again, for every page with a film or a sound in
     # it and before anything of that page was drawn: 0.4 s on a laptop. media_register() keeps the list right.
     os.environ["GST_REGISTRY_UPDATE"] = "no"
+    # Cameras: WebKit's search for microphones and cameras tries GStreamer's part for PipeWire as well, which finds no way out
+    # of the sandbox, says that all is well, and is then not started again with the way the portal has given: no camera was
+    # ever found in a process that had looked for anything before (gstpipewiredeviceprovider.c, PipeWireCaptureDeviceManager.cpp).
+    # Without a rank the search passes it over; the portal's way asks for it by its name.
+    os.environ["GST_PLUGIN_FEATURE_RANK"] = ",".join(n for n in (os.environ.get("GST_PLUGIN_FEATURE_RANK"), "pipewiredeviceprovider:NONE") if n)
     return cache
 
 
@@ -59,7 +64,7 @@ def _keep_to_the_proxy():
     return before
 
 
-FOR_PAGES = ("GST_REGISTRY", "GST_REGISTRY_1_0", "GST_REGISTRY_UPDATE", "PULSE_SERVER")        # nothing for other programs
+FOR_PAGES = ("GST_REGISTRY", "GST_REGISTRY_1_0", "GST_REGISTRY_UPDATE", "GST_PLUGIN_FEATURE_RANK", "PULSE_SERVER")        # nothing for other programs
 
 
 NOWHERE = "/run/kite-browser-has-none"
