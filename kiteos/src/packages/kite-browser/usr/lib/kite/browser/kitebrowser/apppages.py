@@ -206,7 +206,7 @@ class Add(km.Page):
                               "km-t-second", lines=4))
         self.add(self.pick(
             ([] if twin is not None else [(True, "Together with the browser", "Signed in there is signed in here. Clearing the browser's data signs out both.")]) +
-            [(False, "Its own sign-in", "For a second account. It begins signed out.")], self.shared, lambda v: setattr(self, "shared", v)))
+            [(False, "Its own sign-in", "For a second account. You sign in there once more.")], self.shared, lambda v: setattr(self, "shared", v)))
         self.add(km.BigButton("Add", self.make))
         self.show_all()
         return False

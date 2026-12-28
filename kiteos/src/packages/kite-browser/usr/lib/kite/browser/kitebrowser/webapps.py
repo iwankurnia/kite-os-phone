@@ -1,4 +1,4 @@
-"""Web apps: a site with a window, a name and a sign-in of its own (docs/WEBAPPS.md). The records, icons and launchers are
+"""Web apps: a site with a window and a name of its own (docs/WEBAPPS.md). The records, icons and launchers are
 KiteOS's own on every computer (kitewebapps, no GTK); here is what this browser adds: the launchers of an earlier version,
 the sign-in that comes along, an address handed over to an app, what goes when it is removed.
 

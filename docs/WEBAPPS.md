@@ -5,25 +5,28 @@ people know from Android. The laptops' [WEBAPPS.md](../kiteos/src/docs/WEBAPPS.m
 different on a phone, whose browser is WebKitGTK. **Nothing here has run on the phone.**
 
 ## In short
-- A web app has a window, a name, an icon, **a sign-in of its own** and **a background setting of its own**: Off, Now and then, Stay connected.
+- A web app has a window, a name, an icon and **a background setting of its own**: Off, Now and then, Stay connected.
 - All live in the browser's one process; each has one page at most, whether a window shows it or not.
 - kitelife wakes the phone for all of them at once, on the quarter hours everything else uses, and the browser looks at one after the other.
 - Four chats looked at every hour are the plan; the page of each app says how often it really is, and what it costs.
 
 ## Decisions, with their reasons
-**A sign-in of its own is the default; together with the browser is a choice.** Two systems have shown people two ways: Chrome on Android shares its jar with the apps made from it, Safari gives each its own and
-[copies the site's cookies](https://developer.apple.com/wwdc23/10120) when the app is made ([Apple's words](https://support.apple.com/en-au/104996): nothing is shared afterwards). We do as Safari does:
-- "Clear browsing data" or "Forget this site" would sign one out of WhatsApp, and to sign in again takes a second device. No app on a phone behaves like that.
-- WebKit's tracking prevention deletes what a site has stored that nobody has touched for seven days of use ([WebKit](https://bugs.webkit.org/show_bug.cgi?id=211775)). A chat that is only looked at in the background would lose its
-  sign-in. In an app's own jar it is off: there is one site in it, and other sites' cookies are refused as everywhere.
-- Two accounts of one service are two apps.
-- What surprises: a page one is signed in to asks again when it becomes an app. So its cookies come along when it is made from the browser's menu. What keeps its sign-in elsewhere (WhatsApp, Telegram) asks once more; the page says so
-  ("Where the site goes by cookies"). Not done: copying the rest of a site's storage; WebKitGTK gives no access to it.
-- The apps of the browser's first version stay as they are: together with the browser.
+**Signed in together with the browser; its own sign-in is a choice, for a second account.** The owner, 27 December 2026, after an evening with one browser for each app on a laptop: "each app should sharing runtime and session with brave, like brave web apps".
+(On the first day it was the other way round here, as Safari does it; apps from then stay as they are.)
+- Signed in in the browser is signed in in the app, and the other way round. Its cookies and storage are there once, not once for each app.
+- **Clearing the browser's data signs these apps out.** The sheet that clears names them, and so does "Forget this site when I close it".
+- **Tracking prevention would have signed out a chat that is only looked at:** WebKit deletes what a site has stored that nobody has touched for 30 days of use (7 after a link with a tracker's mark in it), and counts taps only
+  (`ResourceLoadStatisticsStore.cpp`, 2.54). So a look counts as use of its site (`Engine.in_use`): the date is written where WebKit keeps it, for the sites of apps that do something in the background and for no others. WebKitGTK has no call for that.
+  Tested with a date of 60 days ago: the app's storage stays, another site's goes. If a later WebKit keeps it elsewhere nothing breaks but this, and the test says so. What it costs in privacy: `BROWSER.md`, "Shields".
+- **The same address a second time** needs its own sign-in: two pages of one account throw each other out. The page says that the first is there and offers the other way only.
+- With its own sign-in one signs in there once more, in a jar of its own where tracking prevention is off (there is one site in it). "Notifications" of an app that shares the browser's sign-in gives its site the permission; switched off, the app is silent and the browser's tabs stay as they are.
+- **A look is no visit:** what a page does while nobody sees it stands in no history.
+- **Later:** profiles as on the laptops (`kiteos/src/docs/WEBAPPS-SHARED.md` from 2026.12.25): "Work" with several apps in one second session, named, moved, cleared together. `Own` is that already for one app; what is missing is the page, and records that name a profile.
+
+**A question of a page that nobody sees waits** (place, camera, microphone) until the app is opened, and is not taken for a "no". **A connected page whose process ends** is loaded again, twice in ten minutes at most; until it is there "Connected" is not said.
 
 **What holds in it as in the browser.** The same code makes both (`Engine._context`): sandbox, one process for each site and tab, Shields, https first, fraud list, sound and camera guards, tracking parameters, certificates. Saved passwords
-are the person's and offered by host, whichever app asks. Its own: cookies, storage, cache, HSTS, answers about camera, microphone and place, Shields and zoom of its site. No history is written. "Notifications" is a switch of the app and
-the site's permission in one: the site does not ask.
+are the person's and offered by host, whichever app asks. An app with its own sign-in has for itself: cookies, storage, cache, HSTS, answers about camera, microphone and place, Shields and zoom of its site. "Notifications" is a switch of the app: the site does not ask.
 
 **One page for each app, in the browser's process.** A second page of a chat throws the first one out ("WhatsApp is open in another window"). So a look at an app whose window stands behind others goes on with that very page: it leaves its window for the
 time (its picture stands there) and comes back into it. With a process for each app the interface, WebKit's libraries and its network process would be there for each: about 110 and 30 MB, measured with nothing open.

@@ -223,7 +223,7 @@ class Own:
         self.ident, self.store = ident, store.Store(folder)
         self.data = WebKit2.WebsiteDataManager(base_data_directory=os.path.join(folder, "sites"), base_cache_directory=cache)
         self.context = engine._context(self.data, self)
-        # Tracking prevention throws away what a site has stored that nobody has touched for seven days: a chat that is only
+        # Tracking prevention throws away what a site has stored that nobody has touched for weeks of use: a chat that is only
         # looked at in the background would be signed out. Here is one site only, others' cookies are refused all the same.
         self.data.set_itp_enabled(False)
         self.data.get_cookie_manager().set_persistent_storage(os.path.join(folder, "sites", "cookies.db"), WebKit2.CookiePersistentStorage.SQLITE)

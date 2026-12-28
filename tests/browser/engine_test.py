@@ -359,17 +359,16 @@ def inside():
     check("Shields hold there, too", len(requests(engine_ad)) == ads and app.blocked_count > 0, app.blocked_count)
     app._answer("place", lambda _yes: None)(True, always=True)
     check("what somebody answers it is its own", mine.store.site("news.test", "place") is True and remembered.site("news.test", "place") is None)
-    # a question while nobody sees the app waits, and is no "no"
+    # a question while nobody sees the app waits, and is no "no" (without a window WebKit itself holds some back: here it stands behind another)
     app.go("https://shop.test/state")
     loaded(app)
-    show(news)
-    app.working = True
+    app.aside = app.working = True
     js(app, "navigator.geolocation.getCurrentPosition(()=>fetch('/report?place=yes'),(e)=>fetch('/report?place=no'));''")
     until(lambda: app.held, 5)
     spend(1)
     check("a question that nobody would see waits", app.held and not [a for a in asked if a[0] == "permission"] and not requests("shop.test", "/report?place=no"),
           app.held, asked[-3:])
-    show(app)
+    app.aside = False
     app.ask_held()
     question = next((a for a in asked if a[0] == "permission"), None)
     check("until the app is opened", question and question[1] == "place" and not app.held, question)

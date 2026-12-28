@@ -248,17 +248,19 @@ def inside(out, parts):
     if part("kept"):                            # what tracking prevention throws away after weeks without a tap, and what not
         import datetime
         import sqlite3
-        chat, other, warm = add("Facts", "facts.test"), add("Others", "other-facts.test", background="off"), add("Again", "still.test")
+        chat, other, warm = add("Facts", "facts.test"), add("Others", "other-facts.test", background="off"), add("Again", "third.test")    # (what one site loads from another is what sets WebKit to clearing up)
         for ident in (chat, other):
             look(ident)
         time.sleep(6)
         end()
         path = os.path.join(GLib.get_user_data_dir(), "kite-browser", "sites", "itp", "observations.db")
         db = sqlite3.connect(path)
-        seen = [r[0] for r in db.execute("SELECT registrableDomain FROM ObservedDomains")]
-        check("WebKit has a row for both", {"facts.test", "other-facts.test"} <= set(seen), seen, os.path.exists(path))
-        old = time.time() - 60 * 86400
-        db.execute("UPDATE ObservedDomains SET hadUserInteraction=1, grandfathered=0, mostRecentUserInteractionTime=?", (old,))
+        old = time.time() - 60 * 86400           # (WebKit makes a site's row at its first tap; nobody taps here)
+        columns = [r[1] for r in db.execute("PRAGMA table_info(ObservedDomains)") if r[1] != "domainID"]
+        check("WebKit's table is the one that is known here", {"registrableDomain", "hadUserInteraction", "mostRecentUserInteractionTime"} <= set(columns), columns)
+        for n, site in enumerate(("facts.test", "other-facts.test")):
+            row = dict.fromkeys(columns, 0) | {"registrableDomain": site, "hadUserInteraction": 1, "mostRecentUserInteractionTime": old, "lastSeen": old}
+            db.execute("INSERT OR REPLACE INTO ObservedDomains (%s) VALUES (%s)" % (", ".join(row), ", ".join("?" * len(row))), tuple(row.values()))
         for n in range(1, 36):
             day = datetime.date.today() - datetime.timedelta(n)
             db.execute("INSERT OR IGNORE INTO OperatingDates (year, month, monthDay) VALUES (?, ?, ?)", (day.year, day.month - 1, day.day))
