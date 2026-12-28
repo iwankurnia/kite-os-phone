@@ -21,7 +21,7 @@ repository. A point leaves the first table only when it is merged and tested; it
 | `wip/enhance-2` | emergency information on the lock screen and at the sign-in, texts and calls from Android, QR codes, words on a screen that lies on its side, account names told to the keyboard | **merged**: `handover/enhance-2.md` |
 | `wip/laptops-24` | our copy is KiteOS 2026.12.24; dates and decimal marks by region; a hotel's page in a window of its own; the sanitiser looks at our own Wayfire | **merged**: `handover/laptops-24.md` |
 | `wip/web-apps` | web apps as on the laptops: a sign-in, a background and messages of their own (`WEBAPPS.md`) | **merged**: `handover/web-apps.md`, `WEBAPPS.md` |
-| `wip/audit-final` | the last, small round: what audit-last, services, laptops-24 and web-apps changed; from the image for the first start to the usual one | ready to merge: `handover/audit-final.md` |
+| `wip/audit-final` | the last, small round: what audit-last, services, laptops-24 and web-apps changed; from the image for the first start to the usual one | **merged**: `handover/audit-final.md`: 1 high (a call for help's second way), mended and read by the main session |
 
 ## Seen in the image's test, cause not found (27 December, 12:00)
 - ~~Settings did not show its window~~: KiteOS's own fault, mended (`wip/slow`): an open app asked a busy compositor once for the front; and the small apps' process was paused in the middle of opening one (Screenshot).
@@ -36,5 +36,18 @@ repository. A point leaves the first table only when it is merged and tested; it
 Each hand-over has its list; `FIRST-DAY.md` puts them in order.
 
 ## Cannot be fixed, or not without a price that is too high
-Filled in at the end, each with its reason.
+- **Calls over 4G (VoLTE)**: Samsung's part for it is closed, and nobody has written a free one for this modem. Calls need a 2G network.
+- **The fingerprint reader** works only through Samsung's closed program in the phone's secure part, which Linux cannot start.
+- **Picture messages (MMS)**: the modem has one way into the internet at a time, and MMS wants a second. Said on the screen.
+- **Six digits do not stop an expert** who has the phone and its storage (`ENCRYPTION.md`; the owner's decision: one PIN for all).
+- **The radio, sound and power chips run Samsung's own software**, at the latest from 2023 (March 2026 with NEE's firmware), and get no more mends. What they say to Linux is copied and checked.
+- **The rescue mode and TWRP** let somebody who holds the phone change its system, which is not encrypted (the files are). After the phone was in other hands: `ENCRYPTION.md`.
+- **A program installed as a package** may do what its owner may: read, speak to the compositor, use the passwords' keyring. Only an app from Flathub or a site is in a box.
+- **While one page films with a yes**, another page that has taken over its process could film, too: WebKit has no way to part them.
+- **YouTube's films without adverts** were never seen to play: YouTube asks GitHub's machines to sign in. **Netflix, Disney+, Spotify** need a part that this engine does not have.
+- **A site's message sent by its worker alone** comes under the browser's name: WebKitGTK does not hand it out.
+- **"Stay connected" does not keep the phone awake**: asleep, it looks once an hour at least. More would empty the battery (`WEBAPPS.md`).
 - **PDF forms and signatures in the phone's Preview**: shown, not filled in. What it would take: `handover/laptops-24.md`.
+- **KiteOS speaks English**; the words of a screen reader for the keys, right-to-left languages and other alphabets on the keyboard come when somebody needs them.
+- **Reminders of the calendar between a restart and the first PIN** wait for the PIN (the calendar is encrypted). Alarms ring.
+- An X11 program that comes in the very moment Xwayland ends is turned away once.
