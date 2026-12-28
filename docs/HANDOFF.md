@@ -1,6 +1,8 @@
 # Hand-off
 
-## Start here: 28 December 2026: ready for the phone, nothing has run on it yet
+## Start here: KiteOS runs on the phone since 28 December 2026: [handover/first-day.md](handover/first-day.md)
+
+## Before: ready for the phone
 
 Everything is on main, no other branch is open; every point is in [OPEN.md](OPEN.md), with what cannot be mended and what only the phone can tell. The final round: all 17 workflows
 green on 4e2431e52 (KiteOS tests and Modem link after two mistakes in the tests themselves, 515e42cb), the whole image 174 of 174. Both images hold 2e401817d, two faults later
