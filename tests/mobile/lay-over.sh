@@ -57,7 +57,12 @@ esac
 if [ -n "${KITE_WATCH:-}" ]; then
 	[ -e /usr/lib/kite-watch.so ] || gcc -shared -fPIC -O1 -g -o /usr/lib/kite-watch.so /repo/tests/mobile/sanitise/watch.c
 	# what it found, all of it, and red then
-	trap 'grep -hs "^WATCH [0-9]" "$KITE_WATCH"/watch-*.txt | sed "s/^WATCH [0-9]*: //; s/([0-9]*/(N/" | sort | uniq -c | sort -rn; ! grep -qs "^WATCH [0-9]" "$KITE_WATCH"/watch-*.txt || exit 1' EXIT
+	told() {
+		local code=$?
+		if grep -hs "^WATCH [0-9]" "$KITE_WATCH"/watch-*.txt | sed "s/^WATCH [0-9]*: //; s/([0-9]*\([,)]\)/(N\1/" | sort | uniq -c | sort -rn; then code=1; fi
+		exit $code
+	}
+	trap told EXIT
 	run=
 fi
 ${run-exec} setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite PYTHONDONTWRITEBYTECODE=1 \
