@@ -191,7 +191,8 @@ def x11(out):
     session = phone.session
     try:
         phone.program("python3", os.path.join(HERE, "typing", "fields.py"), "gtk3", GDK_BACKEND="x11")
-        phone.tap(180, 100, 0.8)
+        # with the phone's own settings (inside.py) its text is as large as always and its margins a third, so all is higher up
+        phone.tap(*((60, 36) if os.environ.get("KITE_TEST_REAL") else (180, 100)), 0.8)
         import subprocess
         answer = subprocess.run(["gdbus", "call", "--session", "--dest", "org.kiteos.Keyboard", "--object-path", "/org/kiteos/Keyboard",
                                  "--method", "org.freedesktop.DBus.Properties.Get", "org.kiteos.Keyboard", "Deaf"], env=session.env,

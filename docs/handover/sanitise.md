@@ -22,8 +22,21 @@ Upstream's 879243e3 sets the same field in `xwayland_mark_ready` and closes the 
 **Whose file is it:** `sanitise/watch.c`, `WATCH=1` before `tools/local run`, `KITE_WATCH` on GitHub. Loaded before any Wayfire, Debian's too: a file closed twice, libwayland's own closed, shut down or written over by another, an epoll entry that will not go, an event source used after its end, a dispatch within a dispatch. On Debian's Wayfire `--late-x busy` gives four entries that tell the whole story above; on ours none.
 For the image's test machine: `/usr/lib/kite-watch.so` (one gcc line in the file's head), `LD_PRELOAD` and `KITE_WATCH_LOG` in the environment of `kite-session`'s `exec wayfire`; it turns itself off in every other program.
 
-RESULTS
+### What came of it, with patch 41, the phone's settings, X11 programs coming and going, the checker and the watcher at once
+| | |
+|---|---|
+| Laptop: `--late-x busy`, `killed`, `starting`, `idle` | green; on Debian's Wayfire `busy` is red each time, and `starting` a read after free on ours before the patch |
+| Laptop: `--together` (77 checks), `--moments both` (14 sessions, 83 rounds, Xwayland started 35 times; without the watcher), `--short`, `--turns`, `--typing` | green, the checker silent; the watcher, on in `busy`, `--together` and `--short`, too |
+| GitHub, arm64, 52190899153: `moments apps` and `moments both` on the kernel's screen | 33 sessions, 243 rounds, Xwayland started 117 times: both silent |
+| ... all our tests | both silent. Red by time or memory, as before: a throw and what follows it, the deaf listeners' memory, "makes nothing ahead"; and eight of `turns`, new, green on the laptop with the same settings (a turn has five frames there). One was the test's: an X11 program is laid out smaller with the phone's settings, and the tap missed its field (mended). That run's jobs are red besides because the watcher's script ended with 1 when it had found nothing (mended, checked on the laptop only) |
+| ... the films, 52189043833 | green, both silent |
+| `together.yml` with KiteOS's own Wayfire package, 52192256327 | green, `late-x` busy, killed, starting among it |
+
+**Together on KiteOS's own Wayfire is red where the processor draws** ("a throw up leads Home": Task view instead; twice of twice, 52187203183 and 52191141575), green on the laptop's graphics chip. Our patch 03 waits for each frame there, so each step of the made-up finger takes a frame and the throw becomes a slow pull. That is read from the code, not measured. That step has Debian's Wayfire as before; all after it has ours.
+
 Also read: every `wl_event_loop_add_fd` and `close` in Wayfire, wlroots and our plug-ins. libwayland waits on a copy of its own everywhere, so closing one's file first is right. The X11 clipboard, security contexts, IPC, `core.run`, kite-rest's clipboard: each file has one owner. No other of this kind was found by reading.
+
+**`tools/local round` as a whole was not run** after this; `unit`, `lint` and KiteOS's own tests were (on GitHub 52192277542 green; here the PDF tests fail, the laptop's image is older than their `qpdf`: `tools/local setup`).
 
 **Not done of the list:** libseat and logind, udev and libinput with a device that goes, a drag between apps, screencopy, kitelife's own freezer together with all this. The image has those; the watcher there would see them.
 

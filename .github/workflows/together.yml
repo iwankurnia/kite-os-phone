@@ -47,7 +47,8 @@ jobs:
       - uses: actions/cache/save@v4
         if: steps.plugins.outputs.cache-hit != 'true'
         with: {path: plugins, key: '${{ steps.plugins.outputs.cache-primary-key }}'}
-      # The compositor the phone runs, not Debian's: lay-over.sh lays every package of this folder over the system
+      # The compositor the phone runs, not Debian's. Not for "Together": drawn by the processor it waits for each frame (patch 03),
+      # a finger then takes a frame for each step, and a throw is as slow as a pull
       - uses: actions/cache@v4
         id: own
         with:
@@ -56,7 +57,6 @@ jobs:
       - name: KiteOS's Wayfire
         run: |
           ls debs/kite-wayfire_*.deb 2>/dev/null || docker run --rm -v "$PWD:/repo:ro" -v "$PWD/debs:/debs" debian:trixie bash /repo/kiteos/src/scripts/build-patched.sh /debs
-          sudo cp debs/kite-wayfire_*.deb plugins/
       - name: Something to look at sleepers with
         run: |
           printf 'FROM kite-mobile-ci\nRUN apt-get update -q && apt-get install -y -q strace\n' | docker build -q -t kite-mobile-ci -
@@ -71,6 +71,7 @@ jobs:
       - name: Xwayland comes and goes     # it ended the session, 27 December 2026 (tests/mobile/together/late_x.py)
         if: always()
         run: |
+          sudo cp debs/kite-wayfire_*.deb plugins/         # lay-over.sh lays every package of this folder over the system
           node=$(ls /dev/dri/card* | head -n1)
           for how in busy killed starting; do
             docker run --rm --shm-size=1g $(printf -- '--device %s ' /dev/dri/*) -e "WLR_RENDER_DRM_DEVICE=$node" \

@@ -89,7 +89,7 @@ jobs:
               timeout 1200 tests/mobile/run.sh "out/$name" "--$(echo "$t" | cut -d' ' -f1)" "$@" > "out-$name.log" 2>&1 || echo "$t: red"
               mkdir -p out; mv "out-$name.log" out/
               # (red by time alone is no matter here; one that never got as far as a check is)
-              grep -qE "^(ok|FAIL)|[0-9]+ failed" "out/out-$name.log" || { echo "$t: DID NOT RUN"; bad=1; }
+              grep -qE "^(ok|FAIL)|[0-9]+ failed|times awake" "out/out-$name.log" || { echo "$t: DID NOT RUN"; bad=1; }
               tail -n 3 "out/out-$name.log"
               if compgen -G "out/$name/asan.*" > /dev/null; then bad=1; echo "== $t"; head -n 70 out/$name/asan.*; fi
               if grep -qs "^WATCH [0-9]" out/$name/watch-*.txt; then bad=1; echo "== $t"; grep -hA40 "^WATCH [0-9]" out/$name/watch-*.txt | head -n 120; fi

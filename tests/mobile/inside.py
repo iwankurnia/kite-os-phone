@@ -212,7 +212,7 @@ class Session:
         self.ipc.settimeout(15 * PATIENCE)
         self.call("stipc/move_cursor", x=0.0, y=0.0)
         self.tap(180, 200)                      # after a finger the pointer is hidden, as on the phone
-        if real:
+        if real and real != "quiet":            # KITE_TEST_REAL=quiet: the settings only
             sys.path.insert(0, os.path.join(HERE, "together"))
             import late_x                       # (it takes this file in, too)
             late_x.Visitors(self)
