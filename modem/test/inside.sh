@@ -214,7 +214,11 @@ for policy in without with; do
 			ip link set usb0 up
 			if [ $rule = without ]; then
 				sleep 5
-				ip -4 addr show dev usb0 | grep 172.16.42.1 && fail "NetworkManager takes a gadget's adapter by itself now: the rule is not needed"
+				# (A made-up adapter is called eth0 for a moment, and a NetworkManager that is quick takes it for a wired network by that
+				# name. The kernel calls a gadget's usb0 at once: then this turn says nothing, and the next one counts.)
+				if ip -4 addr show dev usb0 | grep 172.16.42.1; then
+					grep "renamed iface from '.*' to 'usb0'" /run/nm.log || fail "NetworkManager takes a gadget's adapter by itself now: the rule is not needed"
+				fi
 			else
 				until_true 20 "the phone's end of the USB cable has its address" bash -c 'ip -4 addr show dev usb0 | grep 172.16.42.1/24'
 			fi

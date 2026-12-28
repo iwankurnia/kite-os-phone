@@ -165,7 +165,8 @@ def test_each_kind_of_film(films, name, languages, late):
         stream = player.choose(0)
         assert stream.pictures == (name not in ("words.mkv", "styles.mkv", "web.webm", "web.mkv"))
         if name != "bare.vob":
-            assert until(lambda: here(stream, 3 + late) == say(2)) and here(stream, 1) is None and here(stream, 5 + late) is None
+            assert until(lambda: here(stream, 3 + late) == say(2)) and here(stream, 1) is None
+            assert until(lambda: here(stream, 5 + late) is None)      # (its end comes with a later piece of the film)
         for n in [0] + [len(languages) - 1] * (len(languages) > 1):
             stream = player.choose(n)
             player.jump(8 + late)
