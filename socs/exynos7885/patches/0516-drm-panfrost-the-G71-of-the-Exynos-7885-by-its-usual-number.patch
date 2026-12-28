@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] drm/panfrost: the G71 of the Exynos 7885 by its usual number
+
+It says 0x60a0; Mesa 25.0 knows the model as 0x6000 only and fell back to llvmpipe:
+the CPU drew the whole desktop.
+
+---
+--- a/drivers/gpu/drm/panfrost/panfrost_gpu.c
++++ b/drivers/gpu/drm/panfrost/panfrost_gpu.c
+@@ -319,6 +319,12 @@
+ 	if (pfdev->features.id == 0x6956)
+ 		pfdev->features.id = 0x0600;
+ 
++	/* The G71 of the Exynos 7885 says 0x60a0. The kernel looks at the parts that
++	 * matter (panfrost_model_eq()); user space, Mesa for one, knows only 0x6000 and
++	 * would draw with the CPU. */
++	if ((pfdev->features.id & 0xf00f) == 0x6000)
++		pfdev->features.id = 0x6000;
++
+ 	major = (pfdev->features.revision >> 12) & 0xf;
+ 	minor = (pfdev->features.revision >> 4) & 0xff;
+ 	status = pfdev->features.revision & 0xf;

@@ -291,13 +291,7 @@
 	status = "okay";
 };
 
-/* The Exynos 7885 goes up to 1100 MHz (gpu_max_clock in Samsung's
- * exynos7885-mali.dtsi); the SoC file stops at the 845 MHz of the 7904. */
-&gpu_opp_table {
-	opp-1001000000 {
-		opp-hz = /bits/ 64 <1001000000>;
-	};
-	opp-1100000000 {
-		opp-hz = /bits/ 64 <1100000000>;
-	};
-};
+/* Samsung lets the Exynos 7885 go up to 1100 MHz; the SoC file stops at the
+ * 845 MHz of the 7904. It stays there: the phone stood still on the first day
+ * the chip drew the screen (28 December 2026), and nobody has seen yet that the
+ * firmware gives it the voltage for more. */

@@ -110,7 +110,16 @@ struct s6sy761_data {
 
 	u16 devid;
 	u8 tx_channel;
+
+	struct delayed_work watch;
+	bool gone;
 };
+
+#define S6SY761_WATCH_MS	2000
+
+static int s6sy761_restart(struct s6sy761_data *sdata);
+static void s6sy761_watch(struct work_struct *work);
+static void s6sy761_release_all(struct s6sy761_data *sdata);
 
 /*
  * We can't simply use i2c_smbus_read_i2c_block_data because we
@@ -260,8 +269,15 @@ static irqreturn_t s6sy761_irq_handler(int irq, void *dev)
 static int s6sy761_input_open(struct input_dev *dev)
 {
 	struct s6sy761_data *sdata = input_get_drvdata(dev);
+	int ret = -EIO;
 
-	return i2c_smbus_write_byte(sdata->client, S6SY761_SENSE_ON);
+	if (!sdata->gone)
+		ret = i2c_smbus_write_byte(sdata->client, S6SY761_SENSE_ON);
+	if (ret)
+		ret = s6sy761_restart(sdata);
+	/* also when it does not start: the next look tries again */
+	schedule_delayed_work(&sdata->watch, msecs_to_jiffies(S6SY761_WATCH_MS));
+	return 0;
 }
 
 static void s6sy761_input_close(struct input_dev *dev)
@@ -269,9 +285,12 @@ static void s6sy761_input_close(struct input_dev *dev)
 	struct s6sy761_data *sdata = input_get_drvdata(dev);
 	int ret;
 
+	cancel_delayed_work_sync(&sdata->watch);
 	ret = i2c_smbus_write_byte(sdata->client, S6SY761_SENSE_OFF);
-	if (ret)
+	if (ret) {
 		dev_err(&sdata->client->dev, "failed to turn off sensing\n");
+		sdata->gone = true;		/* the next open starts it anew */
+	}
 }
 
 static ssize_t s6sy761_sysfs_devid(struct device *dev,
@@ -430,6 +449,7 @@ static int s6sy761_probe(struct i2c_client *client)
 
 	i2c_set_clientdata(client, sdata);
 	sdata->client = client;
+	INIT_DELAYED_WORK(&sdata->watch, s6sy761_watch);
 
 	sdata->regulators[S6SY761_REGULATOR_VDD].supply = "vdd";
 	sdata->regulators[S6SY761_REGULATOR_AVDD].supply = "avdd";
@@ -538,10 +558,48 @@ static void s6sy761_release_all(struct s6sy761_data *sdata)
 	input_sync(sdata->input);
 }
 
+/*
+ * On the first day on a phone the controller stopped answering after some
+ * minutes: no interrupt, no touch, and nothing that would have started it
+ * again. So it is asked now and then while somebody uses it, and gets a power
+ * cycle when it is gone.
+ */
+static int s6sy761_restart(struct s6sy761_data *sdata)
+{
+	struct device *dev = &sdata->client->dev;
+	unsigned int max_x, max_y;
+	int err;
+
+	dev_warn(dev, "does not answer, started anew\n");
+	disable_irq(sdata->client->irq);
+	regulator_bulk_disable(ARRAY_SIZE(sdata->regulators), sdata->regulators);
+	s6sy761_release_all(sdata);
+	msleep(50);
+	err = s6sy761_hw_init(sdata, &max_x, &max_y);
+	sdata->gone = err;
+	if (err)
+		dev_err(dev, "did not start again: %d\n", err);
+	enable_irq(sdata->client->irq);
+	return err;
+}
+
+static void s6sy761_watch(struct work_struct *work)
+{
+	struct s6sy761_data *sdata = container_of(to_delayed_work(work), struct s6sy761_data, watch);
+
+	/* twice: a busy bus is no reason */
+	if (sdata->gone ||
+	    (i2c_smbus_read_byte_data(sdata->client, S6SY761_BOOT_STATUS) < 0 &&
+	     i2c_smbus_read_byte_data(sdata->client, S6SY761_BOOT_STATUS) < 0))
+		s6sy761_restart(sdata);
+	schedule_delayed_work(&sdata->watch, msecs_to_jiffies(S6SY761_WATCH_MS));
+}
+
 static int s6sy761_suspend(struct device *dev)
 {
 	struct s6sy761_data *sdata = dev_get_drvdata(dev);
 
+	cancel_delayed_work_sync(&sdata->watch);
 	s6sy761_power_off(sdata);
 	s6sy761_release_all(sdata);
 
@@ -576,6 +634,7 @@ static int s6sy761_resume(struct device *dev)
 		dev_err(dev, "did not start again: %d\n", err);
 
 	enable_irq(sdata->client->irq);
+	sdata->gone = err;
 	if (err)
 		return err;
 
@@ -584,6 +643,8 @@ static int s6sy761_resume(struct device *dev)
 
 	if (!input_device_enabled(sdata->input))
 		err = i2c_smbus_write_byte(sdata->client, S6SY761_SENSE_OFF);
+	else
+		schedule_delayed_work(&sdata->watch, msecs_to_jiffies(S6SY761_WATCH_MS));
 
 	return err;
 }

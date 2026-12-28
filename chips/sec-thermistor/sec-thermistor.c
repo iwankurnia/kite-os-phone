@@ -103,6 +103,7 @@ static int sec_therm_read(struct device *dev, enum hwmon_sensor_types type,
 }
 
 static const struct hwmon_ops sec_therm_ops = {
+	.visible = 0444,		/* without it hwmon refuses the device, and the charger waits for it for ever */
 	.read = sec_therm_read,
 };
 
