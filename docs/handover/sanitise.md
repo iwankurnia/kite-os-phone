@@ -26,7 +26,7 @@ For the image's test machine: `/usr/lib/kite-watch.so` (one gcc line in the file
 | | |
 |---|---|
 | Laptop: `--late-x busy`, `killed`, `starting`, `idle` | green; on Debian's Wayfire `busy` is red each time, and `starting` a read after free on ours before the patch |
-| Laptop: `--together` (77 checks), `--moments both` (14 sessions, 83 rounds, Xwayland started 35 times; without the watcher), `--short`, `--turns`, `--typing` | green, both silent |
+| Laptop: `--together` (77 checks), `--moments both` (14 sessions, 83 rounds, Xwayland started 35 times; without the watcher), `--short`, `--turns`, `--typing` | green, the checker silent; the watcher, on in `busy`, `--together` and `--short`, too |
 | GitHub, arm64, 52190899153: `moments apps` and `moments both` on the kernel's screen | 33 sessions, 243 rounds, Xwayland started 117 times: both silent |
 | ... all our tests | both silent. Red by time or memory, as before: a throw and what follows it, the deaf listeners' memory, "makes nothing ahead"; and eight of `turns`, new, green on the laptop with the same settings (a turn has five frames there). One was the test's: an X11 program is laid out smaller with the phone's settings, and the tap missed its field (mended). That run's jobs are red besides because the watcher's script ended with 1 when it had found nothing (mended, checked on the laptop only) |
 | ... the films, 52189043833 | green, both silent |
