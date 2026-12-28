@@ -28,7 +28,12 @@ repository. A point leaves the first table only when it is merged and tested; it
 - ~~"The new PIN signs in" waited too long for Home~~: the test typed the PIN before the page asked for it. Both: `handover/slow.md`.
 - ~~The compositor dies now and then~~, three times seen (52092111093, 52137245690, 52173737487): wlroots closes a file twice when Xwayland ends, and the second time it is the compositor's own
   (`handover/sanitise.md`). Mended by Wayfire's patch 41 (kite-wayfire +kite9), and Xwayland is no longer woken by the look through GStreamer's plug-ins. The third death had this trace; the two before left none and only look alike.
-  **Open until the image's test has gone round several times with it.**
+  Closed on 28 December: otherwise_done #31 to #36, the whole image and seven second starts, none with a death.
+- **An alarm that did not ring, once** (28 December, 52197270308, before the first sign-in): the clock chip woke the phone ten seconds before it, and it fell asleep again some ten
+  seconds after its time, before the ring held it awake. A hole that can do this is closed (2e401817d: the late answer to an attempt to sleep that was given up was written over
+  "an alarm rings"); **that it was this one is not proved**: the run's record left out who ordered the sleep. Five second starts since, all rang; the test now writes down who sleeps when.
+- ~~The first-start image's ssh waited for itself~~ (`kite-ssh-hostkeys` came before ssh.socket and after all sockets): systemd left one of them out. Mended in 2e401817d; the image's test looks for such circles.
+- "A swipe up leads Home" ends in Task view now and then on the test machine, which hears the finger's lift a second late (52208000760): slowness, not the gesture.
 - An X11 program that comes in the very moment Xwayland ends is turned away ("connection reset"); asked for again it starts. wlroots' and Xwayland's own, seen by the tests' made-up programs a few times in a hundred.
 - ~~The film `turns`: one frame in mid-turn 10° the wrong way~~: the measure, not the turn (`handover/audit-final.md`).
 

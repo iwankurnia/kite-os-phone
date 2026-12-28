@@ -1,6 +1,18 @@
 # Hand-off
 
-## Start here: going on since 25 December 2026, 12:20
+## Start here: 28 December 2026: ready for the phone, nothing has run on it yet
+
+Everything is on main, no other branch is open; every point is in [OPEN.md](OPEN.md), with what cannot be mended and what only the phone can tell. The final round: all 17 workflows
+green on 4e2431e52 (KiteOS tests and Modem link after two mistakes in the tests themselves, 515e42cb), the whole image 174 of 174. Both images hold 2e401817d, two faults later
+(OPEN.md, "Seen in the image's test"). On the owner's Linux laptop, downloaded and their sums checked:
+- `~/kiteos-a8-2026-12-28-first-start` (run 52207986786): **for the first start**: the kernel's messages instead of the start screen, ssh over the USB cable;
+- `~/kiteos-a8-2026-12-28` (run 52207990071): the usual one. `sudo kite-usual` turns the first into it without erasing (`FIRST-DAY.md`, 8);
+- everything called `...do-not-use` is old and never to be flashed. Samsung's firmware and TWRP: `~/a8-tools`.
+
+**Next, only with the owner and the phone:** [PREPARE-PHONE.md](PREPARE-PHONE.md) from step 1 (say each point of no return before it: steps 3, 5 and 8), [FIRST-DAY.md](FIRST-DAY.md),
+then the modem's steps (`MODEM.md`) and those for sleep (`POWER.md`). No release before that. What the phone shows goes under "Only the phone can tell".
+
+## Before: 25 to 26 December 2026
 
 Paused at midday for a move to another app, then started again with new agents, one for each branch below. What the former ones knew is in
 `docs/handover/<track>.md` on the branches. Work folders on the owner's Linux laptop: `~/Project/Personal/kite-os-phone-wt/<track>`.
