@@ -159,8 +159,10 @@ def inside(out, parts):
         check("and the address it names", note.get("hints", {}).get("x-kite-address", "").startswith("https://chat.test/room/7#kite-note-"), note.get("hints"))
         state = records.state(chat)
         check("it is written down", state["result"] == found and state["messages"] == 1 and state["running"] == "" and 28 <= state["took"] <= took + 1, state)
-        check("nothing of it stands in the browser's history or jars", not store.Store(os.path.join(GLib.get_user_data_dir(), "kite-browser")).history("chat", 5)
-              and os.path.isdir(records.profile_dir(chat) + "/sites"), os.listdir(records.profile_dir(chat)))
+        history = store.Store(os.path.join(GLib.get_user_data_dir(), "kite-browser"))
+        check("a look is no visit: it stands in no history", not history.history("chat", 5), history.history("chat", 5))
+        history.close()
+        check("signed in together with the browser unless one chooses otherwise", records.load(chat)["shared"] and not os.path.exists(records.profile_dir(chat)))
         # the message is tapped when its page has gone
         subprocess.run(["kite-browser", "--app=kite-webapp-" + chat, note["hints"]["x-kite-address"]], stdout=log, stderr=log, timeout=30, check=False)
         check("a tap on it opens the app at that address", wait(lambda: "/room/7" in visits("chat.test"), 20), visits("chat.test")[-4:])
@@ -224,8 +226,9 @@ def inside(out, parts):
         check("with its switch off an app says nothing", not told("Quiet"), told("Quiet"))
         check("the browser ends by itself when nothing is left to do", wait(lambda: not running(), 45))
     if part("own"):
-        first, second = add("First", "facts.test"), add("Second", "facts.test")
-        together = add("Together", "facts.test", shared=True)
+        first, second = add("First", "facts.test", shared=False), add("Second", "facts.test", shared=False)
+        together = add("Together", "facts.test")
+        check("the same address a second time is noticed", webapps.beside("https://facts.test")["id"] == together and webapps.beside("https://chat.test/x") is None)
         for ident in (first, second, together, first):
             look(ident)
         facts = [json.loads(engine_test.urllib.parse.unquote(r[6:])) for r in reports("facts.test") if r.startswith("facts")]
@@ -241,6 +244,36 @@ def inside(out, parts):
         end()
         start()
         check("and what comes after that is gone with the browser's next start at the latest", wait(lambda: not left(), 10), left(), "came back: %s" % came)
+        end()
+    if part("kept"):                            # what tracking prevention throws away after weeks without a tap, and what not
+        import datetime
+        import sqlite3
+        chat, other, warm = add("Facts", "facts.test"), add("Others", "other-facts.test", background="off"), add("Again", "third.test")    # (what one site loads from another is what sets WebKit to clearing up)
+        for ident in (chat, other):
+            look(ident)
+        time.sleep(6)
+        end()
+        path = os.path.join(GLib.get_user_data_dir(), "kite-browser", "sites", "itp", "observations.db")
+        db = sqlite3.connect(path)
+        old = time.time() - 60 * 86400           # (WebKit makes a site's row at its first tap; nobody taps here)
+        columns = [r[1] for r in db.execute("PRAGMA table_info(ObservedDomains)") if r[1] != "domainID"]
+        check("WebKit's table is the one that is known here", {"registrableDomain", "hadUserInteraction", "mostRecentUserInteractionTime"} <= set(columns), columns)
+        for n, site in enumerate(("facts.test", "other-facts.test")):
+            row = dict.fromkeys(columns, 0) | {"registrableDomain": site, "hadUserInteraction": 1, "mostRecentUserInteractionTime": old, "lastSeen": old}
+            db.execute("INSERT OR REPLACE INTO ObservedDomains (%s) VALUES (%s)" % (", ".join(row), ", ".join("?" * len(row))), tuple(row.values()))
+        for n in range(1, 36):
+            day = datetime.date.today() - datetime.timedelta(n)
+            db.execute("INSERT OR IGNORE INTO OperatingDates (year, month, monthDay) VALUES (?, ?, ?)", (day.year, day.month - 1, day.day))
+        db.commit()
+        db.close()
+        before = len(reports("facts.test")), len(reports("other-facts.test"))
+        look(warm)
+        time.sleep(8)
+        for ident in (chat, other):
+            look(ident)
+        found = [json.loads(engine_test.urllib.parse.unquote(next(r for r in reports(h)[n:] if r.startswith("facts"))[6:]))["before"]
+                 for h, n in zip(("facts.test", "other-facts.test"), before)]
+        check("after weeks without a tap: what an app has stored that is looked at stays, another site's goes", found == ["yes", ""], found)
         end()
     if part("stay"):
         ident = add("Chat", background="always")
@@ -258,8 +291,19 @@ def inside(out, parts):
         more = cost()
         print("     connected, one app: %d MB, %.0f ms of processor in 30 s" % (more[0], 1000 * (more[1] - cpu)), flush=True)
         os.kill(next(iter(memory.processes(browser[0].pid).values())), 9)
+        def dies():
+            os.kill(next(iter(memory.processes(browser[0].pid).values())), 9)
         check("its page's process dies: it is there again by itself", wait(lambda: len(visits("chat.test", "/")) and records.state(ident)["result"] != rules.OK, 10)
               and wait(lambda: records.state(ident)["result"] == rules.OK, 60), records.state(ident))
+        dies()
+        check("a second time as well", wait(lambda: records.state(ident)["result"] != rules.OK, 10) and wait(lambda: records.state(ident)["result"] == rules.OK, 60),
+              records.state(ident))
+        loads = len(visits("chat.test", "/report?start"))
+        dies()
+        wait(lambda: records.state(ident)["result"] != rules.OK, 10)
+        time.sleep(25)
+        check("a third time within ten minutes it is left alone, and not called connected",
+              len(visits("chat.test", "/report?start")) == loads and records.state(ident)["result"] != rules.OK, records.state(ident)["result"], loads)
         records.change(ident, background="off")
         check("switched off, it goes, and the browser with it", wait(lambda: not running(), 45))
     if part("cost"):
@@ -298,7 +342,7 @@ def inside(out, parts):
             url = lookup.address(url)
             found = lookup.look_up(url, apppages.getter())
             icons = lookup.icons(found, "/tmp/run", apppages.getter())
-            ident = webapps.install(found.name, url, background="times", longest=2, wide=lookup.drawn(url) in apppages.WIDE)["id"]
+            ident = webapps.install(found.name, url, background="times", longest=2, shared=False, wide=lookup.drawn(url) in apppages.WIDE)["id"]
             size = apppages.ZOOM.get(lookup.drawn(url))
             if size:
                 kept = store.Store(records.profile_dir(ident))

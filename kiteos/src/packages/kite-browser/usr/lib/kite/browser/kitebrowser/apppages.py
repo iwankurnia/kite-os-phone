@@ -94,7 +94,7 @@ class WebApps(km.Page):
 
     def fill_list(self):
         self.clear()
-        new = km.Row("Add a web app", "A site with a window, an icon and a sign-in of its own", icon="list-add-symbolic",
+        new = km.Row("Add a web app", "A site with a window and an icon of its own", icon="list-add-symbolic",
                      on_activate=lambda: self.window_.push(Add(self.app, self.window_)))
         self.add(km.Card(new))
         found = webapps.installed()
@@ -198,13 +198,15 @@ class Add(km.Page):
         if len(starts) > 1:
             self.add(km.Section("Starts at"), self.pick([(u, address.cleaned(u).split("://")[1], None) for u in starts], self.start,
                                                         lambda u: setattr(self, "start", u)))
-        signed = self.tab is not None
-        self.shared = False
-        self.add(km.Section("Signed in"), self.pick(
-            [(False, "By itself", "Its own sign-in: a second account is possible, and clearing the browser does not sign it out." +
-              (" Where the site goes by cookies you are signed in already." if signed else "")),
-             (True, "Together with the browser", "The same account in both. Clearing the browser's data signs it out.")], False,
-            lambda v: setattr(self, "shared", v)))
+        twin = next(filter(None, map(webapps.beside, starts)), None)
+        self.shared = twin is None
+        self.add(km.Section("Signed in"))
+        if twin is not None:
+            self.add(km.Label("%s is on this phone already, signed in together with the browser. A second one needs its own sign-in." % twin["name"],
+                              "km-t-second", lines=4))
+        self.add(self.pick(
+            ([] if twin is not None else [(True, "Together with the browser", "Signed in there is signed in here. Clearing the browser's data signs out both.")]) +
+            [(False, "Its own sign-in", "For a second account. You sign in there once more.")], self.shared, lambda v: setattr(self, "shared", v)))
         self.add(km.BigButton("Add", self.make))
         self.show_all()
         return False
@@ -251,16 +253,8 @@ class Add(km.Page):
         if size:
             self.app.behind.size(app["id"], size)
 
-        def done(*_):
-            if app["id"] not in self.app.behind.pages:
-                self.app.engine.end_own(app["id"])
-            self.window_.pop()
-            self.window_.snack("%s is in Start" % app["name"], action="Open", on_action=lambda: self.app._open_app(app["id"]))
-        if self.tab is not None and not self.shared:
-            own = self.app.engine.own(app["id"], records.profile_dir(app["id"]), records.cache_dir(app["id"]))
-            self.app.engine.bring_cookies(own, engine.site_of(app["url"]), done)
-        else:
-            done()
+        self.window_.pop()
+        self.window_.snack("%s is in Start" % app["name"], action="Open", on_action=lambda: self.app._open_app(app["id"]))
 
 
 class App(km.Page):
@@ -298,8 +292,8 @@ class App(km.Page):
         elif app["background"] == records.ALWAYS:
             self.add(km.Card(km.Row("Now", words.connected(state, self.clock), icon="network-wireless-symbolic", lines=3), self.metered(app)))
         self.add(km.Section("Signed in"), km.Card(
-            km.Row("Together with the browser" if app["shared"] else "By itself", "Its data goes with the browser's" if app["shared"] else
-                   "What it has stored is its own", icon="system-users-symbolic"),
+            km.Row("Together with the browser" if app["shared"] else "Its own sign-in", "Clearing the browser's data signs it out" if app["shared"] else
+                   "Apart from the browser and every other app", icon="system-users-symbolic"),
             *([] if app["shared"] else [km.Row("Clear its data", "Signs you out and forgets what the site has stored here", icon="edit-clear-symbolic",
                                                chevron=False, on_activate=self.clear_data)])))
         self.add(km.Section("The page"), km.Card(

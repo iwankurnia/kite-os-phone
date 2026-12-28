@@ -36,7 +36,7 @@ class Page(host.PhonePage):
                         self.keep("startup", km.Row("Start-up apps", "Start by themselves with the phone",
                                                     icon="media-playback-start-symbolic",
                                                     on_activate=lambda: self.push(Startup(self.window)))),
-                        km.Row("Web apps", "Sites with a window, a sign-in and messages of their own", icon="kite-apps-symbolic",
+                        km.Row("Web apps", "Sites with a window and messages of their own", icon="kite-apps-symbolic",
                                on_activate=lambda: GLib.spawn_async(["/usr/bin/kite-browser", "--webapps"])))
         self.search = km.SearchField("Search apps", lambda _t: self.refill())
         self.anchor("background", self.list)

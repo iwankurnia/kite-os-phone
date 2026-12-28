@@ -223,7 +223,7 @@ class Own:
         self.ident, self.store = ident, store.Store(folder)
         self.data = WebKit2.WebsiteDataManager(base_data_directory=os.path.join(folder, "sites"), base_cache_directory=cache)
         self.context = engine._context(self.data, self)
-        # Tracking prevention throws away what a site has stored that nobody has touched for seven days: a chat that is only
+        # Tracking prevention throws away what a site has stored that nobody has touched for weeks of use: a chat that is only
         # looked at in the background would be signed out. Here is one site only, others' cookies are refused all the same.
         self.data.set_itp_enabled(False)
         self.data.get_cookie_manager().set_persistent_storage(os.path.join(folder, "sites", "cookies.db"), WebKit2.CookiePersistentStorage.SQLITE)
@@ -324,27 +324,22 @@ class Engine:
         if own is not None:
             own.close()
 
-    def bring_cookies(self, own, site, done):
-        """The browser's cookies of SITE, also in OWN: an app that is made from a page somebody is signed in to begins signed in,
-        where the site goes by cookies alone. DONE(how many)."""
-        jar = own.data.get_cookie_manager()
-
-        def got(manager, result):
-            try:
-                mine = [c for c in manager.get_all_cookies_finish(result) if site_of((c.get_domain() or "").lstrip(".")) == site]
-            except GLib.Error:
-                mine = []
-            left = [len(mine)]
-
-            def added(*_):
-                left[0] -= 1
-                if left[0] <= 0:
-                    done(len(mine))
-            for cookie in mine:
-                jar.add_cookie(cookie, None, added)
-            if not mine:
-                done(0)
-        self.data.get_cookie_manager().get_all_cookies(None, got)
+    def in_use(self, sites):
+        """A look at a web app counts as use of its site. Tracking prevention deletes what a site has stored that nobody has touched
+        for weeks of use, and it counts taps only: a chat that shares the browser's sign-in and is only looked at in the
+        background would be signed out. WebKitGTK has no word for that, so the date is written where WebKit keeps it
+        (ResourceLoadStatisticsStore.cpp reads it there each time): for these SITES, only where it has a row of them already.
+        Before the first page, and at each look."""
+        path = os.path.join(self.data.get_itp_directory() or "", "observations.db")
+        if not sites or not os.path.isfile(path):
+            return False
+        try:
+            with contextlib.closing(sqlite3.connect("file:%s?mode=rw" % urllib.parse.quote(path), uri=True, timeout=0.2, isolation_level=None)) as db:
+                db.execute("UPDATE ObservedDomains SET hadUserInteraction=1, mostRecentUserInteractionTime=? WHERE registrableDomain IN (%s)"
+                           % ",".join("?" * len(sites)), (time.time(), *sites))
+            return True
+        except sqlite3.Error:
+            return False                        # (busy just now, or another WebKit's table: at the next look)
 
     def private_context(self):
         """For private tabs: nothing of it is ever written, and it is gone with the last of them."""
@@ -617,6 +612,7 @@ class Tab:
         """APP: the ID of the web app whose page this is; OWN: its own sign-in, None for the browser's."""
         self.engine, self.private = engine, private
         self.app, self.own, self.working = app, own, False      # working: it runs though nobody looks (behind.py)
+        self.held = []                                      # what an app's page has asked while nobody looked
         self.page = None                                    # behind.Page: what this app's site has to say
         self.way = "k" + os.urandom(12).hex() if app else ""    # the name app.js and page.js know each other by
         self.on = on or (lambda name, *args: None)
@@ -662,6 +658,11 @@ class Tab:
     @property
     def context(self):
         return self.engine.private_context() if self.private else self.own.context if self.own else self.engine.context
+
+    @property
+    def in_history(self):
+        """Does what comes in it belong into the history? Not what a web app does while nobody looks: a check each hour is no visit."""
+        return not self.private and not self.own and bool(self.engine.store) and not (self.app and not self.in_sight)
 
     # --- loading and letting go -----------------------------------------------------------
     def show(self):
@@ -983,7 +984,7 @@ class Tab:
         self.trouble = None
         self.asked = True
         if self.view is None:
-            return self.show() if self.visible or not self.working else self.work()
+            return self.work() if self.working and not self.in_sight else self.show()
         if self.view.get_uri() and self.view.get_uri() == self.url:
             self.view.reload()
         else:
@@ -1146,6 +1147,7 @@ class Tab:
         elif event == WebKit2.LoadEvent.COMMITTED:
             self.url = self.typed = self.there = uri
             self._shut()
+            self.held = []
             self.here_since = GLib.get_monotonic_time() // 1000
             self.blocked, self.blocked_count, self.dialogs, self.saved, self.told, self.refused = [], 0, 0, 0, 0, 0
             self.typing_in.clear()
@@ -1158,7 +1160,7 @@ class Tab:
                 left, self.left = self.left, None
                 if address.goes_on(left.get("o"), uri):         # (it may have sent us on to somebody else's)
                     view.evaluate_javascript("kite.restore(%s)" % json.dumps(json.dumps(left)), -1, WORLD, None, None, None)
-            if not self.private and not self.own and self.engine.store and uri.startswith(("http://", "https://")):
+            if self.in_history and uri.startswith(("http://", "https://")):
                 self.engine.store.visited(address.without_login(self.kept_url), "")
             if (self.visible or self.working) and not self.private and uri.startswith("https:") and self.answer_for("notifications") is True:
                 # (allowed after this process was made ready, see Engine._may_tell: we answer it ourselves, _permission)
@@ -1183,7 +1185,7 @@ class Tab:
                 and address.split(uri) and address.split(uri)[:2] == address.split(self.there)[:2]:
             self._tells(uri)
             self.url = self.typed = self.there = uri
-            if not self.private and not self.own and self.engine.store and self._may_tell():
+            if self.in_history and self._may_tell():
                 self.engine.store.visited(address.without_login(self.kept_url), self.title)
             self.on("changed")
 
@@ -1210,7 +1212,7 @@ class Tab:
     def _titled(self, view, _spec):
         self.title = address.safe_text(view.get_title() or "")[:300]
         self._tell("titled", self.title)
-        if self.title and not self.private and not self.own and self.engine.store and self._may_tell():
+        if self.title and self.in_history and self._may_tell():
             self.engine.store.titled(address.without_login(self.kept_url if self.url == self.there else self.there), self.title)
         self.on("changed")
 
@@ -1446,6 +1448,9 @@ class Tab:
         if what == "notifications" and self.working and self.there.startswith("https:") and self.answer_for(what):
             request.allow()                     # (said yes to before; nobody has to look)
             return True
+        if what and self.app and not self.in_sight and self.answer_for(what) is None and what != "devices":
+            self.held = [*self.held[-4:], request]          # nobody would see the question: it waits until the app is opened, and is no "no"
+            return True
         if what is None or not self.visible or not (self.there.startswith("https:") or address.is_local(address.host_of(self.there))) \
                 or (self.private and what == "notifications"):      # they would stay in the shade, with the site's name
             request.deny()
@@ -1467,6 +1472,12 @@ class Tab:
             return self.on("permission", what, answer, address.shown_host(request.get_requesting_domain() or "")) or True
         self.on("permission", what, answer)
         return True
+
+    def ask_held(self):
+        """The app is before somebody now: what its page wanted to know meanwhile."""
+        held, self.held = self.held, []
+        for request in held:
+            self._permission(self.view, request)
 
     def _answer(self, what, then):
         """What a question about WHAT ends with: THEN(bool), and it is written down when that was wished."""

@@ -17,6 +17,7 @@ from kitewebapps import background, rules, send  # noqa: E402
 
 MARK = re.compile(r"#?kite-note-(\d+)$")          # at the end of a message's address: which of the page's messages was tapped
 MOST = max(500, memory.total_mb() // 6)          # MB a page may take that nobody looks at (680 with 4 GB): outlook.live.com took 1500 within a minute
+COMES_BACK = 2, 600                              # a connected page whose process ends is loaded again so many times in so many seconds
 SETTLED = 15                                     # seconds after which a page that has come is asked whether somebody is signed in
 STAYS = 20                                       # seconds the browser stays without a window when all is done
 SCRIPT = re.compile(r"\.m?js(\?|$)")
@@ -44,6 +45,7 @@ class Page(background.Page):
         self.sure = self.spoke = self.offline = False
         self.count_due = self.last_told = None
         self.notes, self.urls = {}, []           # number in the shade: WebKit's notification; (title, address) that are to come
+        self.ends = []                           # when its process ended by itself
         self.fewer = None                        # (a smaller number in the title, since when)
         self.what = None                         # "check", "stay" or None
         self.timer = self.counting = self.looking = self.trying = 0
@@ -329,6 +331,10 @@ class Page(background.Page):
         self.state = records.state(self.app["id"])
         if self.failed and not self.offline:
             wait = background.TRY_AGAIN[min(self.tries, len(background.TRY_AGAIN) - 1)]
+            now = self.clock()
+            self.ends = [at for at in self.ends if now - at < COMES_BACK[1]]
+            if len(self.ends) > COMES_BACK[0]:    # it ends again and again: not loaded for ever
+                wait = max(wait, round(self.ends[-COMES_BACK[0] - 1] + COMES_BACK[1] - now) + 1)
             self.tries += 1
             if self.looking:
                 GLib.source_remove(self.looking)
@@ -355,6 +361,7 @@ class Page(background.Page):
 
     def crash(self):
         self.crashed = True
+        self.ends.append(self.clock())
         if self.what == "stay" and self.tab.view is None:
             self.tab.app_gone = True
         if self.what == "check":
@@ -389,6 +396,7 @@ class Behind:
         os.makedirs(records.config_dir(), mode=0o700, exist_ok=True)
         self.monitor = self.monitor.monitor_directory(Gio.FileMonitorFlags.NONE, None)
         self.monitor.connect("changed", self._record_changed)
+        self.count_as_use()
         self.net = Gio.NetworkMonitor.get_default()
         self.net.connect("network-changed", lambda *_: [page.network(self.online()) for page in list(self.pages.values())])
 
@@ -428,9 +436,19 @@ class Behind:
                 kept.close()
 
     @staticmethod
-    def permit(tab, app):
-        """The switch "Notifications" of an app is its site's permission: nobody is asked twice."""
-        tab.store.set_site(address.place_of(app["url"]), "notifications", bool(app["notifications"]))
+    def permit(tab, app, chosen=False):
+        """The switch "Notifications" of an app is its site's permission: nobody is asked twice. Together with the browser it only
+        gives: off, the app is silent (Page.notification) and the browser's own tabs of the site are as they were; and a no
+        that was said in the browser stands until somebody turns the switch on (CHOSEN)."""
+        place = address.place_of(app["url"])
+        if tab.own:
+            tab.store.set_site(place, "notifications", bool(app["notifications"]))
+        elif app["notifications"] and (chosen or tab.store.site(place, "notifications") is None):
+            tab.store.set_site(place, "notifications", True)
+
+    def count_as_use(self):
+        """See Engine.in_use: the sites of apps that share the browser's sign-in and do something in the background."""
+        self.app.engine.in_use({engine.site_of(a["url"]) for a in webapps.installed() if a["shared"] and a["background"] != records.OFF})
 
     # ---- checks, one at a time
     def check(self, ident, then):
@@ -458,6 +476,7 @@ class Behind:
             then(result)
             self._next()
         page = self.page(ident)
+        self.count_as_use()
         if page is None or page.looked_at():
             return over(rules.OPENED)             # the person has it before them: it tells by itself
         if page.what == "stay":                   # connected: it has been running since the phone woke; is it still there?
@@ -539,7 +558,7 @@ class Behind:
             app = records.load(ident)
             if app is not None:
                 if app["notifications"] != page.app["notifications"]:
-                    self.permit(page.tab, app)
+                    self.permit(page.tab, app, chosen=True)
                 page.app = app
                 if app["wide"] != page.tab.desktop:
                     page.tab.set_desktop(app["wide"]) if page.tab.view is not None else setattr(page.tab, "desktop", app["wide"])

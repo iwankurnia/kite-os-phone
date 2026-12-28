@@ -334,7 +334,11 @@ def clear_sheet(browse, done=None):
     sheet = km.Sheet(browse.window_, "Clear browsing data")
     span = km.Segmented([("3600", "Hour"), ("86400", "Day"), ("604800", "Week"), ("0", "All")], None, "3600", name="From the last")
     history, sites = km.Switch(True), km.Switch(True)
-    sheet.add(span, km.Card(km.Row("History", "And the list of downloads; the files stay", control=history), km.Row("Cookies and stored data", "Signs you out of the sites you used then", control=sites)))
+    apps = webapps.with_the_browser()
+    also = ", and of these web apps with them: %s" % ", ".join(apps) if apps else ""
+    sheet.add(span, km.Card(km.Row("History", "And the list of downloads; the files stay", control=history),
+                            km.Row("Cookies and stored data", "Signs you out of the sites you used then" + also,
+                                   control=sites, lines=6)))
 
     def go():
         seconds = int(span.get_active_id())

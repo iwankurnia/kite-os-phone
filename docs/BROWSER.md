@@ -97,7 +97,7 @@ On for every site, off for one by the switch in the Shields sheet.
 | Cookie banners | EasyList Cookie List, a switch in Settings, off as in Brave |
 | Counts | for the page, and 30 days on the new tab page |
 | https first | WebKit's own rule rewrites the address before anything is sent. No answer: a warning, and "open it all the same" for that host until the browser ends. A wrong certificate is offered as http only when the link itself was http |
-| Other sites' cookies and storage | refused, and WebKit's tracking prevention is on |
+| Other sites' cookies and storage | refused, and WebKit's tracking prevention is on. It forgets sites nobody has touched for 30 days of use; **the sites of web apps that look for messages count as touched** at each look ([WEBAPPS.md](WEBAPPS.md)). The price: such a site, and it alone, keeps what it has stored as if one opened it every day. It still gets no cookies inside other pages |
 | Tracking parameters, pages that only pass one on | taken out (`utm_...`, `fbclid`, about 60) before the request leaves; after a tap on a link through Google, Facebook, YouTube, Reddit and others, that stop is skipped |
 | Global Privacy Control | header and property |
 | Fingerprinting | **less, not gone**: one name for every KiteOS phone, one language, no gamepads, voices, click measurement or list of cameras. Canvas, WebGL and fonts are not disguised: WebKitGTK has no such protection, and a script that fakes it is itself a mark |

@@ -1,4 +1,4 @@
-"""Web apps: a site with a window, a name and a sign-in of its own (docs/WEBAPPS.md). The records, icons and launchers are
+"""Web apps: a site with a window and a name of its own (docs/WEBAPPS.md). The records, icons and launchers are
 KiteOS's own on every computer (kitewebapps, no GTK); here is what this browser adds: the launchers of an earlier version,
 the sign-in that comes along, an address handed over to an app, what goes when it is removed.
 
@@ -36,7 +36,7 @@ def installed():
     return records.every_app()
 
 
-def install(name, url, scope=None, pixbuf=None, shared=False, icon=None, ident=None, **more):
+def install(name, url, scope=None, pixbuf=None, shared=True, icon=None, ident=None, **more):
     """Returns its record. ICON: (kind, file or the theme's name), as kitewebapps.made has them; PIXBUF: a picture of ours."""
     parts = address.split(url)
     if not parts or parts.scheme not in ("https", "http") or not parts.hostname or not records.web_address(url):
@@ -63,6 +63,20 @@ def dress(app, kind, source=None):
     except (OSError, ValueError) as why:
         print("kite-browser: no icon for %s: %s" % (app["id"], why), file=sys.stderr, flush=True)
         return app
+
+
+def beside(url):
+    """The app that is signed in together with the browser at this very address, or None. A second one there would be the same
+    account twice, and most chats throw one of two pages out."""
+    def plain(address_):
+        parts = urlsplit(address_)
+        return parts.scheme, parts.hostname, parts.port, parts.path.rstrip("/"), parts.query
+    return next((a for a in installed() if a["shared"] and plain(a["url"]) == plain(url)), None)
+
+
+def with_the_browser(site=None, site_of=None):
+    """The names of the apps that are signed in together with the browser, or of those at SITE."""
+    return [a["name"] for a in installed() if a["shared"] and (site is None or site_of(a["url"]) == site)]
 
 
 def scope_of(app):

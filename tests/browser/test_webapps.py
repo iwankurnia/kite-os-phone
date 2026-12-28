@@ -23,7 +23,7 @@ records = webapps.records
 class Records(unittest.TestCase):
     def test_a_phones_choices(self):
         app = webapps.install("Chat", "https://chat.test/")
-        self.assertEqual((app["every"], app["longest"], app["metered"], app["background"], app["shared"]), (60, 2, True, "off", False))
+        self.assertEqual((app["every"], app["longest"], app["metered"], app["background"], app["shared"]), (60, 2, True, "off", True))
         with open(records.launcher_path(app["id"]), encoding="utf-8") as f:
             words = f.read()
         self.assertIn("Exec=kite-browser --app=%s %%u\n" % app["id"], words)
@@ -44,6 +44,17 @@ class Records(unittest.TestCase):
             self.assertEqual(webapps.ident_of(name), app["id"])
         for name in ("", None, "../" + app["id"], "kite-webapp-none1234", "org.kiteos.Browser"):
             self.assertIsNone(webapps.ident_of(name))
+
+    def test_the_same_address_twice(self):
+        app = webapps.install("Mail", "https://mail.twice.test/box/")
+        for same in ("https://mail.twice.test/box", "https://mail.twice.test/box/#top"):
+            self.assertEqual(webapps.beside(same)["id"], app["id"])
+        for other in ("https://mail.twice.test/", "https://mail.twice.test/box?2", "http://mail.twice.test/box", "https://twice.test/box"):
+            self.assertIsNone(webapps.beside(other))
+        webapps.install("Calendar", "https://cal.twice.test/", shared=False)
+        self.assertIsNone(webapps.beside("https://cal.twice.test/"))            # (one with its own sign-in is in nobody's way)
+        self.assertIn("Mail", webapps.with_the_browser())
+        self.assertNotIn("Calendar", webapps.with_the_browser())
 
     def test_only_its_own_server(self):
         app = {"url": "https://chat.test/"}

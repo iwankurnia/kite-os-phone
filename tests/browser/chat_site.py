@@ -53,6 +53,8 @@ Promise.resolve(ServiceWorkerRegistration.prototype.showNotification.call(null,'
 WORKER = """self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(clients.claim()));
 self.addEventListener('message',e=>e.waitUntil(self.registration.showNotification('Ann',{body:'from the worker',tag:'w2'}).then(()=>fetch('/report?shown=worker'),x=>fetch('/report?shown='+x))));
 self.addEventListener('notificationclick',e=>e.waitUntil(fetch('/report?clicked=worker')));"""
+PAGES["third.test"] = TOP % ("Third", "Third") + "<img src=https://still.test/a.png><iframe src=https://count.test/></iframe><script src=https://worker.test/sw.js></script>"
+PAGES["other-facts.test"] = PAGES["facts.test"]
 SITES = list(PAGES) + ["next.chat.test"]
 sockets = []
 
