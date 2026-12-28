@@ -63,8 +63,10 @@ def at_the_sign_in(vm, r, account, at_rest):
         vm.run("%s /run/life-plugged; systemctl kill -s HUP kite-test-upower.service" % ("touch" if yes else "rm -f"))
 
     def journal():
-        return vm.run("journalctl -b --no-pager -o short-monotonic -u user@1000.service -t kite-powerd -t kite-login _SYSTEMD_USER_UNIT=kite-powerd.service "
-                      "+ _COMM=systemd-logind | tail -n 60", 60)[1]
+        # (who sleeps when, what the alarm's own service does, and what is frozen)
+        return vm.run("journalctl -b --no-pager -o short-monotonic | grep -E ' (kite-powerd|kite-login|kite-clock|systemd-logind)\\[|kite-clock|uspend' "
+                      "| tail -n 70; date +%s; paste -d' ' /run/sleeps /run/wakes; "
+                      "grep -l 1 $(find /sys/fs/cgroup/user.slice -name cgroup.freeze) /dev/null; cat /sys/class/rtc/rtc0/wakealarm", 60)[1]
     running = as_owner(account, "systemctl --user is-active -q kite-powerd.service")
     r.check("the owner's kite-powerd runs before the sign-in", vm.wait(running, "kite-powerd", 60))
     _code, text = vm.run("ps -eo user:20,args | grep '[k]ite/mobile/kite-callsd\\|[k]ite/shell/kite-powerd'; loginctl list-sessions --no-legend; "

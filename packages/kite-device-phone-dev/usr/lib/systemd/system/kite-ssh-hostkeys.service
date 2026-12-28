@@ -1,7 +1,12 @@
 [Unit]
 Description=KiteOS: this phone's own ssh keys (first start)
 ConditionPathExists=!/etc/ssh/ssh_host_ed25519_key
-Before=ssh.socket ssh.service
+# Without the usual dependencies: they put it after all sockets, ssh's own with them, and systemd left one of the two out
+# to get out of the circle (on some starts nothing answered on the cable).
+DefaultDependencies=no
+After=local-fs.target systemd-remount-fs.service systemd-random-seed.service
+Conflicts=shutdown.target
+Before=ssh.socket ssh.service shutdown.target
 
 [Service]
 Type=oneshot

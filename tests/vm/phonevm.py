@@ -462,6 +462,8 @@ def first_start(folder, out, r):
     r.check("a start that reached the login screen is not counted as failed", code == 0)
     _code, text = vm.run("systemctl --failed --no-legend --plain; " + JOURNAL + "-p err | tail -n 40", 60)
     r.note("Failed units and errors, first start", text)
+    _code, text = vm.run("journalctl -b --no-pager -q | grep 'ordering cycle'")
+    r.check("no part of the start waits for itself, first start", text == "", text)
     r.check("it switches off", vm.off())
 
 
@@ -837,6 +839,8 @@ def second_start(folder, out, r):
     r.note("What the shell says", text[-5000:])
     r.check("the shell has left no part out", "all ready after" in text and "left out" not in text,
             "; ".join(v for v in text.splitlines() if "left out" in v))
+    _code, text = vm.run("journalctl -b --no-pager -q | grep 'ordering cycle'")
+    r.check("no part of the start waits for itself", text == "", text)
     code, text = vm.run("systemctl --failed --no-legend --plain")
     if not r.check("no unit has failed", text == "", text):
         r.note("What the failed units say", vm.run("systemctl --failed --no-legend --plain | cut -d ' ' -f 1 | while read -r u; do "

@@ -220,13 +220,14 @@ class Sleeper:
         return now - self.awake_since < UNDECIDED and life.pausing() and any(not a.paused and not a.reasons and not a.ending and not a.stuck
                                       and policy.verdict(life.facts(a), now)[0] != "run" for a in life.apps.values())
 
-    def gather(self, done):
-        """Ask those who tell nothing by themselves; done() when all have answered."""
+    def gather(self, done, current=lambda: True):
+        """Ask those who tell nothing by themselves; done() when all have answered. Not CURRENT any more: what they say is
+        thrown away. (It would be written over what the next attempt has found, an alarm that rings for one.)"""
         life, found, left = self.life, [], [4]
 
         def one():
             left[0] -= 1
-            if left[0] == 0:
+            if left[0] == 0 and current():
                 self.found = sorted(set(found))
                 self.sound = any(kind == "sound" for kind, _a, _t in found)
                 life.follow_sound()
@@ -366,8 +367,10 @@ class Sleeper:
             self.reading = False
             number = self.trying
             if number and not self.stopped:
-                self.gather(lambda: self.next_clock_alarm(lambda: GLib.idle_add(ready, number, count,
-                                                                                priority=GLib.PRIORITY_LOW)))
+                def current():          # an answer to an attempt that was given up says nothing to the next one
+                    return self.trying == number
+                self.gather(lambda: self.next_clock_alarm(lambda: GLib.idle_add(ready, number, count, priority=GLib.PRIORITY_LOW),
+                                                          current), current)
             return False
 
         def ready(number, count):
@@ -400,6 +403,8 @@ class Sleeper:
         self.rule.going = True
         self.guard()
         self.told()
+        log("sleeps; %s" % ("awake for the next %s in %d s" % (self.alarm[1], self.alarm[0] - time.time()) if self.alarm[0]
+                            else "nothing is due"))
 
         def ordered(answer):
             if answer is None:                          # refused at once: no sleep, no signal
@@ -550,7 +555,7 @@ class Sleeper:
             log("nobody says when the next alarm is: awake")
             self.found = sorted(set(self.found) | {("alarm", "", "The next alarm is not known")})
 
-    def next_clock_alarm(self, done):
+    def next_clock_alarm(self, done, current=lambda: True):
         """Clock's alarms and timers are timers of the user's systemd, which
         cannot wake a phone: ask it when the first is due. It rings by itself."""
         times = []
@@ -571,8 +576,9 @@ class Sleeper:
                     end()
 
             def end():
-                self.clock_said(times, rings, whole[0])
-                done()
+                if current():
+                    self.clock_said(times, rings, whole[0])
+                    done()
             for path in paths:
                 self.call(self.life.bus, SYSTEMD[0], path, PROPERTIES, "Get", GLib.Variant("(ss)", NEXT), "(v)", one)
             if not paths:

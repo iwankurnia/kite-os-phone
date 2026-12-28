@@ -552,6 +552,24 @@ class Service(unittest.TestCase):
         s.clock_said([], False, whole=False)
         self.assertEqual([k for k, _a, _t in s.found], ["alarm"])
 
+    def test_an_answer_that_comes_too_late(self):
+        """An attempt to sleep was given up, and the next one has found an alarm that rings. Then the first one's answers come."""
+        s, late = self.life.sleeper, []
+        self.life.ask_streams = lambda answer: late.append(answer)
+        s.call = lambda *args, **more: next(a for a in reversed(args) if callable(a))(None)
+        done, trying = [], [1]
+        for number in (1, 2):
+            trying[0] = number
+            s.gather(lambda number=number: done.append(number), lambda number=number: trying[0] == number)
+        late[1]([])
+        s.clock_said([], True)
+        self.assertEqual([k for k, _a, _t in s.found], ["alarm"])
+        late[0]([])
+        self.assertEqual(([k for k, _a, _t in s.found], done), (["alarm"], [2]))
+        s.error = "org.freedesktop.DBus.Error.ServiceUnknown"
+        s.next_clock_alarm(lambda: done.append(3), lambda: False)
+        self.assertEqual(done, [2])
+
     def test_nobody_knows_the_time(self):
         """After an empty battery the clock may be wrong, and an alarm with it: the network says it soon, but not to a phone that sleeps."""
         from kitelife import device
